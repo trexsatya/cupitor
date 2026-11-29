@@ -69,6 +69,27 @@ export function keyLabelOf(tonicPc, mode) {
   return `${name} ${mode}`;
 }
 
+// Saved user choices are stricter than legacy key hints: reject arbitrary
+// strings rather than accidentally treating e.g. "garbage" as G major.
+export function normalizeKeyOverride(value) {
+  if (typeof value !== 'string' || !/^\s*[A-Ga-g]\s*[#b♯♭]?\s*(?:m|min|minor|maj|major)?\s*$/i.test(value)) return null;
+  const parsed = parseKeyName(value);
+  return parsed ? keyNameOf(parsed.tonicPc, parsed.mode) : null;
+}
+
+export function keyOverrideDetail(value) {
+  const key = normalizeKeyOverride(value);
+  if (!key) return null;
+  const parsed = parseKeyName(key);
+  return { ...parsed, key, label: keyLabelOf(parsed.tonicPc, parsed.mode), source: 'manual',
+    confidence: 'high', ambiguous: false, reasons: ['Key set by the user'], alternatives: [] };
+}
+
+export function keyForTransposedView(value, semitones = 0, mode = null) {
+  const detail = keyOverrideDetail(value);
+  return detail ? keyNameOf(detail.tonicPc + semitones, mode || detail.mode) : null;
+}
+
 // Pure: '2♯' / '3♭' / 'no ♯/♭' — how the signature reads on the page.
 export function signatureText(fifths) {
   const f = parseInt(fifths, 10) || 0;
@@ -331,6 +352,7 @@ export function detectKey(notes, { fifths = null, hasSignature = null } = {}) {
 // 'A minor · no ♯/♭ · medium confidence — ends on A in the bass; raised 7th G# …'
 export function keyExplanation(detail) {
   if (!detail) return '';
+  if (detail.source === 'manual') return `${detail.label} · saved manual key override`;
   const head = [detail.label, signatureText(detail.fifths == null ? 0 : detail.fifths) + (detail.hasSignature ? '' : ' (none written)'),
     `${detail.confidence} confidence`].join(' · ');
   const why = (detail.reasons || []).join('; ');

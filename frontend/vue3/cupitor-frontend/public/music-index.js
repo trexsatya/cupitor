@@ -1,7 +1,7 @@
 // public/music-index.js
 import { primaryVoice, packContour, encodeNoteText, encodeMusicXml, inferChords, canonicalChordSpans } from './music-encoding.js';
 import { countPieces } from './music-split.js';
-import { detectKey } from './music-key.js';
+import { detectKey, normalizeKeyOverride, keyOverrideDetail } from './music-key.js';
 import { durationTypeToNumber } from './music-reference-data.js';
 
 export function fnv1a(str) {
@@ -42,8 +42,9 @@ export function buildIndexEntry(doc, source) {
   // Tonal center: the notated signature narrowed to ONE of its two keys by the cadences (detectKey).
   // encodeMusicXml already did this work and left it in meta.keyDetail — reuse it so the library badge
   // and the open piece can never disagree; re-derive only for docs that carry no detail (note-text).
-  const keyDetail = doc.meta.keyDetail || detectKey(keyNotesOf(doc), { fifths: null, hasSignature: false });
-  const guessedKey = noteCount ? keyDetail.label : null;
+  const override = keyOverrideDetail(doc.meta.keyOverride);
+  const keyDetail = override || doc.meta.keyDetail || detectKey(keyNotesOf(doc), { fifths: null, hasSignature: false });
+  const guessedKey = noteCount || override ? keyDetail.label : null;
   // Chord search indexes ONE measure-ordered progression (not each voice concatenated — that
   // repeated the progression per voice and produced cross-voice false matches; see canonicalChordSpans).
   const chords = canonicalChordSpans(doc.voices).map(s => s.symbol);
@@ -55,11 +56,12 @@ export function buildIndexEntry(doc, source) {
     sourceUrl: doc.meta.sourceUrl,
     youtube: doc.meta.youtube,
     key: doc.meta.key,
+    keyOverride: override ? override.key : null,
     guessedKey,
     // How much the key badge can be trusted, and why — a piece with no (or a contradicted) key
     // signature reads 'low'/'medium' so the list can mark it instead of asserting a key it guessed.
-    keyConfidence: noteCount ? keyDetail.confidence : null,
-    keyAmbiguous: noteCount ? !!keyDetail.ambiguous : null,
+    keyConfidence: noteCount || override ? keyDetail.confidence : null,
+    keyAmbiguous: noteCount || override ? !!keyDetail.ambiguous : null,
     time: doc.meta.time,
     tempo: doc.meta.tempo,
     instrument: doc.meta.instrument,
@@ -144,6 +146,7 @@ export function mergeLocalRemote(remoteIndex = [], localRecords = []) {
 
 function encodePiece(piece) {
   const meta = { id: piece.id, title: piece.title, system: piece.system, key: piece.key,
+                 keyOverride: normalizeKeyOverride(piece.keyOverride),
                  sourceUrl: piece.sourceUrl, youtube: piece.youtube, instrument: piece.instrument };
   const doc = piece.format === 'musicxml'
     ? encodeMusicXml(piece.source, meta)
@@ -157,11 +160,12 @@ export function computeChanges({ system, pieces, currentIndex = [], force = fals
   const changedPieces = [];   // [{ entry, detail }]
   const changed = [];
   for (const piece of pieces) {
-    const doc = encodePiece(piece);
+    const prev = currentById.get(piece.id);
+    const choice = prev && Object.prototype.hasOwnProperty.call(prev, 'keyOverride') ? prev.keyOverride : piece.keyOverride;
+    const doc = encodePiece({ ...piece, keyOverride: choice });
     doc.meta.system = system;
     const { entry, detail } = splitTiers(doc, piece.source);
     entry.updatedAt = updatedAt;
-    const prev = currentById.get(entry.id);
     if (prev && prev.tags && prev.tags.length) entry.tags = prev.tags;   // tags are user metadata — survive rebuilds
     if (prev && prev.note) entry.note = prev.note;                       // …and so is the practice note
     if (!force && prev && prev.contentHash === entry.contentHash) continue; // unchanged

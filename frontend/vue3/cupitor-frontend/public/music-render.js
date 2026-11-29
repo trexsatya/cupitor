@@ -9,7 +9,7 @@ import { exploreChordReplacements, analyzeOriginalHarmony } from './music-chord-
 import { indexAssignments, colorMap, toggleNote, firstTagForKey, revealedTagForKey, renameInAssignments, noteId as tagNoteId } from './music-tags.js';
 import { findScopedMatches, pcHistogram, guessKey, keyLabel } from './music-pattern.js';
 import { findRhythmPatterns, soloMutedIndices } from './music-rhythm.js';
-import { detectKey, parseKeyName, fifthsOfKey } from './music-key.js';
+import { detectKey, parseKeyName, fifthsOfKey, normalizeKeyOverride, keyOverrideDetail } from './music-key.js';
 import { addPhrase as addPhraseReducer, removePhrase as removePhraseReducer, setPhraseTag as setPhraseTagReducer,
   removeTagFromPhrases, renameTagInPhrases, togglePhraseNote as togglePhraseNoteReducer, phraseByName,
   phraseRange, phraseNotes, addedNotes, droppedNotes, renamePhrase as renamePhraseReducer,
@@ -1034,6 +1034,7 @@ export function createMusicRenderer(container, opts = {}) {
   let dimConnectors = true;      // grey out beams/stems/slurs by default to cut visual noise
   let currentZoom = 1;           // OSMD zoom in effect; system-gap detection must scale with it
   let currentKey = null;         // piece key (e.g. 'C'), for the chord detector's power-chord fallback
+  let automaticKeyHint = null, savedKeyOverride = null;
   let globalChordMatch = false;  // when on, clicking a chord name highlights EVERY complete
                                  // occurrence of it across the visible sheet (not just locally)
   const selectedChords = new Set();   // manually-picked best-match chord names (multi-select; persisted per vocab item)
@@ -2180,12 +2181,14 @@ export function createMusicRenderer(container, opts = {}) {
   }
 
   // The rendered notes' key, judged against the signature the sheet is actually drawn in (taken from
-  // the loaded piece's key string, so a transposed/combined score is judged in ITS key). Null when
-  // nothing is drawn. Shared by the diatonic search and the Transpose/patKey "original key".
-  function detectedKey(ordered) {
+  // the loaded piece's key string, so a transposed/combined score is judged in ITS key).
+  // A saved manual choice wins over detection, including in a clipped segment.
+  function detectedKey(ordered, { automatic = false } = {}) {
+    const manual = keyOverrideDetail(savedKeyOverride);
+    if (manual && !automatic) return manual;
     const notes = (ordered || []).filter((n) => n.midi != null);
     if (!notes.length) return null;
-    const parsed = currentKey ? parseKeyName(currentKey) : null;
+    const parsed = automaticKeyHint ? parseKeyName(automaticKeyHint) : null;
     const fifths = parsed ? fifthsOfKey(parsed.tonicPc, parsed.mode) : null;
     return detectKey(notes.map((n) => ({ midi: n.midi, measure: n.measure, onsetBeats: n.onsetBeats, durBeats: n.durBeats })),
       { fifths, hasSignature: fifths != null });
@@ -3029,7 +3032,9 @@ export function createMusicRenderer(container, opts = {}) {
       applyAlignRules();
       await osmd.load(stripBracketOnlyTuplets(detail.source));
       counterBarWidths.clear();
-      currentKey = (detail.meta && detail.meta.key) || null;   // powers the chord detector's power-chord fallback
+      automaticKeyHint = (detail.meta && detail.meta.key) || null;
+      savedKeyOverride = normalizeKeyOverride(detail.meta && detail.meta.keyOverride);
+      currentKey = savedKeyOverride || automaticKeyHint;
       totalMeasures = (osmd.Sheet && osmd.Sheet.SourceMeasures && osmd.Sheet.SourceMeasures.length) || 0;
       computeMeasureOffset();
       shownFrom = 1; shownTo = totalMeasures || Number.MAX_SAFE_INTEGER;
@@ -3369,6 +3374,15 @@ export function createMusicRenderer(container, opts = {}) {
     // The signature comes from the loaded piece's own key string, so a transposed/combined sheet is
     // judged against the signature it is actually drawn in.
     guessBestKey() { return detectedKey(orderedRenderedNotes()); },
+    guessAutomaticKey() { return detectedKey(orderedRenderedNotes(), { automatic: true }); },
+    setKeyOverride(value, { automaticKey } = {}) {
+      if (automaticKey !== undefined) automaticKeyHint = automaticKey;
+      savedKeyOverride = normalizeKeyOverride(value);
+      currentKey = savedKeyOverride || automaticKeyHint;
+      lastSearch = null; lastPatternMatches = []; lastPatternOriginals = []; chordWhatIf = null;
+      recalculateChords();
+      return detectedKey(orderedRenderedNotes());
+    },
     setChordWhatIf(hypothesis) {
       chordWhatIf = hypothesis ? JSON.parse(JSON.stringify(hypothesis)) : null;
       return applyChordWhatIf();

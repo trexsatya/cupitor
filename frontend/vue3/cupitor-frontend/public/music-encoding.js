@@ -3,7 +3,7 @@ import { getScale, allChords, normaliseChordName, durationTypeToNumber } from '.
 import { extractPitchesFromText } from './music_search.js';
 import { MusicXml } from './musicxml.js';
 import { bestChords } from './music-chords.js';
-import { detectKey, MAJOR_BY_FIFTHS } from './music-key.js';
+import { detectKey, MAJOR_BY_FIFTHS, normalizeKeyOverride } from './music-key.js';
 
 const BASE_PC = {
   "C":0,"C#":1,"Db":1,"D":2,"D#":3,"Eb":3,"E":4,"E#":5,"Fb":4,
@@ -95,12 +95,13 @@ export function encodeNoteText(txt, meta = {}) {
     }
   }
   const key = meta.key || 'C';
+  const keyOverride = normalizeKeyOverride(meta.keyOverride);
   const voice = {
     pitch,
     name,
     onset,
     interval: intervalsOf(pitch),
-    sargam: pitch.map(m => toSargam(midiToName(m), key)),
+    sargam: pitch.map(m => toSargam(midiToName(m), keyOverride || key)),
     duration: pitch.map(() => null),
     chordSymbol: pitch.map(() => null),
     lyric: pitch.map(() => null),
@@ -111,7 +112,7 @@ export function encodeNoteText(txt, meta = {}) {
       id: meta.id || null, title: meta.title || meta.id || null,
       system: meta.system || 'western', format: 'note-text',
       sourceUrl: meta.sourceUrl || null, youtube: meta.youtube || null,
-      key, time: null, tempo: null, instrument: meta.instrument || null
+      key, keyOverride, time: null, tempo: null, instrument: meta.instrument || null
     },
     voices: [voice]
   };
@@ -208,6 +209,7 @@ export function encodeMusicXml(xmlString, meta = {}) {
   });
   const keyDetail = detectKey(keyNotes, { fifths, hasSignature });
   const key = keyDetail.key || MAJOR_BY_FIFTHS[String(fifths || 0)] || 'C';
+  const keyOverride = normalizeKeyOverride(meta.keyOverride);
 
   const voices = Object.keys(voicesMap).map(k => {
     const v = voicesMap[k];
@@ -216,7 +218,7 @@ export function encodeMusicXml(xmlString, meta = {}) {
       name: v.name,
       onset: v.onset,
       interval: intervalsOf(v.pitch),
-      sargam: v.pitch.map(m => toSargam(midiToName(m), key)),
+      sargam: v.pitch.map(m => toSargam(midiToName(m), keyOverride || key)),
       duration: v.duration,
       chordSymbol: v.chordSymbol,
       lyric: v.lyric,
@@ -229,7 +231,7 @@ export function encodeMusicXml(xmlString, meta = {}) {
       id: meta.id || null, title: meta.title || meta.id || null,
       system: meta.system || 'western', format: 'musicxml',
       sourceUrl: meta.sourceUrl || null, youtube: meta.youtube || null,
-      key, keyDetail, time, tempo, instrument
+      key, keyDetail, keyOverride, time, tempo, instrument
     },
     voices: voices.length ? voices : [{ pitch:[],interval:[],sargam:[],duration:[],chordSymbol:[],lyric:[],measureIndex:[] }]
   };
