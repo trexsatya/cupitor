@@ -594,6 +594,7 @@
           font-size:10px;font-weight:700;line-height:15px;letter-spacing:.2px}
         /* Guessed-key badge in the piece list */
         .key-badge{display:inline-block;background:#fff3cd;color:#7a5b00;border:1px solid #ffe08a;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:600;white-space:nowrap;vertical-align:baseline}
+        .key-badge.manual{background:#e0f2fe;color:#075985;border-color:#7dd3fc}
         /* Split-collection confirm dialog */
         .split-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:1000}
         .split-box{background:#fff;color:#222;border-radius:10px;max-width:560px;width:92%;max-height:82vh;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:16px 18px}
@@ -710,7 +711,17 @@
   </div>
 <div id="musicPreview" style="display:none;border-top:1px solid #ddd;padding-top:1rem">
   <div style="margin-bottom:.5rem" class="previewControls">
-    <div><strong id="previewTitle"></strong> <span id="pieceKeyBadge" class="key-badge" style="display:none"></span></div>
+    <div><strong id="previewTitle"></strong> <button type="button" id="pieceKeyBadge" class="key-badge" style="display:none" aria-controls="pieceKeyPanel"></button></div>
+    <details id="pieceKeyPanel" class="note-panel">
+      <summary>🎼 Piece key</summary>
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;padding:.5rem 0">
+        <label>Original piece key <select id="pieceKeyOverride" aria-label="Saved piece key"></select></label>
+        <button id="pieceKeySaveBtn" type="button" class="btn">Save key</button>
+        <span id="pieceKeySaveStatus" role="status" style="font-size:.85em"></span>
+      </div>
+      <div id="pieceKeyAutomatic" style="font-size:.85em"></div>
+      <p style="font-size:.85em;margin:.3rem 0">The saved key is used for analysis and the what-if tools. Save locally, then use Push changes to sync it with the piece. Transpose controls the playback pitch.</p>
+    </details>
     <!-- Practice notes for the piece. Collapsed, so it never competes with the score; the summary
          carries the first line so a shut panel still tells you whether there IS a note. -->
     <details id="pieceNotesPanel" class="note-panel">
@@ -1254,7 +1265,8 @@ Can you hear it?       &gt; ask()"></textarea>
   import { parseScript, describeStep, tempoForPass, COMMANDS, renameTagInScript, renamePhraseInScript,
     parseCalls, proseCut, formatLine, ARG_UI } from './music-script.js';
   import { safeHtml } from './music-richtext.js';
-  import { keyExplanation, keyLabelOf } from './music-key.js';
+  import { keyExplanation, keyLabelOf, keyNameOf, normalizeKeyOverride, keyOverrideDetail, keyForTransposedView } from './music-key.js';
+  import { savePieceKeyOverride } from './music-piece-key.js';
   import { buildChordQuery, buildMelodyQuery, matchSummary } from './music-search-ui.js';
   import { createMusicStore } from './music-local-store.js';
   import { PRACTICE_STATUSES, statusMeta, weekStart, weekLabel, makeEntry, upsertEntry, removeEntry, sortEntries, mergeFieldName } from './music-practice.js';
@@ -1398,6 +1410,7 @@ Can you hear it?       &gt; ask()"></textarea>
   // Tooltip for a list row's key badge. Entries built before key confidence was recorded have neither
   // field, so they read as a plain guess rather than claiming a confidence they never computed.
   function keyBadgeTitle(e) {
+    if (keyOverrideDetail(e.keyOverride)) return `${e.guessedKey} · saved manual key override`;
     const detected = 'Detected key: key signature narrowed by the cadences';
     if (!e.keyConfidence) return `${detected} (open the piece for details)`;
     return `${detected} — ${e.keyConfidence} confidence`
@@ -1414,7 +1427,7 @@ Can you hear it?       &gt; ask()"></textarea>
       .filter(matchesName);
     shown.forEach(e => rows.push(
       `<label style="display:block"><input type="checkbox" class="sel" data-id="${e.id}"> ${esc(e.title || e.id)} `
-      + `${e.guessedKey ? `<span class="key-badge" title="${esc(keyBadgeTitle(e))}">${esc(e.guessedKey)}${e.keyAmbiguous || (e.keyConfidence && e.keyConfidence !== 'high') ? ' ?' : ''}</span> ` : ''}`
+      + `${e.guessedKey ? `<span class="key-badge${e.keyOverride ? ' manual' : ''}" title="${esc(keyBadgeTitle(e))}">${esc(e.guessedKey)}${e.keyOverride ? ' · manual' : e.keyAmbiguous || (e.keyConfidence && e.keyConfidence !== 'high') ? ' ?' : ''}</span> ` : ''}`
       + `<button class="previewBtn" data-id="${e.id}">Preview</button> `
       + `<input class="pieceTags" data-id="${e.id}" value="${esc((e.tags || []).join(', '))}" placeholder="tags…" style="width:10em;font-size:.85em"> `
       + `${e.pieceCount > 1 ? `<button class="pieceSplit" data-id="${e.id}" title="Split into ${e.pieceCount} separate pieces">✂️</button> ` : ''}`
@@ -1636,6 +1649,7 @@ Can you hear it?       &gt; ask()"></textarea>
   // computed from it (not cumulatively). The dropdown mirrors #patKey — 24 keys (major + minor) — and
   // defaults to the piece's best-guess key. TRANSPOSE_NAMES[pc] is the tonic name shown per pitch class.
   let pieceOriginalSource = null, pieceOriginalPc = 0, pieceOriginalMode = 'major';
+  let pieceSavedDetail = null, pieceAutomaticKey = null, pieceViewSemitones = 0;
   // Combine-parts state: the piece's source BEFORE any merge (so Reset restores it), and whether a merge
   // is currently applied. Merging makes the combined source the new transpose baseline.
   // `mergeSource` is the combine-ready view of the piece: a solo-piano piece is one <part> across two
@@ -2601,12 +2615,70 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!badge) return;
     const d = (live && live.label) ? live : stored;
     if (!d || !d.label) { badge.style.display = 'none'; return; }
-    const src = (stored && live && stored.label === live.label) ? stored : d;
+    const src = d.source === 'manual' ? d : (stored && live && stored.label === live.label) ? stored : d;
     const unsure = d.confidence !== 'high' || d.ambiguous;
     badge.style.display = '';
-    badge.textContent = d.label + (unsure ? ' ?' : '');
-    badge.title = keyExplanation(src);
+    badge.textContent = d.label + (d.source === 'manual' ? ' · manual' : unsure ? ' ?' : '');
+    badge.classList.toggle('manual', d.source === 'manual');
+    badge.dataset.keySource = d.source || 'automatic';
+    badge.title = keyExplanation(src) + ' · Click to set the piece key';
+    badge.setAttribute('aria-label', 'Edit piece key: ' + d.label);
   }
+
+  function renderPieceKeyEditor({ collapse = false } = {}) {
+    const select = document.getElementById('pieceKeyOverride'); select.replaceChildren();
+    const auto = document.createElement('option'); auto.value = ''; auto.textContent = 'Automatic'; select.appendChild(auto);
+    for (const mode of ['major', 'minor']) for (let pc = 0; pc < 12; pc++) {
+      const option = document.createElement('option'); option.value = keyNameOf(pc, mode); option.textContent = keyLabelOf(pc, mode); select.appendChild(option);
+    }
+    const choice = normalizeKeyOverride(pieceSavedDetail && pieceSavedDetail.meta && pieceSavedDetail.meta.keyOverride);
+    select.value = choice || ''; select.disabled = false; document.getElementById('pieceKeySaveBtn').disabled = false;
+    document.getElementById('pieceKeyAutomatic').textContent = pieceAutomaticKey ? `Automatic reading: ${pieceAutomaticKey.label}` : 'No automatic key reading available.';
+    document.getElementById('pieceKeySaveStatus').textContent = choice ? `Saved key: ${keyOverrideDetail(choice).label}` : '';
+    if (collapse) document.getElementById('pieceKeyPanel').open = false;
+  }
+  document.getElementById('pieceKeyBadge').onclick = () => {
+    const panel = document.getElementById('pieceKeyPanel'); panel.open = !panel.open;
+    if (panel.open) document.getElementById('pieceKeyOverride').focus();
+  };
+  document.getElementById('pieceKeySaveBtn').onclick = async () => {
+    if (!currentPreviewId || !currentDetail || !pieceSavedDetail) return;
+    const id = currentPreviewId, savedSystem = system, automatic = pieceAutomaticKey;
+    const choice = document.getElementById('pieceKeyOverride').value;
+    const base = pieceSavedDetail, entry = index.find(e => e.id === id);
+    const status = document.getElementById('pieceKeySaveStatus'), button = document.getElementById('pieceKeySaveBtn');
+    let persisted = false;
+    button.disabled = true; document.getElementById('pieceKeyOverride').disabled = true; status.textContent = 'Saving…';
+    try {
+      const saved = await savePieceKeyOverride({ store, system: savedSystem, id, entry, detail: base,
+        keyOverride: choice, automaticKeyDetail: automatic, updatedAt: new Date().toISOString() });
+      persisted = true;
+      if (system !== savedSystem) return;
+      index = index.map(e => e.id === id ? saved.entry : e); unpushedIds.add(id); render(); updatePushBtn();
+      if (currentPreviewId !== id) return;
+      pieceSavedDetail = saved.detail;
+      const baseKey = saved.keyDetail;
+      pieceOriginalPc = baseKey ? baseKey.tonicPc : 0; pieceOriginalMode = baseKey ? baseKey.mode : 'major';
+      const effectiveOverride = keyForTransposedView(choice, pieceViewSemitones);
+      const automaticHint = automatic ? keyForTransposedView(automatic.key, pieceViewSemitones) : currentDetail.meta && currentDetail.meta.key;
+      currentDetail = { ...currentDetail, voices: saved.detail.voices,
+        meta: { ...(currentDetail.meta || {}), key: automaticHint, keyOverride: effectiveOverride } };
+      resetChordWhatIf();
+      const effective = renderer.setKeyOverride(effectiveOverride, { automaticKey: automaticHint });
+      showKeyBadge(effective, currentDetail.meta.keyDetail);
+      populateTransposeSelect();
+      if (effective) {
+        document.getElementById('transposeKey').value = `${effective.tonicPc}:${effective.mode}`;
+        document.getElementById('patKey').value = `${effective.tonicPc}:${effective.mode}`;
+      }
+      if (fbPanel) fbPanel.capture();
+      status.textContent = choice ? 'Key saved locally · Push changes to sync.' : 'Automatic key restored · Push changes to sync.';
+    } catch (e) {
+      if (currentPreviewId === id && system === savedSystem) status.textContent = (persisted ? 'Key saved locally; could not refresh the view: ' : 'Could not save key: ') + e.message;
+    } finally {
+      if (currentPreviewId === id && system === savedSystem) { button.disabled = false; document.getElementById('pieceKeyOverride').disabled = false; }
+    }
+  };
 
   // Fill the transpose dropdown with the 12 keys, marking the piece's own key "(original)" and
   // selecting it. Called on each fresh preview.
@@ -2633,9 +2705,11 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!currentDetail || pieceOriginalSource == null) return;
     resetChordWhatIf();
     const semis = nearestSemitones(pieceOriginalPc, targetPc);
+    pieceViewSemitones = semis;
     const src = semis === 0 ? pieceOriginalSource : transposeMusicXml(pieceOriginalSource, semis, targetPc, mode);
     const keyLabel = `${TRANSPOSE_NAMES[targetPc]} ${mode}`;
-    currentDetail = { ...currentDetail, source: src, meta: { ...(currentDetail.meta || {}), key: keyLabel } };
+    const override = keyForTransposedView(pieceSavedDetail && pieceSavedDetail.meta && pieceSavedDetail.meta.keyOverride, semis, mode);
+    currentDetail = { ...currentDetail, source: src, meta: { ...(currentDetail.meta || {}), key: keyLabel, keyOverride: override } };
     const renderer = await ensureRenderer();
     if (player) player.stop();
     // Preserve the current view: loadDetail resets to the whole piece, so if a segment was clipped
@@ -2646,6 +2720,9 @@ Can you hear it?       &gt; ask()"></textarea>
     renderer.applyResponsiveZoom(document.getElementById('osmdPreview').clientWidth || window.innerWidth);
     if (wasSegment) renderer.showSegment([prev.from, prev.to]); else renderer.showFull();
     renderer.setShowChords(document.getElementById('chordChk').checked);
+    showKeyBadge(renderer.guessBestKey());
+    const viewKey = renderer.guessBestKey();
+    if (viewKey) document.getElementById('patKey').value = `${viewKey.tonicPc}:${viewKey.mode}`;
     if (fbPanel) fbPanel.capture();   // re-read the transposed sheet's chords onto the fretboard
   }
   {
@@ -2662,7 +2739,10 @@ Can you hear it?       &gt; ask()"></textarea>
   async function reloadPieceSource(newSource) {
     if (!currentDetail) return;
     resetChordWhatIf();
-    currentDetail = { ...currentDetail, source: newSource };
+    pieceViewSemitones = 0;
+    currentDetail = { ...currentDetail, source: newSource, meta: { ...(currentDetail.meta || {}),
+      key: (pieceAutomaticKey && pieceAutomaticKey.key) || (pieceSavedDetail && pieceSavedDetail.meta && pieceSavedDetail.meta.key),
+      keyOverride: normalizeKeyOverride(pieceSavedDetail && pieceSavedDetail.meta && pieceSavedDetail.meta.keyOverride) } };
     pieceOriginalSource = newSource;
     const renderer = await ensureRenderer();
     // Preserve the current view: merge keeps the same measure count, so if a segment is clipped, re-show
@@ -2809,6 +2889,9 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!res.ok) { document.getElementById('previewMsg').textContent = 'Cannot render (note-text piece).'; return; }
     currentDetail = detail;
     currentPreviewId = id;
+    pieceSavedDetail = structuredClone(detail);
+    pieceAutomaticKey = renderer.guessAutomaticKey(); pieceViewSemitones = 0;
+    renderPieceKeyEditor({ collapse: true });
     renderPieceNote({ collapse: true });   // needs currentPreviewId — read off this piece's index entry
     pieceOriginalSource = detail.source;                         // baseline for transposition (absolute, non-cumulative)
     mergeBaseSource = detail.source; mergedActive = false;       // pre-merge baseline for Combine parts
@@ -6189,7 +6272,7 @@ Can you hear it?       &gt; ask()"></textarea>
       const lines = generateCounterLines({
         melody,
         chordByMeasure: relChord,
-        key: currentDetail.meta && currentDetail.meta.key,
+        key: currentDetail.meta && (normalizeKeyOverride(currentDetail.meta.keyOverride) || currentDetail.meta.key),
         register: document.getElementById('varRegister').value,
       });
       // Counter voice id = the first integer id not already used in the working source.
@@ -6233,7 +6316,7 @@ Can you hear it?       &gt; ask()"></textarea>
         voiceNotes,
         chordByMeasure,
         segmentNoteNames,
-        key: currentDetail.meta && currentDetail.meta.key,
+        key: currentDetail.meta && (normalizeKeyOverride(currentDetail.meta.keyOverride) || currentDetail.meta.key),
         style,
         techniques: checkedTechniqueKeys(),
         addNotes: document.getElementById('varAddNotes').checked,
@@ -6341,7 +6424,7 @@ Can you hear it?       &gt; ask()"></textarea>
     currentVarXml = varXml;
     const r = ensureVarRenderer();
     try {
-      await r.loadDetail({ source: varXml, meta: { key: currentDetail.meta && currentDetail.meta.key }, format: 'musicxml', voices: [] });
+      await r.loadDetail({ source: varXml, meta: { key: currentDetail.meta && currentDetail.meta.key, keyOverride: currentDetail.meta && currentDetail.meta.keyOverride }, format: 'musicxml', voices: [] });
       r.showFull();
       const marks = coloredNoteMarks(varXml);
       r.highlightExtraNotes(marks, ADDED_NOTE_COLOR);
@@ -6635,7 +6718,7 @@ Can you hear it?       &gt; ask()"></textarea>
     varSilenceMode = false; varHearAll = false; varRenderedIndex = -1;
     const r = ensureVarRenderer();
     try {
-      await r.loadDetail({ source: entry.variationXml, meta: { key: (currentDetail && currentDetail.meta && currentDetail.meta.key) || null }, format: 'musicxml', voices: [] });
+      await r.loadDetail({ source: entry.variationXml, meta: { key: (currentDetail && currentDetail.meta && currentDetail.meta.key) || null, keyOverride: currentDetail && currentDetail.meta && currentDetail.meta.keyOverride }, format: 'musicxml', voices: [] });
       r.showFull();
       r.highlightExtraNotes(coloredNoteMarks(entry.variationXml), ADDED_NOTE_COLOR);
       r.setSuppressedNotes(entry.suppressed || []);
