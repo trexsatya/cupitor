@@ -4,6 +4,7 @@ import { parseVocabularyFile, vocabularyToText } from './vocab-merge.js'
 import { createVocabularyMatcher } from './vocabulary-matcher.js'
 import { createVocabularyHintIndex, parseVocabularyCatalog, mergeVocabularyCatalogs, VOCABULARY_CATALOG_PATH } from './vocabulary-hints.js'
 import { vocabularyCommitFiles } from './vocabulary-save.js'
+import { applyVocabularyEdits, stageVocabularyEdits, vocabularyEditsPatch } from './vocabulary-edit-batch.js'
 import { catalogJSON, packVocabularyCatalog, packVocabularyStream, readVocabularyStream,
   createVocabularyCatalogReader, VOCABULARY_STORAGE_INDEX, VOCABULARY_STORAGE_PATH, VOCABULARY_CHUNK_BYTES } from './vocabulary-catalog-storage.js'
 
@@ -86,6 +87,22 @@ test('one hint edit updates its language chunk and index without rewriting other
   expect(result.catalog.groups['entry-one'].hintOverrides.hi).toEqual(['जागना'])
   expect(result.catalog.groups['entry-one'].hintOverrides.th).toBeUndefined()
   expect(paths).toContain(VOCABULARY_STORAGE_PATH)
+})
+
+test('several locally saved hint edits publish through one vocabulary storage transaction', async () => {
+  const base = await fixture()
+  const id = 'entry-one', group = base.catalog.groups[id]
+  let pending = stageVocabularyEdits([], base.catalog, { groups: { [id]: { ...group, hintOverrides: { hi: ['जागना'] } } } })
+  const shown = applyVocabularyEdits(base.catalog, pending)
+  pending = stageVocabularyEdits(pending, shown, {
+    groups: { [id]: { ...shown.groups[id], hintOverrides: { hi: ['जल्दी जागना'] } } },
+    sharedHints: { hi: { early: ['जल्दी से'] } },
+  })
+  const result = await save(base, { patch: vocabularyEditsPatch(base.catalog, JSON.parse(JSON.stringify(pending))) })
+  expect(result.catalog.groups[id].hintOverrides.hi).toEqual(['जल्दी जागना'])
+  expect(result.catalog.sharedHints.hi.early).toEqual(['जल्दी से'])
+  expect(result.plan.filter(file => file.path === VOCABULARY_STORAGE_PATH)).toHaveLength(1)
+  expect(result.storage.index.streams['hints/sv/th']).toBe(base.index.streams['hints/sv/th'])
 })
 
 test('adding a language preserves the active language roots and never reads the other hint payload', async () => {

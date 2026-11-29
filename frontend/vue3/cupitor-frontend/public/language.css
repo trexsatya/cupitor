@@ -2044,6 +2044,13 @@ body.practice-mode #srtLoadingBanner {
 .vocab-hint-edit {
     margin: 4px 0 4px 1em;
 }
+#vocabularySyncBar {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0;
+    font-size: 0.85em;
+}
 #vocabularyResult:not(.show-vocab-edit) .vocab-hint-edit {
     display: none;
 }
