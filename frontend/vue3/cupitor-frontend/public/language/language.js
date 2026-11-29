@@ -2,6 +2,8 @@ import {
   adoptVocabularyEntryIds, vocabularyEntries, restoreVocabularyEntryIds, spliceVocabularyEntries,
 } from './vocabulary-entries.js'
 import { vocabularyCommitFiles } from './vocabulary-save.js'
+import { acknowledgeVocabularyEdits, applyVocabularyEdits, parseVocabularyEdits, stageVocabularyEdits,
+  vocabularyEditCount, vocabularyEditsPatch } from './vocabulary-edit-batch.js'
 import { createVocabularyCatalogReader, catalogHash, VOCABULARY_STORAGE_INDEX } from './vocabulary-catalog-storage.js'
 import { createVocabularyCatalogCache } from './vocabulary-catalog-cache.js'
 import { wireMobileSearch } from './mobile-search.js'
@@ -35,7 +37,7 @@ import { SUBTITLE_BATCH_DOCUMENTS, SUBTITLE_BATCH_BYTES } from './subtitle-batch
 import { recordingsHaveChanges } from './recordings-sync-state.js';
 import { mountPracticeReminders, practiceDate } from './practice-reminders.js';
 import { installStudyCalls } from './study-calls.js';
-import { createVocabularyMatcher } from './vocabulary-matcher.js';
+import { createVocabularyMatcher, searchVocabularyWithFallback } from './vocabulary-matcher.js';
 import {
   createVocabularyHintIndex, mergeVocabularyCatalogs, vocabularyCatalogForLanguage,
   GENERATED_HINDI_HINTS_FILE, normalizeHint, parseVocabularyCatalog, parseVocabularyHintLanguages,
@@ -1577,10 +1579,6 @@ function addToVocab(commitAndClose) {
         $saveClose.prop('disabled', false)
       })
       commitVocabularyToGithub()
-      window._vocabHasPendingChanges = false
-      window._vocabPendingCount = 0
-      window._vocabPendingDeleteCount = 0
-      _refreshVocabPendingHint()
       $("#addToVocabularyDialog").dialog("close")
       autoHideSettingsPanel()
     }
@@ -1716,10 +1714,6 @@ function addToVocab(commitAndClose) {
   })
   if (commitAndClose) {
     commitVocabularyToGithub()
-    window._vocabHasPendingChanges = false
-    window._vocabPendingCount = 0
-    window._vocabPendingDeleteCount = 0
-    _refreshVocabPendingHint()
     $("#addToVocabularyDialog").dialog("close")
     autoHideSettingsPanel()
   } else {
@@ -2103,25 +2097,39 @@ function _ownVocabulary() {
     window._vocabularyReadOnly || new Set(), window._vocabularyOtherCategories || new Set())
 }
 
-async function commitVocabularyToGithub() {
+function commitVocabularyToGithub() {
+  if (_vocabSyncPromise) return _vocabSyncPromise
+  _vocabSyncPromise = _commitVocabularyBatch().finally(() => {
+    _vocabSyncPromise = null
+    _vocabSyncSnapshot = []
+    _refreshVocabPendingHint()
+  })
+  _refreshVocabPendingHint()
+  return _vocabSyncPromise
+}
+
+async function _commitVocabularyBatch() {
   if (!_requireSelf()) return
   const filePath = `${_langRepoDir()}/vocabulary.txt`
-  const baselineText = window._vocabularyBaselineText || ''
-  const localVocab = _ownVocabulary()
-  const pendingSnapshot = _userData.getItem(PENDING_VOCAB_KEY)
   const context = _dsCaptureSourceContext()
   try {
-    await _userData.flush()
-    context.assertCurrent()
     await _vocabularyCatalogReady
     context.assertCurrent()
+    const baselineText = window._vocabularyBaselineText || ''
+    const localVocab = _ownVocabulary()
+    const pendingSnapshot = _userData.getItem(PENDING_VOCAB_KEY)
+    const catalog = _ownVocabularyCatalogForWrite(false)
+    _vocabSyncSnapshot = parseVocabularyEdits(_vocabularyHintEdits)
+    const patch = vocabularyEditsPatch(catalog, _vocabSyncSnapshot)
     const commit = vocabularyCommitFiles({
       path: filePath, baselineText, local: localVocab, language: getLangFromUrl().code,
-      catalog: _ownVocabularyCatalogForWrite(), catalogBaseline: _vocabularyStorageReaders.get('self')?.snapshot().legacyRaw
+      catalog, patch, catalogBaseline: _vocabularyStorageReaders.get('self')?.snapshot().legacyRaw
         ? parseVocabularyCatalog(_vocabularyStorageReaders.get('self').snapshot().legacyRaw) : _vocabularyCatalogSelf,
       storageSnapshot: _vocabularyStorageReaders.get('self')?.snapshot(),
       assertCurrent: () => context.assertCurrent(),
     })
+    await _userData.flush()
+    context.assertCurrent()
     const { owner, repo, branch } = _dsWriteTarget()
     await window.GitHubUtils.commitMultipleFiles({ owner, repo, branch,
       commitMessage: 'vocab: update vocabulary and linked hints', files: commit.files, prepareFiles: commit.prepareFiles })
@@ -2133,6 +2141,7 @@ async function commitVocabularyToGithub() {
       : finalText
     _setVocabularyLayers(_dsMergeVocabularyLayers(nextText, window._vocabularyOtherText))
     window._vocabularyBaselineText = finalText
+    _vocabularyHintEdits = acknowledgeVocabularyEdits(_vocabularyHintEdits, _vocabSyncSnapshot)
     if (concurrent) _savePendingVocab()
     else _clearPendingVocab()
     await _userData.flush()
@@ -2140,7 +2149,7 @@ async function commitVocabularyToGithub() {
     console.log('Vocabulary committed to GitHub')
   } catch (e) {
     console.error('Failed to commit vocabulary to GitHub:', e)
-    alert('Saved in memory but GitHub commit failed: ' + e.message)
+    alert('Your vocabulary changes are saved on this device, but could not be synced: ' + e.message)
   }
 }
 
@@ -2151,6 +2160,9 @@ async function commitVocabularyToGithub() {
 // successful commit we drop it. The buffer is keyed by language so opening
 // a different language tab doesn't replay foreign categories.
 const PENDING_VOCAB_KEY = _scopedKey('cupitor:pendingVocab')
+let _vocabSyncPromise = null
+let _vocabSyncSnapshot = []
+let _vocabularyHintEdits = []
 function _loadPendingVocab() {
   try {
     const raw = _userData.getItem(PENDING_VOCAB_KEY)
@@ -2164,7 +2176,7 @@ function _savePendingVocab() {
   try {
     const dirty = window._vocabDirtyCategories || {}
     const dirtyNames = Object.keys(dirty)
-    if (!dirtyNames.length || !window.vocabulary) {
+    if ((!dirtyNames.length && !_vocabularyHintEdits.length) || !window.vocabulary) {
       _userData.removeItem(PENDING_VOCAB_KEY)
       return
     }
@@ -2172,14 +2184,14 @@ function _savePendingVocab() {
     // replay can't carry them into a save.
     const categories = _dsPendingVocabCategories(window.vocabulary, dirtyNames,
       window._vocabularyReadOnly || new Set(), window._vocabularyOtherCategories || new Set())
-    if (!Object.keys(categories).length) {
+    if (!Object.keys(categories).length && !_vocabularyHintEdits.length) {
       _userData.removeItem(PENDING_VOCAB_KEY)
       return
     }
     const lang = (typeof getLangFromUrl === 'function' && getLangFromUrl().fullName) || ''
     const pendingCount = parseInt(window._vocabPendingCount, 10) || 0
     const pendingDeleteCount = parseInt(window._vocabPendingDeleteCount, 10) || 0
-    _userData.setItem(PENDING_VOCAB_KEY, JSON.stringify({ lang, categories, baselineText: window._vocabularyBaselineText, entries: vocabularyEntries(categories).filter(entry => entry.id), pendingCount, pendingDeleteCount, ts: Date.now() }))
+    _userData.setItem(PENDING_VOCAB_KEY, JSON.stringify({ lang, categories, hintEdits: _vocabularyHintEdits, baselineText: window._vocabularyBaselineText, entries: vocabularyEntries(categories).filter(entry => entry.id), pendingCount, pendingDeleteCount, ts: Date.now() }))
   } catch (_) {}
 }
 function _clearPendingVocab() {
@@ -2188,6 +2200,7 @@ function _clearPendingVocab() {
   window._vocabHasPendingChanges = false
   window._vocabPendingCount = 0
   window._vocabPendingDeleteCount = 0
+  _vocabularyHintEdits = []
   _refreshVocabPendingHint()
 }
 
@@ -2196,6 +2209,11 @@ function _clearPendingVocab() {
 // Close, kept in the unsaved-edits buffer). Falls back to a count-less
 // message when no count is known (e.g. an older buffer replayed on boot).
 function _refreshVocabPendingHint() {
+  const pending = !!window._vocabHasPendingChanges
+  const count = vocabularyEditCount(_vocabularyHintEdits)
+  $('#vocabularySyncBar').css('display', pending ? 'flex' : 'none')
+  $('#vocabularySyncStatus').text(count ? `${count} hint edit${count === 1 ? '' : 's'} saved on this device.` : 'Vocabulary changes saved on this device.')
+  $('#syncVocabularyBtn').prop('disabled', !!_vocabSyncPromise).text(_vocabSyncPromise ? 'Syncing…' : 'Sync vocabulary')
   const $h = $('#vocabPendingHint')
   if (!$h.length) return
   if (!window._vocabHasPendingChanges) { $h.hide(); return }
@@ -2212,6 +2230,7 @@ function _replayPendingVocab() {
   // No own repo: nothing could be saved, so nothing is replayed (the buffer
   // is left as it is).
   if (!_dsHasSelf()) return
+  _vocabularyHintEdits = parseVocabularyEdits(buf.hintEdits)
   if (!window.vocabulary) window.vocabulary = Object.create(null)
   if (!window._vocabDirtyCategories) window._vocabDirtyCategories = Object.create(null)
   if (buf.baselineText !== undefined) {
@@ -2249,7 +2268,7 @@ function _replayPendingVocab() {
       any++
     }
   })
-  if (any) {
+  if (any || _vocabularyHintEdits.length) {
     restoreVocabularyEntryIds(window.vocabulary, buf.entries)
     // A replayed category holds own lines only; add the other user's lines
     // to it again.
@@ -3734,13 +3753,14 @@ function _refreshSearchLanguageChoices() {
   if (wasFamiliar && !hasFamiliar) _setLangToggle(true)
 }
 
-function _ownVocabularyCatalogForWrite() {
-  return mergeVocabularyCatalogs(_generatedVocabularyHintsSelf, vocabularyHintSeed, _vocabularyCatalogSelf)
+function _ownVocabularyCatalogForWrite(includePending = true) {
+  const catalog = mergeVocabularyCatalogs(_generatedVocabularyHintsSelf, vocabularyHintSeed, _vocabularyCatalogSelf)
+  return includePending ? applyVocabularyEdits(catalog, _vocabularyHintEdits) : catalog
 }
 
 function _installVocabularyCatalog() {
   _vocabularyHintIndexes.clear()
-  _vocabularyCatalog = mergeVocabularyCatalogs(_generatedVocabularyHints, vocabularyHintSeed, _vocabularyCatalogOther, _vocabularyCatalogSelf)
+  _vocabularyCatalog = applyVocabularyEdits(mergeVocabularyCatalogs(_generatedVocabularyHints, vocabularyHintSeed, _vocabularyCatalogOther, _vocabularyCatalogSelf), _vocabularyHintEdits)
   _vocabularyLookupChoices = [...new Set(['en', ..._sharedHintLanguages,
     ...Object.keys(_vocabularyCatalog.sharedHints),
     ...Object.values(_vocabularyCatalog.meanings).flatMap(meaning => Object.keys(meaning.hints))])]
@@ -3910,7 +3930,7 @@ function _getVocabularyHintIndex(matcher = _getVocabularyMatcher(), lookup = _vo
   let cached = _vocabularyHintIndexes.get(lookup)
   if (cached?.matcher !== matcher || cached.catalog !== _vocabularyCatalog || cached.translations !== translations) {
     cached = { matcher, catalog: _vocabularyCatalog, translations,
-      index: createVocabularyHintIndex(matcher.rows, target, vocabularyCatalogForLanguage(lookup, _generatedVocabularyHints, vocabularyHintSeed, _vocabularyCatalogOther, _vocabularyCatalogSelf), lookup, translations) }
+      index: createVocabularyHintIndex(matcher.rows, target, applyVocabularyEdits(vocabularyCatalogForLanguage(lookup, _generatedVocabularyHints, vocabularyHintSeed, _vocabularyCatalogOther, _vocabularyCatalogSelf), _vocabularyHintEdits), lookup, translations) }
     _vocabularyHintIndexes.set(lookup, cached)
   }
   return cached.index
@@ -3937,8 +3957,6 @@ async function _editVocabularyMatch(match) {
   context.assertCurrent()
   const language = getLangFromUrl().code
   if (!ownLines(_ownVocabulary(), match.category).includes(match.line)) return
-  const storageBaseline = _vocabularyStorageReaders.get('self')?.snapshot()
-  const catalogBaseline = storageBaseline?.legacyRaw ? parseVocabularyCatalog(storageBaseline.legacyRaw) : _vocabularyCatalogSelf
   const matcher = _getVocabularyMatcher()
   const row = matcher.rows.find(item => item.category === match.category && item.line === match.line)
   if (!row) return
@@ -3966,15 +3984,13 @@ async function _editVocabularyMatch(match) {
         local[category] = [...lines]
         spliceVocabularyEntries(local, category, at, 1, [line])
       }
-      const baseline = window._vocabularyBaselineText || ''
-      const pending = _userData.getItem(PENDING_VOCAB_KEY)
+      const ownCatalog = _ownVocabularyCatalogForWrite()
       const patch = {}
       if (sharedChanges.length) {
         patch.sharedHints = { [lookup]: Object.fromEntries(sharedChanges.map(([cue, aliases]) => [normalizeHint(cue, 'en'), aliases])) }
       }
       if (english ? !!group : nextHints !== undefined) {
         const id = group?.id || row.entryId || await vocabularyHintGroupId(language, row)
-        const ownCatalog = _ownVocabularyCatalogForWrite()
         const owned = ownCatalog.groups[id]
         const current = (owned && !owned.storagePlaceholder ? owned : group || owned) || { language, category, line, forms: [], entryId: row.entryId }
         const source = owned || ownCatalog.groups[row.entryId]
@@ -3997,29 +4013,21 @@ async function _editVocabularyMatch(match) {
         const missing = [...references].filter(meaning => !ownCatalog.meanings[meaning] && _vocabularyCatalog.meanings[meaning])
         if (missing.length) patch.meanings = Object.fromEntries(missing.map(id => [id, _vocabularyCatalog.meanings[id]]))
       }
-      const commit = vocabularyCommitFiles({
-        path: _langRepoDir() + '/vocabulary.txt', baselineText: baseline, local, language,
-        catalog: _ownVocabularyCatalogForWrite(), catalogBaseline, storageSnapshot: storageBaseline, patch,
-        assertCurrent: () => context.assertCurrent(),
-      })
+      _vocabularyHintEdits = stageVocabularyEdits(_vocabularyHintEdits, ownCatalog, patch, _vocabSyncSnapshot)
+      if (english) {
+        _setVocabularyLayers(_dsMergeVocabularyLayers(vocabularyToText(local), window._vocabularyOtherText))
+        if (!window._vocabDirtyCategories) window._vocabDirtyCategories = Object.create(null)
+        window._vocabDirtyCategories[category] = true
+      }
+      window._vocabHasPendingChanges = !!(_vocabularyHintEdits.length || Object.keys(window._vocabDirtyCategories || {}).length)
+      _savePendingVocab()
       await _userData.flush()
       context.assertCurrent()
-      const { owner, repo, branch } = _dsWriteTarget()
-      await window.GitHubUtils.commitMultipleFiles({ owner, repo, branch, commitMessage: 'vocab: update ' + lookup + ' hints', files: commit.files, prepareFiles: commit.prepareFiles })
-      const { text: nextText, catalog: nextCatalog, storage, storageWrites } = commit.result()
-      context.assertCurrent()
-      {
-        const concurrent = _userData.getItem(PENDING_VOCAB_KEY) !== pending
-        const shown = concurrent ? vocabularyToText(mergeVocabulary(baseline, _ownVocabulary(), nextText)) : nextText
-        _setVocabularyLayers(_dsMergeVocabularyLayers(shown, window._vocabularyOtherText))
-        window._vocabularyBaselineText = nextText
-        if (concurrent) _savePendingVocab()
-        else _clearPendingVocab()
-        await _userData.flush()
-        context.assertCurrent()
-        loadWholeVocabulary()
-      }
-      await _rememberVocabularyCatalog(nextCatalog, storage, storageWrites)
+      if (window.unprocessedSearchText === row.line) window.unprocessedSearchText = line
+      _installVocabularyCatalog()
+      loadWholeVocabulary()
+      if (window.unprocessedSearchText === line) renderVocabularyLineByText(line)
+      _refreshVocabPendingHint()
       if (_familiarSearchLanguage() && window._requestedSearchText) {
         doSearch(window._requestedSearchText).catch(error => console.warn('Could not refresh the search after saving hints:', error))
       }
@@ -4126,52 +4134,18 @@ async function vocabularyLineSelected() {
 // click). Avoids `renderVocabularyFindings`' word-equality matcher, which
 // misses for expanded pipe-separated forms like "ge|gav|ger|...".
 export function renderVocabularyLineByText(lineText) {
-  if (!window.vocabulary || !lineText) return false;
-  // Walk vocabulary preserving category info so we can show which category
-  // the matched line came from in the collapsible header.
-  const allLines = [];
-  const lineCategory = [];
-  Object.entries(window.vocabulary).forEach(([cat, lines]) => {
-    if (!Array.isArray(lines)) return;
-    lines.forEach(line => { allLines.push(line); lineCategory.push(cat); });
-  });
-  const idx = allLines.findIndex(l => l === lineText);
-  if (idx < 0) return false;
-  const category = lineCategory[idx] || '?';
-
-  const vocab = $('#vocabularyResult');
-  vocab.html('');
-  const vocabItem = $('<div class="vocabulary-segment"></div>');
-  const vocabItemContent = $('<div class="vocabulary-segment-content"></div>');
-  const surroundings = getSurrounding(idx, allLines);
-  const matchEntry = surroundings.find(it => it.index === idx) || { item: allLines[idx], index: idx };
-  const $header = _buildVocabLine(matchEntry);
-  $header.addClass('highlighted similar-segment-header')
-    .attr({ role: 'button', tabindex: '0', 'aria-expanded': 'false' });
-  $header.find('.vocab-entry-search').remove();
-  $header.prepend('<i class="fa fa-chevron-right similar-chevron" aria-hidden="true"></i>');
-  $header.append($('<span class="search-vocabulary-category"></span>').text('[' + category + ']'));
-  vocabItemContent.append($header);
-  const $body = $('<div class="similar-segment-body" hidden></div>');
-  // Keep the matched line at its original position inside the body so the
-  // surrounding-context ordering is preserved when expanded.
-  surroundings.forEach(it => {
-    const $line = _buildVocabLine(it, undefined, it.index === idx ? undefined : '');
-    if (it.index === idx) $line.addClass('highlighted');
-    $body.append($line);
-  });
-  vocabItemContent.append($body);
-  vocabItem.append(vocabItemContent);
-  vocab.append('<h2 class="mobile-vocab-title">Vocabulary match</h2>', vocabItem);
-
-  _attachAccordionDelegate(vocab);
-
-  const $rc = $('#resultContainer');
-  if ($rc.is(':hidden')) {
-    $rc.show();
-    if (typeof updateToggleButtonView === 'function') updateToggleButtonView('resultContainer');
-  }
-  return true;
+  if (!window.vocabulary || !lineText) return false
+  const matcher = _getVocabularyMatcher()
+  const row = matcher.rows.find(item => item.line === lineText)
+  if (!row) return false
+  const $vocab = $('#vocabularyResult').empty()
+  $vocab.append('<h2 class="mobile-vocab-title">Vocabulary match</h2>')
+  _appendVocabularyMatch($vocab, { ...row, kind: 'exact', matched: window._requestedSearchText || window.searchText || '' },
+    matcher.rows, matcher.rows.map(item => item.line))
+  _attachAccordionDelegate($vocab)
+  const $rc = $('#resultContainer')
+  if ($rc.is(':hidden')) { $rc.show(); updateToggleButtonView('resultContainer') }
+  return true
 }
 
 export function renderVocabularyCategory(category) {
@@ -4575,6 +4549,8 @@ $('document').ready(e => {
     _applyVocabularyEditVisibility()
     saveAppSettings()
   })
+  $('#syncVocabularyBtn').on('click', () => commitVocabularyToGithub())
+  _refreshVocabPendingHint()
 
   const $searchOptionsButton = $('#searchVocabularyByPrefixBtn')
   const setSearchOptionsOpen = open => {
@@ -9389,7 +9365,7 @@ function _appendVocabularyMatch($target, match, rows, allWords) {
       if (lookupExample) $('<span></span>').attr('lang', lookup).text(lookupExample).appendTo($meaning)
     }
   }
-  if (match.kind !== 'prefix' && match.kind !== 'compound' && _dsHasSelf() && !window._vocabularyReadOnly?.has(match.line)) {
+  if (_dsHasSelf() && !window._vocabularyReadOnly?.has(match.line)) {
     $('<button type="button" class="lang-tool-btn vocab-hint-edit">Edit vocabulary</button>')
       .on('click', () => _editVocabularyMatch(match).catch(error => alert(error.message))).appendTo($content)
   }
@@ -9425,18 +9401,20 @@ function _renderVocabularySearch(search, includePrefix) {
   window._prefixOverflow = null
   if (!query) return
   const matcher = _getVocabularyMatcher()
-  const ordinary = getLangFromUrl().code === 'sv' && commonWordsToIgnore.includes(query)
-    ? [] : matcher.search(query, { includePrefix })
   const lookup = getSelectedLang() === 'en' ? 'en' : _vocabularyLookupLanguage()
-  const hints = _searchVocabularyHints(window._vocabularyHintQuery || query, matcher, lookup)
-  const hintsByRow = new Map(hints.map(hit => [hit.index, hit]))
-  const exact = ordinary.filter(match => match.kind === 'exact')
-  const exactRows = new Set(exact.map(match => match.index))
-  const matches = [
-    ...exact.map(match => ({ ...match, hint: hintsByRow.get(match.index) })),
-    ...hints.filter(match => !exactRows.has(match.index)).map(match => ({ ...match, hint: match })),
-    ...ordinary.filter(match => match.kind !== 'exact' && !hintsByRow.has(match.index)),
-  ]
+  const matches = searchVocabularyWithFallback(query, candidate => {
+    const ordinary = getLangFromUrl().code === 'sv' && commonWordsToIgnore.includes(candidate)
+      ? [] : matcher.search(candidate, { includePrefix })
+    const hints = _searchVocabularyHints(candidate === query ? window._vocabularyHintQuery || query : candidate, matcher, lookup)
+    const hintsByRow = new Map(hints.map(hit => [hit.index, hit]))
+    const exact = ordinary.filter(match => match.kind === 'exact')
+    const exactRows = new Set(exact.map(match => match.index))
+    return [
+      ...exact.map(match => ({ ...match, hint: hintsByRow.get(match.index) })),
+      ...hints.filter(match => !exactRows.has(match.index)).map(match => ({ ...match, hint: match })),
+      ...ordinary.filter(match => match.kind !== 'exact' && !hintsByRow.has(match.index)),
+    ]
+  }, getSelectedLang() === 'en' ? 'en' : getLangFromUrl().code)
   const allWords = matcher.rows.map(row => row.line)
   const direct = matches.filter(match => match.kind !== 'prefix' && match.kind !== 'compound')
   if (matches.length) $vocab.append('<h2 class="mobile-vocab-title">Vocabulary matches</h2>')

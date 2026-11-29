@@ -54,7 +54,8 @@ async function checkMultilingualVocabulary(browser, mobile) {
   await page.exposeFunction('__publishHintWrites', writes => { for (const [path, text] of writes) published.set('/' + path, text) })
   const swedishVocabulary = '#Shapes, arrangements and conditions\n(opening, gap)|öppning|slits|hål|glugg|gluggar|springa|springor|\n' +
     '#Food, Drink, kitchen, Eating\n(drink)|dricka|dricker|drack|druckit|\n(sip)|smutta|smuttar|\n' +
-    '#Objects\n(chair)|stol|stolar|\n#Phrases\n(greeting)|ha en bra dag|\n#Other verbs\n(sip)|sippa|\n'
+    '#Objects\n(chair)|stol|stolar|\n#Phrases\n(greeting)|ha en bra dag|\n#Other verbs\n(sip)|sippa|\n(reduce)|reducera|\n' +
+    '#Cooking\n(sizzle)|fräsa|\n(onion)|lök|\n(med)|irrelevantmed|\n(och)|irrelevantoch|\n'
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/*', route => {
     const pathname = new URL(route.request().url()).pathname
@@ -149,6 +150,31 @@ async function checkMultilingualVocabulary(browser, mobile) {
     const editor = page.getByRole('dialog', {name:'Edit vocabulary hints'})
     assert.equal(await editor.getByRole('textbox', {name:'English hints'}).inputValue(), 'opening, gap')
     await editor.getByRole('button', {name:'Cancel'}).click()
+    await search('reducera')
+    await results.getByRole('button', {name:'Edit vocabulary'}).first().waitFor()
+    await page.evaluate(() => {
+      const select = document.getElementById('searchedWords')
+      const option = [...select.options].find(option => {
+        try { return JSON.parse(option.value).o === '(reduce)|reducera|' } catch (_) { return false }
+      })
+      if (!option) throw new Error('Missing reducera vocabulary option')
+      window.jQuery(select).val(option.value).trigger('change')
+    })
+    await page.waitForFunction(() => window.unprocessedSearchText === '(reduce)|reducera|')
+    await results.getByRole('button', {name:'Edit vocabulary'}).click()
+    assert.equal(await editor.getByRole('textbox', {name:'English hints'}).inputValue(), 'reduce')
+    await editor.getByRole('textbox', {name:'English hints'}).fill('reduce, decrease')
+    await editor.getByRole('button', {name:'Save changes'}).click()
+    await editor.waitFor({state:'detached'})
+    await results.getByRole('button', {name:'Edit vocabulary'}).waitFor()
+    assert.match(await results.innerText(), /reduce, decrease/)
+    await search('fräsa med och löken')
+    await results.locator('.similar-segment-header').filter({hasText:'fräsa'}).first().waitFor()
+    await results.locator('.similar-segment-header').filter({hasText:'lök'}).first().waitFor()
+    assert.doesNotMatch(await results.innerText(), /irrelevantmed|irrelevantoch|No vocabulary matches/)
+    assert.equal(await query.inputValue(), 'fräsa med och löken', 'subtitle query keeps the original phrase')
+    await search('gap')
+    await match.waitFor()
     await openEditPreference()
     await editPreference.uncheck()
     await closeOptions()
@@ -259,11 +285,13 @@ async function checkMultilingualVocabulary(browser, mobile) {
     assert.equal(await hindiHints.inputValue(), 'घूँट लेना')
     const sharedSip = editor.getByRole('group', {name:'Shared Hindi catalog'}).getByRole('textbox', {name:'sip'})
     assert.equal(await sharedSip.inputValue(), 'घूँट लेना')
-    await page.evaluate(vocabulary => {
+    const installHintWriter = () => page.evaluate(vocabulary => {
       window.__hintWrites = []
+      window.__hintCommits = 0
       const original = window.GitHubUtils.commitMultipleFiles
       window.GitHubUtils.commitMultipleFiles = async options => {
         if (!options.commitMessage.startsWith('vocab:')) return original(options)
+        if (window.__hintFail) throw new Error('Test upload failure')
         const snapshot = {
           headSha: 'hint-save-snapshot',
           read: async path => path.endsWith('/vocabulary.txt') ? vocabulary : null,
@@ -275,13 +303,42 @@ async function checkMultilingualVocabulary(browser, mobile) {
           if (next != null) window.__hintWrites.push([file.path, next])
         }))
         await window.__publishHintWrites(window.__hintWrites)
+        window.__hintCommits++
         return {committed:true}
       }
     }, swedishVocabulary)
-    await hindiHints.fill('घूँट भरना | ghoont bharna')
+    await installHintWriter()
+    await hindiHints.fill('घूँट भरना')
     await sharedSip.fill('चुस्की लेना | chuski lena')
     await editor.getByRole('button', {name:'Save changes'}).click()
     await editor.waitFor({state:'detached'})
+    assert.deepEqual(await page.evaluate(() => window.__hintWrites), [], 'saving hints stays local')
+    await sip.getByRole('button', {name:'Edit vocabulary'}).click()
+    await hindiHints.fill('घूँट भरना | ghoont bharna')
+    await editor.getByRole('button', {name:'Save changes'}).click()
+    await editor.waitFor({state:'detached'})
+    assert.equal(await page.evaluate(() => window.__hintCommits), 0, 'another save still does not push')
+    await page.evaluate(async () => { await window.cupitorUserData.flush() })
+    await page.reload({waitUntil:'networkidle'})
+    await language.selectOption({label:'Hindi'})
+    await search('ghoont bharna')
+    await sip.waitFor()
+    await installHintWriter()
+    const sync = page.locator('#syncVocabularyBtn')
+    await sync.waitFor()
+    await page.evaluate(() => { window.__hintFail = true })
+    const failure = page.waitForEvent('dialog')
+    const failedClick = sync.click()
+    const alert = await failure
+    assert.match(alert.message(), /saved on this device/)
+    await alert.dismiss()
+    await failedClick
+    await sync.waitFor()
+    assert.equal(await page.evaluate(() => window.__hintCommits), 0)
+    await page.evaluate(() => { window.__hintFail = false })
+    await sync.click()
+    await sync.waitFor({state:'hidden'})
+    assert.equal(await page.evaluate(() => window.__hintCommits), 1, 'all saved edits share one commit')
     const writes = await page.evaluate(() => window.__hintWrites)
     assert(writes.length > 2, 'vocabulary, hint chunks and their index are saved together')
     const vocabularyWrite = writes.find(([path]) => path.endsWith('/vocabulary.txt'))
@@ -289,6 +346,7 @@ async function checkMultilingualVocabulary(browser, mobile) {
     assert(vocabularyWrite && indexWrite)
     assert(!writes.some(([path]) => path.endsWith('/vocabulary-meanings.json')), 'the monolithic catalog is not rewritten')
     assert.match(vocabularyWrite[1], /\t\[entry:[a-z0-9-]+\]/)
+    assert(vocabularyWrite[1].includes('(reduce, decrease)|reducera|'), 'English hints join the same batch')
     const hintRecords = Object.assign({}, ...writes.filter(([path]) => path.includes('/hints/sv/hi/')).map(([, text]) => JSON.parse(text).records || {}))
     const [id, hints] = Object.entries(hintRecords).find(([, aliases]) => aliases.includes('ghoont bharna'))
     assert(vocabularyWrite[1].includes('(sip)|smutta|smuttar|\t[entry:' + id + ']'))

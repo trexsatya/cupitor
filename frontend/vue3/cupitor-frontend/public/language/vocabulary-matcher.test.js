@@ -1,10 +1,40 @@
-import { createVocabularyMatcher } from './vocabulary-matcher.js'
+import { createVocabularyMatcher, searchVocabularyWithFallback } from './vocabulary-matcher.js'
 import { expandWords, buildExpansionMap } from './vocab-expand.js'
 
 function matcher(vocab, lang = 'sv') {
   const expansions = buildExpansionMap(vocab)
   return createVocabularyMatcher(vocab, { lang, expansions, expandLine: line => expandWords(line, lang, expansions) })
 }
+
+test('an unmatched phrase falls back to its individual words with inflections', () => {
+  const m = matcher({ Cooking: ['(sizzle)|fräsa|', '(onion)|lök|'] })
+  expect(searchVocabularyWithFallback('fräsa löken', query => m.search(query)).map(row => row.line))
+    .toEqual(['(sizzle)|fräsa|', '(onion)|lök|'])
+})
+
+test('a phrase match or a hint match prevents the individual-word fallback', () => {
+  const m = matcher({ Cooking: ['(sizzle)|fräsa|', '(onion)|lök|', '(sauté onion)|fräsa löken|'] })
+  expect(searchVocabularyWithFallback('fräsa löken', query => m.search(query)).map(row => row.line))
+    .toEqual(['(sauté onion)|fräsa löken|'])
+  const hints = jest.fn(() => [{ kind: 'hint', line: '(make smaller)|reducera|' }])
+  expect(searchVocabularyWithFallback('make smaller', hints)).toHaveLength(1)
+  expect(hints).toHaveBeenCalledTimes(1)
+})
+
+test.each(['fräsa med och löken', 'fräsa MED, och! löken'])('fallback excludes common words before both form and hint matching: %s', query => {
+  const search = jest.fn(candidate => candidate === 'fräsa|löken' ? ['matched'] : [])
+  expect(searchVocabularyWithFallback(query, search)).toEqual(['matched'])
+  expect(search.mock.calls.map(([candidate]) => candidate)).toEqual([query, 'fräsa|löken'])
+})
+
+test('an all-common-word phrase has no fallback and explicit alternatives exclude common words too', () => {
+  const empty = jest.fn(() => [])
+  expect(searchVocabularyWithFallback('med och', empty)).toEqual([])
+  expect(empty).toHaveBeenCalledTimes(1)
+  const alternatives = jest.fn(() => ['matched'])
+  expect(searchVocabularyWithFallback('fräsa|med|och|löken', alternatives)).toEqual(['matched'])
+  expect(alternatives).toHaveBeenCalledWith('fräsa|löken')
+})
 test.each([
   ['pt', '(sound)|som|', 'som'], ['pt', '(air)|ar|', 'ar'],
   ['zh', '(water)|水|', '水'], ['zh', '(house)|房子|', '房子'],

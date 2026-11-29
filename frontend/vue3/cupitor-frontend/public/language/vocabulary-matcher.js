@@ -17,6 +17,17 @@ const containsPhrase = (phrase, query) => {
   return wanted.length > 0 && whole.some((_, i) => wanted.every((word, j) => whole[i + j] === word))
 }
 
+// Phrase matches win. Only an empty result retries each literal word as an
+// alternative; callers retain the original query for subtitles and history.
+export function searchVocabularyWithFallback(query, search, lang = 'sv') {
+  const primary = query.includes('|') ? query.split('|').filter(term => !isVocabularyStopWord(term, lang)).join('|') : query
+  const matches = primary.trim() ? search(primary) : []
+  const words = String(query || '').trim().split(/\s+/u)
+  if (matches.length || words.length < 2 || query.includes('|')) return matches
+  const terms = words.filter(word => !isVocabularyStopWord(word, lang))
+  return terms.length ? search(terms.join('|')) : matches
+}
+
 export function createVocabularyMatcher(vocabulary, {
   lang = 'sv', expandLine = line => line, expansions = {},
   hiddenCategories = new Set(['expansions', 'Expansions', '_expansions'])

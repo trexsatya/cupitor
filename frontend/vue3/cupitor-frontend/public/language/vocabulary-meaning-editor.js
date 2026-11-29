@@ -53,6 +53,7 @@ export function openVocabularyEditor({
   const input = hintInput(hints, lookup)
   const lineLabel = label(english ? 'English hints' : name + ' hints for this line', input)
   const help = control('small', english ? 'Separate hints with commas.' : 'Separate hints with |.')
+  help.textContent += ' Save changes keeps edits on this device. Use Sync vocabulary to send them together.'
   if (needsReview) help.textContent += ' This entry changed. Check the translation before saving; it is hidden until reviewed.'
   help.id = 'vocabularyHintEditorHelp'
   const useCatalog = button('Use catalog hints')
