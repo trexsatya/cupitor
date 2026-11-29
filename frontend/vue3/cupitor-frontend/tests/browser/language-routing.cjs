@@ -1,6 +1,7 @@
 const {chromium} = require('playwright')
 const assert = require('node:assert/strict')
 const {serveFixtures} = require('./language-dialogs.cjs')
+const {checkVocabularyStopWords} = require('./vocabulary-stop-words.cjs')
 async function checkCacheSources(browser) {
   const page = await browser.newPage()
   let marker = 'Original corpus', requests = 0
@@ -473,6 +474,8 @@ async function checkMultilingualVocabulary(browser, mobile) {
       await page.close()
     }
     await checkCacheSources(browser)
+    await checkVocabularyStopWords(browser, true)
+    await checkVocabularyStopWords(browser, false)
     await checkMultilingualVocabulary(browser, true)
     await checkMultilingualVocabulary(browser, false)
   } finally {await browser.close()}
