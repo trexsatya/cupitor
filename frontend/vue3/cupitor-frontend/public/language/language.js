@@ -5443,65 +5443,20 @@ async function seekToYoutubeTime(t, { isCurrent = () => true, confirmVideoId, re
   window.seekRequestProcessing = true
   const request = window._youtubeSeekToken = (window._youtubeSeekToken || 0) + 1
   const finish = () => { if (request === window._youtubeSeekToken) window.seekRequestProcessing = false }
-  if (confirmVideoId) {
-    try {
-      const landed = await confirmRecordingSeek({ player: window.ytPlayer, videoId: confirmVideoId,
-        start: t, requirePlaying, now, isForeground,
-        isCurrent: () => isCurrent() && request === window._youtubeSeekToken })
-      if (landed) window.proxyYoutubeCurrentTime = target
-      return landed
-    } finally { finish() }
-  }
-  let waitingForAd = isYoutubeAdPlaying()
-  if (!waitingForAd) { try { window.ytPlayer.seekTo(target, true) } catch (_) {} }
-
-  // Bounded poll: every 100ms for up to 3s, looking for the playhead to land
-  // within TOLERANCE of the target. The old code used `Math.max(6, |gap|)`
-  // for tolerance — when the initial gap was huge that made the "close
-  // enough" check pass instantly (apparent success, no actual seek). Also
-  // dropped the "delta nudge" loop that walked the seek target backwards by
-  // 1s per tick; YouTube's own seek is reliable enough without it. On
-  // timeout these ordinary seek callers resolve. Player uses the confirmed
-  // branch above and never treats this best-effort timeout as success.
-  const TICK_MS = 100
-  const MAX_TICKS = 30        // 3s overall budget
-  const TOLERANCE = 1.5       // seconds — close enough that playback will be visibly at the right spot
-  const REISSUE_AT = 10       // ticks (~1s): if still far, re-issue the seek once
-  return new Promise(resolve => {
-    let ticks = 0, adTicks = 0
-    const id = setInterval(() => {
-      if (!isCurrent() || request !== window._youtubeSeekToken) { clearInterval(id); finish(); resolve(); return }
-      if (isYoutubeAdPlaying()) {
-        waitingForAd = true
-        if (++adTicks * TICK_MS >= VIDEO_AD_WAIT_MS) { clearInterval(id); finish(); resolve(); }
-        return
-      }
-      if (waitingForAd) {
-        waitingForAd = false
-        ticks = 0
-        try { window.ytPlayer.seekTo(target, true) } catch (_) {}
-      }
-      ticks++
-      let ct = 0
-      try { ct = window.ytPlayer.getCurrentTime() || 0 } catch (_) {}
-      if (Math.abs(ct - target) <= TOLERANCE) {
-        clearInterval(id)
-        finish()
-        window.proxyYoutubeCurrentTime = target
-        console.log('Seek request completed', fromSeconds(target), 'currentTime=', fromSeconds(ct))
-        return resolve()
-      }
-      if (ticks === REISSUE_AT) {
-        try { window.ytPlayer.seekTo(target, true) } catch (_) {}
-      }
-      if (ticks >= MAX_TICKS) {
-        clearInterval(id)
-        finish()
-        console.warn('seekToYoutubeTime: timed out without converging — proceeding anyway', { target, currentTime: ct })
-        return resolve()
-      }
-    }, TICK_MS)
-  })
+  try {
+    // Main-media seeks need the same asynchronous buffering/keyframe handling
+    // as Player and Practice. Keep their wider tolerance and best-effort return.
+    const landed = await confirmRecordingSeek({ player: window.ytPlayer,
+      videoId: confirmVideoId || getYoutubeVideoId(window.ytPlayer),
+      start: confirmVideoId ? t : target, requirePlaying, now, isForeground,
+      tolerance: confirmVideoId ? 0.5 : 1.5,
+      isCurrent: () => isCurrent() && request === window._youtubeSeekToken })
+    if (landed) window.proxyYoutubeCurrentTime = target
+    return confirmVideoId ? landed : undefined
+  } catch (error) {
+    if (confirmVideoId) throw error
+    console.warn('seekToYoutubeTime: could not confirm timestamp', { target, error })
+  } finally { finish() }
 }
 
 function setCurrentSub(newTime) {
