@@ -1,4 +1,4 @@
-import { createRecordingVideoAttempt, confirmRecordingSeek, getYoutubeVideoId, isYoutubeAdPlaying, VIDEO_RECOVERY_MS, VIDEO_AD_WAIT_MS } from './recording-video'
+import { createRecordingVideoAttempt, confirmRecordingSeek, getYoutubeVideoId, isYoutubeAdPlaying, VIDEO_RECOVERY_MS, VIDEO_AD_WAIT_MS, VIDEO_SEEK_BUFFER_MS } from './recording-video'
 
 beforeEach(() => { jest.useFakeTimers(); jest.setSystemTime(0) })
 afterEach(() => jest.useRealTimers())
@@ -142,7 +142,7 @@ test('ignored initial seeks retry and can recover without playing from zero', as
   expect(player.seekTo).toHaveBeenCalledTimes(3)
 })
 
-test.each([100, 300])('a clip landing on an earlier keyframe advances with %sms samples without repeated rewinds', async sampleMs => {
+test.each([100, 300, 1250, 2000])('a clip landing on an earlier keyframe advances with %sms samples without repeated rewinds', async sampleMs => {
   let base = 0, began = 0
   const player = {
     getVideoData: () => ({ video_id: 'kD3FqenlrDA' }),
@@ -155,6 +155,54 @@ test.each([100, 300])('a clip landing on an earlier keyframe advances with %sms 
   jest.advanceTimersByTime(3000)
   expect(await result).toBe(true)
   expect(player.seekTo).toHaveBeenCalledTimes(1)
+})
+
+test.each([1600, 4500])('a buffering seek gets %sms to settle without another seek restarting it', async bufferMs => {
+  let readyAt = Infinity, time = 0
+  const player = {
+    getVideoData: () => ({ video_id: 'wanted' }),
+    getPlayerState: () => Date.now() >= readyAt ? 1 : 3,
+    getCurrentTime: () => Date.now() >= readyAt ? time : 0,
+    seekTo: jest.fn(target => { time = target; readyAt = Date.now() + bufferMs }),
+  }
+  const result = confirmRecordingSeek({ player, videoId: 'wanted', start: 120,
+    requirePlaying: true, isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(6000)
+  expect(await result).toBe(true)
+  expect(player.seekTo).toHaveBeenCalledTimes(1)
+})
+
+test('endless buffering has a separate bounded wait and never proves a successful seek', async () => {
+  const { result, state, player } = seekSetup({ requirePlaying: true })
+  state.playerState = 3
+  jest.advanceTimersByTime(VIDEO_SEEK_BUFFER_MS)
+  expect((await result).kind).toBe('seek-failed')
+  expect(player.seekTo).toHaveBeenCalledTimes(1)
+  expect(jest.getTimerCount()).toBe(0)
+})
+
+test('navigation cancels a buffering seek without issuing more commands', async () => {
+  const { result, state, player } = seekSetup({ requirePlaying: true })
+  state.playerState = 3
+  jest.advanceTimersByTime(2000)
+  state.current = false
+  jest.advanceTimersByTime(VIDEO_SEEK_BUFFER_MS)
+  expect(await result).toBe(false)
+  expect(player.seekTo).toHaveBeenCalledTimes(1)
+  expect(jest.getTimerCount()).toBe(0)
+})
+
+test('repeated jumps near the target do not count as continued keyframe progress', async () => {
+  const player = {
+    getVideoData: () => ({ video_id: 'wanted' }), getPlayerState: () => 1,
+    getCurrentTime: () => 118 + Math.floor(Date.now() / 500) % 2,
+    seekTo: jest.fn(),
+  }
+  const result = confirmRecordingSeek({ player, videoId: 'wanted', start: 120,
+    requirePlaying: true, isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(6000)
+  expect((await result).kind).toBe('seek-failed')
+  expect(jest.getTimerCount()).toBe(0)
 })
 
 test.each([120, 1])('a video stuck at zero never reports seek success for target %s', async start => {
@@ -181,7 +229,7 @@ test('a matching cached timestamp from the previous video cannot satisfy a seek'
 test.each([-1, 2, 3, 5])('a fresh load cannot confirm a cached timestamp while in state %s', async playerState => {
   const { result, state } = seekSetup({ requirePlaying: true })
   state.playerState = playerState
-  jest.advanceTimersByTime(3000)
+  jest.advanceTimersByTime(playerState === 3 ? VIDEO_SEEK_BUFFER_MS : 3000)
   expect((await result).kind).toBe('seek-failed')
 })
 
@@ -194,8 +242,8 @@ test('a superseded seek cancels without any further player commands', async () =
   expect(jest.getTimerCount()).toBe(0)
 })
 
-test('a paused new load is started during silent preparation before verifying its position', async () => {
-  const state = { time: 0, playerState: 2 }
+test.each([-1, 2, 5])('a new load in state %s is started during silent preparation before verifying its position', async playerState => {
+  const state = { time: 0, playerState }
   const player = { getVideoData: () => ({ video_id: 'wanted' }), getCurrentTime: () => state.time,
     getPlayerState: () => state.playerState, seekTo: t => { state.time = t },
     playVideo: jest.fn(() => { state.playerState = 1 }) }

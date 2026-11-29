@@ -25,7 +25,12 @@ async function checkPlayerSeek(browser) {
       const s = window.__seek = { mode, startedAt: Date.now(), id: 'testVideo01', time: 0, state: 2, rate: 1, muted: !!options.muted,
         ad: false, loads: [], seeks: {}, events: [], audible: [] }
       window.CupitorYouTubeAds = { isPlaying: () => s.ad }
-      const currentTime = () => s.time + (s.mode === 'keyframe' && s.state === 1 ? (Date.now() - s.positionedAt) / 1000 : 0)
+      const keyframe = () => ['keyframe', 'slow-keyframe'].includes(s.mode)
+      const currentTime = () => {
+        const elapsed = Date.now() - s.positionedAt
+        const progress = s.mode === 'slow-keyframe' ? Math.floor(elapsed / 1250) * 1.25 : elapsed / 1000
+        return s.time + (keyframe() && s.state === 1 ? progress : 0)
+      }
       const log = action => {
         s.events.push({ action, id: s.id, time: currentTime(), muted: s.muted })
         if (s.state === 1 && !s.muted) s.audible.push({ action, id: s.id, time: currentTime() })
@@ -41,12 +46,18 @@ async function checkPlayerSeek(browser) {
         seekTo: target => {
           s.seeks[target] = (s.seeks[target] || 0) + 1
           if (s.ad) { log('ad-seek'); return }
+          if (s.mode === 'slow-buffer') {
+            s.state = 3; s.time = 0
+            clearTimeout(s.bufferTimer)
+            s.bufferTimer = setTimeout(() => { s.time = target; s.state = 1; log('buffered') }, 4500)
+            log('seek'); return
+          }
           const broken = s.id === 'testVideo02' &&
             (s.mode === 'never' || s.mode === 'buffering' || (s.mode === 'retry' && s.seeks[target] < 3) ||
               (s.mode === 'reload' && s.loads.filter(v => v.videoId === s.id).length < 2) ||
               (s.mode === 'practice-reload' && !s.loads.length))
           if (!broken) s.time = target
-          if (s.mode === 'keyframe') { s.time = target - 2; s.positionedAt = Date.now() }
+          if (keyframe()) { s.time = target - 2; s.positionedAt = Date.now() }
           log('seek')
         },
         cueVideoById: ({ videoId, startSeconds }) => {
@@ -57,7 +68,8 @@ async function checkPlayerSeek(browser) {
           if (s.mode === 'ad') { s.ad = true; s.time = 0; log('load'); return }
           const first = s.id === 'testVideo02' && s.loads.filter(v => v.videoId === s.id).length === 1
           s.time = s.id === 'testVideo02' && (s.mode === 'never' || s.mode === 'retry' || (s.mode === 'reload' && first)) ? 0 : value.startSeconds || 0
-          if (s.mode === 'keyframe') { s.time -= 2; s.positionedAt = Date.now() }
+          if (keyframe()) { s.time -= 2; s.positionedAt = Date.now() }
+          if (s.mode === 'slow-buffer') { s.time = 0; s.state = 3 }
           if (s.mode === 'buffering' && s.id === 'testVideo02') s.state = 3
           if (s.mode === 'paused-load') s.state = 2
           log('load')
@@ -131,14 +143,38 @@ async function checkPlayerSeek(browser) {
 
       // YouTube's documented seek behavior can land before the requested
       // timestamp. Rewinding each second made these clips fail every time.
-      await start('keyframe', { start: 187 })
+      for (const mode of ['keyframe', 'slow-keyframe']) {
+        await start(mode, { start: 187 })
+        await loaded()
+        await page.clock.runFor(mode === 'keyframe' ? 1800 : 2800)
+        await page.waitForFunction(() => !window.seekRequestProcessing && !window.__seek.muted)
+        assert.equal(await page.evaluate(() => window.__seek.loads.length), 1)
+        assert.equal(await page.evaluate(() => window.__seek.seeks[187]), 1)
+        assert.deepEqual(await page.evaluate(() => window.__seek.audible.filter(e => e.time < 186.5)), [], 'keyframe lead-in stays muted')
+        await stop()
+      }
+
+      // Each seek restarts this delayed response. Retrying every second or
+      // reloading at three seconds prevents this otherwise playable clip.
+      await start('slow-buffer')
       await loaded()
-      await page.clock.runFor(1800)
-      await page.waitForFunction(() => !window.seekRequestProcessing && !window.__seek.muted)
+      await page.clock.runFor(4800)
+      await ready()
       assert.equal(await page.evaluate(() => window.__seek.loads.length), 1)
-      assert.equal(await page.evaluate(() => window.__seek.seeks[187]), 1)
-      assert.deepEqual(await page.evaluate(() => window.__seek.audible.filter(e => e.time < 186.5)), [], 'keyframe lead-in stays muted')
+      assert.equal(await page.evaluate(() => window.__seek.seeks[120]), 1)
+      assert.deepEqual(await page.evaluate(() => window.__seek.audible.filter(e => e.time < 119.5)), [])
       await stop()
+      // Regular media seeks use the same wait, without the strict-video option.
+      await page.evaluate(() => {
+        document.body.classList.add('youtube-media-mode')
+        window.__ordinarySeek = window.seekToYoutubeTime(125)
+      })
+      await page.clock.runFor(4800)
+      await page.evaluate(() => window.__ordinarySeek)
+      assert.equal(await page.evaluate(() => window.seekRequestProcessing), false)
+      assert.equal(await page.evaluate(() => window.__seek.seeks[125]), 1)
+      assert.equal(await page.evaluate(() => window.__seek.time), 125)
+      await page.evaluate(() => { window.ytPlayer.pauseVideo(); document.body.classList.remove('youtube-media-mode') })
 
       await start('never')
       await loaded()
@@ -227,6 +263,13 @@ async function checkPlayerSeek(browser) {
       await page.waitForFunction(() => window.__seek.loads.length > 0 && window.__seek.time === 120 &&
         window.__seek.state === 1 && !window._practicePlayPending)
       assert.deepEqual(await page.evaluate(() => window.__seek.audible.filter(e => e.id === 'testVideo02' && e.time < 119.5)), [])
+      await page.evaluate(() => { window.__seek.mode = 'slow-buffer'; window.__seek.seeks = {}; window.__seek.loads = []; window.__seek.audible = [] })
+      await practiceTimestamp.click()
+      await page.clock.runFor(4800)
+      await page.waitForFunction(() => window.__seek.time === 120 && window.__seek.state === 1 && !window._practicePlayPending)
+      assert.equal(await page.evaluate(() => window.__seek.seeks[120]), 1)
+      assert.equal(await page.evaluate(() => window.__seek.loads.length), 0)
+      assert.deepEqual(await page.evaluate(() => window.__seek.audible.filter(e => e.time < 119.5)), [])
       await page.evaluate(() => window.closePracticeMode())
       assert.deepEqual(errors, [])
       console.log(`${mobile ? 'Mobile' : 'Desktop'}: verified Player seeks, retries/reloads, silent preparation, 20s skip, cancellation, same-video clips and mute preservation passed`)

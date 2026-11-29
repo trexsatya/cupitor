@@ -3,6 +3,7 @@
 export const VIDEO_RECOVERY_MS = 20000
 export const VIDEO_STALL_RETRY_MS = 4000
 export const VIDEO_AD_WAIT_MS = 180000
+export const VIDEO_SEEK_BUFFER_MS = 10000
 
 export function isYoutubeAdPlaying(player = window.ytPlayer) {
   try { return window.CupitorYouTubeAds?.isPlaying(player?.getIframe?.()) === true }
@@ -28,12 +29,13 @@ export function getYoutubeVideoId(player) {
 export function confirmRecordingSeek({ player, videoId, start, requirePlaying = false,
   isCurrent, isForeground = () => true, now = () => Date.now(),
   isAdPlaying = () => isYoutubeAdPlaying(player),
-  setTimer = setTimeout, clearTimer = clearTimeout, timeoutMs = 3000 }) {
+  setTimer = setTimeout, clearTimer = clearTimeout, timeoutMs = 3000, tolerance = 0.5 }) {
   const target = Number(start)
   return new Promise((resolve, reject) => {
     let timer, settled = 0, lastSeek = -Infinity, lastTime = null
     const began = now()
-    let lastProgress = began, bestDistance = Infinity, lastCheck = began, wasAd = false, adWait = 0
+    let lastProgress = began, lastSample = began, bestDistance = Infinity, lastCheck = began, wasAd = false, adWait = 0
+    let wasBuffering = false, bufferWait = 0
     const finish = (error, success = false) => {
       clearTimer(timer)
       if (error) reject(error)
@@ -45,11 +47,11 @@ export function confirmRecordingSeek({ player, videoId, start, requirePlaying = 
       if (!Number.isFinite(target) || target < 0) {
         return finish(Object.assign(new Error('Invalid clip timestamp'), { kind: 'invalid-clip' }))
       }
-      const checkTime = now(), ad = isAdPlaying()
-      if (ad || wasAd) lastProgress += checkTime - lastCheck
+      const checkTime = now(), elapsed = checkTime - lastCheck, ad = isAdPlaying()
+      if (ad || wasAd) lastProgress += elapsed
       if (ad) {
-        adWait += checkTime - lastCheck
-        settled = 0; lastTime = null; lastSeek = -Infinity; bestDistance = Infinity
+        adWait += elapsed
+        settled = 0; lastTime = null; lastSeek = -Infinity; bestDistance = Infinity; wasBuffering = false
       }
       lastCheck = checkTime
       wasAd = ad
@@ -61,27 +63,41 @@ export function confirmRecordingSeek({ player, videoId, start, requirePlaying = 
       try {
         state = player.getPlayerState()
         time = player.getCurrentTime()
-        loaded = getYoutubeVideoId(player) === videoId && Number.isFinite(time)
+        loaded = (!videoId || getYoutubeVideoId(player) === videoId) && Number.isFinite(time)
       } catch (_) {}
+      // Seeking is asynchronous. Another seek while the iframe is buffering
+      // can restart the same request, so give it a bounded chance to finish.
+      // Buffering has its own allowance and never proves playback progress.
+      const buffering = loaded && state === 3
+      if (buffering || wasBuffering) lastProgress += elapsed
+      if (buffering) bufferWait += elapsed
+      wasBuffering = buffering
+      if (bufferWait >= VIDEO_SEEK_BUFFER_MS) {
+        return finish(Object.assign(new Error('Could not seek to the clip timestamp'), { kind: 'seek-failed' }))
+      }
       // YouTube can land on an earlier keyframe. Let muted playback advance
       // into the clip rather than seeking back to that keyframe every second.
       // Only forward progress near the target earns more time; a frozen clock,
       // another video or repeated jumps still exhaust the recovery budget.
       const distance = target - time
-      const approaching = loaded && state === 1 && distance >= -0.5 && distance <= 10 &&
-        lastTime != null && time > lastTime + 0.01 && time - lastTime < 1 && distance < bestDistance - 0.01
-      if (approaching) { lastProgress = now(); bestDistance = distance }
+      const nearTarget = loaded && distance >= -tolerance && distance <= 10
+      const maxStep = Math.max(1, (checkTime - lastSample) / 1000 * 4 + 0.5)
+      const approaching = nearTarget && state === 1 && lastTime != null &&
+        time > lastTime + 0.01 && time - lastTime <= maxStep && distance < bestDistance - 0.01
+      if (approaching) { lastProgress = checkTime; bestDistance = distance }
+      if (time !== lastTime) lastSample = checkTime
       lastTime = loaded ? time : null
       if (now() - lastProgress >= timeoutMs) {
         return finish(Object.assign(new Error('Could not seek to the clip timestamp'), { kind: 'seek-failed' }))
       }
       // Always issue the command before trusting a cached timestamp, including
       // when adjacent clips share the same video and start time.
-      // Iframe timestamps may arrive less often than our polls. Keep a short
-      // grace after real progress so an unchanged sample cannot rewind it.
-      const advancing = loaded && state === 1 && distance >= -0.5 && distance <= 10 &&
-        Number.isFinite(bestDistance) && now() - lastProgress < 1000
-      if (now() - lastSeek >= 1000 && !advancing) {
+      // Iframe timestamps may arrive seconds apart. Use the no-progress
+      // deadline for the lead-in too, rather than rewinding before the next
+      // timestamp can arrive. A frozen clock still fails at that deadline.
+      const advancing = nearTarget && state === 1 && lastSeek !== -Infinity &&
+        checkTime - lastProgress < timeoutMs
+      if (now() - lastSeek >= 1000 && !advancing && (!buffering || lastSeek === -Infinity)) {
         lastSeek = now()
         settled = 0
         try { player.seekTo(target, true) } catch (_) {}
@@ -89,16 +105,16 @@ export function confirmRecordingSeek({ player, videoId, start, requirePlaying = 
         // autoplaying. Start them while preparation is still muted, then
         // verify the actual position before the caller restores sound.
         try {
-          if (requirePlaying && getYoutubeVideoId(player) === videoId &&
-            [0, 2, 5].includes(player.getPlayerState())) player.playVideo()
+          if (requirePlaying && (!videoId || getYoutubeVideoId(player) === videoId) &&
+            [-1, 0, 2, 5].includes(player.getPlayerState())) player.playVideo()
         } catch (_) {}
       }
       let landed = false
       try {
         const state = player.getPlayerState()
         const time = player.getCurrentTime()
-        landed = getYoutubeVideoId(player) === videoId && Number.isFinite(time) &&
-          Math.abs(time - target) <= 0.5 &&
+        landed = (!videoId || getYoutubeVideoId(player) === videoId) && Number.isFinite(time) &&
+          Math.abs(time - target) <= tolerance &&
           (requirePlaying ? state === 1 : [1, 2, 5].includes(state))
       } catch (_) {}
       settled = landed ? settled + 1 : 0
