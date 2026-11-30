@@ -4,6 +4,9 @@ on:
   pull_request:
     branches: [master]
     paths:
+      - 'frontend/vue3/cupitor-frontend/public/language/recording-video.js'
+      - 'frontend/vue3/cupitor-frontend/public/language/language.js'
+      - 'frontend/vue3/cupitor-frontend/tests/browser/player-seek.cjs'
       - 'frontend/vue3/cupitor-frontend/tests/browser/youtube-live.mjs'
       - 'frontend/vue3/cupitor-frontend/tests/browser/youtube-live-result*.mjs'
       - 'frontend/vue3/cupitor-frontend/tests/browser/fixtures/youtube-real-playlists.json'

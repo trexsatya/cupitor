@@ -1,6 +1,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const { serveFixtures } = require('./language-dialogs.cjs')
+const savedPlaylists = require('./fixtures/youtube-real-playlists.json')
 
 async function checkPlayerSeek(browser) {
   for (const mobile of [false, true]) {
@@ -29,11 +30,18 @@ async function checkPlayerSeek(browser) {
       const currentTime = () => {
         const elapsed = Date.now() - s.positionedAt
         const progress = s.mode === 'slow-keyframe' ? Math.floor(elapsed / 1250) * 1.25 : elapsed / 1000
-        return s.time + (keyframe() && s.state === 1 ? progress : 0)
+        return s.time + ((keyframe() || s.mode === 'slow-unstarted') && s.state === 1 ? progress : 0)
       }
       const log = action => {
         s.events.push({ action, id: s.id, time: currentTime(), muted: s.muted })
         if (s.state === 1 && !s.muted) s.audible.push({ action, id: s.id, time: currentTime() })
+      }
+      const prepare = (target, id = s.id) => {
+        s.state = -1; s.time = 0
+        clearTimeout(s.bufferTimer)
+        s.bufferTimer = setTimeout(() => {
+          s.id = id; s.time = target; s.positionedAt = Date.now(); s.state = 1; log('prepared')
+        }, 4500)
       }
       window.ytPlayer = {
         getVideoData: () => s.mode === 'url-only' ? {} : ({ video_id: s.ad ? 'advertisement' : s.id }),
@@ -42,10 +50,19 @@ async function checkPlayerSeek(browser) {
         getPlayerState: () => s.state, getDuration: () => 1000,
         getPlaybackRate: () => s.rate, setPlaybackRate: rate => { s.rate = rate },
         isMuted: () => s.muted, mute: () => { s.muted = true; log('mute') }, unMute: () => { s.muted = false; log('unmute') },
-        pauseVideo: () => { s.state = 2; log('pause') }, playVideo: () => { s.state = 1; log('play') },
+        pauseVideo: () => {
+          if (s.mode === 'slow-unstarted') s.time = currentTime()
+          s.state = 2; log('pause')
+        },
+        playVideo: () => {
+          if (s.mode === 'slow-unstarted' && s.state === -1) { log('play'); return }
+          if (s.mode === 'slow-unstarted') s.positionedAt = Date.now()
+          s.state = 1; log('play')
+        },
         seekTo: target => {
           s.seeks[target] = (s.seeks[target] || 0) + 1
           if (s.ad) { log('ad-seek'); return }
+          if (s.mode === 'slow-unstarted') { prepare(target); log('seek'); return }
           if (s.mode === 'slow-buffer') {
             s.state = 3; s.time = 0
             clearTimeout(s.bufferTimer)
@@ -64,7 +81,12 @@ async function checkPlayerSeek(browser) {
           s.id = videoId; s.time = startSeconds; s.state = 5; log('cue')
         },
         loadVideoById: value => {
-          s.loads.push(value); s.id = value.videoId; s.state = 1
+          s.loads.push(value)
+          if (s.mode === 'slow-unstarted') {
+            if (!options.delayIdentity) s.id = value.videoId
+            prepare(value.startSeconds || 0, value.videoId); log('load'); return
+          }
+          s.id = value.videoId; s.state = 1
           if (s.mode === 'ad') { s.ad = true; s.time = 0; log('load'); return }
           const first = s.id === 'testVideo02' && s.loads.filter(v => v.videoId === s.id).length === 1
           s.time = s.id === 'testVideo02' && (s.mode === 'never' || s.mode === 'retry' || (s.mode === 'reload' && first)) ? 0 : value.startSeconds || 0
@@ -77,10 +99,11 @@ async function checkPlayerSeek(browser) {
         addEventListener: () => {}
       }
       window.ytPlayerReady = true
-      const queue = [
+      const queue = options.queue || [
         { id: 'testVideo02', source: 'YouTube', searchText: 'räkna med', timeStart: options.start || 120, timeEnd: (options.start || 120) + 3, lineIndex: 0 },
         { id: options.sameVideo ? 'testVideo02' : 'testVideo03', source: 'YouTube', searchText: 'nästa', timeStart: 180, timeEnd: 183, lineIndex: 1 },
       ]
+      if (options.queue) window._appSettings.recPlayGapSeconds = 0
       window.__seekTask = window.playRecording({ resumeQueue: { queue, pos: 0 } })
     }, { mode, options })
     const loaded = () => page.waitForFunction(() => window.__seek.loads.length > 0)
@@ -175,6 +198,33 @@ async function checkPlayerSeek(browser) {
       assert.equal(await page.evaluate(() => window.__seek.seeks[125]), 1)
       assert.equal(await page.evaluate(() => window.__seek.time), 125)
       await page.evaluate(() => { window.ytPlayer.pauseVideo(); document.body.classList.remove('youtube-media-mode') })
+
+      // Original saved manual cards, including same-video transitions. Only
+      // the SDK is simulated here; this regression deliberately covers the
+      // delayed startup/identity that the live diagnostic cannot exercise
+      // when YouTube blocks the runner with a sign-in challenge.
+      const saved = savedPlaylists.playlists[1]
+      for (const delayIdentity of [false, true]) {
+        await start('slow-unstarted', { queue: saved.cards, delayIdentity })
+        for (let index = 0; index < saved.cards.length; index++) {
+          if (index) {
+            await page.evaluate(() => { window.__seek.audible = [] })
+            await click('#recPlayingNextBtn')
+          }
+          await page.clock.runFor(!index && delayIdentity ? 9800 : 5200)
+          await page.waitForFunction(index => window._recPlayIndex === index &&
+            !window.seekRequestProcessing && !window.__seek.muted && window.__seek.state === 1, index)
+          const start = Number(new URL(saved.cards[index].mediaUrl).searchParams.get('t'))
+          const state = await page.evaluate(() => ({loads: window.__seek.loads.length,
+            audible: window.__seek.audible, seeks: window.__seek.seeks}))
+          assert.equal(state.loads, 1, 'pending startup must not cause reloads, including same-video cards')
+          assert.equal(state.seeks[start], 1, 'one seek is allowed to finish before retrying')
+          assert(state.audible.some(e => e.time >= start - 0.5 && e.time < start + 1.5),
+            'saved card starts audibly at its own timestamp')
+          assert(!state.audible.some(e => e.time < start - 0.5), 'preparation stays silent')
+        }
+        await stop()
+      }
 
       await start('never')
       await loaded()

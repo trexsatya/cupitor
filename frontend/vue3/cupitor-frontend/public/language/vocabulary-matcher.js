@@ -7,6 +7,7 @@ import {
   vocabPrefixOverlapDetail, isVocabularyStopWord
 } from './vocab-search.js'
 import { COMMON_PREFIXES } from './different-prefix.js'
+import { isVocabularySearchStopWord, vocabularyFallbackWords } from './vocabulary-stop-words.js'
 
 const RANK = { exact: 4, token: 3, family: 2, compound: 1, prefix: 0 }
 const termsOf = text => normalizeWord(stripExpansionMarkers(stripBracketHints(String(text || ''))))
@@ -17,15 +18,17 @@ const containsPhrase = (phrase, query) => {
   return wanted.length > 0 && whole.some((_, i) => wanted.every((word, j) => whole[i + j] === word))
 }
 
-// Phrase matches win. Only an empty result retries each literal word as an
-// alternative; callers retain the original query for subtitles and history.
+// Phrase matches win. Empty results or weak prefix-only suggestions retry
+// each literal word; callers retain the original query for subtitles/history.
 export function searchVocabularyWithFallback(query, search, lang = 'sv') {
-  const primary = query.includes('|') ? query.split('|').filter(term => !isVocabularyStopWord(term, lang)).join('|') : query
+  const primary = query.includes('|') ? query.split('|').filter(term => !isVocabularySearchStopWord(term, lang)).join('|') : query
   const matches = primary.trim() ? search(primary) : []
-  const words = String(query || '').trim().split(/\s+/u)
-  if (matches.length || words.length < 2 || query.includes('|')) return matches
-  const terms = words.filter(word => !isVocabularyStopWord(word, lang))
-  return terms.length ? search(terms.join('|')) : matches
+  const words = vocabularyFallbackWords(query, lang)
+  if (matches.some(match => match.kind !== 'prefix') || words.length < 2 || query.includes('|')) return matches
+  const terms = words.filter(word => !isVocabularySearchStopWord(word, lang))
+  if (!terms.length) return []
+  const fallback = search(terms.join('|'))
+  return fallback.length ? fallback : matches
 }
 
 export function createVocabularyMatcher(vocabulary, {
