@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile, mkdir, writeFile, stat} from 'node:fs/promises';
 import {resolve, extname, sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {youtubeClipForItem} from '../../public/language/card-playback.js';
 
 // Live diagnostic, deliberately separate from deterministic browser tests.
 // App assets and saved public playlist/captions are local fixtures. YouTube's
@@ -128,7 +129,8 @@ try {
           window.__liveSamples.push({at: performance.now(), index: window._recPlayIndex,
             state: p.getPlayerState(), time: p.getCurrentTime(), videoId: p.getVideoData()?.video_id,
             muted: p.isMuted(), seeking: window.seekRequestProcessing,
-            range: window.youtubePlayInterval && {...window.youtubePlayInterval},
+            range: window.youtubePlayInterval ? {...window.youtubePlayInterval} :
+              window.__liveRanges?.[window._recPlayIndex],
             playing: window._playingRecording, paused: window._recPlayPaused});
         } catch (_) {}
       }, 200);
@@ -136,6 +138,10 @@ try {
     try {
       await page.goto('https://trexsatya.github.io/language.html?lang=swedish', {waitUntil: 'domcontentloaded', timeout: 60000});
       await page.waitForFunction(() => typeof window.playRecording === 'function', null, {timeout: 60000});
+      await page.evaluate(ranges => {window.__liveRanges = ranges;}, playlist.cards.map((card, index) => {
+        const clip = youtubeClipForItem(card, playlist.cards, index, 20);
+        return clip && {start: clip.timeStart, end: clip.timeEnd, videoId: clip.id};
+      }));
       await page.evaluate(cards => {
         Object.assign(window._appSettings, {recPlayShuffle: false, recPlayLoop: 'off',
           recPlayGapSeconds: 0, recPlaySrcTgtGapSeconds: 0, recMusicPaused: true, recPlayTtsFallback: false});
@@ -151,6 +157,7 @@ try {
         document.body.append(button);
       }, playlist.cards);
       await page.locator('#startLiveYouTube').click();
+      console.log('STARTED_PLAYLIST ' + playlist.name);
       const deadline = Date.now() + 150000;
       let startupClick = false;
       while (Date.now() < deadline) {
