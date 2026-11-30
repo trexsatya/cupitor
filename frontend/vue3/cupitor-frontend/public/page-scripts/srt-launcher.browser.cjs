@@ -53,17 +53,21 @@ async function drag(page, button, dx, dy, touch, cancel = false) {
   }
 }
 
-async function visible(page, button, size) {
+async function expectPosition(page, button, size, position) {
   try {
-    await page.waitForFunction(({id, size}) => {
+    await page.waitForFunction(({id, size, position}) => {
       const r = document.getElementById(id).getBoundingClientRect();
-      return r.x >= 11 && r.y >= 11 && r.right <= size.width - 11 && r.bottom <= size.height - 11;
-    }, {id: await button.getAttribute('id'), size}, {timeout: 5000});
+      const x = 12 + position.x * Math.max(0, size.width - 24 - r.width);
+      const y = 12 + position.y * Math.max(0, size.height - 24 - r.height);
+      return r.x >= 11 && r.y >= 11 && r.right <= size.width - 11 && r.bottom <= size.height - 11 &&
+        Math.abs(r.x - x) < 1 && Math.abs(r.y - y) < 1;
+    }, {id: await button.getAttribute('id'), size, position}, {timeout: 5000});
   } catch (error) {
     const viewport = await button.evaluate(el => ({box: el.getBoundingClientRect().toJSON(),
       inner: [innerWidth, innerHeight], root: [document.documentElement.clientWidth, document.documentElement.clientHeight],
-      visual: [visualViewport.width, visualViewport.height, visualViewport.offsetLeft, visualViewport.offsetTop]}));
-    assert.fail(error.message + '\nViewport: ' + JSON.stringify(viewport));
+      visual: [visualViewport.width, visualViewport.height, visualViewport.offsetLeft, visualViewport.offsetTop],
+      events: window.launcherEvents.slice(-12)}));
+    assert.fail(error.message + '\nExpected: ' + JSON.stringify({size, position}) + '\nViewport: ' + JSON.stringify(viewport));
   }
   const box = await button.boundingBox();
   assert.ok(box.x >= 11 && box.y >= 11, 'button stays inside the top and left edges');
@@ -128,15 +132,19 @@ for (const youtube of [false, true]) for (const touch of [true, false]) {
 
       const rotated = {width: size.height, height: size.width};
       await page.setViewportSize(rotated);
-      await visible(page, button, rotated);
+      // Being inside the new viewport does not mean the resize handler ran:
+      // the old portrait position can also fit in landscape. Wait for the
+      // saved relative position, or a touch can start where the button was
+      // just before layout moves it and miss the launcher entirely.
+      await expectPosition(page, button, rotated, JSON.parse(saved));
       await drag(page, button, -2000, -2000, touch);
+      await expectPosition(page, button, rotated, {x: 0, y: 0});
       const topLeft = await button.boundingBox();
-      await visible(page, button, rotated);
       assert.ok(Math.abs(topLeft.x - 12) < 1 && Math.abs(topLeft.y - 12) < 1);
       await drag(page, button, 4000, 4000, touch);
-      await visible(page, button, rotated);
+      await expectPosition(page, button, rotated, {x: 1, y: 1});
       await page.setViewportSize(size);
-      await visible(page, button, size);
+      await expectPosition(page, button, size, {x: 1, y: 1});
       if (touch) {
         const expanded = await button.getAttribute('aria-expanded');
         await drag(page, button, -70, -70, true, true);
