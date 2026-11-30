@@ -9402,6 +9402,7 @@ function _renderVocabularySearch(search, includePrefix) {
   if (!query) return
   const matcher = _getVocabularyMatcher()
   const lookup = getSelectedLang() === 'en' ? 'en' : _vocabularyLookupLanguage()
+  const queryLanguage = _familiarSearchLanguage() || (getSelectedLang() === 'en' ? 'en' : getLangFromUrl().code)
   const matches = searchVocabularyWithFallback(query, candidate => {
     const ordinary = getLangFromUrl().code === 'sv' && commonWordsToIgnore.includes(candidate)
       ? [] : matcher.search(candidate, { includePrefix })
@@ -9414,7 +9415,7 @@ function _renderVocabularySearch(search, includePrefix) {
       ...hints.filter(match => !exactRows.has(match.index)).map(match => ({ ...match, hint: match })),
       ...ordinary.filter(match => match.kind !== 'exact' && !hintsByRow.has(match.index)),
     ]
-  }, getSelectedLang() === 'en' ? 'en' : getLangFromUrl().code)
+  }, queryLanguage)
   const allWords = matcher.rows.map(row => row.line)
   const direct = matches.filter(match => match.kind !== 'prefix' && match.kind !== 'compound')
   if (matches.length) $vocab.append('<h2 class="mobile-vocab-title">Vocabulary matches</h2>')
