@@ -152,7 +152,12 @@ async function checkMultilingualVocabulary(browser, mobile) {
     assert.equal(await editor.getByRole('textbox', {name:'English hints'}).inputValue(), 'opening, gap')
     await editor.getByRole('button', {name:'Cancel'}).click()
     await search('reducera')
-    await results.getByRole('button', {name:'Edit vocabulary'}).first().waitFor()
+    const reduce = results.locator('.vocabulary-segment').filter({
+      has: page.locator('.similar-segment-header').filter({hasText:'reducera'}),
+    })
+    // Search/selection tokens are assigned before the asynchronous render.
+    // Wait for this entry, not an Edit button belonging to the previous query.
+    await reduce.getByRole('button', {name:'Edit vocabulary'}).waitFor()
     await page.evaluate(() => {
       const select = document.getElementById('searchedWords')
       const option = [...select.options].find(option => {
@@ -162,12 +167,13 @@ async function checkMultilingualVocabulary(browser, mobile) {
       window.jQuery(select).val(option.value).trigger('change')
     })
     await page.waitForFunction(() => window.unprocessedSearchText === '(reduce)|reducera|')
-    await results.getByRole('button', {name:'Edit vocabulary'}).click()
+    await results.locator('h2').filter({hasText:/^Vocabulary match$/}).waitFor({state:'attached'})
+    await reduce.getByRole('button', {name:'Edit vocabulary'}).click()
     assert.equal(await editor.getByRole('textbox', {name:'English hints'}).inputValue(), 'reduce')
     await editor.getByRole('textbox', {name:'English hints'}).fill('reduce, decrease')
     await editor.getByRole('button', {name:'Save changes'}).click()
     await editor.waitFor({state:'detached'})
-    await results.getByRole('button', {name:'Edit vocabulary'}).waitFor()
+    await reduce.getByRole('button', {name:'Edit vocabulary'}).waitFor()
     assert.match(await results.innerText(), /reduce, decrease/)
     await search('fräsa med och löken')
     await results.locator('.similar-segment-header').filter({hasText:'fräsa'}).first().waitFor()
@@ -407,7 +413,8 @@ async function checkMultilingualVocabulary(browser, mobile) {
     console.log((mobile ? 'Mobile' : 'Desktop') + ': optional vocabulary controls and cross-language lookup passed')
   } finally { await page.close() }
 }
-;(async () => {
+module.exports = {checkMultilingualVocabulary}
+if (require.main === module) (async () => {
   const browser = await chromium.launch({headless:true, executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, args:['--no-sandbox']})
   try {
     for (const [name, code, supported, term] of [['Swedish','sv',true,'gräl'], ['SPANISH','es',true,'luz'],
