@@ -1,0 +1,48 @@
+name: Live YouTube saved playlists
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'frontend/vue3/cupitor-frontend/tests/browser/youtube-live.mjs'
+      - 'frontend/vue3/cupitor-frontend/tests/browser/fixtures/youtube-real-playlists.json'
+      - '.github/workflows/youtube-live.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-chrome-playback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend/vue3/cupitor-frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+        env:
+          CYPRESS_INSTALL_BINARY: '0'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Build production assets
+        run: npm run build
+        env:
+          NODE_OPTIONS: --openssl-legacy-provider
+      - name: Test original saved playlists with real YouTube media
+        run: xvfb-run --auto-servernum node tests/browser/youtube-live.mjs
+        env:
+          CUPITOR_TEST_ASSETS: dist
+      - name: Save playback clocks, errors and screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: youtube-live-playback
+          path: frontend/vue3/cupitor-frontend/youtube-browser-results/
+          retention-days: 14
