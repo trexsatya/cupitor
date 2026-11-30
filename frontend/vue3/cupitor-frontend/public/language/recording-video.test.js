@@ -172,6 +172,61 @@ test.each([1600, 4500])('a buffering seek gets %sms to settle without another se
   expect(player.seekTo).toHaveBeenCalledTimes(1)
 })
 
+test('an unstarted iframe can finish asynchronous preparation without being restarted every second', async () => {
+  // Original saved clip: Tillåt mig tvivla – Ord, krysta (2831–2841).
+  // UNSTARTED is a normal load state too; repeated seeks reset this pending
+  // response just as they do a BUFFERING response.
+  let readyAt = Infinity, target = 0
+  const player = {
+    getVideoData: () => ({ video_id: 'zyTgocvh4cA' }),
+    getPlayerState: () => Date.now() >= readyAt ? 1 : -1,
+    getCurrentTime: () => Date.now() >= readyAt ? target : 0,
+    seekTo: jest.fn(value => { target = value; readyAt = Date.now() + 4500 }),
+    playVideo: jest.fn(),
+  }
+  const result = confirmRecordingSeek({ player, videoId: 'zyTgocvh4cA', start: 2831,
+    requirePlaying: true, isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(4800)
+  expect(await result).toBe(true)
+  expect(player.seekTo).toHaveBeenCalledTimes(1)
+})
+
+test('a pending video identity must settle before a seek can move the previous video', async () => {
+  const began = Date.now()
+  let time = 0
+  const player = {
+    getVideoData: () => ({ video_id: Date.now() - began < 4500 ? 'previous' : 'zyTgocvh4cA' }),
+    getPlayerState: () => Date.now() - began < 4500 ? -1 : 1,
+    getCurrentTime: () => time,
+    seekTo: jest.fn(value => { time = value }),
+  }
+  const result = confirmRecordingSeek({ player, videoId: 'zyTgocvh4cA', start: 2831,
+    requirePlaying: true, isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(4300)
+  expect(player.seekTo).not.toHaveBeenCalled()
+  jest.advanceTimersByTime(500)
+  expect(await result).toBe(true)
+  expect(player.seekTo).toHaveBeenCalledTimes(1)
+})
+
+test('delayed identity and a subsequent seek can both finish inside the shared recovery deadline', async () => {
+  let readyAt = Infinity, target = 0
+  const player = {
+    getVideoData: () => ({ video_id: Date.now() < 8000 ? 'previous' : 'zyTgocvh4cA' }),
+    getPlayerState: () => Date.now() >= readyAt ? 1 : -1,
+    getCurrentTime: () => Date.now() >= readyAt ? target : 0,
+    seekTo: jest.fn(value => { target = value; readyAt = Date.now() + 8000 }),
+    playVideo: jest.fn(),
+  }
+  const attempt = createRecordingVideoAttempt({videoId: 'zyTgocvh4cA', isCurrent: () => true})
+  const result = attempt.wait(confirmRecordingSeek({ player, videoId: 'zyTgocvh4cA', start: 2831,
+    requirePlaying: true, isCurrent: attempt.active })).catch(e => e)
+  jest.advanceTimersByTime(16500)
+  expect(await result).toBe(true)
+  expect(player.seekTo).toHaveBeenCalledTimes(1)
+  attempt.dispose()
+})
+
 test('endless buffering has a separate bounded wait and never proves a successful seek', async () => {
   const { result, state, player } = seekSetup({ requirePlaying: true })
   state.playerState = 3
@@ -222,14 +277,14 @@ test.each([-1, NaN, Infinity])('invalid target %s fails without a retry loop or 
 test('a matching cached timestamp from the previous video cannot satisfy a seek', async () => {
   const { result, state } = seekSetup()
   state.id = 'previous'
-  jest.advanceTimersByTime(3000)
+  jest.advanceTimersByTime(VIDEO_SEEK_BUFFER_MS)
   expect((await result).kind).toBe('seek-failed')
 })
 
 test.each([-1, 2, 3, 5])('a fresh load cannot confirm a cached timestamp while in state %s', async playerState => {
   const { result, state } = seekSetup({ requirePlaying: true })
   state.playerState = playerState
-  jest.advanceTimersByTime(playerState === 3 ? VIDEO_SEEK_BUFFER_MS : 3000)
+  jest.advanceTimersByTime([-1, 3].includes(playerState) ? VIDEO_SEEK_BUFFER_MS : 3000)
   expect((await result).kind).toBe('seek-failed')
 })
 

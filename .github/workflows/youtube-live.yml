@@ -1,0 +1,74 @@
+name: Live YouTube saved playlists
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'frontend/vue3/cupitor-frontend/public/language/recording-video.js'
+      - 'frontend/vue3/cupitor-frontend/public/language/language.js'
+      - 'frontend/vue3/cupitor-frontend/tests/browser/player-seek.cjs'
+      - 'frontend/vue3/cupitor-frontend/tests/browser/youtube-live.mjs'
+      - 'frontend/vue3/cupitor-frontend/tests/browser/youtube-live-result*.mjs'
+      - 'frontend/vue3/cupitor-frontend/tests/browser/fixtures/youtube-real-playlists.json'
+      - '.github/workflows/youtube-live.yml'
+  workflow_dispatch:
+    inputs:
+      require_playback:
+        description: Fail even when YouTube blocks the runner with bot-verification sign-in
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  real-chrome-playback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend/vue3/cupitor-frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+        env:
+          CYPRESS_INSTALL_BINARY: '0'
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - name: Build production assets
+        run: npm run build
+        env:
+          NODE_OPTIONS: --openssl-legacy-provider
+      - name: Verify live diagnostic result handling
+        run: node --test tests/browser/youtube-live-result.test.mjs
+      - name: Test original saved playlists with real YouTube media
+        run: |
+          set +e
+          xvfb-run --auto-servernum node tests/browser/youtube-live.mjs
+          playback_status=$?
+          set -e
+          if [ "$playback_status" -eq 78 ]; then
+            echo '::warning title=YouTube playback unavailable::YouTube requires bot-verification sign-in. Live seeking was not verified. See playback traces in the artifact.'
+            {
+              echo '### Live YouTube playback: blocked'
+              echo 'YouTube required bot-verification sign-in in Cupitor and its own player. Live seeking was **not verified**. Build and regression checks remain required. Playback traces and screenshots are saved in the artifact.'
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$REQUIRE_PLAYBACK" = true ]; then exit 1; fi
+          elif [ "$playback_status" -ne 0 ]; then
+            exit "$playback_status"
+          fi
+        env:
+          CUPITOR_TEST_ASSETS: dist
+          REQUIRE_PLAYBACK: ${{ github.event_name == 'workflow_dispatch' && inputs.require_playback || false }}
+      - name: Save playback clocks, errors and screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: youtube-live-playback
+          path: frontend/vue3/cupitor-frontend/youtube-browser-results/
+          retention-days: 14

@@ -35,7 +35,7 @@ export function confirmRecordingSeek({ player, videoId, start, requirePlaying = 
     let timer, settled = 0, lastSeek = -Infinity, lastTime = null
     const began = now()
     let lastProgress = began, lastSample = began, bestDistance = Infinity, lastCheck = began, wasAd = false, adWait = 0
-    let wasBuffering = false, bufferWait = 0
+    let wasLoading = false, loadWait = 0
     const finish = (error, success = false) => {
       clearTimer(timer)
       if (error) reject(error)
@@ -51,7 +51,7 @@ export function confirmRecordingSeek({ player, videoId, start, requirePlaying = 
       if (ad || wasAd) lastProgress += elapsed
       if (ad) {
         adWait += elapsed
-        settled = 0; lastTime = null; lastSeek = -Infinity; bestDistance = Infinity; wasBuffering = false
+        settled = 0; lastTime = null; lastSeek = -Infinity; bestDistance = Infinity; wasLoading = false
       }
       lastCheck = checkTime
       wasAd = ad
@@ -65,14 +65,19 @@ export function confirmRecordingSeek({ player, videoId, start, requirePlaying = 
         time = player.getCurrentTime()
         loaded = (!videoId || getYoutubeVideoId(player) === videoId) && Number.isFinite(time)
       } catch (_) {}
-      // Seeking is asynchronous. Another seek while the iframe is buffering
-      // can restart the same request, so give it a bounded chance to finish.
-      // Buffering has its own allowance and never proves playback progress.
-      const buffering = loaded && state === 3
-      if (buffering || wasBuffering) lastProgress += elapsed
-      if (buffering) bufferWait += elapsed
-      wasBuffering = buffering
-      if (bufferWait >= VIDEO_SEEK_BUFFER_MS) {
+      // Both UNSTARTED and BUFFERING occur during asynchronous preparation.
+      // The requested video ID can also arrive after the load command has
+      // returned. Repeated seeks/reloads here can restart that preparation;
+      // seeking before the ID arrives can move the previous video instead.
+      // Bound identity preparation and the subsequent seek separately. A
+      // slow identity must not consume the seek's entire settling allowance.
+      // Switching player states or retrying a seek never resets either phase;
+      // the caller's shared attempt still enforces the overall 20s deadline.
+      const loading = !loaded || state === -1 || state === 3
+      if (loading || wasLoading) lastProgress += elapsed
+      if (loading) loadWait += elapsed
+      wasLoading = loading
+      if (loadWait >= VIDEO_SEEK_BUFFER_MS) {
         return finish(Object.assign(new Error('Could not seek to the clip timestamp'), { kind: 'seek-failed' }))
       }
       // YouTube can land on an earlier keyframe. Let muted playback advance
@@ -97,7 +102,8 @@ export function confirmRecordingSeek({ player, videoId, start, requirePlaying = 
       // timestamp can arrive. A frozen clock still fails at that deadline.
       const advancing = nearTarget && state === 1 && lastSeek !== -Infinity &&
         checkTime - lastProgress < timeoutMs
-      if (now() - lastSeek >= 1000 && !advancing && (!buffering || lastSeek === -Infinity)) {
+      if (loaded && now() - lastSeek >= 1000 && !advancing && (!loading || lastSeek === -Infinity)) {
+        if (lastSeek === -Infinity) loadWait = 0
         lastSeek = now()
         settled = 0
         try { player.seekTo(target, true) } catch (_) {}
