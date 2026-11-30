@@ -3,6 +3,7 @@ import {readFile, mkdir, writeFile, stat} from 'node:fs/promises';
 import {resolve, extname, sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {youtubeClipForItem} from '../../public/language/card-playback.js';
+import {classifyYoutubePlayback, youtubeDiagnosticExitCode} from './youtube-live-result.mjs';
 
 // Live diagnostic, deliberately separate from deterministic browser tests.
 // App assets and saved public playlist/captions are local fixtures. YouTube's
@@ -30,14 +31,16 @@ const report = {browser: browser.version(), fixture: fixture.source, playlists: 
 async function frameDiagnostics(page) {
   const frames = [];
   for (const frame of page.frames().filter(f => /youtube\.com\/(embed|watch)/.test(f.url()))) {
-    frames.push(await frame.evaluate(() => ({
-      url: location.origin + location.pathname,
-      text: document.body.innerText.slice(0, 1500),
-      playability: document.getElementById('movie_player')?.getPlayerResponse?.()?.playabilityStatus,
-      media: [...document.querySelectorAll('video')].map(v => ({time: v.currentTime,
-        readyState: v.readyState, paused: v.paused, buffered: v.buffered.length,
-        error: v.error && {code: v.error.code, message: v.error.message}})),
-    })).catch(error => ({error: redact(error)})));
+    frames.push(await frame.evaluate(() => {
+      const body = document.body.cloneNode(true);
+      body.querySelectorAll('script,style,noscript').forEach(node => node.remove());
+      const playability = document.getElementById('movie_player')?.getPlayerResponse?.()?.playabilityStatus;
+      return {url: location.origin + location.pathname, text: body.textContent.slice(0, 1500),
+        playability: playability && {status: playability.status, reason: playability.reason},
+        media: [...document.querySelectorAll('video')].map(v => ({time: v.currentTime,
+          readyState: v.readyState, paused: v.paused, buffered: v.buffered.length,
+          error: v.error && {code: v.error.code, message: v.error.message}}))};
+    }).catch(error => ({error: redact(error)})));
   }
   return frames;
 }
@@ -62,7 +65,7 @@ async function providerControl(context, card) {
         s.time > samples[i - 1].time + 0.1)) break;
     }
     return {samples, frames: await frameDiagnostics(page)};
-  } catch (error) {return {error: redact(error)};}
+  } catch (error) {return {error: redact(error), frames: await frameDiagnostics(page)};}
   finally {await page.close();}
 }
 
@@ -72,9 +75,9 @@ try {
       locale: 'sv-SE', serviceWorkers: 'block',
       ignoreHTTPSErrors: process.env.CUPITOR_IGNORE_CERT_ERRORS === '1'});
     const page = await context.newPage();
-    const result = {name: playlist.name, status: 'failed', network: [], errors: []};
+    const result = {name: playlist.name, status: 'failed', network: [], errors: [], pageErrors: []};
     report.playlists.push(result);
-    page.on('pageerror', error => result.errors.push(redact(error)));
+    page.on('pageerror', error => result.pageErrors.push(redact(error)));
     page.on('console', message => {
       if (message.type() === 'error') result.errors.push(redact(message.text()).slice(0, 1000));
     });
@@ -192,19 +195,26 @@ try {
           `Card ${index + 1} ended before its intended clip end`);
       }
       assert(result.run?.done, 'Playlist did not finish within 150 seconds');
+      assert.equal(result.pageErrors.length, 0, 'JavaScript errors occurred during playback');
       result.status = 'passed';
     } catch (error) {
       result.failure = redact(error);
+      result.failureKind = error instanceof assert.AssertionError &&
+        /^Card \d+ never played audibly in its clip range$/.test(error.message) ? 'no-playback' : 'test-error';
       result.frames ||= await frameDiagnostics(page);
       Object.assign(result, await page.evaluate(() => ({samples: window.__liveSamples,
         commands: window.__liveCommands, run: window.__liveRun})).catch(() => ({})));
       // The same original clip in YouTube's own player distinguishes app
       // startup/seek failures from an unavailable provider or network path.
       result.providerControl = await providerControl(context, playlist.cards[0]);
+      result.status = classifyYoutubePlayback(result);
+      if (result.status === 'blocked') result.blockedReason =
+        'YouTube requires bot-verification sign-in in both Cupitor and the direct YouTube control. Playback was not verified.';
     } finally {
       await page.screenshot({path: resolve(output, `playlist-${playlistNumber + 1}.png`)}).catch(() => {});
       await context.close();
       console.log(JSON.stringify({name: result.name, status: result.status, failure: result.failure,
+        blockedReason: result.blockedReason,
         timeline: playlist.cards.map((_, index) => {
           const samples = result.samples?.filter(s => s.index === index) || [];
           return {index, states: [...new Set(samples.map(s => s.state))],
@@ -218,4 +228,4 @@ try {
     }
   }
 } finally {await browser.close();}
-if (report.playlists.some(p => p.status !== 'passed')) process.exitCode = 1;
+process.exitCode = youtubeDiagnosticExitCode(report.playlists);
