@@ -69,8 +69,10 @@ export function confirmRecordingSeek({ player, videoId, start, requirePlaying = 
       // The requested video ID can also arrive after the load command has
       // returned. Repeated seeks/reloads here can restart that preparation;
       // seeking before the ID arrives can move the previous video instead.
-      // Give these states one shared, bounded allowance, not a new budget
-      // whenever the iframe switches between them.
+      // Bound identity preparation and the subsequent seek separately. A
+      // slow identity must not consume the seek's entire settling allowance.
+      // Switching player states or retrying a seek never resets either phase;
+      // the caller's shared attempt still enforces the overall 20s deadline.
       const loading = !loaded || state === -1 || state === 3
       if (loading || wasLoading) lastProgress += elapsed
       if (loading) loadWait += elapsed
@@ -101,6 +103,7 @@ export function confirmRecordingSeek({ player, videoId, start, requirePlaying = 
       const advancing = nearTarget && state === 1 && lastSeek !== -Infinity &&
         checkTime - lastProgress < timeoutMs
       if (loaded && now() - lastSeek >= 1000 && !advancing && (!loading || lastSeek === -Infinity)) {
+        if (lastSeek === -Infinity) loadWait = 0
         lastSeek = now()
         settled = 0
         try { player.seekTo(target, true) } catch (_) {}

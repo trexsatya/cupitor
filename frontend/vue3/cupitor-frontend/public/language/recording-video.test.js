@@ -209,6 +209,24 @@ test('a pending video identity must settle before a seek can move the previous v
   expect(player.seekTo).toHaveBeenCalledTimes(1)
 })
 
+test('delayed identity and a subsequent seek can both finish inside the shared recovery deadline', async () => {
+  let readyAt = Infinity, target = 0
+  const player = {
+    getVideoData: () => ({ video_id: Date.now() < 8000 ? 'previous' : 'zyTgocvh4cA' }),
+    getPlayerState: () => Date.now() >= readyAt ? 1 : -1,
+    getCurrentTime: () => Date.now() >= readyAt ? target : 0,
+    seekTo: jest.fn(value => { target = value; readyAt = Date.now() + 8000 }),
+    playVideo: jest.fn(),
+  }
+  const attempt = createRecordingVideoAttempt({videoId: 'zyTgocvh4cA', isCurrent: () => true})
+  const result = attempt.wait(confirmRecordingSeek({ player, videoId: 'zyTgocvh4cA', start: 2831,
+    requirePlaying: true, isCurrent: attempt.active })).catch(e => e)
+  jest.advanceTimersByTime(16500)
+  expect(await result).toBe(true)
+  expect(player.seekTo).toHaveBeenCalledTimes(1)
+  attempt.dispose()
+})
+
 test('endless buffering has a separate bounded wait and never proves a successful seek', async () => {
   const { result, state, player } = seekSetup({ requirePlaying: true })
   state.playerState = 3

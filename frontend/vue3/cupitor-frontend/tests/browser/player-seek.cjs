@@ -41,7 +41,7 @@ async function checkPlayerSeek(browser) {
         clearTimeout(s.bufferTimer)
         s.bufferTimer = setTimeout(() => {
           s.id = id; s.time = target; s.positionedAt = Date.now(); s.state = 1; log('prepared')
-        }, 4500)
+        }, options.startupMs || 4500)
       }
       window.ytPlayer = {
         getVideoData: () => s.mode === 'url-only' ? {} : ({ video_id: s.ad ? 'advertisement' : s.id }),
@@ -205,13 +205,13 @@ async function checkPlayerSeek(browser) {
       // when YouTube blocks the runner with a sign-in challenge.
       const saved = savedPlaylists.playlists[1]
       for (const delayIdentity of [false, true]) {
-        await start('slow-unstarted', { queue: saved.cards, delayIdentity })
+        await start('slow-unstarted', { queue: saved.cards, delayIdentity, startupMs: delayIdentity ? 8000 : 4500 })
         for (let index = 0; index < saved.cards.length; index++) {
           if (index) {
             await page.evaluate(() => { window.__seek.audible = [] })
             await click('#recPlayingNextBtn')
           }
-          await page.clock.runFor(!index && delayIdentity ? 9800 : 5200)
+          await page.clock.runFor(delayIdentity ? (!index ? 16800 : 8600) : 5200)
           await page.waitForFunction(index => window._recPlayIndex === index &&
             !window.seekRequestProcessing && !window.__seek.muted && window.__seek.state === 1, index)
           const start = Number(new URL(saved.cards[index].mediaUrl).searchParams.get('t'))
