@@ -2211,9 +2211,10 @@ function _clearPendingVocab() {
 function _refreshVocabPendingHint() {
   const pending = !!window._vocabHasPendingChanges
   const count = vocabularyEditCount(_vocabularyHintEdits)
-  $('#vocabularySyncBar').css('display', pending ? 'flex' : 'none')
-  $('#vocabularySyncStatus').text(count ? `${count} hint edit${count === 1 ? '' : 's'} saved on this device.` : 'Vocabulary changes saved on this device.')
-  $('#syncVocabularyBtn').prop('disabled', !!_vocabSyncPromise).text(_vocabSyncPromise ? 'Syncing…' : 'Sync vocabulary')
+    + Math.max(0, parseInt(window._vocabPendingCount, 10) || 0)
+    + Math.max(0, parseInt(window._vocabPendingDeleteCount, 10) || 0)
+  $('#syncVocabularyBtn').css('display', pending ? '' : 'none').prop('disabled', !!_vocabSyncPromise)
+    .text(_vocabSyncPromise ? `Syncing vocabulary (${count})…` : `Sync vocabulary (${count})`)
   const $h = $('#vocabPendingHint')
   if (!$h.length) return
   if (!window._vocabHasPendingChanges) { $h.hide(); return }

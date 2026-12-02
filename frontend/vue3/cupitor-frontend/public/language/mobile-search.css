@@ -453,6 +453,7 @@ body:has(.search-sheet[open]) { overflow: hidden; }
     #result .subtitle-result-group .srt-guess-only { opacity: 1; color: var(--search-muted); }
 }
 @media (max-width: 999px) {
+    #toggleMainControl, #toggleResultContainer { display: none !important; }
     body:not(.rec-playing,.practice-mode,.local-media-mode,.youtube-media-mode) {
         --mobile-search-dock-clearance: var(--mobile-search-nav-height, 76px);
         background: var(--search-paper);
