@@ -332,7 +332,17 @@ async function checkMultilingualVocabulary(browser, mobile) {
     await sip.waitFor()
     await installHintWriter()
     const sync = page.locator('#syncVocabularyBtn')
-    await sync.waitFor()
+    const revealSync = async () => {
+      if (mobile && !await page.locator('#mobileSearchTools').isVisible())
+        await page.locator('#mobileSearchToolsBtn').click()
+      await sync.waitFor()
+    }
+    if (mobile) {
+      assert.equal(await sync.evaluate(el => el.parentElement.id), 'mobileStudyActions')
+      assert.equal(await page.locator('#vocabularyEditOption').evaluate(el => el.nextElementSibling.id), 'syncVocabularyBtn')
+      assert.equal(await page.locator('#vocabularySyncBar #syncVocabularyBtn').count(), 0)
+    }
+    await revealSync()
     await page.evaluate(() => { window.__hintFail = true })
     const failure = page.waitForEvent('dialog')
     const failedClick = sync.click()
@@ -340,10 +350,11 @@ async function checkMultilingualVocabulary(browser, mobile) {
     assert.match(alert.message(), /saved on this device/)
     await alert.dismiss()
     await failedClick
-    await sync.waitFor()
+    await revealSync()
     assert.equal(await page.evaluate(() => window.__hintCommits), 0)
     await page.evaluate(() => { window.__hintFail = false })
     await sync.click()
+    await page.waitForFunction(() => !window._vocabHasPendingChanges)
     await sync.waitFor({state:'hidden'})
     assert.equal(await page.evaluate(() => window.__hintCommits), 1, 'all saved edits share one commit')
     const writes = await page.evaluate(() => window.__hintWrites)

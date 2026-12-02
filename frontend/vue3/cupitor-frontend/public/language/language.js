@@ -2213,7 +2213,7 @@ function _refreshVocabPendingHint() {
   const count = vocabularyEditCount(_vocabularyHintEdits)
   $('#vocabularySyncBar').css('display', pending ? 'flex' : 'none')
   $('#vocabularySyncStatus').text(count ? `${count} hint edit${count === 1 ? '' : 's'} saved on this device.` : 'Vocabulary changes saved on this device.')
-  $('#syncVocabularyBtn').prop('disabled', !!_vocabSyncPromise).text(_vocabSyncPromise ? 'Syncing…' : 'Sync vocabulary')
+  $('#syncVocabularyBtn').css('display', pending ? '' : 'none').prop('disabled', !!_vocabSyncPromise).text(_vocabSyncPromise ? 'Syncing…' : 'Sync vocabulary')
   const $h = $('#vocabPendingHint')
   if (!$h.length) return
   if (!window._vocabHasPendingChanges) { $h.hide(); return }
