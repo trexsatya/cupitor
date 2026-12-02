@@ -6,6 +6,7 @@ import {
   collectSrtEditsByCheckbox,
   setSrtEditsGroupChecked,
   syncSrtEditsGroupBoxes,
+  toggleSrtEditsReviewGroups,
 } from "./srt-edits-review-render";
 
 function makeMount() { return document.createElement("div"); }
@@ -150,6 +151,43 @@ describe("per-file select / deselect", () => {
     const head = mount.querySelector(".srt-review-file-keep");
     expect(head.checked).toBe(true);
     expect(head.indeterminate).toBe(false);
+  });
+
+  test("toggle all expands mixed groups, then collapses every group", () => {
+    const mount = makeMount();
+    renderSrtEditsReviewList(twoFileVM(), mount);
+    const groups = [...mount.querySelectorAll('details.srt-review-file')];
+    expect(groups).toHaveLength(2);
+    groups[0].open = false;
+    toggleSrtEditsReviewGroups(mount);
+    expect(groups.every(group => group.open)).toBe(true);
+    toggleSrtEditsReviewGroups(mount);
+    expect(groups.every(group => !group.open)).toBe(true);
+    expect(collectSrtEditsByCheckbox(mount, true)).toHaveLength(3);
+  });
+
+  test("collapse retains draft text and unchecked edits for collection", () => {
+    const mount = makeMount();
+    renderSrtEditsReviewList(sampleVM(), mount);
+    const rows = mount.querySelectorAll('.srt-review-row');
+    rows[0].querySelector('textarea').value = 'Draft kept while collapsed';
+    rows[1].querySelector('.srt-review-keep').checked = false;
+    toggleSrtEditsReviewGroups(mount);
+    expect(collectSrtEditsByCheckbox(mount, true).map(edit => edit.newText)).toEqual(['Draft kept while collapsed']);
+    toggleSrtEditsReviewGroups(mount);
+    expect(rows[1].querySelector('.srt-review-keep').checked).toBe(false);
+    expect(rows[0].querySelector('textarea').value).toBe('Draft kept while collapsed');
+  });
+
+  test("rerender retains expansion by file even if group order changes", () => {
+    const mount = makeMount();
+    const vm = twoFileVM();
+    renderSrtEditsReviewList(vm, mount);
+    mount.querySelector('details').open = false;
+    renderSrtEditsReviewList({...vm, groups: [...vm.groups].reverse()}, mount);
+    const groups = [...mount.querySelectorAll('details')];
+    expect(groups.map(group => group.open)).toEqual([true, false]);
+    expect(groups[1].querySelector('summary').title).toBe(vm.groups[0].filePath);
   });
 
   test("the header box takes or leaves only its own file", () => {

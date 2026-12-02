@@ -13,8 +13,10 @@
 // syncSrtEditsGroupBoxes keep that header box and its rows agreeing.
 
 // Replace `mountEl`'s contents with the file-grouped review rows.
-export function renderSrtEditsReviewList(vm, mountEl) {
+export function renderSrtEditsReviewList(vm, mountEl, { onExpansionChange } = {}) {
   if (!mountEl) return
+  const expansion = new Map(Array.from(mountEl.querySelectorAll('details.srt-review-file'),
+    group => [group.dataset.file, group.open]))
   while (mountEl.firstChild) mountEl.removeChild(mountEl.firstChild)
 
   if (!vm || vm.state === 'empty') {
@@ -26,26 +28,30 @@ export function renderSrtEditsReviewList(vm, mountEl) {
   }
 
   vm.groups.forEach(group => {
-    const groupDiv = document.createElement('div')
+    const groupDiv = document.createElement('details')
     groupDiv.className = 'srt-review-file'
+    groupDiv.dataset.file = group.filePath
+    groupDiv.open = expansion.get(group.filePath) ?? true
+    if (onExpansionChange) groupDiv.addEventListener('toggle', onExpansionChange)
 
-    const head = document.createElement('div')
+    const head = document.createElement('summary')
     head.className = 'srt-review-file-head'
     head.title = group.filePath
-    // The whole header is the label, so tapping the file name takes or leaves
-    // every edit in that file — the row-by-row boxes stay available below.
+    // Keep selection separate from expansion: the checkbox selects the file;
+    // tapping its name or chevron expands/collapses the edit rows.
     const headLabel = document.createElement('label')
     headLabel.className = 'srt-review-file-keep-wrap'
     const headBox = document.createElement('input')
     headBox.type = 'checkbox'
     headBox.className = 'srt-review-file-keep'
     headBox.checked = true
+    headBox.setAttribute('aria-label', `Select all edits for ${group.shortName || group.filePath}`)
     const headName = document.createElement('span')
     headName.className = 'srt-review-file-name'
     headName.textContent = group.headLabel
     headLabel.appendChild(headBox)
-    headLabel.appendChild(headName)
     head.appendChild(headLabel)
+    head.appendChild(headName)
     groupDiv.appendChild(head)
 
     group.lines.forEach(line => {
@@ -87,6 +93,14 @@ export function renderSrtEditsReviewList(vm, mountEl) {
   })
 
   syncSrtEditsGroupBoxes(mountEl)
+}
+
+// Expand all when any section is collapsed; otherwise collapse all. Hidden
+// rows stay mounted so checkbox selections and textarea drafts are retained.
+export function toggleSrtEditsReviewGroups(mountEl) {
+  const groups = Array.from(mountEl?.querySelectorAll('details.srt-review-file') || [])
+  const expand = groups.some(group => !group.open)
+  groups.forEach(group => { group.open = expand })
 }
 
 // Tick or untick every edit in one file group.
