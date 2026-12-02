@@ -210,7 +210,62 @@ async function checkSync(browser) {
   } finally {await page.close()}
 }
 
+async function checkSrtReview(browser, mobile) {
+  const page = await browser.newPage({viewport:{width:mobile?390:1280,height:900},isMobile:mobile,hasTouch:mobile})
+  await page.route('**/*',serveFixtures)
+  await page.addInitScript(installStorageFixture, 'cupitor:pendingSrtEdits')
+  await page.addInitScript(() => {
+    window.dontConfirmOnRefresh = true
+    localStorage.setItem('cupitor:account',JSON.stringify({login:'trexsatya',repo:'trexsatya.github.io',branch:'gh-pages',other:null}))
+  })
+  try {
+    await page.goto('http://127.0.0.1:3000/language.html',{waitUntil:'networkidle'})
+    await page.evaluate(async () => {
+      await window.cupitorUserData.flush()
+      window.__storageTest.savePending({
+        'db/language/swedish/srts/a.sv.srt':{'1':{newText:'First edit',ts:1},'2':{newText:'Second edit',ts:1}},
+        'db/language/swedish/srts/b.hi.srt':{'3':{newText:'दूसरा वीडियो',ts:1}},
+      })
+      window.openSrtEditsReviewDialog()
+    })
+    const dialog = page.locator('#srtEditsReviewDialog')
+    const groups = dialog.locator('details.srt-review-file')
+    const toggle = dialog.locator('#srtEditsToggleAll')
+    const text = groups.first().locator('textarea').first()
+    await text.fill('Draft survives collapse')
+    await groups.first().locator('.srt-review-keep').last().uncheck()
+    await toggle.click()
+    await page.waitForFunction(() => document.getElementById('srtEditsToggleAll').textContent === 'Expand all')
+    assert.equal(await groups.evaluateAll(nodes => nodes.every(node => !node.open)),true)
+    assert.equal(await text.isVisible(),false)
+    assert.equal(await groups.first().locator('.srt-review-keep').last().isChecked(),false)
+
+    const fileBox = groups.first().locator('.srt-review-file-keep')
+    await fileBox.uncheck()
+    await fileBox.check()
+    assert.equal(await groups.first().evaluate(node => node.open),false,'selection does not expand the section')
+    await dialog.locator('#srtEditsSelectNone').click()
+    assert.equal(await groups.locator('.srt-review-keep').evaluateAll(nodes => nodes.every(node => !node.checked)),true)
+    await dialog.locator('#srtEditsSelectAll').click()
+    assert.equal(await groups.locator('.srt-review-keep').evaluateAll(nodes => nodes.every(node => node.checked)),true)
+
+    await groups.first().locator('.srt-review-file-name').click()
+    assert.equal(await groups.first().evaluate(node => node.open),true)
+    assert.equal(await groups.last().evaluate(node => node.open),false)
+    assert.equal(await text.inputValue(),'Draft survives collapse')
+    assert.equal(await toggle.innerText(),'Expand all')
+    await toggle.click()
+    await page.waitForFunction(() => document.getElementById('srtEditsToggleAll').textContent === 'Collapse all')
+    assert.equal(await groups.evaluateAll(nodes => nodes.every(node => node.open)),true)
+    await groups.last().locator('summary').focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.getElementById('srtEditsToggleAll').textContent === 'Expand all')
+    assert.equal(await groups.last().evaluate(node => node.open),false)
+    console.log(`${mobile?'Mobile':'Desktop'}: SRT review individual/all collapse, independent selection, keyboard control and draft preservation passed`)
+  } finally {await page.close()}
+}
+
 ;(async()=>{
   const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']})
-  try {await check(browser,false);await check(browser,true);await checkSync(browser)} finally {await browser.close()}
+  try {await check(browser,false);await check(browser,true);await checkSync(browser);await checkSrtReview(browser,false);await checkSrtReview(browser,true)} finally {await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1})

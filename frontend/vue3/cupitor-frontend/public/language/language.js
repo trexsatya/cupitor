@@ -466,6 +466,7 @@ import {
   collectSrtEditsByCheckbox,
   setSrtEditsGroupChecked,
   syncSrtEditsGroupBoxes,
+  toggleSrtEditsReviewGroups,
 } from './renderer/srt-edits-review-render.js';
 import {
   buildPracticeLogPlanVM,
@@ -7765,6 +7766,10 @@ $(function () {
     $('#srtEditsReviewList .srt-review-keep').prop('checked', false)
     _syncSrtEditsGroupBoxes()
   })
+  $(document).on('click', '#srtEditsToggleAll', function () {
+    toggleSrtEditsReviewGroups($('#srtEditsReviewList')[0])
+    _syncSrtEditsExpandAllButton()
+  })
   // A file's header box takes or leaves that whole file in one go; ticking
   // rows by hand reports back up so the header shows all / none / part-way.
   $(document).on('change', '#srtEditsReviewList .srt-review-file-keep', function () {
@@ -7782,7 +7787,18 @@ $(function () {
 // ./renderer/srt-edits-review-render.js.
 function _renderSrtEditsReviewList() {
   const vm = buildSrtEditsReviewVM(_loadPendingSrtEdits())
-  renderSrtEditsReviewList(vm, $('#srtEditsReviewList')[0])
+  renderSrtEditsReviewList(vm, $('#srtEditsReviewList')[0], {
+    onExpansionChange: _syncSrtEditsExpandAllButton,
+  })
+  _syncSrtEditsExpandAllButton()
+}
+
+function _syncSrtEditsExpandAllButton() {
+  const groups = Array.from(document.querySelectorAll('#srtEditsReviewList details.srt-review-file'))
+  const expanded = groups.length > 0 && groups.every(group => group.open)
+  $('#srtEditsToggleAll').prop('disabled', !groups.length)
+    .text(expanded ? 'Collapse all' : 'Expand all')
+    .attr('aria-expanded', String(expanded))
 }
 
 function _collectSrtEditsByCheckbox(checked) {
