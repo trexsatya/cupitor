@@ -337,12 +337,17 @@ async function checkMultilingualVocabulary(browser, mobile) {
         await page.locator('#mobileSearchToolsBtn').click()
       await sync.waitFor()
     }
+    assert.equal(await page.locator('#vocabularySyncBar, #vocabularySyncStatus').count(), 0)
     if (mobile) {
       assert.equal(await sync.evaluate(el => el.parentElement.id), 'mobileStudyActions')
       assert.equal(await page.locator('#vocabularyEditOption').evaluate(el => el.nextElementSibling.id), 'syncVocabularyBtn')
-      assert.equal(await page.locator('#vocabularySyncBar #syncVocabularyBtn').count(), 0)
+      assert.equal(await page.locator('#mobileSearchTools #toggleMainControl, #mobileSearchTools #toggleResultContainer').count(), 0)
     }
+    for (const id of ['toggleMainControl', 'toggleResultContainer'])
+      assert.equal(await page.locator('#' + id).isVisible(), !mobile)
     await revealSync()
+    const pendingLabel = await sync.innerText()
+    assert.match(pendingLabel, /^Sync vocabulary \([1-9]\d*\)$/)
     await page.evaluate(() => { window.__hintFail = true })
     const failure = page.waitForEvent('dialog')
     const failedClick = sync.click()
@@ -351,11 +356,14 @@ async function checkMultilingualVocabulary(browser, mobile) {
     await alert.dismiss()
     await failedClick
     await revealSync()
+    assert.equal(await sync.innerText(), pendingLabel, 'a failed sync retains the pending count')
     assert.equal(await page.evaluate(() => window.__hintCommits), 0)
     await page.evaluate(() => { window.__hintFail = false })
     await sync.click()
     await page.waitForFunction(() => !window._vocabHasPendingChanges)
     await sync.waitFor({state:'hidden'})
+    await page.waitForFunction(() => document.getElementById('syncVocabularyBtn').textContent === 'Sync vocabulary (0)')
+    assert.equal(await sync.innerText(), 'Sync vocabulary (0)')
     assert.equal(await page.evaluate(() => window.__hintCommits), 1, 'all saved edits share one commit')
     const writes = await page.evaluate(() => window.__hintWrites)
     assert(writes.length > 2, 'vocabulary, hint chunks and their index are saved together')

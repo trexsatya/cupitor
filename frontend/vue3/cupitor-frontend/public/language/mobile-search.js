@@ -24,8 +24,6 @@ export function wireMobileSearch() {
     ['cupTimerToggle', document.getElementById('mobileStudyActions'), 'Timer'],
     ['cupPageFindToggle', pageActions, 'Find on page'],
     ['vocabularyLanguages', options, null, options.firstElementChild],
-    ['toggleMainControl', pageActions, 'Toggle search controls'],
-    ['toggleResultContainer', pageActions, 'Toggle results'],
     ['toggleMediaPanelBtn', pageActions, 'Media'],
     ['toggleMediaContainer', pageActions, 'Toggle video'],
     ['toggleSettingsPanelBtn', document.getElementById('mobileSettingsAction'), 'Settings'],
