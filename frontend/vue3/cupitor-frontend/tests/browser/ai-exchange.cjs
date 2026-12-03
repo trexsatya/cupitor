@@ -92,6 +92,7 @@ async function verify(browser,width){
   promptAnswer='Bulk cards'
   await dialog.locator('select.ai-exchange-scope').selectOption({label:'＋ New playlist…'})
   await page.waitForFunction(()=>document.querySelector('#aiExchangeDialog select.ai-exchange-scope').value==='Bulk cards')
+  assert.equal(await page.locator('#recRecSelect').inputValue(),'Bulk cards','the open Playlists panel shows the new playlist')
   const bulk={cupitor:'playlist',version:1,language:block.language,scope:{playlist:'Bulk cards'},exportId:'from-ai',
    cards:['Uno','Dos','Tres'].map(source=>({type:'card',source,target:source+'!'}))}
   await dialog.locator('textarea.ai-exchange-paste').fill(fenced(bulk))

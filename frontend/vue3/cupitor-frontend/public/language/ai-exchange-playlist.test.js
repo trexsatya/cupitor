@@ -55,7 +55,7 @@ test('applies only ticked entries and keeps everything else', () => {
     { kind: 'added', after: { type: 'card', source: 'Gira.', target: 'Turn.' }, ticked: true },
     { kind: 'added', after: { type: 'card', source: 'Not me' }, ticked: false },
   ]
-  expect(applyPlaylistChanges(r, entries, { newManualId: () => 'mc-new' + ++n })).toEqual({ added: 1, changed: 2, removed: 0 })
+  expect(applyPlaylistChanges(r, entries, { newManualId: () => 'mc-new' + ++n })).toEqual({ added: 1, changed: 2, removed: 0, removedItems: [] })
   const cards = r.items.Manual.Card
   expect(cards.map(c => [c.id, c.source, c.target, c.enabled])).toEqual([
     ['mc-a', 'Hola', '', true], ['mc-a', 'Hola!', 'Hi', false], ['mc-b', 'Adiós', 'Bye', true], ['mc-new1', 'Gira.', 'Turn.', true]])
@@ -84,4 +84,44 @@ test('provider copies with a snapshot, reviews against it and saves after apply'
   expect(review.usedSnapshot).toBe(true)
   expect(p.apply('P', review.entries)).toBe('Added 1, changed 0 and removed 0 cards in "P". Press Sync to save them to GitHub.')
   expect(saved).toEqual(['P'])
+})
+
+test('a field the AI leaves out keeps its value, so review and apply agree', () => {
+  const r = { items: { Manual: { Card: [{ manual: true, id: 'mc-a', source: 'Hola', target: 'Hi', enabled: false }, card('mc-b', 'Adiós', 'Bye')] },
+    'la estación': { estación: [{ ...clip }] } } }
+  const cards = [{ id: 'mc-a', type: 'card', source: 'Hola', target: 'Hi' }, { id: 'mc-b', type: 'card', source: 'Adiós!' },
+    { id: 'clip:vid1:12', type: 'clip', translation: ' the station ' }]
+  const { review } = reviewPlaylistPaste(paste(cards), { name: 'P', rec: r, language: 'spanish', snapshot: null })
+  expect(review.entries.map(e => [e.kind, e.id, e.after.source, e.after.target, e.after.enabled])).toEqual([['changed', 'mc-b', 'Adiós!', 'Bye', true]])
+  expect(applyPlaylistChanges(r, review.entries, { newManualId: () => 'x' })).toMatchObject({ changed: 1 })
+  expect(r.items.Manual.Card.map(c => [c.source, c.target, c.enabled])).toEqual([['Hola', 'Hi', false], ['Adiós!', 'Bye', true]])
+})
+test('apply counts only items it actually changes', () => {
+  const r = rec()
+  const same = { kind: 'changed', id: 'mc-b', after: { type: 'card', source: 'Adiós', target: 'Bye', enabled: true }, ticked: true }
+  expect(applyPlaylistChanges(r, [same], { newManualId: () => 'x' })).toMatchObject({ changed: 0 })
+  expect('updatedAt' in r).toBe(false)
+})
+test('editing a captured card trims its text and drops caption timing, as the card editor does', () => {
+  const captured = { manual: true, id: 'mc-c', source: 'Hej då', target: 'Bye', enabled: true, captionUrl: 'https://youtu.be/x',
+    captionStarts: [1, 2], captionEnds: [2, 3], captionRows: [1, 1],
+    captionBlocks: [{ field: 'source', offset: 0, length: 3 }, { field: 'target', offset: 0, length: 3 }] }
+  const r = { items: { Manual: { Card: [captured] } } }
+  applyPlaylistChanges(r, [{ kind: 'changed', id: 'mc-c', after: { type: 'card', source: ' Hej! ', target: 'Bye', enabled: true }, ticked: true }],
+    { newManualId: () => 'x' })
+  const c = r.items.Manual.Card[0]
+  expect([c.source, 'captionStarts' in c, 'captionEnds' in c, 'captionRows' in c, c.captionBlocks])
+    .toEqual(['Hej!', false, false, false, [{ field: 'target', offset: 0, length: 3 }]])
+})
+test('new cards are trimmed like typed ones', () => {
+  const r = { items: {} }
+  applyPlaylistChanges(r, [{ kind: 'added', after: { type: 'card', source: ' Hola ', target: ' Hi ' }, ticked: true }], { newManualId: () => 'mc-n' })
+  expect(r.items.Manual.Card.map(c => [c.source, c.target])).toEqual([['Hola', 'Hi']])
+})
+test('removing every item leaves no empty groups and hands back what was removed', () => {
+  const r = rec()
+  const entries = playlistEntries(r).map(({ id }) => ({ kind: 'removed', id, ticked: true }))
+  const result = applyPlaylistChanges(r, entries, { newManualId: () => 'x' })
+  expect(r.items).toEqual({})
+  expect([result.removed, result.removedItems.map(item => item.id).sort()]).toEqual([4, ['mc-a', 'mc-a', 'mc-b', 'vid1']])
 })

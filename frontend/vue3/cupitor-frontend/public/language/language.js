@@ -274,6 +274,7 @@ function _adoptAsSelfEntry(link, name, source) {
 import { scopedKey as _scopedKey, loadAccount as _loadAccount } from './account-state.js';
 import { openAiExchangeDialog } from './ai-exchange-dialog.js';
 import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
+import { editManualCard as _editManualCard } from './manual-card-edit.js';
 import { cachedUsers as _cachedUsers } from './account.js';
 import { ownerLabel as _ownerLabel, withOwnerLabel as _withOwnerLabel } from './owner-label.js';
 
@@ -521,7 +522,8 @@ import { buildSelectedSearchPlaylist } from './search-playlist.js';
 import { renderAccordions as _coreRenderAccordions } from './renderer/accordion-render.js';
 import { recordingReviewPage, recordingReviewOrder } from './recording-review-page.js';
 import { organizeSettingsPanel } from './settings-panel.js';
-import { orderedRecordingEntries, insertionIndex, insertRecordingItem, reorderRecordingBucket } from './recordings-order.js';
+import { orderedRecordingEntries, insertionIndex, insertRecordingItem, reorderRecordingBucket,
+  removeRecordingItem as _removeRecordingItem } from './recordings-order.js';
 import { knownVideos as _knownVideos } from './known-videos.js';
 
 function debugLog(x) {
@@ -14738,46 +14740,7 @@ function updateManualEntry(playlistName, manualId, patch) {
       const arr = rec.items[st][w] || []
       const it = arr.find(x => x && x.manual && x.id === manualId)
       if (!it) continue
-      // Keep linked playback independent of caption-to-text row attribution.
-      // Correcting text or swapping faces must not turn a Spotify clip into a
-      // text-only card when the provenance below is invalidated.
-      const spotifyBefore = spotifyClips(it)
-      // Caption provenance pairs `captionStarts` with the rows of ONE face by
-      // position. Editing that face breaks the pairing, and stale starts would
-      // make the caption de-dupe skip lines the card no longer holds — so drop
-      // them and let a future capture re-add rather than silently lose.
-      const capField = _captionFieldOf(it)
-      ;['source', 'target'].forEach(k => {
-        if (!Object.prototype.hasOwnProperty.call(patch, k)) return
-        const next = String(patch[k] || '').trim()
-        if (k === capField && next !== it[k]) {
-          delete it.captionStarts
-          delete it.captionEnds
-          delete it.captionRows
-        }
-        if (next !== it[k] && Array.isArray(it.captionBlocks)) {
-          it.captionBlocks = it.captionBlocks.filter(b => b && b.field !== k)
-        }
-        it[k] = next
-      })
-      if (Object.prototype.hasOwnProperty.call(patch, 'mediaUrl')) {
-        const m = _parseMediaUrl(patch.mediaUrl)
-        if (m) { it.mediaUrl = m.url; it.mediaKind = m.kind; if (m.kind === 'youtube') it.mediaVideoId = m.id; else delete it.mediaVideoId }
-        else   { delete it.mediaUrl; delete it.mediaKind; delete it.mediaVideoId }
-      }
-      if (spotifyBefore.length || Array.isArray(it.spotifyClipRanges)) {
-        const media = _parseMediaUrl(Object.prototype.hasOwnProperty.call(patch, 'mediaUrl')
-          ? patch.mediaUrl : (it.mediaUrl || it.captionUrl))
-        const ranges = media?.kind === 'spotify' ? spotifyBefore.filter(segment => segment.id === media.id) : []
-        if (ranges.length) it.spotifyClipRanges = ranges.map(({url, start, end}) => ({url, start, end}))
-        else delete it.spotifyClipRanges
-      }
-      // Which face the caption rows live in. Only a swap sends this, and it is
-      // applied after the loop above so that loop's drop-detection still reads
-      // the face the rows were in when the edit started.
-      if (Object.prototype.hasOwnProperty.call(patch, 'captionField')) {
-        it.captionField = patch.captionField === 'target' ? 'target' : 'source'
-      }
+      _editManualCard(it, patch)
       _applyCardTtsLocales(it, patch)
       if (Object.prototype.hasOwnProperty.call(patch, 'musicTrackId')) {
         const m = String(patch.musicTrackId || '')
@@ -15388,6 +15351,17 @@ function _collectAudioUrls(items) {
 // Delete the native audio files in `urls` that no remaining (non-virtual)
 // playlist still references — duplicated cards share the same file, so an
 // orphan check keeps a copy in another playlist from breaking.
+// The device recordings an item owns: per-face recordings and an audio link.
+function _itemsAudio(items) {
+  const audio = new Set()
+  items.forEach(it => {
+    if (!it) return
+    _cardAudioUrls(it).forEach(u => audio.add(u))
+    if (_isAudioMediaUrl(it.mediaUrl)) audio.add(it.mediaUrl)
+  })
+  return audio
+}
+
 function _pruneOrphanAudio(urls) {
   if (!urls || !urls.size) return
   const stillUsed = new Set()
@@ -15595,20 +15569,11 @@ function removeRecordedItem(searchText, word, idx) {
   if (_refuseReadOnlyPlaylist(window._recording.currentName)) return
   const items = window._recording.items
   if (!items[searchText] || !items[searchText][word]) return
-  // Capture the card's recordings BEFORE it goes, then prune the files once
-  // the item is gone and no other playlist still references them (duplicated
-  // cards share the same file).
-  const gone = items[searchText][word][idx]
-  const audio = new Set()
-  if (gone) {
-    _cardAudioUrls(gone).forEach(u => audio.add(u))
-    if (_isAudioMediaUrl(gone.mediaUrl)) audio.add(gone.mediaUrl)
-  }
-  items[searchText][word].splice(idx, 1)
-  if (items[searchText][word].length === 0) delete items[searchText][word]
-  if (Object.keys(items[searchText]).length === 0) delete items[searchText]
+  const gone = _removeRecordingItem(items, searchText, word, idx)
   _saveRecording()
-  _pruneOrphanAudio(audio)
+  // Prune the removed card's recordings once no other playlist still
+  // references them (duplicated cards share the same file).
+  _pruneOrphanAudio(_itemsAudio([gone]))
   _updateRecordingUI()
   _markCapturedButtons()
 }
@@ -25951,15 +25916,27 @@ async function _copyForAi(text) {
 }
 
 function openAiExchange({ type = 'playlist', scope } = {}) {
+  const redrawPlaylists = () => {
+    try { if ($('#recordingReviewDialog').is(':visible')) openRecordingReviewDialog() } catch (_) {}
+  }
   const playlists = _aiPlaylistProvider({
     language: _dsLangFromLocation,
     playlists: () => window._recordings || {},
-    createPlaylist: name => !!createRecording(name),
-    // Selecting saves the collection (marking it for Sync) and refreshes
-    // the playlist controls; an open Playlists panel is redrawn to match.
-    save: name => {
+    // A new playlist becomes the active one, so an open Playlists panel is
+    // redrawn to show it.
+    createPlaylist: name => {
+      const created = !!createRecording(name)
+      if (created) redrawPlaylists()
+      return created
+    },
+    // Selecting saves the collection (marking it for Sync) and refreshes the
+    // playlist controls. Then, as Add card and Remove do: remember where cards
+    // were added, and prune recordings no playlist uses any more.
+    save: (name, { added = 0, removedItems = [] } = {}) => {
       selectRecording(name)
-      try { if ($('#recordingReviewDialog').is(':visible')) openRecordingReviewDialog() } catch (_) {}
+      if (added) _rememberCardPlaylist(name)
+      _pruneOrphanAudio(_itemsAudio(removedItems))
+      redrawPlaylists()
     },
     lineText: item => _getRawSubtitleLineText(item.id, 'sv', item.lineIndex),
     newManualId: _newManualId,

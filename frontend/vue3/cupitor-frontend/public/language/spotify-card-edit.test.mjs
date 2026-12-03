@@ -6,6 +6,7 @@ import {spotifyClipSegments} from './spotify-clips.js';
 import {captionFieldOf, captionKeysInItem, appendCaptionBlock} from './caption-capture.js';
 import {parseMediaUrl} from './recordings-merge.js';
 import {speechLocale} from './language-config.js';
+import {editManualCard} from './manual-card-edit.js';
 
 const require = createRequire(import.meta.url);
 const runtimeRequire = createRequire(require.resolve(process.env.CUPITOR_JSDOM || 'jsdom'));
@@ -27,7 +28,7 @@ const ranges = item => spotifyClipSegments(item).map(({start, end}) => [start, e
 function editor(item) {
   let saved;
   const window = {_recordings: {Deck: {items: {Manual: {Card: [item]}}}}};
-  const scope = {window, _captionFieldOf: captionFieldOf, _parseMediaUrl: parseMediaUrl,
+  const scope = {window, _captionFieldOf: captionFieldOf, _parseMediaUrl: parseMediaUrl, _editManualCard: editManualCard,
     spotifyClips: spotifyClipSegments, speechLocale, _isAudioMediaUrl: value => String(value || '').startsWith('file://'),
     _refuseReadOnlyPlaylist: () => false,
     _saveRecording: () => {saved = JSON.parse(JSON.stringify(item));}};
