@@ -19,6 +19,7 @@ export function wireMobileSearch() {
     [document.querySelector('.mobile-search-language'), document.getElementById('mobileSearchLanguage')],
     [document.querySelector('.search-vocab-popover-wrap'), document.getElementById('mobileSearchOptions')],
     ['headerAddToVocabBtn', document.getElementById('mobileStudyActions')],
+    ['headerAiExchangeBtn', document.getElementById('mobileStudyActions')],
     ['vocabularyEditOption', document.getElementById('mobileStudyActions')],
     ['syncVocabularyBtn', document.getElementById('mobileStudyActions')],
     ['cupTimerToggle', document.getElementById('mobileStudyActions'), 'Timer'],

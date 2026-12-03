@@ -1,4 +1,4 @@
-import { playlistEntries, exportPlaylist, reviewPlaylistPaste, isEditablePlaylist, applyPlaylistChanges } from './ai-exchange-playlist.js'
+import { playlistEntries, exportPlaylist, reviewPlaylistPaste, isEditablePlaylist, applyPlaylistChanges, playlistProvider } from './ai-exchange-playlist.js'
 import { findExchange } from './ai-exchange.js'
 
 const card = (id, source, target = '') => ({ manual: true, id, source, target, enabled: true })
@@ -69,4 +69,19 @@ test('removes a ticked item and an emptied translation removes the target', () =
     { kind: 'changed', id: 'clip:vid1:12', after: { type: 'clip', translation: '', enabled: true }, ticked: true }], { newManualId: () => 'x' })
   expect(r.items.Manual.Card.map(c => c.id)).toEqual(['mc-a', 'mc-b'])
   expect('target' in r.items['la estación'].estación[0]).toBe(false)
+})
+
+test('provider copies with a snapshot, reviews against it and saves after apply', () => {
+  const values = new Map(); const saved = []
+  const recs = { P: rec(), Shared: { readOnly: true, items: {} } }
+  const app = { language: () => 'spanish', playlists: () => recs, createPlaylist: () => false, save: n => saved.push(n),
+    lineText: () => '', newManualId: () => 'mc-n', store: { getItem: k => values.get(k) ?? null, setItem: (k, v) => values.set(k, v) }, snapshotKey: 'k' }
+  const p = playlistProvider(app)
+  expect(p.scopes().map(s => s.value)).toEqual(['P'])
+  const text = p.copy('P')
+  const block = findExchange(text); block.cards.push({ type: 'card', source: 'Nuevo' })
+  const { review } = p.review('P', JSON.stringify(block))
+  expect(review.usedSnapshot).toBe(true)
+  expect(p.apply('P', review.entries)).toBe('Added 1, changed 0 and removed 0 cards in "P". Press Sync to save them to GitHub.')
+  expect(saved).toEqual(['P'])
 })

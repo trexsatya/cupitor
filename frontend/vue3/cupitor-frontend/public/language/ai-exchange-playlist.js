@@ -1,7 +1,9 @@
 // AI exchange adapter for playlists: export a playlist for an AI, and review
 // the AI's reply. Cards can be edited, added and removed; clips (captured
 // video lines) can only have their phrase translation and enabled flag changed.
-import { ExchangeError, newExportId, readExchange, reviewExchange } from './ai-exchange.js'
+import {
+  ExchangeError, exchangeCopyText, findExchange, findExportSnapshot, newExportId, readExchange, rememberExport, reviewExchange,
+} from './ai-exchange.js'
 import { insertRecordingItem, orderedRecordingEntries } from './recordings-order.js'
 
 export const PLAYLIST_INSTRUCTION = 'Edit this Cupitor playlist following the Cupitor AI guide. ' +
@@ -139,4 +141,46 @@ export function applyPlaylistChanges(rec, entries, { newManualId }) {
   }
   if (counts.added || counts.changed || counts.removed) rec.updatedAt = Date.now()
   return counts
+}
+
+// The AI exchange dialog's view of playlists. `app` supplies the app state
+// and actions: { language, playlists, createPlaylist, save, lineText,
+// newManualId, store, snapshotKey }.
+export function playlistProvider(app) {
+  const editableNames = () => Object.entries(app.playlists() || {})
+    .filter(([, rec]) => isEditablePlaylist(rec))
+    .map(([name]) => name)
+    .sort((a, b) => a.localeCompare(b))
+  const editable = name => {
+    const rec = (app.playlists() || {})[name]
+    if (!isEditablePlaylist(rec)) throw new ExchangeError(`"${name}" can't be changed here. Choose one of your own playlists.`)
+    return rec
+  }
+  return {
+    type: 'playlist',
+    label: 'Playlist',
+    scopes: () => editableNames().map(name => ({ value: name, label: name })),
+    newScope() {
+      const name = String(window.prompt('Name for the new playlist:') ?? '').trim()
+      return name && app.createPlaylist(name) ? name : null
+    },
+    copy(name) {
+      const { envelope, items } = exportPlaylist(name, editable(name), { language: app.language(), lineText: app.lineText })
+      rememberExport(app.store, app.snapshotKey, { exportId: envelope.exportId, type: 'playlist', items })
+      return exchangeCopyText(PLAYLIST_INSTRUCTION, envelope)
+    },
+    review(name, text) {
+      const rec = editable(name)
+      // A copy made from another playlist is no baseline for this one.
+      const block = findExchange(text)
+      const fromHere = block.scope && block.scope.playlist === name
+      const snapshot = fromHere ? findExportSnapshot(app.store, app.snapshotKey, block.exportId) : null
+      return reviewPlaylistPaste(text, { name, rec, language: app.language(), snapshot })
+    },
+    apply(name, entries) {
+      const { added, changed, removed } = applyPlaylistChanges(editable(name), entries, { newManualId: app.newManualId })
+      app.save(name)
+      return `Added ${added}, changed ${changed} and removed ${removed} cards in "${name}". Press Sync to save them to GitHub.`
+    },
+  }
 }

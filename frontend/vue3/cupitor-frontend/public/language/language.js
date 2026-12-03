@@ -272,6 +272,8 @@ function _adoptAsSelfEntry(link, name, source) {
   if (sub) { sub.readOnly = false; delete sub._parsedSv; delete sub._parsedEn }
 }
 import { scopedKey as _scopedKey, loadAccount as _loadAccount } from './account-state.js';
+import { openAiExchangeDialog } from './ai-exchange-dialog.js';
+import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
 import { cachedUsers as _cachedUsers } from './account.js';
 import { ownerLabel as _ownerLabel, withOwnerLabel as _withOwnerLabel } from './owner-label.js';
 
@@ -18773,6 +18775,7 @@ function openRecordingReviewDialog() {
     <button type="button" id="recRecFromCategory" class="btn rec-rec-btn" title="Build a playlist of subtitle examples for every word in one vocabulary category" aria-label="Build playlist from category"><span class="rec-rec-ico">📚</span><span class="rec-rec-lbl">From Category</span></button>
     <button type="button" id="recRecAddManual"  class="btn rec-rec-btn" title="Add a manual flashcard entry (source/target + optional media link)" aria-label="Add manual entry"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">📝</span><span class="rec-rec-lbl">Add card</span></button>
     <button type="button" id="recRecTranslate" class="btn rec-rec-btn" title="Translate each word/phrase (only where a translation is missing) and store it as a placeholder translation" aria-label="Translate phrases"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">🌐</span><span class="rec-rec-lbl">Translate</span></button>
+    <button type="button" id="recRecAiExchange" class="btn rec-rec-btn" title="Copy this playlist for an AI, or paste an AI's edits" aria-label="AI exchange"${itemsLocked || window._recordings[currentName]?.external ? ' disabled' : ''}><span class="rec-rec-ico">🤖</span><span class="rec-rec-lbl">AI exchange</span></button>
     <button type="button" id="playlistMove" class="btn rec-rec-btn" aria-label="Move playlist to folder"${isReadOnlyCurrent || window._recordings[currentName]?.external ? ' disabled' : ''}>▱ Move to folder</button>
     <button type="button" id="recRecRename"    class="btn rec-rec-btn" title="Rename this playlist" aria-label="Rename this playlist"${isReadOnlyCurrent ? ' disabled' : ''}><span class="rec-rec-ico">✎</span><span class="rec-rec-lbl">Rename</span></button>
     <button type="button" id="recRecDuplicate" class="btn rec-rec-btn" title="Duplicate this playlist" aria-label="Duplicate this playlist"><span class="rec-rec-ico">⎘</span><span class="rec-rec-lbl">Duplicate</span></button>
@@ -19081,6 +19084,10 @@ function openRecordingReviewDialog() {
   $dlg.off('click', '#recRecTranslate').on('click', '#recRecTranslate', function (e) {
     e.preventDefault(); e.stopPropagation()
     _translatePlaylistPhrases($(this))
+  })
+  $dlg.off('click', '#recRecAiExchange').on('click', '#recRecAiExchange', function (e) {
+    e.preventDefault(); e.stopPropagation()
+    openAiExchange({ type: 'playlist', scope: window._recording.currentName })
   })
   $dlg.off('click', '.rec-item-epub').on('click', '.rec-item-epub', function (e) {
     e.preventDefault(); e.stopPropagation()
@@ -25933,6 +25940,38 @@ window.detectSrtConflicts       = detectSrtConflicts
 window.presentSrtMergeDialog    = presentSrtMergeDialog
 window.mergeSrtWithResolution   = mergeSrtWithResolution
 
+// AI exchange: copy content for an AI tool, then review and apply its reply.
+async function _copyForAi(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch (_) {
+    return false
+  }
+}
+
+function openAiExchange({ type = 'playlist', scope } = {}) {
+  const playlists = _aiPlaylistProvider({
+    language: _dsLangFromLocation,
+    playlists: () => window._recordings || {},
+    createPlaylist: name => !!createRecording(name),
+    // Selecting saves the collection (marking it for Sync) and refreshes
+    // the playlist controls; an open Playlists panel is redrawn to match.
+    save: name => {
+      selectRecording(name)
+      try { if ($('#recordingReviewDialog').is(':visible')) openRecordingReviewDialog() } catch (_) {}
+    },
+    lineText: item => _getRawSubtitleLineText(item.id, 'sv', item.lineIndex),
+    newManualId: _newManualId,
+    store: _userData,
+    snapshotKey: _scopedKey('cupitor:aiExchange:snapshots'),
+  })
+  return openAiExchangeDialog({
+    providers: [playlists], type, scope: scope ?? window._recording?.currentName, copyText: _copyForAi,
+  })
+}
+
+window.openAiExchange = openAiExchange;
 window.openAddToVocabDialog = openAddToVocabDialog;
 window.addToVocab = addToVocab;
 window.deleteVocabLine = deleteVocabLine;
