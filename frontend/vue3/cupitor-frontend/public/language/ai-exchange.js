@@ -127,7 +127,8 @@ export function findExportSnapshot(store, key, exportId) {
   return found && Array.isArray(found.items) ? new Map(found.items) : null
 }
 
-export function newExportId() {
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(12))
-  return [...bytes].map(byte => (byte % 36).toString(36)).join('')
+// Only identifies an export on this device, so it needs no cryptographic
+// randomness (and works in older in-app web views without `crypto`).
+export function newExportId(random = Math.random) {
+  return Array.from({ length: 12 }, () => Math.floor(random() * 36).toString(36)).join('')
 }
