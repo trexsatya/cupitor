@@ -1,4 +1,4 @@
-import { playlistEntries, exportPlaylist, reviewPlaylistPaste, isEditablePlaylist } from './ai-exchange-playlist.js'
+import { playlistEntries, exportPlaylist, reviewPlaylistPaste, isEditablePlaylist, applyPlaylistChanges } from './ai-exchange-playlist.js'
 import { findExchange } from './ai-exchange.js'
 
 const card = (id, source, target = '') => ({ manual: true, id, source, target, enabled: true })
@@ -44,4 +44,29 @@ test('a block from another playlist warns but still reviews', () => {
 test('only own, real playlists are editable', () => {
   expect([{ items: {} }, { virtual: true }, { external: true, items: {} }, { readOnly: true, items: {} }].map(isEditablePlaylist))
     .toEqual([true, false, false, false])
+})
+
+test('applies only ticked entries and keeps everything else', () => {
+  const r = rec(); let n = 0
+  const entries = [
+    { kind: 'changed', id: 'mc-a#2', after: { id: 'mc-a#2', type: 'card', source: 'Hola!', target: 'Hi', enabled: false }, ticked: true },
+    { kind: 'changed', id: 'clip:vid1:12', after: { id: 'clip:vid1:12', type: 'clip', translation: 'the train station', enabled: true }, ticked: true },
+    { kind: 'removed', id: 'mc-b', ticked: false },
+    { kind: 'added', after: { type: 'card', source: 'Gira.', target: 'Turn.' }, ticked: true },
+    { kind: 'added', after: { type: 'card', source: 'Not me' }, ticked: false },
+  ]
+  expect(applyPlaylistChanges(r, entries, { newManualId: () => 'mc-new' + ++n })).toEqual({ added: 1, changed: 2, removed: 0 })
+  const cards = r.items.Manual.Card
+  expect(cards.map(c => [c.id, c.source, c.target, c.enabled])).toEqual([
+    ['mc-a', 'Hola', '', true], ['mc-a', 'Hola!', 'Hi', false], ['mc-b', 'Adiós', 'Bye', true], ['mc-new1', 'Gira.', 'Turn.', true]])
+  expect(cards[3]).toMatchObject({ manual: true })
+  const c = r.items['la estación'].estación[0]
+  expect([c.target, 'targetAuto' in c, 'targetLanguage' in c, c.source]).toEqual(['the train station', false, false, 'YouTube'])
+})
+test('removes a ticked item and an emptied translation removes the target', () => {
+  const r = rec()
+  applyPlaylistChanges(r, [{ kind: 'removed', id: 'mc-a', ticked: true },
+    { kind: 'changed', id: 'clip:vid1:12', after: { type: 'clip', translation: '', enabled: true }, ticked: true }], { newManualId: () => 'x' })
+  expect(r.items.Manual.Card.map(c => c.id)).toEqual(['mc-a', 'mc-b'])
+  expect('target' in r.items['la estación'].estación[0]).toBe(false)
 })

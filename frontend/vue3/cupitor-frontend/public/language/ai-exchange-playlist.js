@@ -2,7 +2,7 @@
 // the AI's reply. Cards can be edited, added and removed; clips (captured
 // video lines) can only have their phrase translation and enabled flag changed.
 import { ExchangeError, newExportId, readExchange, reviewExchange } from './ai-exchange.js'
-import { orderedRecordingEntries } from './recordings-order.js'
+import { insertRecordingItem, orderedRecordingEntries } from './recordings-order.js'
 
 export const PLAYLIST_INSTRUCTION = 'Edit this Cupitor playlist following the Cupitor AI guide. ' +
   'Keep every "id" exactly as it is. Leave "id" out for new cards. ' +
@@ -89,4 +89,54 @@ export function reviewPlaylistPaste(text, { name, rec, language, snapshot }) {
   const from = envelope.scope && envelope.scope.playlist
   const warnings = from != null && from !== name ? [`This block came from "${from}". It will be applied to "${name}".`] : []
   return { review, envelope, warnings }
+}
+
+// New cards have the same shape Add card creates.
+const MANUAL_ST = 'Manual'
+const MANUAL_W = 'Card'
+
+function applyChange(item, after) {
+  if (after.enabled != null) item.enabled = after.enabled
+  if (isCard(item)) {
+    if (after.source != null) item.source = String(after.source)
+    if (after.target != null) item.target = String(after.target)
+    return
+  }
+  if (after.translation == null) return
+  // An AI translation is kept like a typed one, so Translate phrases
+  // (which only refreshes automatic placeholders) never overwrites it.
+  const translation = String(after.translation).trim()
+  if (translation) item.target = translation
+  else delete item.target
+  delete item.targetAuto
+  delete item.targetLanguage
+}
+
+// Apply the ticked review entries. Ids are resolved once, before anything
+// moves, so removals and additions cannot shift what an id points at.
+export function applyPlaylistChanges(rec, entries, { newManualId }) {
+  if (!rec.items) rec.items = {}
+  const byId = new Map(playlistEntries(rec).map(entry => [entry.id, entry]))
+  const ticked = entries.filter(entry => entry.ticked)
+  const counts = { added: 0, changed: 0, removed: 0 }
+  for (const entry of ticked.filter(e => e.kind === 'changed')) {
+    const target = byId.get(entry.id)
+    if (!target) continue
+    applyChange(target.item, entry.after || {})
+    counts.changed++
+  }
+  const removals = ticked.filter(e => e.kind === 'removed').map(e => byId.get(e.id)).filter(Boolean)
+    .sort((a, b) => b.idx - a.idx)
+  for (const { st, w, idx } of removals) {
+    rec.items[st][w].splice(idx, 1)
+    counts.removed++
+  }
+  for (const entry of ticked.filter(e => e.kind === 'added')) {
+    const after = entry.after || {}
+    const card = { manual: true, id: newManualId(), source: String(after.source || ''), target: String(after.target || ''),
+      enabled: after.enabled !== false }
+    if (insertRecordingItem(rec.items, MANUAL_ST, MANUAL_W, card)) counts.added++
+  }
+  if (counts.added || counts.changed || counts.removed) rec.updatedAt = Date.now()
+  return counts
 }
