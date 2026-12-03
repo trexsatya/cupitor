@@ -2,7 +2,7 @@
 // chatbots that write vocabulary, playlists, word maps and hint files for
 // learners. Every example marked `<!-- validated: kind [language] -->` is run
 // through the app's own parsers here, so the guide cannot drift from the code.
-import { parseVocabularyFile, isProperlyBracketed } from './vocab-merge.js'
+import { parseVocabularyFile, isProperlyBracketed, mergeVocabulary } from './vocab-merge.js'
 import { createVocabularyMatcher } from './vocabulary-matcher.js'
 import { buildExpansionMap, expandWords, removeHintsInBrackets } from './vocab-expand.js'
 import { getSearchedTerms, withWordBoundaries } from './search-text.js'
@@ -108,10 +108,15 @@ test('the whole vocabulary file example parses, including expansions and placeho
 })
 
 test('the vocabulary warnings in the guide describe what the app does', () => {
-  // A repeated header erases the lines under its first copy.
-  expect(guide).toContain('that erases every line under the first copy')
+  // A repeated header joins its lines into one category, so pasting a block
+  // for an existing category at the end of the file is safe.
+  expect(guide).toContain('the\napp joins the lines under every copy into one category')
   const repeated = parseVocabularyFile('#cooking\n(eat)|äta|\n#expansions\nha=ha,har\n#cooking\n(fry)|steka|')
-  expect(repeated.cooking).toEqual(['(fry)|steka|'])
+  expect(repeated.cooking).toEqual(['(eat)|äta|', '(fry)|steka|'])
+  // Lines above the first header are dropped on save.
+  expect(guide).toContain('Never put lines above the first header: the app drops them.')
+  expect(mergeVocabulary('orphan|x|\n#cooking\n(eat)|äta|', parseVocabularyFile('orphan|x|\n#cooking\n(eat)|äta|'),
+    'orphan|x|\n#cooking\n(eat)|äta|')).toEqual({ cooking: ['(eat)|äta|'] })
   // Entry tags are not part of the line, and a copied tag stops the file loading.
   expect(guide).toContain('two lines with the same tag stop the file from loading')
   expect(parseVocabularyFile('#cooking\n(stove)|spis|\t[entry:entry-abc]').cooking).toEqual(['(stove)|spis|'])

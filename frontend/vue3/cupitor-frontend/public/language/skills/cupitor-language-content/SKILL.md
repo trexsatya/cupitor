@@ -171,8 +171,9 @@ only the `base=…` lines.
 For a large batch across many categories, the learner can edit
 `db/language/<language>/vocabulary.txt` in their data repository on GitHub,
 where `<language>` is the language's English name in lowercase, such as
-`swedish` or `french`. The app keeps only the lines under the **last** copy
-of a repeated `#Category` header, so a careless paste can erase vocabulary.
+`swedish` or `french`. If a `#Category` header appears more than once, the
+app joins the lines under every copy into one category and writes a single
+header the next time it saves.
 
 Lines saved by the app end with a tab and an entry tag, for example
 `(stove)|spis|spisen|` followed by `[entry:entry-3f9a…]`. The tag ties the
@@ -180,12 +181,9 @@ line to its hints. Leave existing tags exactly as they are, never copy a tag
 onto another line (two lines with the same tag stop the file from loading),
 and write new lines without a tag: the app adds one.
 
-**You produce**, when the learner will edit the file: first ask which of your
-categories already exist in their file. Then give one code block per
-category, introduced with "add these under your existing `#cooking` line".
-Start a block with a `#Category` line only for a category the learner has
-confirmed is new. For a brand-new file or brand-new categories, the layout
-is:
+**You produce**, when the learner will edit the file: one code block per
+category, starting with its `#Category` line. The learner can paste the
+blocks at the end of the file, even for categories it already has:
 
 <!-- validated: vocabulary-file swedish -->
 ```text
@@ -203,12 +201,9 @@ bestå=bestå,består,bestod,bestått
   **Sync vocabulary (N)** button (on a phone: **Tools → Study**). If it is
   showing, press it and wait until it disappears. Otherwise that device's
   unsaved copy can later replace the GitHub edit.
-- Put new entries under the category's **existing** header line, without
-  entry tags.
-- Add a `#Category` line only for a category the file does not have yet.
-  Never add a second copy of a header that is already in the file, including
-  the expansions header: that erases every line under the first copy.
-- Never put lines above the first header.
+- Paste new entries without entry tags, either under the category's existing
+  header or as a new block at the end of the file.
+- Never put lines above the first header: the app drops them.
 - After committing, reload the app. GitHub can take a few minutes to serve
   the new file, so reload again if the change does not show.
 
@@ -542,7 +537,7 @@ priority over the hint file.
 | Vocabulary line starting with `#` | Becomes a category name after reload | Start every entry with `(cue)` |
 | A pipe character inside brackets | The whole paste is rejected | Keep pipes outside `( )` |
 | Pasting `#Category` lines into **Add to Vocabulary** | They become category headers later | Choose the category in the dialog instead |
-| A second copy of an existing `#Category` header in `vocabulary.txt` | Every line under the first copy is erased | Add lines under the existing header |
+| Lines above the first `#Category` header in `vocabulary.txt` | Dropped the next time the app saves | Put every line under a header |
 | Spaces next to a pipe, or punctuation in forms | Searches miss or over-match | Letters only, with no spaces next to pipes |
 | Word map without `x`/`y` | Import fails | Give every node numbers for `x` and `y` |
 | Edge pointing at a missing node | Import fails | Check every `from`/`to` against node ids |

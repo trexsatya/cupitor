@@ -37,6 +37,27 @@ describe("parseVocabularyFile", () => {
     expect(parseVocabularyFile("")).toEqual({});
     expect(parseVocabularyFile(null)).toEqual({});
   });
+  test("a repeated header continues its category instead of erasing it", () => {
+    const txt = `#cooking\n(fry)|steka|\n(boil)|koka|\n#expansions\nbestå=bestå,består\n#cooking\n(stove)|spis|`;
+    const out = parseVocabularyFile(txt);
+    expect(out.cooking).toEqual(["(fry)|steka|", "(boil)|koka|", "(stove)|spis|"]);
+    expect(Object.keys(out)).toEqual(["__empty__", "cooking", "expansions"]);
+    // Saving writes one header per category, so the file is tidied up.
+    expect(vocabularyToText(out)).toBe(
+      "#__empty__\n\n#cooking\n(fry)|steka|\n(boil)|koka|\n(stove)|spis|\n#expansions\nbestå=bestå,består");
+  });
+  test("a repeated header keeps every line through a save", () => {
+    const txt = `#cooking\n(fry)|steka|\n#cooking\n(stove)|spis|`;
+    const merged = mergeVocabulary(txt, parseVocabularyFile(txt), txt);
+    expect(merged.cooking).toEqual(["(fry)|steka|", "(stove)|spis|"]);
+  });
+  test("entry markers stay with their lines under a repeated header", () => {
+    const txt = `#cooking\n(fry)|steka|\t[entry:entry-one]\n#cooking\n(fry)|steka|\t[entry:entry-two]`;
+    const out = parseVocabularyFile(txt);
+    expect(out.cooking).toEqual(["(fry)|steka|", "(fry)|steka|"]);
+    expect(vocabularyToText(out)).toBe(
+      "#__empty__\n\n#cooking\n(fry)|steka|\t[entry:entry-one]\n(fry)|steka|\t[entry:entry-two]");
+  });
   test("headers named like Object.prototype keys are ordinary categories", () => {
     const out = parseVocabularyFile(`#toString\na\n#constructor\nb\n#__proto__\nc\n#hasOwnProperty\nd`);
     expect(Object.keys(out)).toEqual(["__empty__", "toString", "constructor", "__proto__", "hasOwnProperty"]);
