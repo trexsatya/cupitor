@@ -63,6 +63,70 @@ export function exchangeCopyText(instruction, envelope) {
   return instruction + '\n\n```json\n' + JSON.stringify(envelope, null, 2) + '\n```\n'
 }
 
+// Compare a paste with the content in scope, by id. `snapshot` holds the
+// values as they were copied for the AI; with it, an item the AI left alone
+// is not offered (a newer edit in the app stays), and an item both sides
+// changed is offered unticked. Nothing here changes any content.
+export function reviewExchange({ current, pasted, snapshot, validate, equal,
+  unknownIdsAreNew = false, missingMeansRemoved = true }) {
+  const seen = new Set()
+  for (const { id } of pasted) {
+    if (id == null) continue
+    if (seen.has(id)) throw new ExchangeError(`The pasted block lists the id "${id}" twice.`)
+    seen.add(id)
+  }
+  const entries = []
+  for (const entry of pasted) {
+    const { id, value } = entry
+    const withId = id == null ? {} : { id }
+    const reason = validate(entry)
+    if (reason) {
+      entries.push({ kind: 'invalid', ...withId, after: value, reason, ticked: false })
+    } else if (id == null) {
+      entries.push({ kind: 'added', after: value, ticked: true })
+    } else if (!current.has(id)) {
+      entries.push({ kind: 'added', id, after: value, unknownId: true, ticked: unknownIdsAreNew })
+    } else if (snapshot && snapshot.has(id)) {
+      const exported = snapshot.get(id), now = current.get(id)
+      if (equal(exported, value)) continue
+      if (equal(exported, now)) entries.push({ kind: 'changed', id, before: exported, after: value, ticked: true })
+      else entries.push({ kind: 'changed', id, before: exported, after: value, now, conflict: true, ticked: false })
+    } else if (!equal(current.get(id), value)) {
+      entries.push({ kind: 'changed', id, before: current.get(id), after: value, ticked: true })
+    }
+  }
+  if (missingMeansRemoved) {
+    for (const [id, value] of current) {
+      if (seen.has(id) || (snapshot && !snapshot.has(id))) continue
+      entries.push({ kind: 'removed', id, before: value, ticked: false })
+    }
+  }
+  return { entries, usedSnapshot: !!snapshot }
+}
+
+const SNAPSHOT_LIMIT = 10
+
+function readSnapshots(store, key) {
+  try {
+    const list = JSON.parse(store.getItem(key) || '[]')
+    return Array.isArray(list) ? list : []
+  } catch (_) {
+    return []
+  }
+}
+
+export function rememberExport(store, key, { exportId, type, items }) {
+  const list = readSnapshots(store, key).filter(item => item && item.exportId !== exportId)
+  list.push({ exportId, type, items: [...items] })
+  store.setItem(key, JSON.stringify(list.slice(-SNAPSHOT_LIMIT)))
+}
+
+export function findExportSnapshot(store, key, exportId) {
+  if (!exportId) return null
+  const found = readSnapshots(store, key).find(item => item && item.exportId === exportId)
+  return found && Array.isArray(found.items) ? new Map(found.items) : null
+}
+
 export function newExportId() {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(12))
   return [...bytes].map(byte => (byte % 36).toString(36)).join('')
