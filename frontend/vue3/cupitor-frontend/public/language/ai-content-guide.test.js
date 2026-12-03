@@ -11,6 +11,8 @@ import { createVocabularyHintIndex, mergeVocabularyCatalogs, parseVocabularyHint
   parseVocabularyHintTranslations, vocabularyLineParts } from './vocabulary-hints.js'
 import { keepNodeOnCanvas, LINE_STYLES, MAX_IMAGES, MAX_NODE_LINES, MAX_NODE_TEXT, NODE_SHAPES,
   readMap, RELATIONS } from './word-map-model.js'
+import { readExchange } from './ai-exchange.js'
+import { PLAYLIST_INSTRUCTION, reviewPlaylistPaste } from './ai-exchange-playlist.js'
 
 const fs = require('fs')
 const path = require('path')
@@ -52,18 +54,6 @@ function expectVocabularyLine(line, lang) {
   hints.forEach(hint => expect(phrases).not.toContain(hint.toLowerCase()))
 }
 
-// Flashcards are a Markdown list of cards between two markers: a bold
-// "Card N" heading, then a Source and a Target label, each followed by its
-// own code block holding only that side's text.
-function flashcards() {
-  const [, body] = guide.match(/<!-- validated: flashcards -->\n([\s\S]*?)<!-- end: flashcards -->/)
-  return body.split(/^\*\*Card (\d+)\*\*$/m).slice(1).reduce((cards, part, i, parts) => {
-    if (i % 2) return cards
-    const side = label => parts[i + 1].match(new RegExp('^' + label + '\\n```text\\n([^\\n]*)\\n```$', 'm'))?.[1]
-    return [...cards, { number: Number(part), source: side('Source'), target: side('Target'), text: parts[i + 1] }]
-  }, [])
-}
-
 test('the guide names exactly the study languages the app supports', () => {
   const study = Object.values(LANGUAGES).filter(language => language.capabilities.study)
     .map(language => language.name[0].toUpperCase() + language.name.slice(1))
@@ -76,7 +66,7 @@ test('the guide has every validated example', () => {
   for (const kind of ['vocabulary-file', 'word-map', 'hint-file', 'hint-languages']) {
     expect(examples(kind)).toHaveLength(1)
   }
-  expect(flashcards().length).toBeGreaterThan(1)
+  expect(examples('playlist-exchange')).toHaveLength(1)
 })
 
 test('vocabulary lines paste into one category and parse as entries', () => {
@@ -129,19 +119,28 @@ test('the vocabulary warnings in the guide describe what the app does', () => {
   expect(new RegExp(question, 'i').test('qué tal')).toBe(false)
 })
 
-test('each flashcard side is its own block of plain card text with closed HTML tags', () => {
-  flashcards().forEach((card, i) => {
-    expect(card.number).toBe(i + 1)
-    // Exactly two code blocks per card, so each copies into one dialog box.
-    expect(card.text.match(/```text\n/g)).toHaveLength(2)
+test('the playlist example reads as a playlist block whose cards all come in as new', () => {
+  const [{ text }] = examples('playlist-exchange')
+  const block = readExchange(text, { type: 'playlist', language: 'spanish' })
+  const { review, warnings } = reviewPlaylistPaste(text,
+    { name: block.scope.playlist, rec: { items: {} }, language: 'spanish', snapshot: null })
+  expect(warnings).toEqual([])
+  expect(review.entries.length).toBeGreaterThan(1)
+  review.entries.forEach(entry => expect([entry.kind, entry.ticked, entry.unknownId]).toEqual(['added', true, undefined]))
+  for (const card of block.cards) {
     for (const value of [card.source, card.target]) {
-      expect(value?.trim()).toBeTruthy()
-      expect(value).not.toMatch(/^(Source|Target):/)
       for (const [, tag] of value.matchAll(/<([a-z]+)>/g)) {
         expect(value.split('</' + tag + '>').length).toBe(value.split('<' + tag + '>').length)
       }
     }
-  })
+  }
+})
+
+test('the guide repeats the rules the copied playlist instruction gives the AI', () => {
+  for (const rule of ['Keep every "id"', 'a missing card is removed']) {
+    expect(PLAYLIST_INSTRUCTION).toContain(rule)
+    expect(guide).toContain(rule)
+  }
 })
 
 test('the word map example imports without values being replaced or moved', () => {

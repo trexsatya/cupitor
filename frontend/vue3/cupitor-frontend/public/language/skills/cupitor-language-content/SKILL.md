@@ -21,6 +21,8 @@ Example requests:
 
 - "I'm learning Swedish. Give me 15 vocabulary lines about cooking."
 - "Make a Spanish playlist about ordering food in a restaurant."
+- "Here is my playlist from **Copy for AI**. Add an English translation to
+  every clip."
 - "Make a word map around the Swedish word *laga mat*."
 - "Here are my vocabulary lines. Write Hindi hint mappings for them."
 
@@ -55,7 +57,8 @@ Example requests:
 | --- | --- | --- |
 | Vocabulary | Vocabulary lines | **Add to Vocabulary** dialog |
 | Playlist of video clips | Vocabulary lines for a new category | **Add to Vocabulary**, then **Playlists → From Category** |
-| Playlist of flashcards | Cards, each with a Source and a Target block | **Playlists → Add card**, one card at a time |
+| Playlist of flashcards | One playlist JSON block of new cards | **AI exchange**: paste the reply, **Review changes**, **Apply** |
+| Editing an existing playlist | The copied playlist block, edited and sent back whole | **AI exchange**: **Copy for AI**, then paste the reply back the same way |
 | Word map | One JSON object | **Word maps → Edit → More → JSON → Import as new map** |
 | Hint mappings | Lines for a hint file | A file in the learner's GitHub data repository |
 
@@ -72,8 +75,9 @@ The repository is called `cupitor-data` unless the learner chose another name.
 move to the bar at the bottom of the screen:
 
 - **Playlists** and **Word Maps** are buttons on that bar.
-- **Add to Vocabulary**, **Show Edit vocabulary** and **Sync vocabulary** are
-  under **Tools → Study**. **Settings** is under **Tools** too.
+- **Add to Vocabulary**, **AI exchange**, **Show Edit vocabulary** and
+  **Sync vocabulary** are under **Tools → Study**. **Settings** is under
+  **Tools** too.
 - **I know well** is inside the search **Options** menu.
 
 ## 1. Vocabulary
@@ -220,8 +224,9 @@ bestå=bestå,består,bestod,bestått
 ## 2. Playlists
 
 A playlist is a list of study cards that the learner plays and practises.
-The app has two ways to fill one in bulk or by hand. It has **no** file or
-JSON import for playlists.
+The app fills a playlist with video clips found from a vocabulary category
+(A), or with cards brought in through **AI exchange** (B). AI exchange also
+edits a playlist the learner already has (C).
 
 ### A. Playlist of video clips (bulk)
 
@@ -253,70 +258,104 @@ on a line is searched separately, so list only the forms worth a clip.
 
 If a playlist with that name exists, the app asks before replacing it.
 
-### B. Playlist of flashcards (by hand)
+### B. Playlist of flashcards
 
 Each card has a **Source** side (the prompt) and a **Target** side (the
 answer). Both sides accept simple HTML such as `<b>`, `<i>` and `<br>`.
 
-**You produce** the cards in exactly this shape: a bold `Card N` heading,
-then `Source` and `Target` labels **outside** the code blocks, each followed
-by its own one-line code block holding only that side's text. The learner
-copies each block into its own box. Keep it to about 30 cards, because the
-learner adds them one at a time.
+**You produce** one JSON block, in one code block, shaped like this:
 
-<!-- validated: flashcards -->
-**Card 1**
+- `"cupitor": "playlist"` and `"version": 1`, exactly;
+- `"language"`: the study language's English name in lower case, such as
+  `"spanish"` or `"swedish"`. The app refuses a block for another language;
+- `"scope": { "playlist": "…" }`: the playlist name the learner wants;
+- `"cards"`: the cards. Each card has `"type": "card"`, a `"source"` and a
+  `"target"`, and **no** `"id"` (the app gives new cards their ids).
 
-Source
-```text
-Jag lagar mat varje kväll.
+<!-- validated: playlist-exchange -->
+```json
+{
+  "cupitor": "playlist",
+  "version": 1,
+  "language": "spanish",
+  "scope": { "playlist": "Restaurant" },
+  "cards": [
+    { "type": "card", "source": "¿Me trae la carta, por favor?", "target": "Could you bring me the menu, please?" },
+    { "type": "card", "source": "Quisiera <b>la sopa</b> del día.", "target": "I would like the <b>soup</b> of the day." },
+    { "type": "card", "source": "La cuenta, por favor.", "target": "The bill, please." }
+  ]
+}
 ```
-Target
-```text
-I cook every evening.
-```
-
-**Card 2**
-
-Source
-```text
-Kan du koka <b>potatisen</b>?
-```
-Target
-```text
-Can you boil the <b>potatoes</b>?
-```
-
-**Card 3**
-
-Source
-```text
-Smakar det gott?
-```
-Target
-```text
-Does it taste good?
-```
-<!-- end: flashcards -->
 
 **Bring it into the app:**
 
-1. Open **Playlists** and press **＋ New**. Enter a playlist name.
-2. With that playlist selected, press **Add card**.
-3. In the card dialog, check that **Playlist / recorded search** shows the
-   new playlist. It starts on the playlist that last received a card.
-4. Copy the card's Source block into **Source** and its Target block into
-   **Target**. Optionally open **Media & recordings (optional)** and add a
-   YouTube link under **Media URL**.
-5. Press **Add**. Repeat steps 2 to 5 for each card.
-6. Press **Sync** to save the playlist to GitHub.
+1. Open **AI exchange**: the **AI exchange** button in the header, Settings →
+   Tools → **AI exchange…**, or **Playlists → AI exchange**.
+2. Leave **Content** on **Playlist**. Under **Playlist**, choose the playlist,
+   or choose **＋ New playlist…** and enter a name.
+3. Paste the AI's whole reply into **Paste the AI's reply**. Text around the
+   JSON block is fine.
+4. Press **Review changes**. The new cards are listed under **Added**, ticked.
+5. Press **Apply N changes**, then **Sync** in **Playlists** to save the
+   playlist to GitHub.
+
+If the block names a different playlist from the one chosen, the review says
+so before anything is applied.
+
+### C. Editing an existing playlist
+
+The learner starts in the app:
+
+1. Open **AI exchange**, choose the playlist and press **Copy for AI**.
+   If the browser blocks copying, the text appears in a box instead: press
+   **Select all** and copy it.
+2. Paste it into the chat with this guide, and say what to change.
+
+**You receive** an instruction line and a JSON block with every item of the
+playlist. Cards look like the ones in B, plus an `"id"` and `"enabled"`.
+Clips (`"type": "clip"`) are captured video lines:
+
+| Field | Cards | Clips |
+| --- | --- | --- |
+| `id` | Keep exactly | Keep exactly |
+| `source`, `target` | May change | Not present |
+| `translation` | Not present | May change; an empty one removes it |
+| `phrase`, `line`, `video`, `start`, `end` | Not present | Context only; changes are ignored |
+| `enabled` | May change | May change |
+
+`"enabled": false` leaves the item out of **Play All**.
+
+**Rules for your reply:**
+
+- Keep every "id" exactly as it is. A changed id is treated as a different
+  item.
+- Leave "id" out for new cards, and write them as in B.
+- Never add clips: a clip can only come from a video. Add a card instead.
+- Never change an item's `type`.
+- Keep `cupitor`, `version`, `language`, `scope` and `exportId` as they are.
+  The `exportId` lets the app tell your changes from edits the learner made
+  in the app after copying.
+- Reply with the whole JSON block, including the cards you did not change:
+  a missing card is removed.
+
+**Bring it back into the app:** in **AI exchange**, with the same playlist
+chosen, paste the AI's whole reply into **Paste the AI's reply** and press
+**Review changes**. The review lists **Added**, **Changed**, **Removed** and
+**Not usable** items. Removals start unticked, and so does a change to an
+item that was also edited in the app after copying. Tick what you want, press
+**Apply N changes**, then **Sync** in **Playlists**.
 
 ### Checklist
 
 - [ ] Clip playlist: the output is vocabulary lines that pass the section 1
       checklist, and the learner knows to create a new category.
-- [ ] Flashcards: every card has a Source block and a Target block, each
-      holding only that side's text, with no `Source:` or `Target:` inside.
+- [ ] Flashcards and edits: one JSON block in one code block, with
+      `"cupitor": "playlist"`, `"version": 1` and the study language in
+      lower case.
+- [ ] Every new card has `"type": "card"`, Source or Target text, and no
+      `"id"`.
+- [ ] Edits: every `id` is copied exactly, no clip was added, and every item
+      you did not change is still in the block.
 - [ ] Any HTML tags are closed.
 
 ## 3. Word maps
@@ -547,3 +586,6 @@ priority over the hint file.
 | Several cues before one `=`, like `travel, go = …` | The hint never matches | One hint line per cue |
 | New hint language not in `languages.txt` | The hint file is never loaded | Add the code to `languages.txt` |
 | Hand-editing playlist or word map files on GitHub | The library can fail to load | Change them only through the app |
+| Changing or dropping an `id` | The item is offered as new or removed, unticked | Copy every id exactly |
+| Adding a clip, or a card without `"type": "card"` | Listed under **Not usable** | Add cards with `"type": "card"` |
+| Sending back only the changed cards | Every card left out is offered for removal | Send the whole block back |
