@@ -45,6 +45,8 @@ export function legacyUserDataKeys(account, language, storage) {
     { key: key(`cupitor:playlistFolders:${language}:base`), validate: object },
     { key: key(`cupitor:recordings:base:db/language/${language}/recordings.json`), validate: object },
     { key: key('cupitor:openView'), validate: json },
+    { key: key('cupitor:aiExchange:snapshots'),
+      validate: raw => { if (!Array.isArray(JSON.parse(raw))) throw new Error('Invalid AI exchange snapshots.') } },
   ]
   const maps = key(`cupitor:wordMaps:${language}`) + ':base:'
   const self = sources(account).self

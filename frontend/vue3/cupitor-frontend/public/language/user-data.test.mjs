@@ -56,3 +56,12 @@ test('anonymous migration does not claim or copy an owner log; a confirmed owner
   confirmed.close()
   assert.equal(values.get(key), original)
 })
+
+test('AI exchange snapshots are a known device record, so a backup holding them can be restored', () => {
+  const storage = { getItem: () => null, key: () => null, length: 0 }
+  const spec = legacyUserDataKeys({ login: 'alice', repo: 'data', branch: 'main' }, 'swedish', storage)
+    .find(item => item.key === 'cupitor:aiExchange:snapshots@alice')
+  assert.ok(spec, 'snapshot key is listed')
+  spec.validate('[]')
+  assert.throws(() => spec.validate('{}'))
+})
