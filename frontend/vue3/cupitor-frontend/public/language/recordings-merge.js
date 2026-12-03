@@ -27,6 +27,27 @@ export function isVirtual(coll, name) {
 // the manual-entry editor.
 export function isManualItem(it) { return !!(it && it.manual) }
 
+// The stored manual card that an edit is for, in one playlist's items.
+// Duplicate and Copy keep a card's id, so one id can name several cards: the
+// card object the edit started from is the one to change. When that object is
+// no longer stored (a sync replaced the playlist while the card was open), its
+// id decides, but only when exactly one card carries it. Otherwise null.
+export function findStoredManualCard(items, card) {
+  if (!card) return null
+  const sameId = []
+  for (const words of Object.values(items || {})) {
+    for (const arr of Object.values(words || {})) {
+      if (!Array.isArray(arr)) continue
+      for (const it of arr) {
+        if (!isManualItem(it)) continue
+        if (it === card) return it
+        if (it.id === card.id) sameId.push(it)
+      }
+    }
+  }
+  return sameId.length === 1 ? sameId[0] : null
+}
+
 // Stable id for a manual entry — identity used for resume reconstitution
 // (must survive playlist reorder / sync merge). Prefixed `mc-` to keep it
 // distinct from YouTube videoIds (which are 11 chars, no dashes).

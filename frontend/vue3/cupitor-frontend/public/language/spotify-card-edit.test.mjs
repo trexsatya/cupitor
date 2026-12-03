@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import test from 'node:test';
 import {spotifyClipSegments} from './spotify-clips.js';
 import {captionFieldOf, captionKeysInItem, appendCaptionBlock} from './caption-capture.js';
-import {parseMediaUrl} from './recordings-merge.js';
+import {findStoredManualCard, parseMediaUrl} from './recordings-merge.js';
 import {speechLocale} from './language-config.js';
 
 const require = createRequire(import.meta.url);
@@ -29,10 +29,10 @@ function editor(item) {
   const window = {_recordings: {Deck: {items: {Manual: {Card: [item]}}}}};
   const scope = {window, _captionFieldOf: captionFieldOf, _parseMediaUrl: parseMediaUrl,
     spotifyClips: spotifyClipSegments, speechLocale, _isAudioMediaUrl: value => String(value || '').startsWith('file://'),
-    _refuseReadOnlyPlaylist: () => false,
+    _refuseReadOnlyPlaylist: () => false, _findStoredManualCard: findStoredManualCard,
     _saveRecording: () => {saved = JSON.parse(JSON.stringify(item));}};
   const update = Function(...Object.keys(scope), handlers + '\nreturn updateManualEntry;')(...Object.values(scope));
-  return {edit: patch => update('Deck', item.id, patch), saved: () => saved};
+  return {edit: patch => update('Deck', item, patch), saved: () => saved};
 }
 
 test('editing captured Spotify text preserves the playback bounds after saving', () => {

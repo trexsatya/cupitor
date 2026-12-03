@@ -299,6 +299,7 @@ import { initAccountPanel as _initAccountPanel, bootAccount as _bootAccount } fr
 import {
   isVirtual as _coreIsVirtual,
   isManualItem as _isManualItem,
+  findStoredManualCard as _findStoredManualCard,
   newManualId as _coreNewManualId,
   parseMediaUrl as _parseMediaUrl,
   virtualMembers as _coreVirtualMembers,
@@ -14727,73 +14728,73 @@ function addManualEntry(playlistName, opts) {
   }
   return it
 }
-function updateManualEntry(playlistName, manualId, patch) {
+// `card` is the stored card the editor was opened on. Duplicate and Copy keep
+// a card's id, so the card itself, not its id, says which one to change.
+function updateManualEntry(playlistName, card, patch) {
   const rec = window._recordings && window._recordings[playlistName]
   if (!rec || !rec.items) return false
   if (_refuseReadOnlyPlaylist(playlistName)) return false
-  for (const st of Object.keys(rec.items)) {
-    for (const w of Object.keys(rec.items[st] || {})) {
-      const arr = rec.items[st][w] || []
-      const it = arr.find(x => x && x.manual && x.id === manualId)
-      if (!it) continue
-      // Keep linked playback independent of caption-to-text row attribution.
-      // Correcting text or swapping faces must not turn a Spotify clip into a
-      // text-only card when the provenance below is invalidated.
-      const spotifyBefore = spotifyClips(it)
-      // Caption provenance pairs `captionStarts` with the rows of ONE face by
-      // position. Editing that face breaks the pairing, and stale starts would
-      // make the caption de-dupe skip lines the card no longer holds — so drop
-      // them and let a future capture re-add rather than silently lose.
-      const capField = _captionFieldOf(it)
-      ;['source', 'target'].forEach(k => {
-        if (!Object.prototype.hasOwnProperty.call(patch, k)) return
-        const next = String(patch[k] || '').trim()
-        if (k === capField && next !== it[k]) {
-          delete it.captionStarts
-          delete it.captionEnds
-          delete it.captionRows
-        }
-        if (next !== it[k] && Array.isArray(it.captionBlocks)) {
-          it.captionBlocks = it.captionBlocks.filter(b => b && b.field !== k)
-        }
-        it[k] = next
-      })
-      if (Object.prototype.hasOwnProperty.call(patch, 'mediaUrl')) {
-        const m = _parseMediaUrl(patch.mediaUrl)
-        if (m) { it.mediaUrl = m.url; it.mediaKind = m.kind; if (m.kind === 'youtube') it.mediaVideoId = m.id; else delete it.mediaVideoId }
-        else   { delete it.mediaUrl; delete it.mediaKind; delete it.mediaVideoId }
-      }
-      if (spotifyBefore.length || Array.isArray(it.spotifyClipRanges)) {
-        const media = _parseMediaUrl(Object.prototype.hasOwnProperty.call(patch, 'mediaUrl')
-          ? patch.mediaUrl : (it.mediaUrl || it.captionUrl))
-        const ranges = media?.kind === 'spotify' ? spotifyBefore.filter(segment => segment.id === media.id) : []
-        if (ranges.length) it.spotifyClipRanges = ranges.map(({url, start, end}) => ({url, start, end}))
-        else delete it.spotifyClipRanges
-      }
-      // Which face the caption rows live in. Only a swap sends this, and it is
-      // applied after the loop above so that loop's drop-detection still reads
-      // the face the rows were in when the edit started.
-      if (Object.prototype.hasOwnProperty.call(patch, 'captionField')) {
-        it.captionField = patch.captionField === 'target' ? 'target' : 'source'
-      }
-      _applyCardTtsLocales(it, patch)
-      if (Object.prototype.hasOwnProperty.call(patch, 'musicTrackId')) {
-        const m = String(patch.musicTrackId || '')
-        if (m) it.musicTrackId = m
-        else delete it.musicTrackId
-      }
-      // Per-face recordings — an explicit null/'' clears the face's recording.
-      ;['sourceAudioUrl', 'targetAudioUrl'].forEach(k => {
-        if (!Object.prototype.hasOwnProperty.call(patch, k)) return
-        if (_isAudioMediaUrl(patch[k])) it[k] = patch[k]
-        else delete it[k]
-      })
-      rec.updatedAt = Date.now()
-      _saveRecording()
-      return true
-    }
+  const it = _findStoredManualCard(rec.items, card)
+  if (!it) {
+    alert(`This card is no longer in "${playlistName}" as it was when you opened it. ` +
+      'Copy any text you want to keep, then close the editor and open the card again.')
+    return false
   }
-  return false
+  // Keep linked playback independent of caption-to-text row attribution.
+  // Correcting text or swapping faces must not turn a Spotify clip into a
+  // text-only card when the provenance below is invalidated.
+  const spotifyBefore = spotifyClips(it)
+  // Caption provenance pairs `captionStarts` with the rows of ONE face by
+  // position. Editing that face breaks the pairing, and stale starts would
+  // make the caption de-dupe skip lines the card no longer holds — so drop
+  // them and let a future capture re-add rather than silently lose.
+  const capField = _captionFieldOf(it)
+  ;['source', 'target'].forEach(k => {
+    if (!Object.prototype.hasOwnProperty.call(patch, k)) return
+    const next = String(patch[k] || '').trim()
+    if (k === capField && next !== it[k]) {
+      delete it.captionStarts
+      delete it.captionEnds
+      delete it.captionRows
+    }
+    if (next !== it[k] && Array.isArray(it.captionBlocks)) {
+      it.captionBlocks = it.captionBlocks.filter(b => b && b.field !== k)
+    }
+    it[k] = next
+  })
+  if (Object.prototype.hasOwnProperty.call(patch, 'mediaUrl')) {
+    const m = _parseMediaUrl(patch.mediaUrl)
+    if (m) { it.mediaUrl = m.url; it.mediaKind = m.kind; if (m.kind === 'youtube') it.mediaVideoId = m.id; else delete it.mediaVideoId }
+    else   { delete it.mediaUrl; delete it.mediaKind; delete it.mediaVideoId }
+  }
+  if (spotifyBefore.length || Array.isArray(it.spotifyClipRanges)) {
+    const media = _parseMediaUrl(Object.prototype.hasOwnProperty.call(patch, 'mediaUrl')
+      ? patch.mediaUrl : (it.mediaUrl || it.captionUrl))
+    const ranges = media?.kind === 'spotify' ? spotifyBefore.filter(segment => segment.id === media.id) : []
+    if (ranges.length) it.spotifyClipRanges = ranges.map(({url, start, end}) => ({url, start, end}))
+    else delete it.spotifyClipRanges
+  }
+  // Which face the caption rows live in. Only a swap sends this, and it is
+  // applied after the loop above so that loop's drop-detection still reads
+  // the face the rows were in when the edit started.
+  if (Object.prototype.hasOwnProperty.call(patch, 'captionField')) {
+    it.captionField = patch.captionField === 'target' ? 'target' : 'source'
+  }
+  _applyCardTtsLocales(it, patch)
+  if (Object.prototype.hasOwnProperty.call(patch, 'musicTrackId')) {
+    const m = String(patch.musicTrackId || '')
+    if (m) it.musicTrackId = m
+    else delete it.musicTrackId
+  }
+  // Per-face recordings — an explicit null/'' clears the face's recording.
+  ;['sourceAudioUrl', 'targetAudioUrl'].forEach(k => {
+    if (!Object.prototype.hasOwnProperty.call(patch, k)) return
+    if (_isAudioMediaUrl(patch[k])) it[k] = patch[k]
+    else delete it[k]
+  })
+  rec.updatedAt = Date.now()
+  _saveRecording()
+  return true
 }
 
 // ─── Caption capture (cupitorCaptionCapture) ─────────────────────────────
@@ -17794,7 +17795,7 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
     }
     let saved
     if (isEdit) {
-      saved = updateManualEntry(playlistName, existing.id, patch)
+      saved = updateManualEntry(playlistName, existing, patch)
     } else {
       saved = !!addManualEntry(at.name, { ...patch, insertIndex: at.index })
       if (saved) selectRecording(at.name)

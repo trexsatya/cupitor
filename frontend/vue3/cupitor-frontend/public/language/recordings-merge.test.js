@@ -18,6 +18,7 @@ import {
   withoutReadOnlyPlaylists,
   withSessionPlaylists,
   tidyReadOnlyPlaylists,
+  findStoredManualCard,
 } from "./recordings-merge";
 
 describe("bridgePlaylistsToRecordings", () => {
@@ -490,5 +491,34 @@ describe('read-only (other user) playlists', () => {
   test('the session copy never feeds back: persistable(withSessionPlaylists(x)) has no read-only entry', () => {
     const out = withSessionPlaylists({ Mine: { items: {} } }, { ...theirs, ...ext })
     expect(Object.keys(persistableRecordings(out))).toEqual(['Mine'])
+  })
+})
+
+describe('findStoredManualCard', () => {
+  const card = (id, source) => ({ manual: true, id, source })
+
+  test('finds the very card an edit started from when a copy shares its id', () => {
+    const first = card('mc-1', 'Hej'), copy = card('mc-1', 'Hej')
+    const items = { Manual: { Card: [first, copy] } }
+    expect(findStoredManualCard(items, copy)).toBe(copy)
+    expect(findStoredManualCard(items, first)).toBe(first)
+  })
+
+  test('falls back to the id when the stored card was replaced and one card carries it', () => {
+    const replaced = card('mc-1', 'Hej')
+    const items = { Manual: { Card: [card('mc-2', 'Då')] }, Other: { Card: [replaced] } }
+    expect(findStoredManualCard(items, card('mc-1', 'Hej'))).toBe(replaced)
+  })
+
+  test('finds nothing when the stored card was replaced and several cards share its id', () => {
+    const items = { Manual: { Card: [card('mc-1', 'Hej'), card('mc-1', 'Hej då')] } }
+    expect(findStoredManualCard(items, card('mc-1', 'Hej'))).toBeNull()
+  })
+
+  test('finds nothing for a card that is no longer stored, or that is not a manual card', () => {
+    const clip = { id: 'mc-1', lineIndex: 3 }
+    expect(findStoredManualCard({ Manual: { Card: [card('mc-2', 'Då')] } }, card('mc-1', 'Hej'))).toBeNull()
+    expect(findStoredManualCard({ hej: { hej: [clip] } }, clip)).toBeNull()
+    expect(findStoredManualCard({}, null)).toBeNull()
   })
 })
