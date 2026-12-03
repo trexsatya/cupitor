@@ -88,7 +88,8 @@ export function reviewExchange({ current, pasted, snapshot, validate, equal,
       entries.push({ kind: 'added', id, after: value, unknownId: true, ticked: unknownIdsAreNew })
     } else if (snapshot && snapshot.has(id)) {
       const exported = snapshot.get(id), now = current.get(id)
-      if (equal(exported, value)) continue
+      // Nothing to do when the AI left it alone or the app already has it.
+      if (equal(exported, value) || equal(now, value)) continue
       if (equal(exported, now)) entries.push({ kind: 'changed', id, before: exported, after: value, ticked: true })
       else entries.push({ kind: 'changed', id, before: exported, after: value, now, conflict: true, ticked: false })
     } else if (!equal(current.get(id), value)) {

@@ -49,3 +49,13 @@ test('a review error is shown and nothing can be applied', () => {
   expect(d.querySelector('[role=status]').textContent).toBe('No Cupitor block found.')
   expect(d.querySelector('button.ai-exchange-apply').disabled).toBe(true)
 })
+test('after applying, the message shows and the used reply and copy text are cleared', async () => {
+  const d = openAiExchangeDialog({ providers: [provider()], type: 'playlist', scope: 'P', copyText: async () => false })
+  d.querySelector('button.ai-exchange-copy').click(); await Promise.resolve(); await Promise.resolve()
+  d.querySelector('textarea.ai-exchange-paste').value = 'reply'
+  d.querySelector('button.ai-exchange-review').click()
+  d.querySelector('button.ai-exchange-apply').click(); await Promise.resolve(); await Promise.resolve()
+  expect(d.querySelector('[role=status]').textContent).toBe('Applied 2 changes.')
+  expect([d.querySelector('textarea.ai-exchange-paste').value, d.querySelector('textarea.ai-exchange-copy-text').hidden]).toEqual(['', true])
+  expect(d.querySelectorAll('.ai-exchange-section')).toHaveLength(0)
+})

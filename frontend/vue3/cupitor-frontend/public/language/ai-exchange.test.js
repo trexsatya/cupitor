@@ -46,6 +46,11 @@ test('snapshot: an item the AI left alone is skipped even if the app changed it;
   expect(r.usedSnapshot).toBe(true)
   expect(r.entries).toEqual([{ kind: 'changed', id: 'b', before: 'B', after: 'B-ai', now: 'B-app', conflict: true, ticked: false }])
 })
+test('snapshot: an item the app already holds as the AI wrote it is not offered', () => {
+  const r = reviewExchange({ current: new Map([['a', 'A-ai']]), pasted: [{ id: 'a', value: 'A-ai' }],
+    snapshot: new Map([['a', 'A']]), validate: ok, equal: eq })
+  expect(r.entries).toEqual([])
+})
 test('snapshot: items added in the app after copying are not proposed for removal', () => {
   const r = reviewExchange({ current: new Map([['a', 'A'], ['new', 'N']]), pasted: [{ id: 'a', value: 'A' }],
     snapshot: new Map([['a', 'A']]), validate: ok, equal: eq })

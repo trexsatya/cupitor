@@ -293,7 +293,10 @@ export function openAiExchangeDialog({ providers, type, scope, copyText }) {
     setStatus('Applying changes…')
     try {
       const message = await provider.apply(currentScope, entries)
-      clearReview()
+      // The reply is used up and the copied text is out of date: reviewing
+      // either again would offer the applied edits as clashes.
+      startOver()
+      pasteBox.value = ''
       setStatus(message || 'Changes applied.')
     } catch (error) {
       setStatus(error.message || 'Could not apply the changes.')
