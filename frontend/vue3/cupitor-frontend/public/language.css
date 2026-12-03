@@ -2150,6 +2150,170 @@ body.practice-mode #srtLoadingBanner {
     }
 }
 
+.ai-exchange {
+    width: min(40rem, calc(100% - 1rem));
+    max-height: calc(100% - 1rem);
+    overflow: auto;
+    padding: 1rem;
+    border: 1px solid #9ca9a5;
+    border-radius: 10px;
+    background: Canvas;
+    color: CanvasText;
+}
+.ai-exchange::backdrop {
+    background: rgb(15 30 35 / 45%);
+}
+.ai-exchange-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.ai-exchange h2 {
+    margin: 0;
+    font-size: 1.24rem;
+}
+.ai-exchange-close {
+    min-width: 36px;
+    min-height: 36px;
+    border: 0;
+    border-radius: 5px;
+    font-size: 1.1rem;
+    color: inherit;
+    background: transparent;
+}
+.ai-exchange-help {
+    margin: 0.5rem 0;
+    font-size: 0.9rem;
+}
+.ai-exchange-pickers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+}
+.ai-exchange-field {
+    display: grid;
+    gap: 4px;
+    margin-block: 8px;
+}
+.ai-exchange :is(select, textarea) {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px 6px;
+    border: 1px solid #9ca9a5;
+    border-radius: 5px;
+    font: inherit;
+    font-size: 16px;
+    color: inherit;
+    background: Canvas;
+}
+.ai-exchange textarea {
+    min-height: 6rem;
+    resize: vertical;
+}
+.ai-exchange .ai-exchange-copy-text {
+    margin-top: 8px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.ai-exchange :is(textarea, button)[hidden] {
+    display: none;
+}
+.ai-exchange-copy-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.ai-exchange-warnings {
+    margin-block: 8px;
+    padding: 4px 8px;
+    border-left: 3px solid #b7791f;
+}
+.ai-exchange-warnings[hidden] {
+    display: none;
+}
+.ai-exchange-warnings p {
+    margin: 4px 0;
+}
+.ai-exchange-review-list {
+    max-height: min(45vh, 26rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.ai-exchange-section h3 {
+    margin: 0.75rem 0 0.25rem;
+    font-size: 1rem;
+}
+.ai-exchange-section ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.ai-exchange-item {
+    padding: 6px 0;
+    border-top: 1px solid rgb(156 169 165 / 40%);
+}
+.ai-exchange-pick {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+.ai-exchange-pick input {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 2px 0 0;
+}
+.ai-exchange-body {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+.ai-exchange-line {
+    overflow-wrap: anywhere;
+}
+.ai-exchange-note {
+    margin: 0;
+    font-size: 0.85rem;
+}
+.ai-exchange-conflict .ai-exchange-note {
+    font-weight: 600;
+}
+.ai-exchange-removed,
+.ai-exchange-invalid {
+    opacity: 0.8;
+}
+.ai-exchange-status {
+    min-height: 1.2em;
+    margin: 0.5rem 0;
+    overflow-wrap: anywhere;
+}
+.ai-exchange-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+@media (max-width: 999px) {
+    .ai-exchange-pickers {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .ai-exchange-copy-row > button,
+    .ai-exchange .ai-exchange-review,
+    .ai-exchange-actions > button {
+        flex: 1;
+        width: 100%;
+    }
+}
+@media (pointer: coarse) {
+    .ai-exchange :is(button, select) {
+        min-height: 44px;
+    }
+    .ai-exchange-pick input {
+        width: 24px;
+        height: 24px;
+    }
+}
+
 .vocabulary-line {
     padding: 0.3em 0.3em 0.3em 1em;
 }
