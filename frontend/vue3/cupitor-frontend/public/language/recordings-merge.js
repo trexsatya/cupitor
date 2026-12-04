@@ -27,11 +27,63 @@ export function isVirtual(coll, name) {
 // the manual-entry editor.
 export function isManualItem(it) { return !!(it && it.manual) }
 
+// The stored manual card that an edit is for, in one playlist's items.
+// Stored data can hold two cards with one id, so the card object the edit
+// started from is the one to change. When that object is no longer stored (a
+// sync replaced the playlist while the card was open), its id decides, but
+// only when exactly one card carries it. Otherwise null.
+export function findStoredManualCard(items, card) {
+  if (!card) return null
+  const sameId = []
+  for (const words of Object.values(items || {})) {
+    for (const arr of Object.values(words || {})) {
+      if (!Array.isArray(arr)) continue
+      for (const it of arr) {
+        if (!isManualItem(it)) continue
+        if (it === card) return it
+        if (it.id === card.id) sameId.push(it)
+      }
+    }
+  }
+  return sameId.length === 1 ? sameId[0] : null
+}
+
 // Stable id for a manual entry — identity used for resume reconstitution
 // (must survive playlist reorder / sync merge). Prefixed `mc-` to keep it
 // distinct from YouTube videoIds (which are 11 chars, no dashes).
 export function newManualId(rand = Math.random) {
   return 'mc-' + rand().toString(36).slice(2, 9) + rand().toString(36).slice(2, 5)
+}
+
+function holdsManualId(items, id) {
+  return Object.values(items || {}).some(words => Object.values(words || {})
+    .some(arr => Array.isArray(arr) && arr.some(it => isManualItem(it) && it.id === id)))
+}
+
+// The copy of `item` to put into a playlist whose items are `items`. Nothing
+// nested is shared with the original. A card's id names one card in its
+// playlist (Practice, caption capture and resume find cards by it), so a card
+// whose id the playlist already holds gets a new one. A clip stays the same
+// line of the same video.
+export function copyForPlaylist(items, item, newId = newManualId) {
+  const copy = JSON.parse(JSON.stringify(item))
+  if (isManualItem(copy) && holdsManualId(items, copy.id)) copy.id = newId()
+  return copy
+}
+
+// The identity of each item in one (searchText, word) list, in list order:
+// (id, lineIndex), with #2, #3… on later items that repeat it. A clip
+// duplicated in place is the same line twice, and the number keeps the two
+// apart wherever lists are matched up. Empty slots get null.
+export function bucketItemKeys(arr) {
+  const counts = new Map()
+  return (arr || []).map(it => {
+    if (!it) return null
+    const base = `${it.id}|${it.lineIndex}`
+    const n = (counts.get(base) || 0) + 1
+    counts.set(base, n)
+    return n > 1 ? `${base}#${n}` : base
+  })
 }
 
 // Parse a media URL into a discriminator + an extractable id where one
@@ -78,21 +130,24 @@ export function virtualMembers(coll, name) {
 // { [searchText]: { [word]: [items] } } shape as a real playlist). Item
 // objects are shallow copies with ranks local to the combined list. Order
 // follows the members list, then each member's own order, unioned by
-// (id, lineIndex) within each (searchText, word).
+// bucketItemKeys within each (searchText, word): an item two members share
+// shows once, and an item one member repeats shows as often as it repeats.
 export function resolveVirtualItems(coll, name) {
   const out = {}
   const seenByBucket = new Map()
   let rank = 0
   virtualMembers(coll, name).forEach(m => {
     const items = (coll[m] && coll[m].items) || {}
-    orderedRecordingEntries(items).forEach(({ st, w, item: it }) => {
+    const keysByBucket = new Map()
+    orderedRecordingEntries(items).forEach(({ st, w, idx, item: it }) => {
       if (!it) return
       if (!out[st]) out[st] = {}
       if (!out[st][w]) out[st][w] = []
       const bucket = JSON.stringify([st, w])
       if (!seenByBucket.has(bucket)) seenByBucket.set(bucket, new Set())
+      if (!keysByBucket.has(bucket)) keysByBucket.set(bucket, bucketItemKeys(items[st][w]))
       const seen = seenByBucket.get(bucket)
-      const identity = `${it.id}|${it.lineIndex}`
+      const identity = keysByBucket.get(bucket)[idx]
       if (seen.has(identity)) return
       seen.add(identity)
       out[st][w].push({ ...it, playlistOrder: rank++ })
@@ -141,7 +196,7 @@ export function recordingItemCountByName(coll, name) {
 //     shape wins. When both are virtual, members are unioned (newer side
 //     first); when only the newer side is virtual, it wins as-is and the
 //     older non-virtual side is discarded.
-//   * Real playlists: items are unioned by (id, lineIndex) per
+//   * Real playlists: items are unioned by bucketItemKeys per
 //     (searchText, word). The newer side's order leads; the older side
 //     fills in items the newer doesn't have.
 export function mergeRecordingCollections(localColl, remoteColl, nowFn = Date.now) {
@@ -186,13 +241,14 @@ export function mergeRecordingCollections(localColl, remoteColl, nowFn = Date.no
       wKeys.forEach(w => {
         const seen = new Set()
         const dest = []
-        const push = (arr) => (arr || []).forEach(it => {
-          if (!it) return
-          const k = `${it.id}|${it.lineIndex}`
-          if (seen.has(k)) return
-          seen.add(k)
-          dest.push(it)
-        })
+        const push = (arr) => {
+          const keys = bucketItemKeys(arr)
+          ;(arr || []).forEach((it, i) => {
+            if (!it || seen.has(keys[i])) return
+            seen.add(keys[i])
+            dest.push(it)
+          })
+        }
         push(fByW[w])
         push(sByW[w])
         mergedItems[st][w] = dest

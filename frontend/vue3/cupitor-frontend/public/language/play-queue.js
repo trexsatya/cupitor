@@ -154,6 +154,9 @@ export function saveQueueOrderInto(map, queue, mode, recName) {
 export function reconstituteQueue(collection, keys) {
   const out = []
   if (!Array.isArray(keys)) return out
+  // A clip duplicated in place leaves twins with one key. Each saved key takes
+  // the next twin, so the copies come back as themselves.
+  const taken = new Map()
   for (const k of keys) {
     if (!k || !k.recName) continue
     const rec = collection && collection[k.recName]
@@ -161,10 +164,13 @@ export function reconstituteQueue(collection, keys) {
     const items = rec.virtual ? resolveVirtualItems(collection, k.recName) : rec.items
     const arr = items && items[k.st] && items[k.st][k.w]
     if (!Array.isArray(arr)) continue
+    const key = JSON.stringify([k.recName, k.st, k.w, k.id, k.lineIndex])
+    let skip = taken.get(key) || 0
+    taken.set(key, skip + 1)
     let liveIdx = -1, live = null
     for (let i = 0; i < arr.length; i++) {
       const it = arr[i]
-      if (it && it.id === k.id && it.lineIndex === k.lineIndex) {
+      if (it && it.id === k.id && it.lineIndex === k.lineIndex && skip-- === 0) {
         liveIdx = i; live = it; break
       }
     }
@@ -172,6 +178,28 @@ export function reconstituteQueue(collection, keys) {
     out.push({ ...live, _recName: k.recName, _st: k.st, _w: k.w, _idx: liveIdx })
   }
   return out
+}
+
+// Where the queue card `it` sits now in its stored (searchText, word) list, or
+// -1. A clip duplicated in place has twins with the same id and line, and only
+// position tells them apart, so the card's own position (`_idx`) wins while it
+// still holds that line. Otherwise the first item with its id and line, since
+// positions drift when the list changes outside the queue.
+export function storedIndexOf(arr, it) {
+  if (!Array.isArray(arr) || !it) return -1
+  const same = x => !!x && x.id === it.id && x.lineIndex === it.lineIndex
+  if (Number.isInteger(it._idx) && same(arr[it._idx])) return it._idx
+  return arr.findIndex(same)
+}
+
+// The stored item at `at` in the list `removed` was queued from has been
+// deleted: cards queued from later in that list move up one, so each `_idx`
+// still points at its own item. Mutates `queue`.
+export function shiftQueueAfterRemoval(queue, removed, at) {
+  for (const c of queue || []) {
+    if (c && c._recName === removed._recName && c._st === removed._st && c._w === removed._w &&
+        Number.isInteger(c._idx) && c._idx > at) c._idx--
+  }
 }
 
 // Build the prompt text the language.js wrapper shows to the user.
