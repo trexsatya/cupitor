@@ -218,3 +218,15 @@ test('a reload resumes at the same part', async () => {
   await open(app)
   expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
 })
+
+test('an answer with no changes finishes its part', async () => {
+  const { app } = await open()
+  await chooseAll()
+  await click(buttonNamed('Download for AI'))
+  await checkAnswer(answerFor(app, []))
+  expect($('.ai-hints-status').textContent).toBe("The AI didn't change anything in this part.")
+  expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
+  expect(isOpen(2)).toBe(true)
+  expect(app.save).not.toHaveBeenCalled()
+  expect($('p.ai-hints-progress').textContent).toBe('Thai hints · All categories · 1 of 2 parts saved')
+})

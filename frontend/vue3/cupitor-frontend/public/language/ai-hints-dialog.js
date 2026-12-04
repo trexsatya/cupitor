@@ -436,6 +436,14 @@ export function openAiHintsDialog(app) {
     answerNote.textContent = found ? `This is the answer for part ${found.part.number}.` : ''
     steps[2].summary.textContent = found ? `Answer for part ${found.part.number}` : 'Answer read'
     if (!review.entries.length) {
+      // Nothing to save, but the part is done: don't leave Skip as the only way on.
+      if (found) {
+        data.scopes[found.scope] = setPartStatus(data.scopes[found.scope], found.part, 'saved', { retry: [] })
+        writeData()
+        clearAnswer()
+        redraw()
+        openStep(2)
+      }
       setStatus("The AI didn't change anything in this part.")
       return
     }
