@@ -33,7 +33,7 @@ test('a part file puts the rules first and lists each word with its hints and li
 
 test('the rules say to list only what changes, and the message says where the instructions are', () => {
   const rules = hintsInstructions({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', scope: {}, exportId: 'x' })
-  expect(rules).toContain('In "cues", list only the cues you add hints to or change, as {"cue":"…","hints":["…"]}. Cues you leave out keep their hints.')
+  expect(rules).toContain('In "cues", list only the cues you add hints to or change, as {"cue":"…","hints":["…"]}. "hints" is the cue\'s complete new list, so keep the hints that are right. Cues you leave out keep their hints.')
   expect(rules).toContain('To clear a cue\'s wrong hints without new ones, write "hints": [].')
   expect(rules).toContain("Copy each cue exactly as it is in the file, and don't add cues that aren't in the file.")
   expect(rules[3]).toMatch(/^Reply with this JSON, as a \.json file to download if you can create files, otherwise in one code block: \{"cupitor":"hints".*,"cues":\[…\]\}$/)
