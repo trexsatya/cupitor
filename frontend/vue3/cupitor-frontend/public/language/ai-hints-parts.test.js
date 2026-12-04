@@ -65,3 +65,9 @@ test('a stored progress that is not valid starts afresh', () => {
     expect(readHintsProgress({ getItem: () => raw }, 'k')).toEqual({ version: 1, size: 150, scopes: {} })
   }
 })
+
+test('all mode also offers words the learner unticked or that could not be used', () => {
+  let progress = setPartStatus(fresh(), { number: 1, keys: ['a', 'b'] }, 'saved', { retry: ['b'] })
+  progress = setPartStatus(progress, { number: 2, keys: ['c', 'd'] }, 'skipped')
+  expect(planParts(words(['a', 'b', 'c', 'd']), progress, { size: 2, mode: 'all', hasHints: () => true }).again).toEqual(['b', 'c', 'd'])
+})

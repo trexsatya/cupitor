@@ -46,7 +46,11 @@ export function planParts(words, progress, { size, mode, hasHints }) {
   const done = current === null
   let again = []
   if (done && mode === 'missing') again = words.map(word => word.key).filter(key => !hasHints(key))
-  else if (done) again = progress.parts.filter(part => part.status === 'skipped').flatMap(part => part.keys)
+  else if (done) {
+    // Skipped parts, plus words the learner unticked or that could not be used in saved parts.
+    const back = new Set(progress.parts.flatMap(part => (part.status === 'skipped' ? part.keys : part.status === 'saved' ? part.retry || [] : [])))
+    again = words.map(word => word.key).filter(key => back.has(key))
+  }
   return {
     current,
     total: progress.parts.length + Math.ceil(eligible.length / size),
@@ -69,8 +73,11 @@ export function recordExport(progress, part, exportId, items) {
   return withPart(progress, part, found => ({ ...found, exports: [...found.exports, entry].slice(-EXPORTS_KEPT) }))
 }
 
-export function setPartStatus(progress, part, status) {
-  return withPart(progress, part, found => ({ ...found, status, exports: status === 'saved' ? [] : found.exports }))
+export function setPartStatus(progress, part, status, { retry = [] } = {}) {
+  return withPart(progress, part, found => {
+    const { retry: _old, ...rest } = found
+    return status === 'saved' ? { ...rest, status, exports: [], retry: [...retry] } : { ...rest, status }
+  })
 }
 
 export function startRound(progress, keys) {
