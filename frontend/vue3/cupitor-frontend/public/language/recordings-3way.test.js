@@ -108,6 +108,16 @@ describe('mergePlaylist3', () => {
     expect(playlist.updatedAt).toBe(3)
   })
 
+  test('an item repeated in a bucket stays repeated, and deleting one copy is honoured', () => {
+    const twice = pl([item('a'), item('a', { target: 'again' }), item('b'), item('c')], { updatedAt: 2 })
+    const r = pl([item('a'), item('b'), item('c'), item('r')], { updatedAt: 3 })
+    expect(ids(mergePlaylist3(b, twice, r).playlist)).toEqual(['a', 'a', 'b', 'c', 'r'])
+    const base = pl([item('a'), item('a'), item('b')])
+    const l = pl([item('a'), item('b')], { updatedAt: 2 })
+    const r2 = pl([item('a'), item('a'), item('b'), item('r')], { updatedAt: 3 })
+    expect(ids(mergePlaylist3(base, l, r2).playlist)).toEqual(['a', 'b', 'r'])
+  })
+
   test('items in a bucket only one side has survive', () => {
     const l = pl([item('a'), item('b'), item('c')])
     l.items.huset = { hus: [item('y1')] }
