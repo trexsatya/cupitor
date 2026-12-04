@@ -175,7 +175,8 @@ test('without file saving only Copy for AI shows', async () => {
   expect(box.value).toContain('\n\n')
   expect(app.copyText).toHaveBeenCalledWith(box.value)
   await click(buttonNamed('Copy message'))
-  expect(app.copyText).toHaveBeenLastCalledWith('Please add Thai hints by following the instructions in the attached file. Reply with a file if you can.')
+  expect(app.copyText).toHaveBeenLastCalledWith($('textarea.ai-hints-message').value)
+  expect($('textarea.ai-hints-message').value).toBe('Please add Thai hints by following the instructions in the text below. Reply with a file if you can.')
 })
 
 test('Another language… adds a language by name or code, and refuses English', async () => {
@@ -356,4 +357,36 @@ test('a reload opens on the last category and choice', async () => {
   expect($('select.ai-hints-category').value).toBe('Food')
   expect($('input[name="ai-hints-mode"][value="all"]').checked).toBe(true)
   expect(titleOf(2)).toBe('Give part 1 of 2 to your AI')
+})
+
+test("the learner's own part file is not taken for the AI's answer", async () => {
+  const { app } = await open()
+  await chooseAll()
+  await click(buttonNamed('Download for AI'))
+  const file = app.saveFile.mock.calls.at(-1)[0]
+  await checkAnswer(file)
+  expect($('.ai-hints-status').textContent).toBe("This is the part you gave the AI, not its answer. Paste the AI's answer, or import the file it made.")
+  await checkAnswer('Please add Thai hints by following the instructions in the text below.\n\n' + file)
+  expect($('.ai-hints-status').textContent).toContain('This is the part you gave the AI')
+  expect($('p.ai-hints-progress').textContent).toBe('Thai hints · All categories · 0 of 2 parts saved')
+  expect(titleOf(2)).toBe('Give part 1 of 2 to your AI')
+})
+
+test('an answer where nothing can be used says so and leaves the part open', async () => {
+  const { app } = await open()
+  await chooseAll()
+  await click(buttonNamed('Download for AI'))
+  await checkAnswer(answerFor(app, [{ cue: 'not a word', hints: ['x'] }]))
+  expect($('.ai-hints-status').textContent).toBe("None of the AI's answer could be used. Give the AI this part again.")
+  expect($('p.ai-hints-progress').textContent).toBe('Thai hints · All categories · 0 of 2 parts saved')
+  expect(titleOf(2)).toBe('Give part 1 of 2 to your AI')
+})
+
+test('Copy message copies the message the box shows in the installed app', async () => {
+  const { app } = await open(makeApp({ saveFile: null }))
+  await click(buttonNamed('Copy for AI'))
+  await click(buttonNamed('Copy message'))
+  const shown = $('textarea.ai-hints-message').value
+  expect(shown).toContain('the text below')
+  expect(app.copyText).toHaveBeenLastCalledWith(shown)
 })

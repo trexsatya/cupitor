@@ -164,8 +164,8 @@ Thai hints · Food · 1 of 3 parts saved
   a code such as `bn` works too. *(my call: names, so no one needs codes.)*
 - **Words from**: **All categories** or one of the learner's own categories
   (not Expansions).
-- **Fill in missing hints** (default) or **Check and fix all hints**, each
-  with its live count.
+- **Fill in missing hints** (default) or **Check and fix all hints**. One
+  count line shows the count for the chosen option.
 - A line says how the work is split: "The AI gets them in 3 parts of up to
   150 words."
 - **More options**, folded *(my call)*: words per part (50, 100, 150 or
@@ -183,7 +183,7 @@ Thai hints · Food · 1 of 3 parts saved
   part is copied instead, the message is already at the top of the copied
   text, so it's one paste.
 - After a download: "Saved "Food - Thai hints 1 of 3.json". Attach it in
-  your AI chat with the message above." Step 3 opens.
+  your AI chat with the message above." Step 2 stays open.
 - **Same part until it's saved** *(my call)*: downloading or copying again
   gives the same words, so a lost file or a failed AI chat costs nothing.
   The step moves on once this part's answer is saved, or when the learner

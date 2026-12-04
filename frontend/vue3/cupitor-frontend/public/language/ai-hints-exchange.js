@@ -60,19 +60,31 @@ export function exportHintsPart({ language, hintLanguage, languageName, category
 const sameText = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase()
 
 export function readHintsAnswer(text, { language, hintLanguage, nameOf }) {
-  const blocks = findJsonObjects(text, v => v.cupitor === 'hints' && Number(v.version) === 1 && Array.isArray(v.cues))
-  if (!blocks.length) {
+  const found = findJsonObjects(text, v => v.cupitor === 'hints' && Number(v.version) === 1 && Array.isArray(v.cues))
+  // The downloaded file (alone or after the copied message) carries the rules; the AI's reply never does.
+  const blocks = found.filter(block => !('instructions' in block))
+  if (!found.length) {
     throw new ExchangeError("This doesn't look like hints from the AI. Import the file it made, or paste its whole answer.")
   }
+  if (!blocks.length) {
+    throw new ExchangeError("This is the part you gave the AI, not its answer. Paste the AI's answer, or import the file it made.")
+  }
   const wanted = canonicalHintLanguage(hintLanguage)
-  const name = code => nameOf(canonicalHintLanguage(code) || code) || code
+  // Only a valid code can be named: the app's name lookup throws on anything else.
+  const name = code => nameOf(code) || code
   for (const block of blocks) {
+    if (typeof block.language !== 'string' || !block.language.trim()) {
+      throw new ExchangeError("This doesn't look like hints from the AI. Import the file it made, or paste its whole answer.")
+    }
     if (!sameText(block.language, language)) {
       throw new ExchangeError(`This answer is for your ${title(block.language)} vocabulary, but you're learning ${title(language)}.`)
     }
     const written = canonicalHintLanguage(block.hintLanguage)
-    if (!written || written !== wanted) {
-      throw new ExchangeError(`This answer has ${name(block.hintLanguage)} hints, but you're working on ${name(hintLanguage)} hints. Choose ${name(block.hintLanguage)} in step 1, or give the AI the ${name(hintLanguage)} part again.`)
+    if (!written) {
+      throw new ExchangeError(`This answer doesn't say which language its hints are in. Give the AI the ${name(wanted)} part again.`)
+    }
+    if (written !== wanted) {
+      throw new ExchangeError(`This answer has ${name(written)} hints, but you're working on ${name(wanted)} hints. Choose ${name(written)} in step 1, or give the AI the ${name(wanted)} part again.`)
     }
   }
   if (new Set(blocks.map(block => block.exportId ?? '')).size > 1) {

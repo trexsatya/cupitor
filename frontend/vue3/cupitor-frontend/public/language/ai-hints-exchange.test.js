@@ -126,3 +126,32 @@ test('hint language codes are tidied, and anything else is refused', () => {
 test('exchangeFileName keeps its output', () => {
   expect(exchangeFileName('a/b', 'playlist')).toBe('a-b - Cupitor playlist.json')
 })
+
+test("the learner's own part file is not taken for the AI's answer", () => {
+  const part = exportHintsPart({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', category: 'Food', mode: 'all', number: 1, total: 2,
+    words: [{ key: 'cook', cue: 'cook', lines: ['(cook)|laga mat|'] }], hintsOf: () => ['ก'] })
+  const message = 'Please add Thai hints by following the instructions in the text below. Reply with a file if you can.'
+  const refusal = "This is the part you gave the AI, not its answer. Paste the AI's answer, or import the file it made."
+  refused(part.text, refusal)
+  refused(message + '\n\n' + part.text, refusal)
+  const reply = answer({ cues: [{ cue: 'cook', hints: ['ทำ'] }], exportId: JSON.parse(part.text).exportId })
+  const both = read(part.text + '\n' + reply)
+  expect(both.rows).toEqual([{ cue: 'cook', hints: ['ทำ'] }])
+})
+
+test('a language name or a missing code in an answer is refused in plain words, never thrown', () => {
+  const names = new Intl.DisplayNames(['en'], { type: 'language' })
+  const real = code => names.of(code) || code
+  const readReal = text => readHintsAnswer(text, { language: 'swedish', hintLanguage: 'th', nameOf: real })
+  const refusedReal = (text, message) => {
+    let error
+    try { readReal(text) } catch (e) { error = e }
+    expect(error).toBeInstanceOf(ExchangeError)
+    expect(error.message).toBe(message)
+  }
+  const again = "This answer doesn't say which language its hints are in. Give the AI the Thai part again."
+  refusedReal(answer({ hintLanguage: 'Thai' }), again)
+  refusedReal(answer({ hintLanguage: 'Thai (th)' }), again)
+  refusedReal(answer({ hintLanguage: undefined }), again)
+  refusedReal(answer({ language: undefined }), "This doesn't look like hints from the AI. Import the file it made, or paste its whole answer.")
+})

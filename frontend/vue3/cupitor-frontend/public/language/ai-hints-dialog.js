@@ -407,7 +407,7 @@ export function openAiHintsDialog(app) {
   downloadButton.addEventListener('click', () => handOver(false))
   copyButton.addEventListener('click', () => handOver(true))
   messageButton.addEventListener('click', async () => {
-    const ok = await app.copyText(hintsMessage({ languageName: langName(code), copied: false }))
+    const ok = await app.copyText(messageBox.value)
     setStatus(ok ? 'Copied the message.' : 'Your browser blocked copying. Select the message and copy it.')
   })
   skipButton.addEventListener('click', () => {
@@ -499,8 +499,12 @@ export function openAiHintsDialog(app) {
       setStatus("The AI didn't change anything in this part.")
       return
     }
-    setStatus('')
     drawGroups()
+    if (review.entries.every(entry => entry.group === 'unusable')) {
+      setStatus("None of the AI's answer could be used. Give the AI this part again.")
+      return
+    }
+    setStatus('')
     openStep(4)
   }
   checkButton.addEventListener('click', checkAnswer)
