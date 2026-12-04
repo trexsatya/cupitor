@@ -1,0 +1,105 @@
+import { normalizeHint, vocabularyLineParts } from './vocabulary-hints.js'
+
+export const PART_SIZES = [50, 100, 150, 300]
+export const DEFAULT_PART_SIZE = 150
+
+const SKIPPED_CATEGORIES = new Set(['expansions', 'Expansions', '_expansions', '__empty__'])
+const LINES_PER_WORD = 2
+const EXPORTS_KEPT = 2
+
+export function hintWords(vocabulary, { category = '' } = {}) {
+  const byKey = new Map()
+  for (const [name, lines] of Object.entries(vocabulary || {})) {
+    if (SKIPPED_CATEGORIES.has(name) || (category && name !== category)) continue
+    for (const line of lines) {
+      for (const cue of vocabularyLineParts(line).hints) {
+        // Separator lines look like "(--kitchen--)".
+        if (cue.startsWith('--')) continue
+        const key = normalizeHint(cue, 'en')
+        if (!key) continue
+        const word = byKey.get(key) || { key, cue, category: name, lines: [] }
+        byKey.set(key, word)
+        if (word.lines.length < LINES_PER_WORD && !word.lines.includes(line)) word.lines.push(line)
+      }
+    }
+  }
+  return [...byKey.values()]
+}
+
+export function hintCategories(vocabulary) {
+  return Object.keys(vocabulary || {}).filter(name => hintWords(vocabulary, { category: name }).length > 0)
+}
+
+export function progressScope({ hintLanguage, category, mode }) {
+  return JSON.stringify([hintLanguage, category || '', mode])
+}
+
+export function planParts(words, progress, { size, mode, hasHints }) {
+  const inParts = new Set(progress.parts.flatMap(part => part.keys))
+  const only = progress.only && new Set(progress.only)
+  const eligible = words.map(word => word.key)
+    .filter(key => (!only || only.has(key)) && (mode !== 'missing' || !hasHints(key)) && !inParts.has(key))
+  const open = progress.parts.find(part => part.status === 'open')
+  let current = null
+  if (open) current = { number: open.number, keys: open.keys, handedOut: true }
+  else if (eligible.length) current = { number: progress.parts.length + 1, keys: eligible.slice(0, size), handedOut: false }
+  const done = current === null
+  let again = []
+  if (done && mode === 'missing') again = words.map(word => word.key).filter(key => !hasHints(key))
+  else if (done) again = progress.parts.filter(part => part.status === 'skipped').flatMap(part => part.keys)
+  return {
+    current,
+    total: progress.parts.length + Math.ceil(eligible.length / size),
+    saved: progress.parts.filter(part => part.status === 'saved').length,
+    done,
+    again
+  }
+}
+
+// Replace the part with this number, or add it when it is new.
+function withPart(progress, { number, keys }, change) {
+  const existing = progress.parts.find(part => part.number === number)
+  const next = change(existing || { number, keys: [...keys], status: 'open', exports: [] })
+  const parts = existing ? progress.parts.map(part => (part === existing ? next : part)) : [...progress.parts, next]
+  return { ...progress, parts }
+}
+
+export function recordExport(progress, part, exportId, items) {
+  const entry = { exportId, items: [...items].map(([key, hints]) => [key, [...hints]]) }
+  return withPart(progress, part, found => ({ ...found, exports: [...found.exports, entry].slice(-EXPORTS_KEPT) }))
+}
+
+export function setPartStatus(progress, part, status) {
+  return withPart(progress, part, found => ({ ...found, status, exports: status === 'saved' ? [] : found.exports }))
+}
+
+export function startRound(progress, keys) {
+  return { round: progress.round + 1, only: [...keys], parts: [] }
+}
+
+export function findPartExport(data, exportId) {
+  for (const [scope, progress] of Object.entries(data.scopes)) {
+    for (const part of progress.parts) {
+      const found = part.exports.find(entry => entry.exportId === exportId)
+      if (found) return { scope, part, snapshot: new Map(found.items) }
+    }
+  }
+  return null
+}
+
+const emptyProgress = () => ({ version: 1, size: DEFAULT_PART_SIZE, scopes: {} })
+
+export function readHintsProgress(store, key) {
+  try {
+    const data = JSON.parse(store.getItem(key))
+    const valid = data && data.version === 1 && data.scopes && typeof data.scopes === 'object' && !Array.isArray(data.scopes)
+    if (!valid) return emptyProgress()
+    return { version: 1, size: PART_SIZES.includes(data.size) ? data.size : DEFAULT_PART_SIZE, scopes: data.scopes }
+  } catch {
+    return emptyProgress()
+  }
+}
+
+export function writeHintsProgress(store, key, data) {
+  store.setItem(key, JSON.stringify(data))
+}
