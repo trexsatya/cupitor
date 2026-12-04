@@ -79,6 +79,17 @@ const validLanguage = value => typeof value === 'string' && languagePattern.test
 const strings = value => Array.isArray(value) && value.every(item => typeof item === 'string' && !!item.trim())
 const entriesAre = (value, predicate) => record(value) && Object.entries(value).every(([key, item]) => predicate(key, item))
 
+// A hint language as typed or written by an AI ("PT_br", " th "), or null.
+export function canonicalHintLanguage(value) {
+  if (typeof value !== 'string') return null
+  try {
+    const tag = Intl.getCanonicalLocales(value.trim().replace(/_/gu, '-'))[0]
+    return validLanguage(tag) ? tag : null
+  } catch (_) {
+    return null
+  }
+}
+
 export function parseVocabularyHintLanguages(text = '') {
   const languages = new Set()
   for (const line of text.split(/\r?\n/u)) {

@@ -1,0 +1,122 @@
+import { ExchangeError, exchangeFileName } from './ai-exchange.js'
+import { canonicalHintLanguage } from './vocabulary-hints.js'
+import { exportHintsPart, hintsInstructions, hintsMessage, hintsPatch, readHintsAnswer, reviewHints, saveMessage } from './ai-hints-exchange.js'
+
+const words = new Map(['cook', 'stove', 'pan', 'oven'].map(key => [key, { cue: key, lines: [`(${key})|laga mat|`] }]))
+const current = new Map([['cook', []], ['stove', ['เตา']], ['pan', ['กระทะ']], ['oven', ['เตาอบ']]])
+const snapshot = new Map(current)
+const partKeys = new Set(current.keys())
+const run = (rows, over = {}) => reviewHints({ rows, words, current, partKeys, snapshot, overrides: () => 0, languageName: 'Thai', ...over }).entries
+const review = (rows, over) => run(rows, over).map(e => [e.group, e.key, e.ticked, e.reason || ''])
+const nameOf = c => ({ th: 'Thai', fr: 'French' })[c]
+const answer = (body, extra = {}) => '```json\n' + JSON.stringify({ cupitor: 'hints', version: 1, language: 'swedish', hintLanguage: 'th', exportId: 'p1', cues: [], ...extra, ...body }) + '\n```'
+const read = text => readHintsAnswer(text, { language: 'swedish', hintLanguage: 'th', nameOf })
+const refused = (text, message) => {
+  let error
+  try { read(text) } catch (e) { error = e }
+  expect(error).toBeInstanceOf(ExchangeError)
+  expect(error.message).toBe(message)
+}
+
+test('a part file puts the rules first and lists each word with its hints and lines', () => {
+  const part = exportHintsPart({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', category: 'Food', mode: 'missing',
+    number: 1, total: 3, words: [{ key: 'cook', cue: 'cook', lines: ['(cook)|laga mat|'] }], hintsOf: () => [] })
+  const file = JSON.parse(part.text)
+  expect(Object.keys(file)[0]).toBe('instructions')
+  expect(file).toMatchObject({ cupitor: 'hints', hintLanguage: 'th', scope: { category: 'Food', cues: 'missing', part: 1, parts: 3 }, exportId: part.exportId })
+  expect(file.cues[0]).toEqual({ cue: 'cook', hints: [], lines: ['(cook)|laga mat|'] })
+  expect(part.fileName).toBe('Food - Thai hints 1 of 3.json')
+  expect(part.items).toEqual(new Map([['cook', []]]))
+  const all = exportHintsPart({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', category: '', mode: 'all', number: 1, total: 3, words: [], hintsOf: () => [] })
+  expect(all.fileName).toBe('All categories - Thai hints 1 of 3.json')
+})
+
+test('the rules say to list only what changes, and the message says where the instructions are', () => {
+  const rules = hintsInstructions({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', scope: {}, exportId: 'x' })
+  expect(rules).toContain('In "cues", list only the cues you add hints to or change, as {"cue":"…","hints":["…"]}. Cues you leave out keep their hints.')
+  expect(rules).toContain('To clear a cue\'s wrong hints without new ones, write "hints": [].')
+  expect(rules).toContain("Copy each cue exactly as it is in the file, and don't add cues that aren't in the file.")
+  expect(rules[3]).toMatch(/^Reply with this JSON, as a \.json file to download if you can create files, otherwise in one code block: \{"cupitor":"hints".*,"cues":\[…\]\}$/)
+  expect(hintsMessage({ languageName: 'Thai', copied: false })).toBe('Please add Thai hints by following the instructions in the attached file. Reply with a file if you can.')
+  expect(hintsMessage({ languageName: 'Thai', copied: true })).toBe('Please add Thai hints by following the instructions in the text below. Reply with a file if you can.')
+})
+
+test('an answer for another hint language or study language is refused in plain words', () => {
+  refused(answer({ language: 'norwegian' }), "This answer is for your Norwegian vocabulary, but you're learning Swedish.")
+  refused(answer({ hintLanguage: 'fr' }), "This answer has French hints, but you're working on Thai hints. Choose French in step 1, or give the AI the Thai part again.")
+})
+
+test('text without a hints block is refused; two blocks from one part are one answer; two parts are refused', () => {
+  refused('```json\n{"cupitor":"playlist","version":1,"language":"swedish","cards":[]}\n```', "This doesn't look like hints from the AI. Import the file it made, or paste its whole answer.")
+  const two = answer({ cues: [{ cue: 'a', hints: ['x'] }] }) + '\n' + answer({ cues: [{ cue: 'b', hints: ['y'] }] })
+  expect(read(two).rows.map(r => r.cue)).toEqual(['a', 'b'])
+  expect(read(two).exportId).toBe('p1')
+  refused(two.replace('"p1"', '"p2"'), 'This answer mixes two parts. Paste the answer for one part at a time.')
+})
+
+test('new, changed and removed hints are sorted into groups; left-out and unchanged words are not listed', () => {
+  expect(review([{ cue: 'cook', hints: ['ทำอาหาร', 'tham aahaan'] }, { cue: 'stove', hints: ['เตาไฟ'] }, { cue: 'pan', hints: [] },
+    { cue: 'oven', remove: true }, { cue: 'stove', hints: ['เตาไฟ'] }]))
+    .toEqual([['added', 'cook', true, ''], ['changed', 'stove', true, ''], ['removed', 'pan', true, ''], ['removed', 'oven', true, '']])
+  expect(review([{ cue: 'stove', hints: ['เตา'] }])).toEqual([])
+})
+
+test('anything the app cannot vouch for goes to Please check, unticked', () => {
+  const clash = new Map(current).set('stove', ['spis-th'])
+  const entries = run([{ cue: 'stove', hints: ['เตาไฟ'] }], { current: clash })
+  expect(entries.map(e => [e.group, e.key, e.ticked, e.reason])).toEqual([['check', 'stove', false, 'You changed this after downloading the file.']])
+  expect(entries[0].now).toEqual(['spis-th'])
+  expect(review([{ cue: 'oven', hints: ['x'] }], { partKeys: new Set(['cook']) }))
+    .toEqual([['check', 'oven', false, "This word wasn't in the file you gave the AI."]])
+  const noCopy = review([{ cue: 'pan', hints: ['กระทะไฟฟ้า'] }, { cue: 'cook', hints: ['ก'] }], { snapshot: null, partKeys: null })
+  expect(noCopy[0].slice(0, 3)).toEqual(['check', 'pan', false])
+  expect(noCopy[0][3]).toMatch(/another device or an older file/)
+  expect(noCopy[1]).toEqual(['added', 'cook', true, ''])
+})
+
+test('rows that cannot be used say why', () => {
+  expect(review([{ cue: 'fridge', hints: ['ตู้เย็น'] }])).toEqual([['unusable', 'fridge', false, 'Not in your vocabulary.']])
+  expect(review([{ cue: 'cook', hints: ['a|b'] }])).toEqual([['unusable', 'cook', false, "A hint can't contain | or =."]])
+  expect(review([{ cue: 'cook', hints: [3] }])[0][3]).toBe("This isn't text.")
+  expect(review([{ hints: ['x'] }])[0]).toEqual(['unusable', null, false, 'This row has no English hint.'])
+  expect(review(['cook'])[0][3]).toBe('This row has no English hint.')
+})
+
+test('a word listed twice is merged, and case or spacing in the cue does not matter', () => {
+  const entries = run([{ cue: ' Cook ', hints: ['ก'] }, { cue: 'cook', hints: ['ข'] }])
+  expect(entries).toHaveLength(1)
+  expect(entries[0]).toMatchObject({ group: 'added', key: 'cook', after: ['ก', 'ข'], cue: 'cook', forms: 'laga mat' })
+})
+
+test('a word deleted from the vocabulary since the download cannot be used', () => {
+  const gone = new Map(current)
+  gone.delete('pan')
+  expect(review([{ cue: 'pan', hints: ['x'] }], { current: gone })).toEqual([['unusable', 'pan', false, 'Not in your vocabulary.']])
+})
+
+test('lines with their own hints are noted on the row', () => {
+  const overrides = k => (k === 'cook' ? 2 : 0)
+  expect(run([{ cue: 'cook', hints: ['ก'] }], { overrides })[0].note).toBe("2 lines use their own Thai hints and won't change.")
+  expect(run([{ cue: 'cook', hints: ['ก'] }], { overrides: () => 1 })[0].note).toBe("1 line uses its own Thai hints and won't change.")
+})
+
+test('the patch holds the ticked rows, with removals as empty lists', () => {
+  const entries = run([{ cue: 'cook', hints: ['ทำอาหาร'] }, { cue: 'pan', hints: [] }, { cue: 'stove', hints: ['เตาไฟ'] }, { cue: 'fridge', hints: ['x'] }])
+  entries.find(e => e.key === 'stove').ticked = false
+  expect(hintsPatch('th', entries)).toEqual({ sharedHints: { th: { cook: ['ทำอาหาร'], pan: [] } } })
+})
+
+test('the save message counts words in the singular and plural', () => {
+  expect(saveMessage('Thai', 1)).toBe('Saved Thai hints for 1 word on this device. Press Sync vocabulary to send them to GitHub.')
+  expect(saveMessage('Thai', 2)).toBe('Saved Thai hints for 2 words on this device. Press Sync vocabulary to send them to GitHub.')
+})
+
+test('hint language codes are tidied, and anything else is refused', () => {
+  expect(canonicalHintLanguage('PT_br')).toBe('pt-BR')
+  expect(canonicalHintLanguage(' th ')).toBe('th')
+  for (const bad of ['Thai', '', 'x']) expect(canonicalHintLanguage(bad)).toBeNull()
+})
+
+test('exchangeFileName keeps its output', () => {
+  expect(exchangeFileName('a/b', 'playlist')).toBe('a-b - Cupitor playlist.json')
+})

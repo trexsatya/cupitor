@@ -87,10 +87,12 @@ export function exchangeFileText(instructions, envelope) {
 }
 
 const UNSAFE_FILE_CHARS = /[\u0000-\u001f\u007f/\\:*?"<>|]+/g
-export function exchangeFileName(name, type) {
+export function safeFileName(name) {
   const base = String(name ?? '').replace(/\s+/g, ' ').replace(UNSAFE_FILE_CHARS, '-').trim().slice(0, 60).trim()
-  return `${base || 'untitled'} - Cupitor ${typeName(type)}.json`
+  return base || 'untitled'
 }
+
+export const exchangeFileName = (name, type) => `${safeFileName(name)} - Cupitor ${typeName(type)}.json`
 
 // Compare a reply with the content in scope, by id. The reply lists only
 // what to add, change or remove (`remove: true`); items it leaves out stay.
