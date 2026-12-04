@@ -154,6 +154,9 @@ export function saveQueueOrderInto(map, queue, mode, recName) {
 export function reconstituteQueue(collection, keys) {
   const out = []
   if (!Array.isArray(keys)) return out
+  // A clip duplicated in place leaves twins with one key. Each saved key takes
+  // the next twin, so the copies come back as themselves.
+  const taken = new Map()
   for (const k of keys) {
     if (!k || !k.recName) continue
     const rec = collection && collection[k.recName]
@@ -161,10 +164,13 @@ export function reconstituteQueue(collection, keys) {
     const items = rec.virtual ? resolveVirtualItems(collection, k.recName) : rec.items
     const arr = items && items[k.st] && items[k.st][k.w]
     if (!Array.isArray(arr)) continue
+    const key = JSON.stringify([k.recName, k.st, k.w, k.id, k.lineIndex])
+    let skip = taken.get(key) || 0
+    taken.set(key, skip + 1)
     let liveIdx = -1, live = null
     for (let i = 0; i < arr.length; i++) {
       const it = arr[i]
-      if (it && it.id === k.id && it.lineIndex === k.lineIndex) {
+      if (it && it.id === k.id && it.lineIndex === k.lineIndex && skip-- === 0) {
         liveIdx = i; live = it; break
       }
     }

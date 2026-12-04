@@ -225,6 +225,13 @@ describe("reconstituteQueue", () => {
     const out = reconstituteQueue(coll, keys);
     expect(out.map(i => i.id)).toEqual(["X"]);
   });
+  test("an item repeated in its playlist comes back as each copy, not the first twice", () => {
+    const c = { P: { items: { s: { w: [it("X", 1), it("X", 1, { target: "again" })] } } } };
+    const key = { recName: "P", st: "s", w: "w", id: "X", lineIndex: 1 };
+    const out = reconstituteQueue(c, [key, key]);
+    expect(out.map(i => [i._idx, i.target])).toEqual([[0, undefined], [1, "again"]]);
+    expect(reconstituteQueue(c, [key, key, key]).length).toBe(2);
+  });
   test("skips keys whose item no longer exists", () => {
     const keys = [{ recName: "P", st: "s", w: "w", id: "GHOST", lineIndex: 99 }];
     expect(reconstituteQueue(coll, keys)).toEqual([]);

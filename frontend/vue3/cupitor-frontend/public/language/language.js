@@ -300,6 +300,7 @@ import {
   isVirtual as _coreIsVirtual,
   isManualItem as _isManualItem,
   findStoredManualCard as _findStoredManualCard,
+  copyForPlaylist as _copyForPlaylist,
   newManualId as _coreNewManualId,
   parseMediaUrl as _parseMediaUrl,
   virtualMembers as _coreVirtualMembers,
@@ -14728,8 +14729,8 @@ function addManualEntry(playlistName, opts) {
   }
   return it
 }
-// `card` is the stored card the editor was opened on. Duplicate and Copy keep
-// a card's id, so the card itself, not its id, says which one to change.
+// `card` is the stored card the editor was opened on. Stored data can hold two
+// cards with one id, so the card itself, not its id, says which one to change.
 function updateManualEntry(playlistName, card, patch) {
   const rec = window._recordings && window._recordings[playlistName]
   if (!rec || !rec.items) return false
@@ -15744,14 +15745,15 @@ function moveRecordedItem(st, w, idx, newIdx) {
 window.moveRecordedItem = moveRecordedItem
 
 // Insert a duplicate of the item at (st, w, idx) immediately AFTER the
-// original. Useful for repetition without leaving the review dialog.
+// original. Useful for repetition without leaving the review dialog. A card's
+// duplicate is a card of its own, with its own id (copyForPlaylist).
 // Returns true on success.
 function duplicateRecordedItem(st, w, idx) {
   if (_refuseReadOnlyPlaylist(window._recording && window._recording.currentName)) return false
   const items = window._recording && window._recording.items
   const arr = items && items[st] && items[st][w]
   if (!arr || !arr[idx]) return false
-  const copy = { ...arr[idx] }
+  const copy = _copyForPlaylist(items, arr[idx])
   const at = _rowPositionIn(items, st, w, idx)
   if (!insertRecordingItem(items, st, w, copy, at.pos + 1)) return false
   _saveRecording()
@@ -15959,7 +15961,8 @@ window._openReplaceItemDialog = _openReplaceItemDialog
 
 // Copy a single recorded item from one playlist (recording) to another.
 // The source entry is left intact — useful for sharing a clip across
-// playlists without losing the original. Returns true on success.
+// playlists without losing the original. A card keeps its id unless the
+// destination already holds it (copyForPlaylist). Returns true on success.
 function copyItemToPlaylist(srcRecName, st, w, idx, destRecName, insertIndex) {
   if (!srcRecName || !destRecName || srcRecName === destRecName) return false
   const src = window._recordings && window._recordings[srcRecName]
@@ -15972,7 +15975,7 @@ function copyItemToPlaylist(srcRecName, st, w, idx, destRecName, insertIndex) {
   const it = src.items && src.items[st] && src.items[st][w] && src.items[st][w][idx]
   if (!it) return false
   if (!dst.items) dst.items = {}
-  if (!insertRecordingItem(dst.items, st, w, { ...it }, insertIndex)) return false
+  if (!insertRecordingItem(dst.items, st, w, _copyForPlaylist(dst.items, it), insertIndex)) return false
   dst.updatedAt = Date.now()
   _rememberCardPlaylist(destRecName)
   try {

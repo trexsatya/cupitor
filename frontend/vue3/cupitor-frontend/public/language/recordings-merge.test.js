@@ -19,6 +19,7 @@ import {
   withSessionPlaylists,
   tidyReadOnlyPlaylists,
   findStoredManualCard,
+  copyForPlaylist,
 } from "./recordings-merge";
 
 describe("bridgePlaylistsToRecordings", () => {
@@ -223,6 +224,14 @@ describe("resolveVirtualItems", () => {
     };
     expect(resolveVirtualItems(c, "v").s.w.map(i => i.id)).toEqual(["A", "B"]);
   });
+  test("keeps an item a member repeats, and still shows an item two members share once", () => {
+    const c = {
+      v: { virtual: true, members: ["a", "b"] },
+      a: { items: { s: { w: [it("X", 1), it("X", 1)] } } },
+      b: { items: { s: { w: [it("X", 1), it("Y", 1)] } } },
+    };
+    expect(resolveVirtualItems(c, "v").s.w.map(i => i.id)).toEqual(["X", "X", "Y"]);
+  });
 });
 
 describe("itemsForRecording", () => {
@@ -277,6 +286,15 @@ describe("mergeRecordingCollections", () => {
     const out = mergeRecordingCollections(a, b, fixedNow);
     expect(out.p1).toBe(a.p1);
     expect(out.p2).toBe(b.p2);
+  });
+
+  test("an item repeated in a bucket stays repeated, without gaining a copy", () => {
+    const twice = [it("X", 1), it("X", 1, { target: "again" })];
+    const a = { p: { items: { s: { w: twice } }, createdAt: 1, updatedAt: 200 } };
+    const b = { p: { items: { s: { w: [it("X", 1)] } }, createdAt: 1, updatedAt: 100 } };
+    expect(mergeRecordingCollections(a, b, fixedNow).p.items.s.w).toEqual(twice);
+    expect(mergeRecordingCollections(b, a, fixedNow).p.items.s.w).toEqual([it("X", 1), it("X", 1, { target: "again" })]);
+    expect(mergeRecordingCollections(a, a, fixedNow).p.items.s.w).toEqual(twice);
   });
 
   test("real playlists union items by (id, lineIndex)", () => {
@@ -520,5 +538,37 @@ describe('findStoredManualCard', () => {
     expect(findStoredManualCard({ Manual: { Card: [card('mc-2', 'Då')] } }, card('mc-1', 'Hej'))).toBeNull()
     expect(findStoredManualCard({ hej: { hej: [clip] } }, clip)).toBeNull()
     expect(findStoredManualCard({}, null)).toBeNull()
+  })
+})
+
+describe('copyForPlaylist', () => {
+  const card = (id, extra = {}) => ({ manual: true, id, source: 'Hej', target: 'Hello', ...extra })
+  const newId = () => 'mc-new'
+
+  test('gives a card its own id when the playlist already has a card with that id', () => {
+    const original = card('mc-1')
+    const items = { Manual: { Card: [original] } }
+    expect(copyForPlaylist(items, original, newId)).toEqual(card('mc-new'))
+  })
+
+  test('keeps the id when the playlist has no card with it', () => {
+    const items = { Manual: { Card: [card('mc-2')] } }
+    expect(copyForPlaylist(items, card('mc-1'), newId)).toEqual(card('mc-1'))
+    expect(copyForPlaylist({}, card('mc-1'), newId)).toEqual(card('mc-1'))
+  })
+
+  test('shares nothing nested with the original', () => {
+    const original = card('mc-1', { captionStarts: [1, 2], captionBlocks: [{ field: 'source', rows: [0] }] })
+    const copy = copyForPlaylist({}, original, newId)
+    copy.captionStarts.push(3)
+    copy.captionBlocks[0].rows.push(1)
+    expect(original.captionStarts).toEqual([1, 2])
+    expect(original.captionBlocks[0].rows).toEqual([0])
+  })
+
+  test('leaves a clip as the same line of the same video', () => {
+    const clip = { id: 'abcdefghijk', lineIndex: 4, timeStart: 1, timeEnd: 2 }
+    const items = { hej: { hej: [clip] } }
+    expect(copyForPlaylist(items, clip, newId)).toEqual(clip)
   })
 })
