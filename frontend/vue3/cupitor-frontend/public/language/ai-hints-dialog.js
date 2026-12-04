@@ -1,15 +1,16 @@
 // The "Ask AI to write hints" window. Four steps: choose the work, give a part
 // of the vocabulary to an AI, bring its answer back, check and save. Progress
 // lives on this device, so a learner can stop and come back to the same part.
-import { MAX_EXCHANGE_CHARS, findJsonObjects } from './ai-exchange.js'
+import { findJsonObjects } from './ai-exchange.js'
 import { hintsMessage, exportHintsPart, hintsPatch, readHintsAnswer, reviewHints, saveMessage } from './ai-hints-exchange.js'
 import { DEFAULT_PART_SIZE, PART_SIZES, findPartExport, hintCategories, hintWords, planParts, progressScope, readHintsProgress,
   recordExport, setPartStatus, startRound, writeHintsProgress } from './ai-hints-parts.js'
-import { readFileText } from './ask-ai.js'
+import { answerControls, button, element, field, handOverControls, option, plural, reviewGroups, stepsWindow } from './ai-steps.js'
 import { canonicalHintLanguage } from './vocabulary-hints.js'
 import { stripBracketHints, stripExpansionMarkers } from './vocab-search.js'
 
 const DIALOG_ID = 'aiHintsDialog'
+const PREFIX = 'ai-hints'
 const OTHER = '\u0000other'
 const REFUSAL = 'Choose a language from the list, or type its code, such as bn.'
 const HINT_LANGUAGE_CODES = ['ar', 'bg', 'bn', 'ca', 'cs', 'da', 'de', 'el', 'es', 'fa', 'fi', 'fr', 'gu', 'he', 'hi', 'hr', 'hu', 'id', 'it',
@@ -24,36 +25,10 @@ const GROUPS = [
 ]
 const MODE_LABELS = { missing: 'Fill in missing hints', all: 'Check and fix all hints' }
 
-const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
 const isEnglish = code => code === 'en' || code.startsWith('en-')
 // A form as learners read it, without bracket hints or expansion markers.
 const readable = form => stripExpansionMarkers(stripBracketHints(form)).replace(/ {2,}/g, ' ').trim()
 const forms = list => (list.length ? list.join(' | ') : '(none)')
-
-function element(tag, text, className) {
-  const node = document.createElement(tag)
-  if (text) node.textContent = text
-  if (className) node.className = className
-  return node
-}
-
-function button(text, className) {
-  const node = element('button', text, `lang-tool-btn ${className}`)
-  node.type = 'button'
-  return node
-}
-
-function field(label, control) {
-  const node = element('label', '', 'ai-exchange-field')
-  node.append(element('span', label), control)
-  return node
-}
-
-function option(value, text) {
-  const node = element('option', text)
-  node.value = value
-  return node
-}
 
 export function openAiHintsDialog(app) {
   document.getElementById(DIALOG_ID)?.close()
@@ -63,7 +38,6 @@ export function openAiHintsDialog(app) {
   let mode = 'missing'
   let ready = false
   let loadFailed = false
-  let busy = false
   let loadToken = 0
   let review = null // { entries, found, known }
   const canSave = typeof app.saveFile === 'function'
@@ -77,47 +51,9 @@ export function openAiHintsDialog(app) {
   // Mid-sentence the missing category reads in lower case.
   const sentenceCategory = () => category || 'all categories'
 
-  const dialog = element('dialog', '', 'ai-exchange ai-hints')
-  dialog.id = DIALOG_ID
-  dialog.setAttribute('aria-labelledby', 'aiHintsTitle')
-  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
-  dialog.addEventListener('close', () => dialog.remove())
-
-  const header = element('div', '', 'ai-exchange-header')
-  const heading = element('h2', 'Ask AI to write hints')
-  heading.id = 'aiHintsTitle'
-  const closeButton = element('button', '✕', 'ai-exchange-close')
-  closeButton.type = 'button'
-  closeButton.setAttribute('aria-label', 'Close')
-  closeButton.addEventListener('click', () => dialog.close())
-  header.append(heading, closeButton)
-
-  // One step's body is open at a time.
   const titles = ['What should the AI do?', 'Give the words to your AI', "Bring back the AI's answer", 'Check and save']
-  const steps = titles.map((text, i) => {
-    const section = element('section', '', 'ai-hints-step')
-    section.dataset.step = String(i + 1)
-    const head = button('', 'ai-hints-step-head')
-    const number = element('span', String(i + 1), 'ai-hints-step-number')
-    const title = element('span', text, 'ai-hints-step-title')
-    const summary = element('span', '', 'ai-hints-step-summary')
-    head.append(number, title, summary)
-    const body = element('div', '', 'ai-hints-step-body')
-    section.append(head, body)
-    head.addEventListener('click', () => openStep(i + 1))
-    return { section, title, summary, body }
-  })
-  function openStep(n) {
-    steps.forEach((step, i) => {
-      step.section.querySelector('.ai-hints-step-head').setAttribute('aria-expanded', String(i + 1 === n))
-      step.body.hidden = i + 1 !== n
-    })
-  }
-
-  const status = element('p', '', 'ai-exchange-status ai-hints-status')
-  status.setAttribute('role', 'status')
-  const progressLine = element('p', '', 'ai-hints-progress')
-  const setStatus = text => { status.textContent = text || '' }
+  const frame = stepsWindow({ id: DIALOG_ID, prefix: PREFIX, heading: 'Ask AI to write hints', titles })
+  const { dialog, steps, openStep, setStatus, progressLine, setBusy } = frame
 
   // Step 1
   const languageSelect = element('select', '', 'ai-hints-language')
@@ -144,7 +80,7 @@ export function openAiHintsDialog(app) {
   const splitLine = element('p', '', 'ai-hints-split')
   const sizeSelect = element('select', '', 'ai-hints-size')
   sizeSelect.append(...PART_SIZES.map(size => option(String(size), String(size))))
-  const restartButton = button('Start from the beginning', 'ai-hints-restart')
+  const restartButton = button('Start from the beginning', 'ai-hints-restart ai-steps-wide')
   const more = element('details', '', 'ai-hints-more')
   more.append(element('summary', 'More options'), field('Words in each part', sizeSelect), restartButton)
   const pickers = element('div', '', 'ai-exchange-pickers')
@@ -154,46 +90,21 @@ export function openAiHintsDialog(app) {
   // Step 2
   const everyWord = element('p', '', 'ai-hints-note')
   const doneNote = element('p', '', 'ai-hints-note')
-  const againButton = button('', 'ai-hints-again')
-  const downloadButton = button('Download for AI', 'ai-hints-download')
-  downloadButton.hidden = !canSave
-  const copyButton = button(canSave ? 'Copy instead' : 'Copy for AI', 'ai-hints-copy')
-  const messageButton = button('Copy message', 'ai-hints-copy-message')
-  const skipButton = button('Skip to the next part', 'ai-hints-skip')
-  const copyBox = element('textarea', '', 'ai-hints-copy-text')
-  copyBox.readOnly = true
-  copyBox.hidden = true
-  copyBox.setAttribute('aria-label', 'Text to copy for your AI tool')
-  const messageBox = element('textarea', '', 'ai-hints-message')
-  messageBox.readOnly = true
-  messageBox.rows = 3
-  messageBox.setAttribute('aria-label', 'Message for your AI chat')
-  const actions = element('div', '', 'ai-exchange-copy-row')
-  actions.append(downloadButton, copyButton, messageButton, skipButton)
+  const againButton = button('', 'ai-hints-again ai-steps-wide')
+  const { row: actions, download: downloadButton, copy: copyButton, message: messageButton, skip: skipButton, messageBox, copyBox } =
+    handOverControls({ prefix: PREFIX, canSave })
   steps[1].body.append(everyWord, doneNote, againButton, actions, messageBox, copyBox)
 
   // Step 3
-  const fileInput = element('input', '', 'ai-hints-file')
-  fileInput.type = 'file'
-  fileInput.accept = '.json,application/json,text/plain'
-  fileInput.hidden = true
-  const fileButton = button('Import file…', 'ai-hints-import')
-  const answerBox = element('textarea', '', 'ai-hints-answer')
-  answerBox.spellcheck = false
-  answerBox.setAttribute('aria-label', "The AI's answer")
-  const checkButton = button('Check the answer', 'ai-hints-check')
-  const answerRow = element('div', '', 'ai-exchange-copy-row')
-  answerRow.append(fileButton, checkButton)
-  const answerNote = element('p', '', 'ai-hints-answer-note')
+  const { fileInput, fileButton, answerBox, checkButton, row: answerRow, note: answerNote } =
+    answerControls({ prefix: PREFIX, setStatus, onCheck: checkAnswer })
   steps[2].body.append(fileInput, answerBox, answerRow, answerNote)
 
   // Step 4
-  const groupsBox = element('div', '', 'ai-hints-groups')
-  const saveButton = button('', 'ai-hints-save')
+  const groupsBox = element('div', '', 'ai-steps-groups ai-hints-groups')
+  const saveButton = button('', 'ai-hints-save ai-steps-wide')
   saveButton.hidden = true
   steps[3].body.append(groupsBox, saveButton)
-
-  dialog.append(header, ...steps.map(step => step.section), status, progressLine)
 
   const writeData = () => writeHintsProgress(app.store, app.progressKey, data)
   const hasHints = key => app.hintsOf(code, key).length > 0
@@ -265,7 +176,7 @@ export function openAiHintsDialog(app) {
       }
     }
     messageBox.value = hintsMessage({ languageName: name, copied: !canSave })
-    restartButton.disabled = busy || !data.scopes[key]
+    restartButton.disabled = frame.isBusy() || !data.scopes[key]
     progressLine.textContent = `${name} hints · ${categoryName()} · ${plan.saved} of ${plural(plan.total, 'part', 'parts')} saved`
   }
 
@@ -507,23 +418,6 @@ export function openAiHintsDialog(app) {
     setStatus('')
     openStep(4)
   }
-  checkButton.addEventListener('click', checkAnswer)
-  fileButton.addEventListener('click', () => fileInput.click())
-  fileInput.addEventListener('change', async () => {
-    const [file] = fileInput.files || []
-    if (!file) return
-    if (file.size > MAX_EXCHANGE_CHARS) {
-      setStatus('The file is too big (over 2 MB).')
-    } else {
-      try {
-        answerBox.value = await readFileText(file)
-        await checkAnswer()
-      } catch (error) {
-        setStatus(error.message)
-      }
-    }
-    fileInput.value = ''
-  })
 
   // Step 4
   function rowBody(entry) {
@@ -550,76 +444,18 @@ export function openAiHintsDialog(app) {
   function updateSave() {
     const count = tickedCount()
     saveButton.textContent = `Save ${plural(count, 'hint', 'hints')}`
-    saveButton.disabled = busy || !count
+    saveButton.disabled = frame.isBusy() || !count
   }
 
   function drawGroups() {
-    groupsBox.replaceChildren()
-    for (const [group, name, hint, startOpen] of GROUPS) {
-      const rows = review.entries.filter(entry => entry.group === group)
-      if (!rows.length) continue
-      const section = element('section', '', 'ai-hints-group')
-      section.dataset.group = group
-      const details = element('details')
-      details.open = startOpen
-      details.append(element('summary', `${name} (${rows.length})`))
-      if (hint) details.append(element('p', hint, 'ai-exchange-note'))
-      const list = element('ul')
-      const boxes = []
-      for (const entry of rows) {
-        const item = element('li', '', 'ai-exchange-item')
-        if (group === 'unusable') item.append(rowBody(entry))
-        else {
-          const box = element('input')
-          box.type = 'checkbox'
-          box.checked = entry.ticked
-          box.addEventListener('change', () => { entry.ticked = box.checked; updateSave() })
-          boxes.push([box, entry])
-          const pick = element('label', '', 'ai-exchange-pick')
-          pick.append(box, rowBody(entry))
-          item.append(pick)
-        }
-        list.append(item)
-      }
-      if (boxes.length) {
-        const row = element('div', '', 'ai-hints-tick-row')
-        for (const [label, value] of [['Tick all', true], ['Untick all', false]]) {
-          const all = button(label, 'ai-hints-tick')
-          all.addEventListener('click', () => {
-            for (const [box, entry] of boxes) box.checked = entry.ticked = value
-            updateSave()
-          })
-          row.append(all)
-        }
-        details.append(row)
-      }
-      details.append(list)
-      section.append(details)
-      groupsBox.append(section)
-    }
+    reviewGroups({ box: groupsBox, prefix: PREFIX, groups: GROUPS, entries: review.entries, rowBody, onTick: () => updateSave() })
     saveButton.hidden = false
     updateSave()
     steps[3].summary.textContent = `${plural(review.entries.length, 'word', 'words')} to look at`
   }
 
-  // While saving, nothing else can be pressed and Escape is ignored.
-  function setBusy(value) {
-    busy = value
-    if (value) dialog.dataset.busy = 'true'
-    else delete dialog.dataset.busy
-    for (const node of dialog.querySelectorAll('button, select, input')) {
-      if (value) {
-        node.dataset.wasDisabled = node.disabled ? '1' : ''
-        node.disabled = true
-      } else if (node.dataset.wasDisabled !== undefined) {
-        node.disabled = node.dataset.wasDisabled === '1'
-        delete node.dataset.wasDisabled
-      }
-    }
-  }
-
   saveButton.addEventListener('click', async () => {
-    if (busy || !review || !tickedCount()) return
+    if (frame.isBusy() || !review || !tickedCount()) return
     const { entries, found, known } = review
     const count = tickedCount()
     const patch = hintsPatch(code, entries)

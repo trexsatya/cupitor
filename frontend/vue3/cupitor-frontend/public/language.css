@@ -2339,13 +2339,14 @@ body.practice-mode #srtLoadingBanner {
     margin-top: 4px;
     min-height: 12rem;
 }
-/* Ask AI to write hints: four steps, one open at a time. */
-.ai-hints .ai-hints-step {
+/* The four-step AI windows (Ask AI to write hints, Edit with AI): one step
+   open at a time. */
+.ai-steps .ai-steps-step {
     border: 1px solid rgba(128, 128, 128, 0.35);
     border-radius: 6px;
     margin: 8px 0;
 }
-.ai-hints .ai-hints-step-head {
+.ai-steps .ai-steps-step-head {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -2355,7 +2356,7 @@ body.practice-mode #srtLoadingBanner {
     border: 0;
     background: transparent;
 }
-.ai-hints .ai-hints-step-number {
+.ai-steps .ai-steps-step-number {
     flex: none;
     min-width: 1.4em;
     height: 1.4em;
@@ -2366,16 +2367,48 @@ body.practice-mode #srtLoadingBanner {
     font-weight: 600;
     background: rgba(128, 128, 128, 0.25);
 }
-.ai-hints .ai-hints-step-title {
+.ai-steps .ai-steps-step-title {
     font-weight: 600;
 }
-.ai-hints .ai-hints-step-summary {
+.ai-steps .ai-steps-step-summary {
     font-size: 0.85rem;
     opacity: 0.8;
 }
-.ai-hints .ai-hints-step-body {
+.ai-steps .ai-steps-step-body {
     padding: 4px 10px 10px;
 }
+.ai-steps textarea {
+    width: 100%;
+    min-height: 6rem;
+    margin: 6px 0;
+    box-sizing: border-box;
+}
+.ai-steps .ai-steps-group summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+.ai-steps .ai-steps-tick-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 6px 0;
+}
+.ai-steps .ai-steps-tick {
+    padding: 2px 10px;
+    font-size: 0.85rem;
+}
+.ai-steps .ai-steps-progress {
+    margin: 6px 0 0;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 699px) {
+    .ai-steps .ai-exchange-copy-row > button,
+    .ai-steps .ai-steps-wide {
+        width: 100%;
+    }
+}
+/* Ask AI to write hints */
 .ai-hints .ai-hints-modes {
     display: grid;
     gap: 4px;
@@ -2389,39 +2422,6 @@ body.practice-mode #srtLoadingBanner {
 .ai-hints .ai-hints-other {
     width: 100%;
     margin: 4px 0;
-}
-.ai-hints textarea {
-    width: 100%;
-    min-height: 6rem;
-    margin: 6px 0;
-    box-sizing: border-box;
-}
-.ai-hints .ai-hints-group summary {
-    cursor: pointer;
-    font-weight: 600;
-}
-.ai-hints .ai-hints-tick-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin: 6px 0;
-}
-.ai-hints .ai-hints-tick {
-    padding: 2px 10px;
-    font-size: 0.85rem;
-}
-.ai-hints .ai-hints-progress {
-    margin: 6px 0 0;
-    font-size: 0.9rem;
-    overflow-wrap: anywhere;
-}
-@media (max-width: 699px) {
-    .ai-hints .ai-exchange-copy-row > button,
-    .ai-hints .ai-hints-save,
-    .ai-hints .ai-hints-again,
-    .ai-hints .ai-hints-restart {
-        width: 100%;
-    }
 }
 
 .vocab-dialog-toolbar {
