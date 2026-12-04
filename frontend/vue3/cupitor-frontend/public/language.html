@@ -275,6 +275,9 @@
                         <button type="button" id="headerAddToVocabBtn" class="lang-tool-btn lang-tool-btn--icon" onclick="openAddToVocabDialog()" title="Add to Vocabulary" aria-label="Add to Vocabulary" disabled>
                             <i class="fas fa-book-medical" aria-hidden="true"></i><span>Add to Vocabulary</span>
                         </button>
+                        <button type="button" id="headerAiExchangeBtn" class="lang-tool-btn lang-tool-btn--icon" onclick="openAiExchange()" title="AI exchange" aria-label="AI exchange">
+                            <i class="fas fa-robot" aria-hidden="true"></i><span>AI exchange</span>
+                        </button>
                     </div>
                     <div id="searchSourceChips" class="search-source-chips" role="group" aria-label="Search sources">
                         <label class="search-source-chip"><input type="checkbox" id="includeLibraryInSearchCb"><span class="search-source-face"><i class="search-source-check" aria-hidden="true"></i>Books</span></label>
@@ -358,6 +361,9 @@
                     <div id="vocabularyLanguages" class="vocab-lookup-controls" role="group" aria-label="Learning languages">
                         <label>Learning <select id="vocabularyLearningLanguage"></select></label>
                         <label>I know well <select id="vocabularyLookupLanguage"></select></label>
+                        <button type="button" id="hintsAskAiBtn" class="lang-tool-btn ask-ai-btn" onclick="openAiHints()" title="Ask AI to write hints" aria-label="Ask AI to write hints">
+                            <i class="fas fa-magic" aria-hidden="true"></i><span class="ask-ai-btn-label">Ask AI to write hints</span>
+                        </button>
                     </div>
                     <div id="btns-2" class="lang-search-select-row" style="margin-bottom: 0;">
                         <div class="lang-select-with-toggle">
@@ -538,6 +544,7 @@
                         <span id="recStatus" style="margin-left:6px;font-size:12px;color:#888;"></span>
                     </span>
                     <button type="button" id="wordMapsBtn" class="lang-tool-btn" onclick="openWordMaps()">Word maps</button>
+                    <button type="button" id="aiExchangeBtn" class="lang-tool-btn" onclick="openAiExchange()">AI exchange…</button>
                     <button id="addToVocabBtn" onclick="openAddToVocabDialog()" class="button-62" disabled>Add To Vocab</button>
                     <button id="saveStarredLinesBtn" onclick="saveStarredLines()" style="display: none;">Save Starred Lines</button>
                     <button id="reviewCapturedBtn" onclick="openCapturedSubtitlesReview()" style="display: none;">Review Captured</button>
@@ -752,11 +759,16 @@
                 <label id="vocabCategoryLabel" for="vocabNewCategory" title="Append entries to this category. Leave it blank to use the reference word and insert position.">Or add to a category</label>
                 <select id="vocabNewCategory"><option value=""></option></select>
             </div>
-            <div class="vocab-dialog-tools" role="group" aria-label="Insert formatting">
-                <button class="lang-tool-btn" type="button" onclick="insertIntoVocabSegment('|')" aria-label="Insert pipe">|</button>
-                <button class="lang-tool-btn" type="button" onclick="insertIntoVocabSegment('(', ')')" aria-label="Insert parentheses">( )</button>
-                <button class="lang-tool-btn" type="button" onclick="insertIntoVocabSegment('[', ']')" aria-label="Insert brackets">[ ]</button>
-                <button class="lang-tool-btn" type="button" onclick="insertIntoVocabSegment('<*')" title="Expansion token (e.g. &lt;*jobba)" aria-label="Insert expansion token">&lt;*</button>
+            <div class="vocab-dialog-toolbar">
+                <div class="vocab-dialog-tools" role="group" aria-label="Insert formatting">
+                    <button class="lang-tool-btn" type="button" onclick="insertIntoVocabSegment('|')" aria-label="Insert pipe">|</button>
+                    <button class="lang-tool-btn" type="button" onclick="insertIntoVocabSegment('(', ')')" aria-label="Insert parentheses">( )</button>
+                    <button class="lang-tool-btn" type="button" onclick="insertIntoVocabSegment('[', ']')" aria-label="Insert brackets">[ ]</button>
+                    <button class="lang-tool-btn" type="button" onclick="insertIntoVocabSegment('<*')" title="Expansion token (e.g. &lt;*jobba)" aria-label="Insert expansion token">&lt;*</button>
+                </div>
+                <button type="button" id="vocabAskAiBtn" class="lang-tool-btn ask-ai-btn" onclick="openAskAi('vocabulary')" title="Ask AI to write vocabulary" aria-label="Ask AI to write vocabulary">
+                    <i class="fas fa-magic" aria-hidden="true"></i><span class="ask-ai-btn-label">Ask AI to write vocabulary</span>
+                </button>
             </div>
             <textarea id="vocabularySegmentTextarea" rows="5" aria-label="Vocabulary entries" placeholder="New words, one per line"></textarea>
             <div class="vocab-dialog-actions">

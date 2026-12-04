@@ -38,6 +38,17 @@ export function insertRecordingItem(items, st, w, item, at) {
   return true
 }
 
+// Take out the item at `idx` and drop the groups it leaves empty, so a
+// playlist never keeps (or syncs) empty groups. Returns the removed item.
+export function removeRecordingItem(items, st, w, idx) {
+  const bucket = items && items[st] && items[st][w]
+  if (!Array.isArray(bucket)) return undefined
+  const [gone] = Number.isInteger(idx) && idx >= 0 ? bucket.splice(idx, 1) : []
+  if (!bucket.length) delete items[st][w]
+  if (!Object.keys(items[st]).length) delete items[st]
+  return gone
+}
+
 export function reorderRecordingBucket(items, st, w, next) {
   const entries = orderedRecordingEntries(items)
   let i = 0

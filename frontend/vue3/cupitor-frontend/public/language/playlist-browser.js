@@ -1,4 +1,5 @@
 import {folderPaths, folderPath, parentFolder, inFolder, playlistMatches} from './playlist-folders.js'
+import {askAiButton} from './ask-ai.js'
 const states = new Map()
 const node = (tag, cls, text) => { const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el }
 export function playlistBrowserState(scope) {
@@ -6,7 +7,7 @@ export function playlistBrowserState(scope) {
   return states.get(scope)
 }
 export function mountPlaylistBrowser(host, opts) {
-  const {playlists,catalog,currentName,count,onSelect,onNew,onCreate,onEdit,onDelete,scope} = opts
+  const {playlists,catalog,currentName,count,onSelect,onNew,onCreate,onEdit,onDelete,onAskAi,scope} = opts
   const state=playlistBrowserState(scope), paths=folderPaths(playlists,catalog)
   if (state.folder && !paths.includes(state.folder)) state.folder=null
   host.className='playlist-browser';host.replaceChildren()
@@ -15,7 +16,9 @@ export function mountPlaylistBrowser(host, opts) {
   const create=node('button','lang-tool-btn','+ New folder');create.type='button';create.id='playlistNewFolder';create.onclick=()=>onCreate(state.folder || '')
   const actions=node('div','pl-browser-new')
   const newPlaylist=node('button','lang-tool-btn pl-primary','+ New playlist');newPlaylist.type='button';newPlaylist.id='playlistCreate';newPlaylist.onclick=onNew
-  actions.append(newPlaylist,create);toolbar.append(heading,actions)
+  actions.append(newPlaylist)
+  if(onAskAi){const ask=askAiButton('Ask AI to create a playlist',onAskAi);ask.id='playlistAskAi';actions.append(ask)}
+  actions.append(create);toolbar.append(heading,actions)
   const filters=node('div','pl-browser-filters')
   const label=node('label','pl-filter');label.append(node('span','sr-only','Filter playlists'))
   const search=node('input');search.type='search';search.id='playlistFilter';search.placeholder='Filter by name or folder…';search.value=state.query;label.append(search)

@@ -9,6 +9,7 @@
 // The shape is the one recordings-merge.js documents:
 //   { [playlist]: { items?: { [st]: { [w]: [item] } }, virtual?, members?,
 //                   createdAt, updatedAt, ...settings } }
+import { bucketItemKeys } from './recordings-merge.js'
 
 // JSON with object keys sorted, so the same data written in a different key
 // order compares equal. Arrays keep their order: reordering a playlist is a
@@ -55,10 +56,6 @@ export function threeWayRecordings(base, local, remote) {
   return { merged, conflicts }
 }
 
-function itemKey(it) {
-  return `${it && it.id}|${it && it.lineIndex}`
-}
-
 // One item's three versions → the merged one (null = deleted), and whether
 // both sides changed it.
 function mergeOne(b, l, r, localNewer) {
@@ -78,7 +75,8 @@ function bucketsOf(p) {
   for (const st of Object.keys(items)) {
     for (const w of Object.keys(items[st] || {})) {
       const m = new Map()
-      for (const it of items[st][w] || []) if (it) m.set(itemKey(it), it)
+      const arr = items[st][w] || []
+      bucketItemKeys(arr).forEach((k, i) => { if (k) m.set(k, arr[i]) })
       out.set(st + '\u0000' + w, m)
     }
   }

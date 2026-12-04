@@ -774,3 +774,78 @@ test('fullscreen retains canvas controls and zoom level while toolbar is hidden'
   actions.lastElementChild.click()
   assert.equal(document.querySelector('#wordMapsDialog'), null)
 })
+
+test('Ask AI sits in the More menu next to New map, in both modes, only when the app offers it', () => {
+  setup()
+  let asked = 0
+  openWordMaps({ storageKey: 'maps', onLookup() {}, onAskAi: () => asked++ })
+  const more = document.querySelector('#wordMapMoreActions')
+  const labels = [...more.querySelectorAll('button')].map(b => b.textContent)
+  assert.equal(labels[labels.indexOf('New map') + 1], 'Ask AI to create a word map')
+  const ask = [...more.querySelectorAll('button')].find(b => b.textContent === 'Ask AI to create a word map')
+  assert.equal(ask.hidden, false, 'shown while reading too')
+  ask.click()
+  assert.equal(asked, 1)
+  document.querySelector('#wordMapsDialog').remove()
+  openWordMaps({ storageKey: 'maps', onLookup() {} })
+  assert.equal([...document.querySelectorAll('button')].some(b => b.textContent === 'Ask AI to create a word map'), false)
+})
+
+test('Ask AI imports the map from the AI reply as a new unsaved map', () => {
+  setup()
+  let importContent
+  openWordMaps({ storageKey: 'maps', onLookup() {}, onAskAi: options => { importContent = options.importContent } })
+  ;[...document.querySelectorAll('button')].find(b => b.textContent === 'Ask AI to create a word map').click()
+  const map = { version: 1, name: 'Mat', nodes: [{ id: 'a', word: 'mat', x: 100, y: 100 }, { id: 'b', word: 'äta', x: 300, y: 100 }],
+    edges: [{ id: 'e1', from: 'a', to: 'b', relation: 'related' }] }
+  const reply = 'Here is your map:\n```json\n' + JSON.stringify(map) + '\n```\nEnjoy!'
+  assert.equal(importContent(reply), 'Imported "Mat" as a new map. Close this window and press Save map to keep it.')
+  assert.equal(document.querySelectorAll('.wm-viewport [data-node]').length, 2)
+  assert.throws(() => importContent('No map today.'), /No word map found\. Import the AI's file, or paste its whole reply\./)
+})
+
+test('Edit with AI sits in More next to Ask AI, only when the app offers it', () => {
+  setup()
+  let host = null
+  openWordMaps({ storageKey: 'maps', onLookup() {}, onAskAi() {}, onEditWithAi: offered => { host = offered } })
+  const more = document.querySelector('#wordMapMoreActions')
+  const labels = [...more.querySelectorAll('button')].map(b => b.textContent)
+  assert.equal(labels[labels.indexOf('Ask AI to create a word map') + 1], 'Edit with AI')
+  click('Edit with AI')
+  assert.equal(typeof host.map, 'function')
+  assert.equal(typeof host.apply, 'function')
+  document.querySelector('#wordMapsDialog').remove()
+  openWordMaps({ storageKey: 'maps', onLookup() {} })
+  assert.equal([...document.querySelectorAll('button')].some(b => b.textContent === 'Edit with AI'), false)
+})
+
+test('Edit with AI applies to a saved map in Read mode as one undo step, and saves nothing', () => {
+  setup()
+  const word = (id, text, x, y) => ({ id, word: text, x, y, lookup: '', note: '', color: '#dc3636', textColor: '#ffffff', shape: 'rectangle', images: [] })
+  localStorage.setItem('maps', JSON.stringify([{ version: 1, id: 'm1', name: 'Cooking', nodes: [word('n1', 'laga mat', 1200, 800)], edges: [] }]))
+  let host
+  openWordMaps({ storageKey: 'maps', onLookup() {}, onEditWithAi: offered => { host = offered } })
+  const toggle = document.querySelector('[aria-label="Edit mode"]')
+  const shownWords = () => document.querySelectorAll('.wm-viewport [data-node]').length
+  assert.equal(toggle.checked, false, 'a saved map with words opens in Read mode')
+  const edit = [...document.querySelectorAll('button')].find(b => b.textContent === 'Edit with AI')
+  assert.equal(edit.hidden, false, 'shown while reading')
+  edit.click()
+
+  const copy = host.map()
+  assert.deepEqual([copy.id, copy.name, copy.nodes.length, copy.edges.length], ['m1', 'Cooking', 1, 0])
+  copy.nodes.push(word('zz', 'zz', 100, 100))
+  assert.equal(host.map().nodes.length, 1, 'the copy is not the map')
+
+  assert.equal(host.apply({ nodes: [word('n1', 'laga mat', 1200, 800)], edges: [{ id: 'e1', from: 'n1', to: 'nowhere' }] }), false,
+    'a map that does not read is not taken')
+  assert.equal(host.apply({ nodes: [...host.map().nodes, word('n2', 'steka', 700, 500)], edges: [] }), true)
+  assert.equal(toggle.checked, true, 'applying switches to Edit')
+  assert.equal(shownWords(), 2)
+  assert.equal(saved().nodes.length, 1, 'nothing is saved before Save map')
+  click('Undo')
+  assert.equal(shownWords(), 1, 'one Undo takes the whole change back')
+  click('Redo')
+  click('Save map')
+  assert.equal(saved().nodes.length, 2)
+})

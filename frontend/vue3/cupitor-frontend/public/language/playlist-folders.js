@@ -1,3 +1,12 @@
+import { scopedKey } from './account-state.js'
+
+// Device-data names of a language's folder catalog and of its copy as last
+// synced. Omitting the account uses the signed-in one.
+export function playlistFolderKeys(language, account) {
+  const catalog = scopedKey('cupitor:playlistFolders:' + language, account)
+  return { catalog, base: catalog + ':base' }
+}
+
 // Folder paths are metadata, independent of playlist names and card identity.
 export function folderPath(value) {
   if (typeof value !== 'string' || !value) return ''

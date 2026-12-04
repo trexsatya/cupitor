@@ -1,0 +1,807 @@
+---
+name: cupitor-language-content
+description: Use when a learner of the Cupitor language app asks for help adding vocabulary, building a playlist, making a word map, or writing hint mappings for a language they already know, or shares Cupitor vocabulary lines, word map JSON or hint files to check, fix or extend.
+---
+
+# Creating content for the Cupitor language app
+
+This guide teaches an AI assistant to write content that the Cupitor language
+app accepts as-is. It covers four jobs: vocabulary, playlists, word maps and
+hint mappings. Every format below is the one the app's own code reads.
+
+## For learners: how to use this guide
+
+- **From the app:** press **Ask AI to create a playlist** (in **Playlists**),
+  **Ask AI to create a word map** (in **Word maps**, under **More**) or
+  **Ask AI to write vocabulary** (in **Add to Vocabulary**). On a phone the
+  playlist and vocabulary buttons show only a magic wand icon. Each one gives
+  you a prompt to paste into any AI chat. The prompt links to this guide and
+  has the AI ask what it needs to know first. If the AI can't open the link,
+  press **Download AI guide** and attach the file (in the installed Cupitor
+  app, **Copy AI guide** copies it instead). When the AI has made it, bring
+  it back in the same dialog: press **Import file…** for the AI's file, or
+  paste its whole reply and press **Import pasted reply**.
+- **Hints for searching:** press **Ask AI to write hints** (the magic wand
+  next to **I know well**) and follow its four steps. See section 4.
+- **Any AI chat** (ChatGPT, Claude, Gemini, Copilot and others): attach this
+  file or paste its text into the chat, then ask for what you want.
+- **Tools that support skills** (for example Claude): add the folder
+  `cupitor-language-content`, which holds this `SKILL.md`, as a skill. In
+  Claude Code, put it at `~/.claude/skills/cupitor-language-content/SKILL.md`.
+
+Example requests:
+
+- "I'm learning Swedish. Give me 15 vocabulary lines about cooking."
+- "Make a Spanish playlist about ordering food in a restaurant."
+- "Here is my playlist file from **Download for AI**. Add an English
+  translation to every clip."
+- "Make a word map around the Swedish word *laga mat*."
+- "Here are my vocabulary lines. Write Hindi hint mappings for them."
+
+## For the AI: ground rules
+
+1. **Find out what you need first.** Ask once, in one message, only for what
+   is missing:
+   - which language the learner studies (the app supports **Swedish**,
+     **Spanish**, **French**, **German**, **Portuguese**, **Chinese** and
+     **Thai**);
+   - the topic and roughly how many items;
+   - for playlists and word maps: whether they want images. Images must be
+     links to image files online (https://…), never image data. Use only
+     links you are sure work, or links the learner gives you;
+   - for hint mappings: their familiar language and their vocabulary lines
+     (you must copy the English cues exactly, see section 4).
+2. **Put each thing the learner will paste in its own code block**, so it can
+   be copied whole. Put nothing else inside that block: no explanations, no
+   numbering, no Markdown.
+3. **Check your output** against the checklist of that section before you
+   send it.
+4. **Then give the steps to bring it into the app**, copied from the "Bring it
+   into the app" part of that section.
+5. **Never tell the learner to hand-edit these files:** `recordings.json`,
+   anything in `recordings/`, `word-maps.json`, anything in `word-maps/`,
+   `vocabulary-meanings.json`, or anything in `vocabulary-catalog/`. The app
+   manages them, and a hand edit can stop the learner's playlists, word maps
+   or hints from loading.
+6. **Write real, natural language.** Use forms and phrases a native speaker
+   would actually say. If you are unsure of a form, leave it out.
+
+## Quick reference
+
+| Job | You produce | The learner brings it in with |
+| --- | --- | --- |
+| Vocabulary | Vocabulary lines | **Add to Vocabulary** dialog |
+| Playlist of video clips | Vocabulary lines for a new category | **Add to Vocabulary**, then **Playlists → From Category** |
+| Playlist of flashcards | One playlist JSON block of new cards | **AI exchange**: paste the reply, **Review changes**, **Apply** |
+| Editing an existing playlist | One JSON block with only the cards to add, change or remove | **AI exchange**: **Download for AI**, attach the file, then paste the reply back the same way |
+| Word map | One JSON object | **Word maps → Edit → More → JSON → Import as new map** |
+| Editing an existing word map | One JSON block with only the words and connections to add, change or remove | **Word maps → More → Edit with AI**: download the file for the AI, then bring its answer back |
+| Hint mappings | Lines for a hint file | A file in the learner's GitHub data repository |
+
+**Before saving anything**, the learner needs their own data repository on
+GitHub. Open Settings → **Data & account** → **Account** and sign in: in the
+installed Cupitor app, press **Sign in with GitHub**; in a web browser,
+paste a classic GitHub token with the `public_repo` scope (the panel links to
+GitHub to create one). Then press **Set up your repo**. Without a repository
+the app cannot save vocabulary ("Set up your repo to save changes.") and
+**Sync** does not work, so playlists and word maps stay on this device only.
+The repository is called `cupitor-data` unless the learner chose another name.
+
+**On a phone or narrow window** (under about 1000 pixels wide), some buttons
+move to the bar at the bottom of the screen:
+
+- **Playlists** and **Word Maps** are buttons on that bar.
+- **Add to Vocabulary**, **AI exchange**, **Show Edit vocabulary** and
+  **Sync vocabulary** are under **Tools → Study**. **Settings** is under
+  **Tools** too.
+- **I know well** is inside the search **Options** menu.
+
+## 1. Vocabulary
+
+### Line format
+
+One entry per line:
+
+```text
+(english cue)|form 1|form 2|form 3|
+```
+
+- **The English cue comes first, in round brackets.** Give one or more short
+  English meanings separated by commas: `(can, acceptable)`.
+- **Then the forms in the language being learned, separated by `|`.** List
+  the forms a learner will meet:
+  - verbs: infinitive, present, past, supine/participle;
+  - nouns: indefinite and definite, singular and plural;
+  - adjectives: the common and neuter/plural forms.
+- **End the line with `|`.** It is optional, but it keeps lines uniform.
+- **Phrases are fine.** A form may contain spaces between its words:
+  `laga mat`.
+- **Use lowercase** unless the word is always capitalised.
+
+Rules the app enforces or relies on:
+
+- Never start a line with `#`. The app reads such a line as a category name.
+- No spaces next to `|`. Write `|laga mat|`, not `| laga mat |`: a space
+  there changes how the form is searched.
+- Never put `|` inside brackets.
+- Close every `(` with `)` before the next `|`. Otherwise the app rejects the
+  whole paste with "Invalid line — brackets must be balanced".
+- Apart from the extras below, forms contain only letters, spaces, hyphens
+  and apostrophes. Leave out
+  punctuation such as `? ! . , ¿ ¡` and symbols such as `* + ^ $ \ [ ] { }`:
+  search treats many of them as pattern symbols, so `¿qué tal?` would not
+  find *qué tal*.
+- Do not use `=` in a vocabulary line. It is only for expansions (below).
+- Give every form at least two characters; a single letter matches far too
+  much.
+
+<!-- validated: vocabulary-lines swedish -->
+```text
+(cook, make food)|laga mat|lagar mat|lagade mat|lagat mat|
+(fry)|steka|steker|stekte|stekt|
+(boil)|koka|kokar|kokade|kokat|
+(cutting board)|skärbräda|skärbrädan|skärbrädor|skärbrädorna|
+(stove)|spis|spisen|spisar|spisarna|
+(taste good)|smaka gott|smakar gott|smakade gott|smakat gott|
+```
+
+<!-- validated: vocabulary-lines spanish -->
+```text
+(cook)|cocinar|cocino|cocina|cocinó|cocinado|
+(boil)|hervir|hierve|hirvió|hervido|
+(frying pan)|sartén|sartenes|
+```
+
+### Optional extras
+
+Use these only when they help. Plain listed forms always work.
+
+- **Placeholders (Swedish):** `(ngn)` stands for "someone" and `(ngt)` for
+  "something". `ta hand om (ngn)` matches *ta hand om barnen*, *ta hand om
+  henne*, and so on.
+- **Expansions (Swedish):** `<*bestå av` adds every form of *bestå* that is
+  listed in a category named `expansions`. Each line there is
+  `base=form,form,form` with no spaces around `=`. If the base word has no
+  expansions line, only the bare word is searched. Give the expansions lines
+  in their own code block: the learner adds them to the expansions category,
+  separately from the entries. If the learner's vocabulary already has that
+  category spelled differently, such as `Expansions`, use their spelling: the
+  app reads only one of them.
+- **Spanish:** always list the verb forms yourself. Do not use `<*` for
+  Spanish: clip playlists would search only the infinitive.
+
+### Bring it into the app
+
+1. Open **Add to Vocabulary** (in the header; on a phone, **Tools → Study**).
+   **Settings → Tools → Add To Vocab** opens the same dialog.
+2. In **Or add to a category**, type the category name. For a new category,
+   choose **Create “name”**.
+3. Make sure the box that says **New words, one per line** is empty, then
+   paste the lines into it. Do not paste `#Category` lines here: the category
+   comes from step 2.
+4. Press **Save & Close**. This saves to the learner's data repository.
+   To fill several categories first, press **Add another**, change the
+   category, paste the next lines, and finish with **Save & Close**.
+
+From **Ask AI to write vocabulary**: press **Import file…** and choose the
+AI's file, or paste the AI's whole reply and press **Import pasted reply**.
+Here the lines may be grouped under `# Category` lines: each line goes to the
+category named above it, which is created if it is new. A name matches the
+learner's category whatever its capitals, so `# expansions` fills
+`Expansions`. Lines above any such line go to the category chosen in
+**Or add to a category**, and expansions lines always go to the expansions
+category. When the reply has code blocks, only lines inside them are read; a
+`# Category` line just above a block still names it. Only lines that start
+with a `(cue)` and expansions lines are imported, and lines already in that
+category are left out. Then press **Save & Close**. When the learner
+uses Ask AI, give the lines as a `.txt` file if you can create files,
+otherwise in one code block.
+
+Expansions lines go in the same way: choose the expansions category and paste
+only the `base=…` lines.
+
+### Editing the file on GitHub instead
+
+For a large batch across many categories, the learner can edit
+`db/language/<language>/vocabulary.txt` in their data repository on GitHub,
+where `<language>` is the language's English name in lowercase, such as
+`swedish` or `french`. If a `#Category` header appears more than once, the
+app joins the lines under every copy into one category and writes a single
+header the next time it saves.
+
+Lines saved by the app end with a tab and an entry tag, for example
+`(stove)|spis|spisen|` followed by `[entry:entry-3f9a…]`. The tag ties the
+line to its hints. Leave existing tags exactly as they are, never copy a tag
+onto another line (two lines with the same tag stop the file from loading),
+and write new lines without a tag: the app adds one.
+
+**You produce**, when the learner will edit the file: one code block per
+category, starting with its `#Category` line. The learner can paste the
+blocks at the end of the file, even for categories it already has:
+
+<!-- validated: vocabulary-file swedish -->
+```text
+#cooking
+(cook, make food)|laga mat|lagar mat|lagade mat|lagat mat|
+(consist of)|<*bestå av|
+(look after)|ta hand om (ngn)|tar hand om (ngn)|tog hand om (ngn)|tagit hand om (ngn)|
+#expansions
+bestå=bestå,består,bestod,bestått
+```
+
+**The learner follows these rules:**
+
+- First, on every device where they use the app, look for a
+  **Sync vocabulary (N)** button (on a phone: **Tools → Study**). If it is
+  showing, press it and wait until it disappears. Otherwise that device's
+  unsaved copy can later replace the GitHub edit.
+- Paste new entries without entry tags, either under the category's existing
+  header or as a new block at the end of the file.
+- Never put lines above the first header: the app drops them.
+- After committing, reload the app. GitHub can take a few minutes to serve
+  the new file, so reload again if the change does not show.
+
+### Checklist
+
+- [ ] Every line starts with `(` and has at least one form after the cue.
+- [ ] No line starts with `#`. No line contains `=`, except lines meant for
+      the `expansions` category.
+- [ ] No spaces next to `|`, and no punctuation or symbols inside forms.
+- [ ] Brackets are balanced, with no `|` inside them.
+- [ ] Forms are real, correctly spelled words in the learner's language.
+- [ ] No duplicate lines.
+
+## 2. Playlists
+
+A playlist is a list of study cards that the learner plays and practises.
+The app fills a playlist with video clips found from a vocabulary category
+(A), or with cards brought in through **AI exchange** (B). AI exchange also
+edits a playlist the learner already has (C).
+
+### A. Playlist of video clips (bulk)
+
+The app searches the subtitles it has loaded for every form in one
+vocabulary category and saves the matching video clips as a playlist. It only
+finds clips in subtitles already loaded in the app: the learner's own library,
+plus another library chosen under **Account → Also load data from** with
+**Subtitle examples** ticked and **Apply library selection** pressed. With no
+subtitles loaded it reports "No subtitle matches found".
+
+**You produce** vocabulary lines (section 1) for a **new** category named
+after the playlist, for example `restaurant`. Prefer everyday words and short
+phrases that people actually say. Rare words often have no clip. Every form
+on a line is searched separately, so list only the forms worth a clip.
+
+**Bring it into the app:**
+
+1. Add the lines to the new category (section 1, "Bring it into the app").
+2. Open **Playlists** (header, or Settings → Tools → Playlists).
+3. Press **From Category**.
+4. Choose the **Vocabulary category** and fill in:
+   - **Playlist name**;
+   - **Matches per word** (1 to 10, default 1): clips for each form;
+   - **Sentences around word** (0 to 10, default 2): context around each clip.
+5. Press **Build**. A message reports how many clips it found. Words with no
+   subtitle match get no clip.
+6. Press **Sync** to save the playlist to GitHub. (It reads `Sync*` while
+   there is something to save.)
+
+If a playlist with that name exists, the app asks before replacing it.
+
+### B. Playlist of flashcards
+
+Each card has a **Source** side (the prompt) and a **Target** side (the
+answer). Both sides accept simple HTML such as `<b>`, `<i>` and `<br>`.
+
+To show an image, add `<img src="https://…" alt="…">` to either side.
+Images must be links to image files online (https://…), never image data.
+Use only links you are sure work, or links the learner gives you. A Google
+Drive link to a file shared with anyone works too. If a card already holds a
+picture as image data (the learner's own photo), keep it exactly as it is.
+The app lists any other image data (`data:…`) under **Not usable**.
+
+**You produce** one JSON block shaped like this: as a `.json` file to
+download if you can create files, otherwise in one code block.
+
+- `"cupitor": "playlist"` and `"version": 1`, exactly;
+- `"language"`: the study language's English name in lower case, such as
+  `"spanish"` or `"swedish"`. The app refuses a block for another language;
+- `"scope": { "playlist": "…" }`: the playlist name the learner wants;
+- `"cards"`: the cards. Each card has `"type": "card"`, a `"source"` and a
+  `"target"`, and **no** `"id"` (the app gives new cards their ids).
+
+<!-- validated: playlist-exchange -->
+```json
+{
+  "cupitor": "playlist",
+  "version": 1,
+  "language": "spanish",
+  "scope": { "playlist": "Restaurant" },
+  "cards": [
+    { "type": "card", "source": "¿Me trae la carta, por favor?", "target": "Could you bring me the menu, please?" },
+    { "type": "card", "source": "Quisiera <b>la sopa</b> del día.", "target": "I would like the <b>soup</b> of the day." },
+    { "type": "card", "source": "La cuenta, por favor.", "target": "The bill, please." }
+  ]
+}
+```
+
+**Bring it into the app:** in **Ask AI to create a playlist**, press
+**Import file…** and choose the AI's file, or paste the AI's whole reply and
+press **Import pasted reply**. The app creates a new playlist with the block's
+name, adding a number if that name is taken, and says how many cards came in
+and why any could not. Then press **Sync** in **Playlists** to save it to
+GitHub.
+
+To add the cards to a playlist you already have, use **AI exchange** instead:
+
+1. Open **AI exchange**: the **AI exchange** button in the header, Settings →
+   Tools → **AI exchange…**, or **Playlists → AI exchange**.
+2. Leave **Content** on **Playlist**. Under **Playlist**, choose the playlist,
+   or choose **＋ New playlist…** and enter a name.
+3. Paste the AI's whole reply into **Paste the AI's reply**. Text around the
+   JSON block is fine.
+4. Press **Review changes**. The new cards are listed under **Added**, ticked.
+5. Press **Apply N changes**, then **Sync** in **Playlists** to save the
+   playlist to GitHub.
+
+If the block names a different playlist from the one chosen, the review says
+so before anything is applied.
+
+### C. Editing an existing playlist
+
+The learner starts in the app:
+
+1. Open **AI exchange**, choose the playlist and press **Download for AI**.
+   The app saves a file named like `Restaurant - Cupitor playlist.json`.
+   **Copy instead** copies the same text. The installed Cupitor app can't
+   save files, so there the only button is **Copy for AI**. If copying is
+   blocked, the text appears in a box: press **Select all** and copy it.
+2. Attach the file in the chat (or paste the copied text) and say what to
+   change.
+
+**You receive** one JSON object. Its `"instructions"` list repeats the rules
+below, and its `"cards"` list holds every item of the playlist. Cards look
+like the ones in B, plus an `"id"` and `"enabled"`. Clips (`"type": "clip"`)
+are captured video lines:
+
+| Field | Cards | Clips |
+| --- | --- | --- |
+| `id` | Keep exactly | Keep exactly |
+| `source`, `target` | May change | Not present |
+| `translation` | Not present | May change; an empty one removes it |
+| `phrase`, `line`, `video`, `start`, `end` | Not present | Context only; changes are ignored |
+| `enabled` | May change | May change |
+
+`"enabled": false` leaves the item out of **Play All**.
+
+**Rules for your reply:**
+
+- Reply with one JSON block in one code block. Copy `cupitor`, `version`,
+  `language`, `scope` and `exportId` from the file. The `exportId` lets the
+  app tell your changes from edits the learner made in the app after
+  downloading.
+- In `"cards"`, list only the cards you add, change or remove.
+  Cards you leave out stay as they are.
+- To change a card, give its `"id"` and only the fields you change.
+  Keep every "id" exactly as it is. A changed id is treated as a new item.
+- To remove a card, list it as `{"id":"…","remove":true}`.
+- Write new cards as in B, with no `"id"`.
+- Never add clips: a clip can only come from a video. Add a card instead.
+- Never change an item's `type`.
+- Keep any HTML in card text, such as images, unless you are asked to change
+  it.
+
+This reply changes one card's answer, removes a card, retranslates a clip and
+adds a card. Every other item stays as it is:
+
+<!-- validated: playlist-edit -->
+```json
+{
+  "cupitor": "playlist",
+  "version": 1,
+  "language": "spanish",
+  "scope": { "playlist": "Restaurant" },
+  "exportId": "k2v9q1x7m3ab",
+  "cards": [
+    { "id": "mc-restaurant-1", "target": "Could you bring me the menu, please?" },
+    { "id": "mc-restaurant-2", "remove": true },
+    { "id": "clip:abc123:12", "translation": "the bill" },
+    { "type": "card", "source": "¿Tienen mesa para dos?", "target": "Do you have a table for two?" }
+  ]
+}
+```
+
+**Bring it back into the app:** in **AI exchange**, with the same playlist
+chosen, paste the AI's reply into **Paste the AI's reply** and press
+**Review changes**. The review lists **Added**, **Changed**, **Removed** and
+**Not usable** items. Everything starts ticked except a change or removal of
+an item that was also edited in the app after downloading, and a card whose
+id the app doesn't know. Untick what you don't want, press
+**Apply N changes**, then **Sync** in **Playlists**.
+
+### Checklist
+
+- [ ] Clip playlist: the output is vocabulary lines that pass the section 1
+      checklist, and the learner knows to create a new category.
+- [ ] Flashcards and edits: one JSON block in one code block, with
+      `"cupitor": "playlist"`, `"version": 1` and the study language in
+      lower case.
+- [ ] Every new card has `"type": "card"`, Source or Target text, and no
+      `"id"`.
+- [ ] Edits: only the cards you add, change or remove are in the block,
+      every `id` is copied exactly, removals are `{"id":"…","remove":true}`,
+      and no clip was added.
+- [ ] Any HTML tags are closed.
+
+## 3. Word maps
+
+A word map is a picture of words (boxes) joined by labelled connections
+(lines), for seeing how words relate.
+
+### Format
+
+Produce **one JSON object** and nothing else: not an array, not a list of maps.
+
+| Field | Required | What to put |
+| --- | --- | --- |
+| `version` | yes | Always `1` |
+| `name` | yes | Map title, up to 200 characters |
+| `folder` | no | Folder path such as `Swedish/Cooking`; no empty parts, `.` or `..` |
+| `nodes` | yes | The words, up to 500 |
+| `edges` | yes | The connections, up to 2,000; may be `[]` |
+
+**Each node (word):**
+
+| Field | Required | What to put |
+| --- | --- | --- |
+| `id` | yes | Unique text, for example `n1`, `n2`, … |
+| `word` | yes | The word or phrase shown in the box. Up to 500 characters and 24 lines (`\n` starts a new line) |
+| `x`, `y` | yes | Numbers: the centre of the box. The canvas is 2400 wide and 1600 high |
+| `note` | no | A note shown in the word's details, such as the English meaning |
+| `lookup` | no | What the app's main search looks up (subtitles and vocabulary) when the word is opened. Defaults to the word (see below the table) |
+| `shape` | no | `text`, `rectangle` (default), `ellipse`, `hexagon` or `parallelogram` |
+| `color` | no | Box colour as hex, for example `#2e86c1` (default red `#dc3636`) |
+| `textColor` | no | Text colour as hex (default white; dark for `text`) |
+| `images` | no | Up to 12 `https://` image links |
+
+In `lookup`, separate several search words with `|`, for example
+`"lookup": "koka|kokar"`.
+
+**Each edge (connection):**
+
+| Field | Required | What to put |
+| --- | --- | --- |
+| `id` | yes | Unique text, for example `e1`, `e2`, … |
+| `from`, `to` | yes | Two **different** node ids that exist in `nodes` |
+| `relation` | no | `association` (default), `made from`, `means`, `opposite of`, `related origin` or `not related`. Other text is kept as a custom relation, but prefer this list |
+| `label` | no | Short text shown on the line |
+| `note` | no | Longer explanation |
+| `source` | no | Where the information comes from |
+| `arrows` | no | `none` (default), `start`, `end` or `both` |
+| `lineStyle` | no | `solid`, `dashed`, `dotted` or `dash-dot` |
+| `uncertain` | no | `true` shows a "?" on the line and draws it dashed unless `lineStyle` is set |
+
+### Layout
+
+Every node needs `x` and `y`; the app does not lay words out on import.
+
+- Put the main word in the middle, at `x: 1200, y: 800`.
+- Words in the same row need about 400 between their centres; rows need at
+  least 140 between them. Keep `x` between 200 and 2200 and `y` between 100
+  and 1500.
+- For a plain grid, use `x = 180 + (i % 5) * 420` and
+  `y = 120 + floor(i / 5) * 140` for word number `i` (starting at 0). This is
+  what the app's **Arrange** button does.
+- Keep a map to about 40 words. The canvas fits roughly 55 words in that
+  grid; beyond that, words pile up at the bottom edge. Split a bigger topic
+  into several maps.
+
+### Example
+
+<!-- validated: word-map -->
+```json
+{
+  "version": 1,
+  "name": "Cooking",
+  "folder": "Swedish/Cooking",
+  "nodes": [
+    {"id": "n1", "word": "laga mat", "x": 1200, "y": 800, "shape": "ellipse", "color": "#2e86c1", "note": "to cook"},
+    {"id": "n2", "word": "steka", "x": 760, "y": 560, "note": "to fry"},
+    {"id": "n3", "word": "koka", "x": 1640, "y": 560, "note": "to boil"},
+    {"id": "n4", "word": "spis", "x": 760, "y": 1040, "note": "stove"},
+    {"id": "n5", "word": "skärbräda", "x": 1640, "y": 1040, "note": "cutting board"},
+    {"id": "n6", "word": "to cook", "x": 1200, "y": 400, "shape": "text"}
+  ],
+  "edges": [
+    {"id": "e1", "from": "n1", "to": "n2", "relation": "association", "label": "fry"},
+    {"id": "e2", "from": "n1", "to": "n3", "relation": "association", "label": "boil"},
+    {"id": "e3", "from": "n2", "to": "n4", "relation": "association", "note": "steka på spisen: fry on the stove"},
+    {"id": "e4", "from": "n1", "to": "n5", "relation": "association", "lineStyle": "dotted"},
+    {"id": "e5", "from": "n1", "to": "n6", "relation": "means", "arrows": "end"}
+  ]
+}
+```
+
+### Bring it into the app
+
+From **Ask AI to create a word map**: press **Import file…** and choose the
+AI's file, or paste the AI's whole reply and press **Import pasted reply**.
+The map opens in **Word maps** as a new map. Close the Ask AI window, press
+**Save map**, then **Sync** to save it to GitHub.
+
+Or by hand:
+
+1. Open **Word maps** and turn the **Read / Edit** switch to **Edit**.
+2. Open **More** and press **JSON**. A text box opens.
+3. Replace everything in the box with the JSON and press **Import as new map**.
+   (**Apply JSON** would overwrite the map that is open now.)
+   The app asks "Discard unsaved changes to this word map?" because the text
+   box has changed. Press **OK**: this discards the text box and any unsaved
+   edits to the map that was open, then opens the new map. **Cancel** imports
+   nothing.
+4. Press **Save map**, then **Sync** to save it to GitHub.
+
+To let an AI change a map you already have, use **Edit with AI** (below).
+
+### Edit with AI
+
+The app can ask an AI to change a map the learner already has. The learner
+opens the map in **Word maps** and presses **More → Edit with AI**, in Read
+or Edit mode. The window has four steps.
+
+1. **What should the AI do?** Tick one or more:
+   - **Grow it with words from** a category, with **At most** 10, 20 or 40
+     **new words**. The AI gets the category's words that the map doesn't
+     have yet, in parts of up to 150.
+   - **Fix notes and connections**.
+   - **Add images and lookups**.
+   - **Tidy the layout**.
+
+   **Anything else?** passes the learner's own request to the AI. **More
+   options** has **Start from the beginning**.
+2. **Give it to your AI.** When growing, the step reads **Give part 1 of 3
+   to your AI**. Press **Download for AI**, then **Copy message**, and send
+   that message with the file attached. Or press **Copy instead** and paste
+   it into the chat; the copied text already holds the message. Downloading
+   again gives the same part until its answer is applied. **Skip to the next
+   part** moves on without this one.
+3. **Bring back the AI's answer.** Press **Import file…** for the AI's file,
+   or paste its whole reply, then press **Check the answer**.
+4. **Check and apply.** The changes are in groups: **New words**, **Changed
+   words**, **Words to remove**, **New connections**, **Changed
+   connections**, **Connections to remove**, **Layout**, **Please check** and
+   **Couldn't use**. **Please check** holds what the learner didn't ask for,
+   new words past the limit or not from the category, and anything the
+   learner changed after downloading; it starts unticked. Untick anything
+   you do not want, then press **Apply N changes**. The changes go into the
+   open map as one step, so **Undo** takes them back. Press **Save map** to
+   keep them, then **Sync**.
+
+For the AI: the learner gives you the file. Its first lines hold these
+rules. If you are given the file, follow the rules in it. They are the same
+as these:
+
+- Reply with `"cupitor": "word-map"` and `"version": 1`, and copy
+  `language`, `scope` and `exportId` from the file's header into your answer
+  exactly. Put the words in `"nodes"` and the connections in `"edges"`.
+- List only changes. Words and connections you leave out stay as they are.
+- A new word: {"id":"new1","word":"…","x":…,"y":…}, with an id that isn't in the map. Add "note", "lookup", "shape", "color" or "images" when it needs them.
+- A changed word: its "id" plus only the fields that change. A removed word: {"id":"…","remove":true}; its connections go with it.
+- A new connection: {"from":"…","to":"…","relation":"…"}, with no "id". It may use a new word's id.
+- A changed connection: its "id" plus only the fields that change, never "from" or "to". A removed connection: {"id":"…","remove":true}.
+- A new connection's "relation" is one of: association, made from, means, opposite of, related origin, not related. Keep a connection's existing relation unless it is wrong.
+- "images" are https:// links to image files, never image data.
+- Keep "x" between 200 and 2200 and "y" between 100 and 1500, with about 400 between words in a row and 140 between rows. Don't change the map's name or folder.
+
+An answer for the example map above looks like this. It adds `baka`,
+connected to `laga mat`, changes the note on `steka`, and removes the
+dotted connection:
+
+<!-- validated: word-map-answer swedish -->
+```json
+{
+  "cupitor": "word-map",
+  "version": 1,
+  "language": "swedish",
+  "scope": { "map": "Cooking", "jobs": ["grow", "fix"], "category": "Food", "part": 1, "parts": 1, "maxNewWords": 20 },
+  "exportId": "k2m8q4",
+  "nodes": [
+    { "id": "new1", "word": "baka", "x": 1200, "y": 1200, "note": "to bake", "lookup": "baka|bakade" },
+    { "id": "n2", "note": "to fry (in a pan)" }
+  ],
+  "edges": [
+    { "from": "new1", "to": "n1", "relation": "association", "label": "bake" },
+    { "id": "e4", "remove": true }
+  ]
+}
+```
+
+Or by hand: to let an AI change an existing map, open it, then **More → Copy
+JSON**, and paste that JSON into the chat. To bring the result back, open the
+same map, switch to **Edit**, then **More → JSON**, replace the text, and
+press **Apply JSON** to update that map (or **Import as new map** to keep
+both). Either way, press **Save map**, then **Sync**.
+
+### Checklist for a new map
+
+- [ ] The output is one JSON object with `version: 1`, a `name`, `nodes`
+      and `edges`. No comments, no trailing commas.
+- [ ] Every node has a unique `id`, a non-empty `word`, and numeric `x`, `y`.
+- [ ] Every edge has a unique `id`, and its `from` and `to` are two different
+      node ids that exist. One bad edge makes the whole import fail.
+- [ ] Values for `shape`, `arrows` and `lineStyle` come from the lists above.
+      Other values are silently replaced by defaults.
+- [ ] Each `relation` is one of the six listed values, unless the learner
+      asked for a custom one.
+- [ ] No two words sit on top of each other, and the map has about 40 words
+      or fewer.
+
+## 4. Hint mappings
+
+Hint mappings let the learner search their vocabulary by typing a word from a
+language they already know well, such as Hindi.
+
+Given a vocabulary line `(drink)|dricka|dricker|drack|druckit|` and a hint
+line `drink = पीना | peena`, when the learner chooses **I know well → Hindi**
+and searches `peena`, then the app finds the *dricka* line.
+
+### Format
+
+One line per English cue:
+
+```text
+english cue = hint | hint | hint
+```
+
+- **Get the cues from the learner's vocabulary lines.** Take the text inside
+  the round brackets at the start of each line and split it at every comma
+  or semicolon (but not inside an inner pair of brackets). Each piece is one
+  cue. `(cook, make food)|laga mat|…` has two cues, `cook` and `make food`,
+  so it gets two hint lines. Never put a comma-separated
+  list of cues before `=`: `cook, make food = …` matches nothing.
+- **Copy each cue exactly** (upper or lower case does not matter). Write
+  `cook`, not `cooking` or `to cook`. Ask for the learner's vocabulary lines
+  if you do not have them, and only use cues that appear in them. Lines
+  copied from `vocabulary.txt` may end with an `[entry:…]` tag; ignore it.
+- **Separate hints with `|`.** Give the word in its own script and a common
+  Latin-letter spelling, so both can be typed: `खाना बनाना | khana banana`.
+- A comma does not separate hints; only `|` does. `pakana, khana banana`
+  would be one hint that matches only when typed in full.
+- A line without `=` is ignored.
+- A line starting with `#` is a comment.
+- Repeating a cue on another line adds more hints to it.
+
+<!-- validated: hint-file hi -->
+```text
+# Hindi hints for my cooking vocabulary
+cook = खाना बनाना | khana banana
+make food = खाना बनाना | khana banana
+fry = तलना | talna
+boil = उबालना | ubalna
+cutting board = चॉपिंग बोर्ड | chopping board
+stove = चूल्हा | chulha
+taste good = स्वादिष्ट लगना | swadisht lagna
+```
+
+### Ask AI to write hints
+
+The app can ask an AI to fill in, fix or start the hints for a language. The
+learner presses **Ask AI to write hints**, the magic wand next to **I know
+well** (on a phone, it is in the search **Options** menu, with its label).
+The window has four steps.
+
+1. **What should the AI do?** Choose the language in **Hints in** and the
+   category in **Words from**, or **All categories**. Choose **Fill in
+   missing hints** for words with no hints yet, or **Check and fix all
+   hints** to have the AI look at every word. **More options** sets how many
+   words go in each part and has **Start from the beginning**.
+2. **Give part 1 of 3 to your AI.** Press **Download for AI**, then **Copy
+   message**, and send that message with the file attached. Or press **Copy
+   instead** and paste it into the chat; the copied text already holds the
+   message. Downloading again gives the same words. **Skip to the next part** moves on without this one. When every
+   part is done, the step shows a **Done** line, with **Try those N again**
+   for words that were not saved.
+3. **Bring back the AI's answer.** Press **Import file…** for the AI's file,
+   or paste its whole reply, then press **Check the answer**.
+4. **Check and save.** The words are in groups: **New hints**, **Changed
+   hints**, **Hints to remove**, **Please check** and **Couldn't use**.
+   Untick anything you do not want. **Save N hints** keeps them on this
+   device. **Sync vocabulary** sends them to GitHub.
+
+For the AI: the learner gives you a part file. Its first lines hold these
+rules. If you are given the file, follow the rules in it. They are the same
+as these:
+
+- In the file's header, copy `language`, `hintLanguage`, `scope` and
+  `exportId` into your answer exactly.
+- In "cues", list only the cues you add hints to or change, as {"cue":"…","hints":["…"]}. "hints" is the cue's complete new list, so keep the hints that are right. Cues you leave out keep their hints.
+- To clear a cue's wrong hints without new ones, write "hints": [].
+- Copy each cue exactly as it is in the file, and don't add cues that aren't in the file.
+- A hint can't contain | or =.
+
+An answer looks like this. `cook` gets new hints, `stove` has its hints
+changed, and `pan` has its wrong hints cleared:
+
+<!-- validated: hints-answer swedish -->
+```json
+{
+  "cupitor": "hints",
+  "version": 1,
+  "language": "swedish",
+  "hintLanguage": "hi",
+  "scope": { "category": "Kitchen", "cues": "all", "part": 1, "parts": 1 },
+  "exportId": "x7k2p9",
+  "cues": [
+    { "cue": "cook", "hints": ["खाना बनाना", "khana banana"] },
+    { "cue": "stove", "hints": ["चूल्हा", "chulha", "स्टोव", "stove"] },
+    { "cue": "pan", "hints": [] }
+  ]
+}
+```
+
+### Bring it into the app
+
+**Ask AI to write hints** is the easiest way to fill, fix or start the hints
+for a language. To write a hint file by hand instead, edit it on GitHub; the
+app only reads it.
+
+1. In the learner's data repository, open or create
+   `db/language/shared/vocabulary-hints/<code>.txt`, where `<code>` is the
+   language code of the familiar language, such as `hi` for Hindi, `fr` for
+   French or `bn` for Bengali. Add the lines and commit.
+2. **For any language except Hindi**, also add the code on its own line to
+   `db/language/shared/vocabulary-hints/languages.txt` (create it if needed).
+   Without this the app never loads the file. Write codes in lowercase, the
+   same as in the file name.
+
+   <!-- validated: hint-languages -->
+   ```text
+   fr
+   bn
+   ```
+
+3. Reload the app and choose the language in **I know well** (on a phone,
+   inside the search **Options** menu). Search with a hint word. GitHub can
+   take a few minutes to serve a new file, so reload again if the hints do
+   not show yet.
+
+To change the hints of just one vocabulary line, the learner can also use the
+app. First set **I know well** to the hint language (with English chosen,
+the editor changes the English cue in the vocabulary itself). Then turn on
+Search options → **Show Edit vocabulary** and press **Edit vocabulary** on a
+search match. **Save changes** keeps the edit on the device; press
+**Sync vocabulary (N)** to send it to GitHub. Hints saved this way take
+priority over the hint file.
+
+### Checklist
+
+- [ ] Every cue is one comma-separated piece copied from the brackets of the
+      learner's vocabulary lines; no cue contains a comma or semicolon.
+- [ ] Every cue in the learner's lines has a hint line.
+- [ ] Every line has exactly one `=`, with hints after it separated by `|`.
+- [ ] Hints are in the familiar language, in its script plus a Latin spelling
+      where that language is not written in Latin letters.
+- [ ] The learner knows the file path and, for languages other than Hindi,
+      the `languages.txt` step.
+
+## Common mistakes
+
+| Mistake | What happens | Fix |
+| --- | --- | --- |
+| Vocabulary line starting with `#` | Becomes a category name after reload | Start every entry with `(cue)` |
+| A pipe character inside brackets | The whole paste is rejected | Keep pipes outside `( )` |
+| Pasting `#Category` lines into the **Add to Vocabulary** box | They become category headers later | Choose the category in the dialog, or bring the lines in through **Ask AI to write vocabulary**, which reads `# Category` lines |
+| Lines above the first `#Category` header in `vocabulary.txt` | Dropped the next time the app saves | Put every line under a header |
+| Spaces next to a pipe, or punctuation in forms | Searches miss or over-match | Letters only, with no spaces next to pipes |
+| Word map without `x`/`y` | Import fails | Give every node numbers for `x` and `y` |
+| Edge pointing at a missing node | Import fails | Check every `from`/`to` against node ids |
+| Several maps in one JSON array | Import fails | Send one map per import |
+| Forgetting **Save map** after import | Closing asks to discard it; confirming loses the map | Press **Save map**, then **Sync** |
+| Hint cue worded differently from the vocabulary cue | The hint never matches | Copy cues exactly |
+| Several cues before one `=`, like `travel, go = …` | The hint never matches | One hint line per cue |
+| New hint language not in `languages.txt` | The hint file is never loaded | Add the code to `languages.txt` |
+| Hand-editing playlist or word map files on GitHub | The library can fail to load | Change them only through the app |
+| Changing an `id` | The item is listed under **Not usable**, or offered as a new one, unticked | Copy every id exactly |
+| Leaving a card out to remove it | The card stays | List it as `{"id":"…","remove":true}` |
+| Adding a clip, or a card without `"type": "card"` | Listed under **Not usable** | Add cards with `"type": "card"` |
+| Sending back every card | A long reply can be cut off, and a cut-off reply can't be read | Send only the cards you add, change or remove |

@@ -5,7 +5,7 @@ import test from 'node:test';
 import {recordingsHaveChanges} from './recordings-sync-state.js';
 import {persistableRecordings} from './recordings-merge.js';
 import {sameJson, threeWayRecordings} from './recordings-3way.js';
-import {mergeFolderCatalog} from './playlist-folders.js';
+import {mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 
 const require = createRequire(import.meta.url);
 const {JSDOM} = require(process.env.CUPITOR_JSDOM || 'jsdom');
@@ -44,7 +44,8 @@ function fixture(baseline = original()) {
   Object.assign(w, {
     $: w.jQuery, recordingsHaveChanges, mergeFolderCatalog,
     _userData: { getItem: key => w.localStorage.getItem(key), setItem: (key,value) => w.localStorage.setItem(key,value), removeItem: key => w.localStorage.removeItem(key), flush: async () => {}, status: {} },
-    _scopedKey: key => key, getLangFromUrl: () => ({fullName:"swedish"}), _sameJson: sameJson, _threeWayRecordings: threeWayRecordings,
+    _scopedKey: key => key, getLangFromUrl: () => ({fullName:"swedish"}),
+    playlistFolderKeys: language => playlistFolderKeys(language, {login:'alice', repo:'data', branch:'main'}), _sameJson: sameJson, _threeWayRecordings: threeWayRecordings,
     requireStudyLanguage() {},
     _dsWriteTarget: () => ({owner:'alice', repo:'data', branch:'main'}),
     _langRepoDir: () => 'db/language/swedish',

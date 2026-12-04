@@ -2150,6 +2150,327 @@ body.practice-mode #srtLoadingBanner {
     }
 }
 
+.ai-exchange {
+    width: min(40rem, calc(100% - 1rem));
+    max-height: calc(100% - 1rem);
+    overflow: auto;
+    padding: 1rem;
+    border: 1px solid #9ca9a5;
+    border-radius: 10px;
+    background: Canvas;
+    color: CanvasText;
+}
+.ai-exchange::backdrop {
+    background: rgb(15 30 35 / 45%);
+}
+.ai-exchange-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.ai-exchange h2 {
+    margin: 0;
+    font-size: 1.24rem;
+}
+.ai-exchange-close {
+    min-width: 36px;
+    min-height: 36px;
+    border: 0;
+    border-radius: 5px;
+    font-size: 1.1rem;
+    color: inherit;
+    background: transparent;
+}
+.ai-exchange-help {
+    margin: 0.5rem 0;
+    font-size: 0.9rem;
+}
+.ai-exchange-pickers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+}
+.ai-exchange-field {
+    display: grid;
+    gap: 4px;
+    margin-block: 8px;
+}
+.ai-exchange :is(select, textarea) {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px 6px;
+    border: 1px solid #9ca9a5;
+    border-radius: 5px;
+    font: inherit;
+    font-size: 16px;
+    color: inherit;
+    background: Canvas;
+}
+.ai-exchange textarea {
+    min-height: 6rem;
+    resize: vertical;
+}
+.ai-exchange .ai-exchange-copy-text {
+    margin-top: 8px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.ai-exchange :is(textarea, button)[hidden] {
+    display: none;
+}
+.ai-exchange-copy-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.ai-exchange-warnings {
+    margin-block: 8px;
+    padding: 4px 8px;
+    border-left: 3px solid #b7791f;
+}
+.ai-exchange-warnings[hidden] {
+    display: none;
+}
+.ai-exchange-warnings p {
+    margin: 4px 0;
+}
+.ai-exchange-review-list {
+    max-height: min(45vh, 26rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.ai-exchange-section h3 {
+    margin: 0.75rem 0 0.25rem;
+    font-size: 1rem;
+}
+.ai-exchange-section ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.ai-exchange-item {
+    padding: 6px 0;
+    border-top: 1px solid rgb(156 169 165 / 40%);
+}
+.ai-exchange-pick {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+.ai-exchange-pick input {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 2px 0 0;
+}
+.ai-exchange-body {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+.ai-exchange-line {
+    overflow-wrap: anywhere;
+}
+.ai-exchange-note {
+    margin: 0;
+    font-size: 0.85rem;
+}
+.ai-exchange-conflict .ai-exchange-note {
+    font-weight: 600;
+}
+.ai-exchange-removed,
+.ai-exchange-invalid {
+    opacity: 0.8;
+}
+.ai-exchange-status {
+    min-height: 1.2em;
+    margin: 0.5rem 0;
+    overflow-wrap: anywhere;
+}
+.ai-exchange-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+@media (max-width: 999px) {
+    .ai-exchange-pickers {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .ai-exchange-copy-row > button,
+    .ai-exchange .ai-exchange-review,
+    .ai-exchange-actions > button {
+        flex: 1;
+        width: 100%;
+    }
+}
+@media (pointer: coarse) {
+    .ai-exchange :is(button, select) {
+        min-height: 44px;
+    }
+    .ai-exchange-pick input {
+        width: 24px;
+        height: 24px;
+    }
+}
+
+/* Ask AI: a magic wand button next to where each kind of content is made,
+   and the dialog with the prompt to paste into an AI chat. */
+.ask-ai-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+@media (max-width: 699px) {
+    .ask-ai-btn .ask-ai-btn-label {
+        display: none;
+    }
+    .ask-ai-btn {
+        min-width: 44px;
+        min-height: 36px;
+    }
+    /* The hints button sits in the Options menu, where there is room for its words. */
+    #hintsAskAiBtn .ask-ai-btn-label {
+        display: inline;
+    }
+}
+.ask-ai .ask-ai-prompt {
+    margin-top: 4px;
+    min-height: 12rem;
+}
+/* The four-step AI windows (Ask AI to write hints, Edit with AI): one step
+   open at a time. */
+.ai-steps .ai-steps-step {
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 6px;
+    margin: 8px 0;
+}
+.ai-steps .ai-steps-step-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+}
+.ai-steps .ai-steps-step-number {
+    flex: none;
+    min-width: 1.4em;
+    height: 1.4em;
+    line-height: 1.4em;
+    text-align: center;
+    border-radius: 50%;
+    font-size: 0.85rem;
+    font-weight: 600;
+    background: rgba(128, 128, 128, 0.25);
+}
+.ai-steps .ai-steps-step-title {
+    font-weight: 600;
+}
+.ai-steps .ai-steps-step-summary {
+    font-size: 0.85rem;
+    opacity: 0.8;
+}
+.ai-steps .ai-steps-step-body {
+    padding: 4px 10px 10px;
+}
+.ai-steps textarea {
+    width: 100%;
+    min-height: 6rem;
+    margin: 6px 0;
+    box-sizing: border-box;
+}
+.ai-steps .ai-steps-group summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+.ai-steps .ai-steps-tick-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 6px 0;
+}
+.ai-steps .ai-steps-tick {
+    padding: 2px 10px;
+    font-size: 0.85rem;
+}
+.ai-steps .ai-steps-progress {
+    margin: 6px 0 0;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 699px) {
+    .ai-steps .ai-exchange-copy-row > button,
+    .ai-steps .ai-steps-wide {
+        width: 100%;
+    }
+}
+/* Ask AI to write hints */
+.ai-hints .ai-hints-modes {
+    display: grid;
+    gap: 4px;
+    margin: 8px 0;
+}
+.ai-hints .ai-hints-mode {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-hints .ai-hints-other {
+    width: 100%;
+    margin: 4px 0;
+}
+/* Edit with AI for word maps */
+.ai-word-map .ai-word-map-jobs {
+    display: grid;
+    gap: 6px;
+    margin: 8px 0;
+}
+.ai-word-map .ai-word-map-job {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+}
+.ai-word-map .ai-word-map-job-label,
+.ai-word-map .ai-word-map-limit-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-word-map .ai-word-map-limit-line {
+    white-space: nowrap;
+}
+.ai-word-map .ai-word-map-category {
+    max-width: 100%;
+}
+.ai-word-map .ai-word-map-request {
+    width: 100%;
+    box-sizing: border-box;
+}
+@media (max-width: 699px) {
+    /* The category and the limit go under their tick box. */
+    .ai-word-map .ai-word-map-grow > select,
+    .ai-word-map .ai-word-map-limit-line {
+        margin-left: 28px;
+    }
+}
+
+.vocab-dialog-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin: 10px 0 6px;
+}
+.vocab-dialog-toolbar .vocab-dialog-tools {
+    margin: 0;
+}
+
 .vocabulary-line {
     padding: 0.3em 0.3em 0.3em 1em;
 }

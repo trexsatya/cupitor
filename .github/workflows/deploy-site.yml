@@ -189,11 +189,18 @@ jobs:
           node tests/browser/word-map-search.cjs
           node tests/browser/search-playlist.cjs
           node tests/browser/card-playback.cjs
+          node tests/browser/manual-card-duplicate-edit.cjs
+          node tests/browser/practice-repeated-clip.cjs
           node tests/browser/card-insertion-settings.cjs
           node tests/browser/playlist-folders.cjs
+          node tests/browser/ai-exchange.cjs
+          node tests/browser/ask-ai.cjs
+          node tests/browser/ai-hints.cjs
+          node tests/browser/ai-word-map.cjs
           node tests/browser/full-srt-dialog.cjs
           node tests/browser/results-scrolling.cjs
           node tests/browser/compound-vocabulary-groups.cjs
+          node tests/browser/local-vocabulary-service.cjs
           node tests/browser/regex-search.cjs
           node tests/browser/practice-manual-video.cjs
           node tests/browser/practice-panels.cjs
@@ -240,8 +247,14 @@ jobs:
           node tests/browser/recorded-scroll-momentum.cjs
           node tests/browser/player-replay.cjs
           node tests/browser/card-playback.cjs
+          node tests/browser/manual-card-duplicate-edit.cjs
+          node tests/browser/practice-repeated-clip.cjs
           node tests/browser/card-insertion-settings.cjs
           node tests/browser/playlist-folders.cjs
+          node tests/browser/ai-exchange.cjs
+          node tests/browser/ask-ai.cjs
+          node tests/browser/ai-hints.cjs
+          node tests/browser/ai-word-map.cjs
           node tests/browser/search-playlist.cjs
           node tests/browser/view-switching.cjs
           node tests/browser/spotify-practice.cjs

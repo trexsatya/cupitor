@@ -13,7 +13,7 @@ import { userDataReady } from './user-data.js';
 import { capturePracticeLogSession } from './practice-log-session.js';
 const _userData = await userDataReady();
 import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
-import {folderPath, folderPaths, folderChange, mergeFolderCatalog} from './playlist-folders.js';
+import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
 import {
@@ -272,7 +272,15 @@ function _adoptAsSelfEntry(link, name, source) {
   if (sub) { sub.readOnly = false; delete sub._parsedSv; delete sub._parsedEn }
 }
 import { scopedKey as _scopedKey, loadAccount as _loadAccount } from './account-state.js';
+import { openAiExchangeDialog } from './ai-exchange-dialog.js';
+import { openAiHintsDialog } from './ai-hints-dialog.js';
+import { openAiWordMapDialog } from './ai-word-map-dialog.js';
+import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH } from './ask-ai.js';
+import { readAiVocabulary as _readAiVocabulary } from './ai-vocabulary-import.js';
+import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
+import { editManualCard as _editManualCard } from './manual-card-edit.js';
 import { cachedUsers as _cachedUsers } from './account.js';
+import { appBridgeAvailable as _appBridgeAvailable } from './account-bridge.js';
 import { ownerLabel as _ownerLabel, withOwnerLabel as _withOwnerLabel } from './owner-label.js';
 
 // Display-only owner labels ("🔒 Satya") for items of the other user's
@@ -299,6 +307,8 @@ import { initAccountPanel as _initAccountPanel, bootAccount as _bootAccount } fr
 import {
   isVirtual as _coreIsVirtual,
   isManualItem as _isManualItem,
+  findStoredManualCard as _findStoredManualCard,
+  copyForPlaylist as _copyForPlaylist,
   newManualId as _coreNewManualId,
   parseMediaUrl as _parseMediaUrl,
   virtualMembers as _coreVirtualMembers,
@@ -417,6 +427,8 @@ import {
   saveQueueOrderInto,
   computeResumePoint,
   recPlayExternalPauseAction,
+  storedIndexOf as _storedIndexOf,
+  shiftQueueAfterRemoval as _shiftQueueAfterRemoval,
 } from './play-queue.js';
 import { createReturnGuard } from './return-guard.js';
 import {
@@ -428,6 +440,7 @@ import {
   removeVocabularyLine,
   vocabPendingHintText,
 } from './vocab-merge.js';
+import { pollLocalVocabulary, readLocalVocabulary } from './local-vocabulary.js';
 import {
   escapeHtml,
   decodeHtmlEntities,
@@ -519,7 +532,8 @@ import { buildSelectedSearchPlaylist } from './search-playlist.js';
 import { renderAccordions as _coreRenderAccordions } from './renderer/accordion-render.js';
 import { recordingReviewPage, recordingReviewOrder } from './recording-review-page.js';
 import { organizeSettingsPanel } from './settings-panel.js';
-import { orderedRecordingEntries, insertionIndex, insertRecordingItem, reorderRecordingBucket } from './recordings-order.js';
+import { orderedRecordingEntries, insertionIndex, insertRecordingItem, reorderRecordingBucket,
+  removeRecordingItem as _removeRecordingItem } from './recordings-order.js';
 import { knownVideos as _knownVideos } from './known-videos.js';
 
 function debugLog(x) {
@@ -3950,6 +3964,16 @@ function _searchVocabularyHints(query, matcher = _getVocabularyMatcher(), lookup
   return [...hits, ...fallback.filter(hit => !seen.has(hit.index))]
 }
 
+// Stages hint edits, marks the vocabulary as having changes to send, and
+// saves them to this device. Shared by the vocabulary editor and the AI hints
+// window so both leave the same pending state.
+async function _stageVocabularyHintPatch(patch, ownCatalog = _ownVocabularyCatalogForWrite()) {
+  _vocabularyHintEdits = stageVocabularyEdits(_vocabularyHintEdits, ownCatalog, patch, _vocabSyncSnapshot)
+  window._vocabHasPendingChanges = !!(_vocabularyHintEdits.length || Object.keys(window._vocabDirtyCategories || {}).length)
+  _savePendingVocab()
+  await _userData.flush()
+}
+
 async function _editVocabularyMatch(match) {
   if (!_requireSelf()) return
   const context = _dsCaptureSourceContext()
@@ -4015,15 +4039,14 @@ async function _editVocabularyMatch(match) {
         const missing = [...references].filter(meaning => !ownCatalog.meanings[meaning] && _vocabularyCatalog.meanings[meaning])
         if (missing.length) patch.meanings = Object.fromEntries(missing.map(id => [id, _vocabularyCatalog.meanings[id]]))
       }
-      _vocabularyHintEdits = stageVocabularyEdits(_vocabularyHintEdits, ownCatalog, patch, _vocabSyncSnapshot)
+      // The English line is independent of staging, so it is written first and
+      // the shared helper then sees it when it sets the pending flag.
       if (english) {
         _setVocabularyLayers(_dsMergeVocabularyLayers(vocabularyToText(local), window._vocabularyOtherText))
         if (!window._vocabDirtyCategories) window._vocabDirtyCategories = Object.create(null)
         window._vocabDirtyCategories[category] = true
       }
-      window._vocabHasPendingChanges = !!(_vocabularyHintEdits.length || Object.keys(window._vocabDirtyCategories || {}).length)
-      _savePendingVocab()
-      await _userData.flush()
+      await _stageVocabularyHintPatch(patch, ownCatalog)
       context.assertCurrent()
       if (window.unprocessedSearchText === row.line) window.unprocessedSearchText = line
       _installVocabularyCatalog()
@@ -4037,15 +4060,50 @@ async function _editVocabularyMatch(match) {
   })
 }
 
+// On localhost the vocabulary comes from the local vocabulary service and is
+// read again every 5 seconds. When that service is not there (404, or it
+// cannot be reached) the app uses the remote vocabulary for the rest of the
+// session, as it does away from localhost.
+let _localVocabularyMissing = false
+let _localVocabularyPolling = false
+
+async function _readLocalVocabulary() {
+  const result = await readLocalVocabulary('http://localhost:5000/vocabulary?lang=' + getLangFromUrl().fullName)
+  if (result.status === 'error') console.warn('Local vocabulary service:', result.reason)
+  if (result.status === 'gone' && !_localVocabularyMissing) {
+    _localVocabularyMissing = true
+    console.warn('No local vocabulary service at localhost:5000; using the remote vocabulary.')
+  }
+  return result
+}
+
+// Started once the first read found the service. It stops itself when the
+// service goes away.
+function _pollLocalVocabulary() {
+  if (_localVocabularyPolling) return
+  _localVocabularyPolling = true
+  pollLocalVocabulary({
+    read: _readLocalVocabulary,
+    onText: text => {
+      window.vocabularyLines = text.split('\n')
+      window.vocabulary = parseVocabularyFile(text)
+    },
+    // The hint catalog is built from the vocabulary, so it is rebuilt once
+    // the remote vocabulary is in.
+    onGone: () => fetchVocabulary().then(() => { _vocabularyCatalogReady = _loadVocabularyCatalog() }),
+  })
+}
+
 async function fetchVocabulary() {
-  _vocabularyCatalogReady = _loadVocabularyCatalog()
   const context = _dsCaptureSourceContext()
   try {
     let res;
-    if (isLocalhost()) {
-      res = await fetch("http://localhost:5000/vocabulary?lang=" + getLangFromUrl().fullName)
-      res = await res.json()
-      if (res) res = res.text
+    const local = isLocalhost() && !_localVocabularyMissing ? await _readLocalVocabulary() : null
+    if (local && local.status !== 'gone') {
+      // The service is there. A failed first answer leaves the vocabulary
+      // empty until the polling gets a good one.
+      if (local.status === 'ok') res = local.text
+      _pollLocalVocabulary()
     } else {
       // Own file with the usual retries — raw.githubusercontent.com sometimes
       // returns transient 5xx right after a deploy, and a single failed read
@@ -5763,6 +5821,7 @@ async function loadAllSubtitles() {
     // can't strand it. Used to live inside this try-block, where any earlier
     // throw skipped over it and left window.vocabulary undefined for the
     // rest of the session.
+    _vocabularyCatalogReady = _loadVocabularyCatalog()
     const vocabReady = fetchVocabulary()
     const settingsReady = loadAppSettings()
     // Own index first, the other user's under it (self wins per link). A
@@ -10810,11 +10869,9 @@ setInterval(() => {
 }, 100)
 
 
-function export2txt(data, fileName) {
+function export2txt(data, fileName, type = "text/plain") {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([data], {
-    type: "text/plain"
-  }));
+  a.href = URL.createObjectURL(new Blob([data], { type }));
   a.setAttribute("download", fileName);
   document.body.appendChild(a);
   a.click();
@@ -12574,15 +12631,6 @@ function isLocalhost() {
 
 if (isLocalhost()) {
   $('#saveRevisionBtn').show()
-
-  setInterval(() => {
-    fetch("http://localhost:5000/vocabulary?lang=" + getLangFromUrl().fullName)
-        .then(it => it.json())
-        .then(it => {
-          window.vocabularyLines = it.text.split("\n")
-          window.vocabulary = parseVocabularyFile(it.text)
-        })
-  }, 5000)
 }
 
 
@@ -14727,73 +14775,34 @@ function addManualEntry(playlistName, opts) {
   }
   return it
 }
-function updateManualEntry(playlistName, manualId, patch) {
+// `card` is the stored card the editor was opened on. Stored data can hold two
+// cards with one id, so the card itself, not its id, says which one to change.
+function updateManualEntry(playlistName, card, patch) {
   const rec = window._recordings && window._recordings[playlistName]
   if (!rec || !rec.items) return false
   if (_refuseReadOnlyPlaylist(playlistName)) return false
-  for (const st of Object.keys(rec.items)) {
-    for (const w of Object.keys(rec.items[st] || {})) {
-      const arr = rec.items[st][w] || []
-      const it = arr.find(x => x && x.manual && x.id === manualId)
-      if (!it) continue
-      // Keep linked playback independent of caption-to-text row attribution.
-      // Correcting text or swapping faces must not turn a Spotify clip into a
-      // text-only card when the provenance below is invalidated.
-      const spotifyBefore = spotifyClips(it)
-      // Caption provenance pairs `captionStarts` with the rows of ONE face by
-      // position. Editing that face breaks the pairing, and stale starts would
-      // make the caption de-dupe skip lines the card no longer holds — so drop
-      // them and let a future capture re-add rather than silently lose.
-      const capField = _captionFieldOf(it)
-      ;['source', 'target'].forEach(k => {
-        if (!Object.prototype.hasOwnProperty.call(patch, k)) return
-        const next = String(patch[k] || '').trim()
-        if (k === capField && next !== it[k]) {
-          delete it.captionStarts
-          delete it.captionEnds
-          delete it.captionRows
-        }
-        if (next !== it[k] && Array.isArray(it.captionBlocks)) {
-          it.captionBlocks = it.captionBlocks.filter(b => b && b.field !== k)
-        }
-        it[k] = next
-      })
-      if (Object.prototype.hasOwnProperty.call(patch, 'mediaUrl')) {
-        const m = _parseMediaUrl(patch.mediaUrl)
-        if (m) { it.mediaUrl = m.url; it.mediaKind = m.kind; if (m.kind === 'youtube') it.mediaVideoId = m.id; else delete it.mediaVideoId }
-        else   { delete it.mediaUrl; delete it.mediaKind; delete it.mediaVideoId }
-      }
-      if (spotifyBefore.length || Array.isArray(it.spotifyClipRanges)) {
-        const media = _parseMediaUrl(Object.prototype.hasOwnProperty.call(patch, 'mediaUrl')
-          ? patch.mediaUrl : (it.mediaUrl || it.captionUrl))
-        const ranges = media?.kind === 'spotify' ? spotifyBefore.filter(segment => segment.id === media.id) : []
-        if (ranges.length) it.spotifyClipRanges = ranges.map(({url, start, end}) => ({url, start, end}))
-        else delete it.spotifyClipRanges
-      }
-      // Which face the caption rows live in. Only a swap sends this, and it is
-      // applied after the loop above so that loop's drop-detection still reads
-      // the face the rows were in when the edit started.
-      if (Object.prototype.hasOwnProperty.call(patch, 'captionField')) {
-        it.captionField = patch.captionField === 'target' ? 'target' : 'source'
-      }
-      _applyCardTtsLocales(it, patch)
-      if (Object.prototype.hasOwnProperty.call(patch, 'musicTrackId')) {
-        const m = String(patch.musicTrackId || '')
-        if (m) it.musicTrackId = m
-        else delete it.musicTrackId
-      }
-      // Per-face recordings — an explicit null/'' clears the face's recording.
-      ;['sourceAudioUrl', 'targetAudioUrl'].forEach(k => {
-        if (!Object.prototype.hasOwnProperty.call(patch, k)) return
-        if (_isAudioMediaUrl(patch[k])) it[k] = patch[k]
-        else delete it[k]
-      })
-      rec.updatedAt = Date.now()
-      _saveRecording()
-      return true
-    }
+  const it = _findStoredManualCard(rec.items, card)
+  if (!it) {
+    alert(`This card is no longer in "${playlistName}" as it was when you opened it. ` +
+      'Copy any text you want to keep, then close the editor and open the card again.')
+    return false
   }
-  return false
+  _editManualCard(it, patch)
+  _applyCardTtsLocales(it, patch)
+  if (Object.prototype.hasOwnProperty.call(patch, 'musicTrackId')) {
+    const m = String(patch.musicTrackId || '')
+    if (m) it.musicTrackId = m
+    else delete it.musicTrackId
+  }
+  // Per-face recordings — an explicit null/'' clears the face's recording.
+  ;['sourceAudioUrl', 'targetAudioUrl'].forEach(k => {
+    if (!Object.prototype.hasOwnProperty.call(patch, k)) return
+    if (_isAudioMediaUrl(patch[k])) it[k] = patch[k]
+    else delete it[k]
+  })
+  rec.updatedAt = Date.now()
+  _saveRecording()
+  return true
 }
 
 // ─── Caption capture (cupitorCaptionCapture) ─────────────────────────────
@@ -15386,6 +15395,17 @@ function _collectAudioUrls(items) {
 // Delete the native audio files in `urls` that no remaining (non-virtual)
 // playlist still references — duplicated cards share the same file, so an
 // orphan check keeps a copy in another playlist from breaking.
+// The device recordings an item owns: per-face recordings and an audio link.
+function _itemsAudio(items) {
+  const audio = new Set()
+  items.forEach(it => {
+    if (!it) return
+    _cardAudioUrls(it).forEach(u => audio.add(u))
+    if (_isAudioMediaUrl(it.mediaUrl)) audio.add(it.mediaUrl)
+  })
+  return audio
+}
+
 function _pruneOrphanAudio(urls) {
   if (!urls || !urls.size) return
   const stillUsed = new Set()
@@ -15593,40 +15613,31 @@ function removeRecordedItem(searchText, word, idx) {
   if (_refuseReadOnlyPlaylist(window._recording.currentName)) return
   const items = window._recording.items
   if (!items[searchText] || !items[searchText][word]) return
-  // Capture the card's recordings BEFORE it goes, then prune the files once
-  // the item is gone and no other playlist still references them (duplicated
-  // cards share the same file).
-  const gone = items[searchText][word][idx]
-  const audio = new Set()
-  if (gone) {
-    _cardAudioUrls(gone).forEach(u => audio.add(u))
-    if (_isAudioMediaUrl(gone.mediaUrl)) audio.add(gone.mediaUrl)
-  }
-  items[searchText][word].splice(idx, 1)
-  if (items[searchText][word].length === 0) delete items[searchText][word]
-  if (Object.keys(items[searchText]).length === 0) delete items[searchText]
+  const gone = _removeRecordingItem(items, searchText, word, idx)
   _saveRecording()
-  _pruneOrphanAudio(audio)
+  // Prune the removed card's recordings once no other playlist still
+  // references them (duplicated cards share the same file).
+  _pruneOrphanAudio(_itemsAudio([gone]))
   _updateRecordingUI()
   _markCapturedButtons()
 }
 
-// Remove an item by its queue-row identity (origin recName/st/w + id/lineIndex).
-// Used by the Practice view's delete button — the active recording may not be
-// the row's source (loop='all' crosses recordings), so we resolve the right
-// playlist via _recName and match by identity tuple, not by stored _idx
-// (which may have drifted if other items were removed since).
+// Remove the stored item behind a queue card (origin recName/st/w, found with
+// storedIndexOf). Used by the Practice view's delete button — the active
+// recording may not be the row's source (loop='all' crosses recordings), so
+// the right playlist comes from _recName. Returns the index the item had in
+// its list, or -1 when nothing was removed.
 function _removeQueueItem(it) {
-  if (!it || !it._recName) return false
+  if (!it || !it._recName) return -1
   const rec = window._recordings && window._recordings[it._recName]
-  if (!rec || rec.virtual || !rec.items) return false
-  if (_refuseReadOnlyPlaylist(it._recName)) return false
+  if (!rec || rec.virtual || !rec.items) return -1
+  if (_refuseReadOnlyPlaylist(it._recName)) return -1
   const st = it._st, w = it._w
   const arr = rec.items[st] && rec.items[st][w]
-  if (!Array.isArray(arr)) return false
-  let i = arr.findIndex(x => x && x.id === it.id && x.lineIndex === it.lineIndex)
+  if (!Array.isArray(arr)) return -1
+  let i = _storedIndexOf(arr, it)
   if (i < 0) i = (typeof it._idx === 'number') ? it._idx : -1
-  if (i < 0 || i >= arr.length) return false
+  if (i < 0 || i >= arr.length) return -1
   arr.splice(i, 1)
   if (arr.length === 0) delete rec.items[st][w]
   if (rec.items[st] && Object.keys(rec.items[st]).length === 0) delete rec.items[st]
@@ -15639,7 +15650,7 @@ function _removeQueueItem(it) {
     _markCapturedButtons()
   }
   _updateRecordingUI()
-  return true
+  return i
 }
 
 // Purge every recorded item that references `videoId` (item.id) from ALL
@@ -15743,14 +15754,15 @@ function moveRecordedItem(st, w, idx, newIdx) {
 window.moveRecordedItem = moveRecordedItem
 
 // Insert a duplicate of the item at (st, w, idx) immediately AFTER the
-// original. Useful for repetition without leaving the review dialog.
+// original. Useful for repetition without leaving the review dialog. A card's
+// duplicate is a card of its own, with its own id (copyForPlaylist).
 // Returns true on success.
 function duplicateRecordedItem(st, w, idx) {
   if (_refuseReadOnlyPlaylist(window._recording && window._recording.currentName)) return false
   const items = window._recording && window._recording.items
   const arr = items && items[st] && items[st][w]
   if (!arr || !arr[idx]) return false
-  const copy = { ...arr[idx] }
+  const copy = _copyForPlaylist(items, arr[idx])
   const at = _rowPositionIn(items, st, w, idx)
   if (!insertRecordingItem(items, st, w, copy, at.pos + 1)) return false
   _saveRecording()
@@ -15958,7 +15970,8 @@ window._openReplaceItemDialog = _openReplaceItemDialog
 
 // Copy a single recorded item from one playlist (recording) to another.
 // The source entry is left intact — useful for sharing a clip across
-// playlists without losing the original. Returns true on success.
+// playlists without losing the original. A card keeps its id unless the
+// destination already holds it (copyForPlaylist). Returns true on success.
 function copyItemToPlaylist(srcRecName, st, w, idx, destRecName, insertIndex) {
   if (!srcRecName || !destRecName || srcRecName === destRecName) return false
   const src = window._recordings && window._recordings[srcRecName]
@@ -15971,7 +15984,7 @@ function copyItemToPlaylist(srcRecName, st, w, idx, destRecName, insertIndex) {
   const it = src.items && src.items[st] && src.items[st][w] && src.items[st][w][idx]
   if (!it) return false
   if (!dst.items) dst.items = {}
-  if (!insertRecordingItem(dst.items, st, w, { ...it }, insertIndex)) return false
+  if (!insertRecordingItem(dst.items, st, w, _copyForPlaylist(dst.items, it), insertIndex)) return false
   dst.updatedAt = Date.now()
   _rememberCardPlaylist(destRecName)
   try {
@@ -17794,7 +17807,7 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
     }
     let saved
     if (isEdit) {
-      saved = updateManualEntry(playlistName, existing.id, patch)
+      saved = updateManualEntry(playlistName, existing, patch)
     } else {
       saved = !!addManualEntry(at.name, { ...patch, insertIndex: at.index })
       if (saved) selectRecording(at.name)
@@ -18609,20 +18622,20 @@ function _renumberRecItems($dlg) {
 
 // Folder metadata is synced in the recordings manifest, separately from cards.
 const _playlistFolderStates = new Map()
-function _playlistFolderKey() { return _scopedKey('cupitor:playlistFolders:' + getLangFromUrl().fullName) }
+function _playlistFolderKey() { return playlistFolderKeys(getLangFromUrl().fullName).catalog }
 function _playlistFolderState() {
-  const key = _playlistFolderKey()
-  if (!_playlistFolderStates.has(key)) {
-    const read = suffix => { try { return mergeFolderCatalog(JSON.parse(_userData.getItem(key + suffix) || '{}')) } catch (_) { return {} } }
-    _playlistFolderStates.set(key, {catalog:read(''),base:read(':base')})
+  const keys = playlistFolderKeys(getLangFromUrl().fullName)
+  if (!_playlistFolderStates.has(keys.catalog)) {
+    const read = key => { try { return mergeFolderCatalog(JSON.parse(_userData.getItem(key) || '{}')) } catch (_) { return {} } }
+    _playlistFolderStates.set(keys.catalog, {catalog:read(keys.catalog),base:read(keys.base)})
   }
-  return _playlistFolderStates.get(key)
+  return _playlistFolderStates.get(keys.catalog)
 }
 function _persistPlaylistFolders() {
-  const state = _playlistFolderState(), key = _playlistFolderKey()
+  const state = _playlistFolderState(), keys = playlistFolderKeys(getLangFromUrl().fullName)
   try {
-    _userData.setItem(key, JSON.stringify(state.catalog))
-    _userData.setItem(key + ':base', JSON.stringify(state.base))
+    _userData.setItem(keys.catalog, JSON.stringify(state.catalog))
+    _userData.setItem(keys.base, JSON.stringify(state.base))
   } catch(e) { console.warn('Could not persist playlist folders', e) }
 }
 function _playlistFoldersDirty() {
@@ -18684,6 +18697,7 @@ function _mountPlaylistLibrary($dialog) {
     onSelect:name=>{_collapsePlaylistBrowser();if(selectRecording(name))openRecordingReviewDialog()},
     onNew:()=>{const name=prompt('Name for the new playlist:');if(name&&createRecording(name)){_collapsePlaylistBrowser();openRecordingReviewDialog()}},
     onCreate:parent=>_openPlaylistFolderEditor(null,parent),onEdit:from=>_openPlaylistFolderEditor(from),
+    onAskAi:()=>openAskAi('playlist'),
     onDelete:from=>{
       try {
         const result=folderChange(window._recordings,_playlistFolderState().catalog,{from,remove:true})
@@ -18773,6 +18787,7 @@ function openRecordingReviewDialog() {
     <button type="button" id="recRecFromCategory" class="btn rec-rec-btn" title="Build a playlist of subtitle examples for every word in one vocabulary category" aria-label="Build playlist from category"><span class="rec-rec-ico">📚</span><span class="rec-rec-lbl">From Category</span></button>
     <button type="button" id="recRecAddManual"  class="btn rec-rec-btn" title="Add a manual flashcard entry (source/target + optional media link)" aria-label="Add manual entry"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">📝</span><span class="rec-rec-lbl">Add card</span></button>
     <button type="button" id="recRecTranslate" class="btn rec-rec-btn" title="Translate each word/phrase (only where a translation is missing) and store it as a placeholder translation" aria-label="Translate phrases"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">🌐</span><span class="rec-rec-lbl">Translate</span></button>
+    <button type="button" id="recRecAiExchange" class="btn rec-rec-btn" title="Download this playlist for an AI, or paste an AI's edits" aria-label="AI exchange"${itemsLocked || window._recordings[currentName]?.external ? ' disabled' : ''}><span class="rec-rec-ico">🤖</span><span class="rec-rec-lbl">AI exchange</span></button>
     <button type="button" id="playlistMove" class="btn rec-rec-btn" aria-label="Move playlist to folder"${isReadOnlyCurrent || window._recordings[currentName]?.external ? ' disabled' : ''}>▱ Move to folder</button>
     <button type="button" id="recRecRename"    class="btn rec-rec-btn" title="Rename this playlist" aria-label="Rename this playlist"${isReadOnlyCurrent ? ' disabled' : ''}><span class="rec-rec-ico">✎</span><span class="rec-rec-lbl">Rename</span></button>
     <button type="button" id="recRecDuplicate" class="btn rec-rec-btn" title="Duplicate this playlist" aria-label="Duplicate this playlist"><span class="rec-rec-ico">⎘</span><span class="rec-rec-lbl">Duplicate</span></button>
@@ -19081,6 +19096,10 @@ function openRecordingReviewDialog() {
   $dlg.off('click', '#recRecTranslate').on('click', '#recRecTranslate', function (e) {
     e.preventDefault(); e.stopPropagation()
     _translatePlaylistPhrases($(this))
+  })
+  $dlg.off('click', '#recRecAiExchange').on('click', '#recRecAiExchange', function (e) {
+    e.preventDefault(); e.stopPropagation()
+    openAiExchange({ type: 'playlist', scope: window._recording.currentName })
   })
   $dlg.off('click', '.rec-item-epub').on('click', '.rec-item-epub', function (e) {
     e.preventDefault(); e.stopPropagation()
@@ -23688,14 +23707,12 @@ function _replaceCurrentPracticeCard() {
   if (!recName || it._st == null || it._w == null) {
     alert('Cannot locate this card in its playlist.'); return
   }
-  // Resolve the CURRENT index by identity — `_idx` is a snapshot from when the
-  // queue was built and drifts as soon as another card is deleted, which would
-  // otherwise rewrite a different card in the same bucket (same fix as
-  // _removeQueueItem).
+  // Resolve the CURRENT index with storedIndexOf, as _removeQueueItem does, so
+  // a drifted `_idx` or a repeated clip never rewrites a different card.
   const _rec = window._recordings && window._recordings[recName]
   const _arr = _rec && _rec.items && _rec.items[it._st] && _rec.items[it._st][it._w]
   if (!Array.isArray(_arr)) { alert('Cannot locate this card in its playlist.'); return }
-  let _idx = _arr.findIndex(x => x && x.id === it.id && x.lineIndex === it.lineIndex)
+  let _idx = _storedIndexOf(_arr, it)
   if (_idx < 0 && typeof it._idx === 'number' && it._idx < _arr.length) _idx = it._idx
   if (_idx < 0) { alert('Cannot locate this card in its playlist.'); return }
   _openReplaceItemDialog(it._st, it._w, _idx, {
@@ -23769,12 +23786,13 @@ function _deleteCurrentPracticeCard() {
     _cardAudioUrls(it).forEach(u => audioUrls.add(u))
     if (_isAudioMediaUrl(it.mediaUrl)) audioUrls.add(it.mediaUrl)
   }
-  const ok = _removeQueueItem(it)
-  if (!ok) { alert('Could not delete — the item is no longer in the playlist (maybe already removed).'); return }
+  const at = _removeQueueItem(it)
+  if (at < 0) { alert('Could not delete — the item is no longer in the playlist (maybe already removed).'); return }
   // Orphan-checked so a copy of this card in another playlist keeps its file.
   _pruneOrphanAudio(audioUrls)
   // Drop from the in-memory queue too, then re-render. If we deleted the
   // last card, fall back one position so we don't render an empty slot.
+  _shiftQueueAfterRemoval(cards, it, at)
   cards.splice(idx, 1)
   if (!cards.length) { closePracticeMode(); return }
   if (window._practiceIdx >= cards.length) window._practiceIdx = cards.length - 1
@@ -23905,10 +23923,10 @@ function _updatePracticeInfo() {
   const name = it._recName || ''
   const items = !name ? null : _isVirtual(name) ? _resolveVirtualItems(name)
     : (window._recordings[name] && window._recordings[name].items)
-  // Found by identity: `_idx` is a snapshot from when the queue was built and
-  // drifts as soon as another card is deleted.
+  // Found with storedIndexOf: `_idx` alone can drift, and id and line alone
+  // cannot tell a repeated clip's copies apart.
   const bucket = items && items[it._st] && items[it._st][it._w]
-  let rowIdx = Array.isArray(bucket) ? bucket.findIndex(x => x && x.id === it.id && x.lineIndex === it.lineIndex) : -1
+  let rowIdx = _storedIndexOf(bucket, it)
   if (rowIdx < 0) rowIdx = it._idx
   const at = _rowPositionIn(items, it._st, it._w, rowIdx)
   const shownName = name ? _ownerLabeller().prefix(name, window._recordings && window._recordings[name]) : '?'
@@ -24934,7 +24952,7 @@ function _pracRecKeep() {
   const rec = window._recordings && window._recordings[it._recName]
   const arr = rec && rec.items && rec.items[it._st] && rec.items[it._st][it._w]
   if (!Array.isArray(arr)) { alert('Cannot locate this card in its playlist.'); return }
-  let i = arr.findIndex(x => x && x.id === it.id && x.lineIndex === it.lineIndex)
+  let i = _storedIndexOf(arr, it)
   if (i < 0 && typeof it._idx === 'number' && it._idx < arr.length) i = it._idx
   if (i < 0) { alert('Cannot locate this card in its playlist.'); return }
   const takes = st.takes.map(t => ({ t1: t.t1, url: t.url, ms: t.ms }))
@@ -25933,6 +25951,197 @@ window.detectSrtConflicts       = detectSrtConflicts
 window.presentSrtMergeDialog    = presentSrtMergeDialog
 window.mergeSrtWithResolution   = mergeSrtWithResolution
 
+// AI exchange: hand content to an AI tool as a file (or copied text), then
+// review and apply its reply.
+async function _copyForAi(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch (_) {
+    return false
+  }
+}
+
+// Inside the installed Cupitor app (its account bridge or GitHub proxy is
+// present), as the account panel tells it apart from a browser.
+const _inCupitorApp = () => _appBridgeAvailable() || typeof GitHubProxy !== 'undefined'
+
+// The playlist side of AI exchange and of Ask AI's playlist import.
+function _playlistExchangeProvider() {
+  const redrawPlaylists = () => {
+    try { if ($('#recordingReviewDialog').is(':visible')) openRecordingReviewDialog() } catch (_) {}
+  }
+  return _aiPlaylistProvider({
+    language: _dsLangFromLocation,
+    playlists: () => window._recordings || {},
+    // A new playlist becomes the active one, so an open Playlists panel is
+    // redrawn to show it.
+    createPlaylist: name => {
+      const created = !!createRecording(name)
+      if (created) redrawPlaylists()
+      return created
+    },
+    // Selecting saves the collection (marking it for Sync) and refreshes the
+    // playlist controls. Then, as Add card and Remove do: remember where cards
+    // were added, and prune recordings no playlist uses any more.
+    save: (name, { added = 0, removedItems = [] } = {}) => {
+      selectRecording(name)
+      if (added) _rememberCardPlaylist(name)
+      _pruneOrphanAudio(_itemsAudio(removedItems))
+      redrawPlaylists()
+    },
+    lineText: item => _getRawSubtitleLineText(item.id, 'sv', item.lineIndex),
+    newManualId: _newManualId,
+    store: _userData,
+    snapshotKey: _scopedKey('cupitor:aiExchange:snapshots'),
+  })
+}
+
+function openAiExchange({ type = 'playlist', scope } = {}) {
+  return openAiExchangeDialog({
+    providers: [_playlistExchangeProvider()], type, scope: scope ?? window._recording?.currentName, copyText: _copyForAi,
+    // The installed app's web view cannot save downloads, so there the
+    // dialog offers copying only.
+    saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
+  })
+}
+
+window.openAiExchange = openAiExchange;
+
+// Vocabulary an AI wrote, brought in through Ask AI. Lines go to the
+// categories their "# Category" lines name, or to the one chosen in Add to
+// Vocabulary, and are staged the way Add another stages lines for a chosen
+// category, so Save & Close saves them.
+function _importAiVocabulary(text) {
+  if (!_requireSelf()) throw new Error('Set up your repo first: vocabulary is saved to your own data repository.')
+  const readOnlyLines = window._vocabularyReadOnly || new Set()
+  const { groups, notLines, already } = _readAiVocabulary(text, {
+    category: $('#vocabNewCategory').val() || '',
+    categories: Object.keys(window.vocabulary || {}),
+    existing: category => ownLines(window.vocabulary, category).filter(line => !readOnlyLines.has(line)),
+  })
+  const lines = groups.flatMap(group => group.lines)
+  // A line the learner adds is theirs, even when the other user has it too.
+  const claimed = _dsClaimVocabularyLines(window.vocabulary, readOnlyLines,
+    window._vocabularyOtherCategories || new Set(), lines)
+  if (claimed.readOnly !== readOnlyLines) {
+    window.vocabulary = claimed.vocab
+    window._vocabularyReadOnly = claimed.readOnly
+  }
+  if (!window._vocabDirtyCategories) window._vocabDirtyCategories = Object.create(null)
+  for (const group of groups) {
+    const words = ownLines(window.vocabulary, group.category)
+    Object.defineProperty(window.vocabulary, group.category, {
+      value: words, writable: true, enumerable: true, configurable: true,
+    })
+    spliceVocabularyEntries(window.vocabulary, group.category, words.length, 0, group.lines)
+    window._vocabDirtyCategories[group.category] = true
+  }
+  window._vocabHasPendingChanges = true
+  window._vocabPendingCount = (parseInt(window._vocabPendingCount, 10) || 0) + lines.length
+  _savePendingVocab()
+  loadWholeVocabulary()
+  _refreshVocabPendingHint()
+  const where = groups.map(group => `${group.lines.length} to "${group.category}"`).join(', ')
+  return `Added ${lines.length} line${lines.length === 1 ? '' : 's'} (${where}).` +
+    (already ? ` ${already} ${already === 1 ? 'was' : 'were'} already in your vocabulary.` : '') +
+    (notLines ? ` Skipped ${notLines} line${notLines === 1 ? '' : 's'} that ${notLines === 1 ? "isn't" : "aren't"} vocabulary.` : '') +
+    ' Press Save & Close in Add to Vocabulary to save them.'
+}
+
+// Ask AI to create a playlist, word map or vocabulary: a prompt for any AI
+// chat that links to the Cupitor guide, and an import for what the AI makes.
+// Word maps hand over their own import, which opens the map in Word maps.
+function openAskAi(kind, { importContent } = {}) {
+  const imports = {
+    playlist: text => _playlistExchangeProvider().importNew(text),
+    vocabulary: _importAiVocabulary,
+  }
+  return _openAskAiDialog({
+    kind, language: _dsLangFromLocation(), guide: _askAiGuideUrl(window.location.href), copyText: _copyForAi,
+    // The installed app's web view cannot save downloads: the guide is copied there.
+    saveFile: _inCupitorApp() ? null : (text, fileName, type) => export2txt(text, fileName, type),
+    loadGuide: async () => {
+      const response = await fetch(new URL(_ASK_AI_GUIDE_PATH, window.location.href))
+      if (!response.ok) throw new Error(`Guide request failed (${response.status})`)
+      return response.text()
+    },
+    importContent: importContent || imports[kind],
+  })
+}
+window.openAskAi = openAskAi;
+
+// Lines whose own hints in this language win over the shared ones, counted per
+// English hint, so the window can say a change won't reach them.
+function _hintOverrideCounts(code) {
+  const matcher = _getVocabularyMatcher()
+  const index = _getVocabularyHintIndex(matcher, code)
+  const counts = new Map()
+  for (const row of matcher.rows) {
+    if (!index.groupFor(row.index)?.hintOverrides?.[code]) continue
+    for (const cue of vocabularyLineParts(row.line).hints) {
+      const key = normalizeHint(cue, 'en')
+      counts.set(key, (counts.get(key) || 0) + 1)
+    }
+  }
+  return key => counts.get(key) || 0
+}
+
+// Saves the AI's hints like the vocabulary editor does: staged, kept on this
+// device, then shown in search. They reach GitHub with Sync vocabulary.
+async function _saveAiHints(code, patch) {
+  if (!_requireSelf()) throw new Error(SETUP_REPO_MSG)
+  await _stageVocabularyHintPatch(patch)
+  _installVocabularyCatalog()
+  loadWholeVocabulary()
+  _refreshVocabPendingHint()
+  if (_familiarSearchLanguage() && window._requestedSearchText) {
+    doSearch(window._requestedSearchText).catch(error => console.warn('Could not refresh the search after saving hints:', error))
+  }
+}
+
+// A hint table that failed to download must not pass for "no hints yet": the
+// window would offer every word as new and save over the shared hints unseen.
+async function _prepareHintLanguage(code) {
+  await _loadSharedHintTranslations(code)
+  if (_sharedHintLanguages.includes(code) && !_sharedHintTranslations.has(code)) {
+    throw new Error(`Could not load ${_vocabularyLanguageName(code)} hints.`)
+  }
+}
+
+// Ask AI to write hints in another language for the words in the vocabulary.
+async function openAiHints() {
+  if (!_requireSelf()) return
+  await _vocabularyCatalogReady
+  const languages = _vocabularyLookupChoices.filter(choice => choice !== 'en')
+  const known = _vocabularyLookupLanguage()
+  return openAiHintsDialog({
+    language: known === 'en' ? languages[0] : known, languages, languageName: _vocabularyLanguageName,
+    studyLanguage: _dsLangFromLocation(),
+    vocabulary: _ownVocabulary, prepare: _prepareHintLanguage,
+    hintsOf: (code, key) => sharedVocabularyHints(_vocabularyCatalog, code, _sharedHintTranslations.get(code), key),
+    overrides: _hintOverrideCounts,
+    store: _userData, progressKey: _scopedKey(`cupitor:aiHints:progress:${_dsLangFromLocation()}`),
+    saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
+    copyText: _copyForAi, save: _saveAiHints,
+  })
+}
+window.openAiHints = openAiHints;
+
+// Edit with AI in Word maps: the open map goes to an AI, and the changes the
+// learner ticks come back into it. Growing takes words from the learner's
+// own vocabulary.
+function openAiWordMapEdit(host) {
+  return openAiWordMapDialog({
+    studyLanguage: _dsLangFromLocation(),
+    vocabulary: _ownVocabulary,
+    map: host.map, apply: host.apply,
+    store: _userData, progressKey: _scopedKey(`cupitor:aiWordMap:progress:${_dsLangFromLocation()}`),
+    saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
+    copyText: _copyForAi,
+  })
+}
+window.openAiWordMapEdit = openAiWordMapEdit;
 window.openAddToVocabDialog = openAddToVocabDialog;
 window.addToVocab = addToVocab;
 window.deleteVocabLine = deleteVocabLine;

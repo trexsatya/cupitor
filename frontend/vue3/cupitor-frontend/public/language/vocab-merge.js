@@ -17,7 +17,8 @@ import { splitVocabularyEntry, setVocabularyEntryId, vocabularyEntryId, vocabula
 // Parse vocabulary text into a { [category]: [line, ...] } map.
 // Lines before the first `#category` header land under the special
 // '__empty__' bucket — callers like `mergeVocabulary` strip that bucket
-// before merging. Returns an empty object for empty input.
+// before merging. A header that appears more than once adds to the same
+// category. Returns an empty object for empty input.
 // The map has no prototype, so a header such as `#toString` or `#__proto__`
 // is an ordinary category.
 export function parseVocabularyFile(text) {
@@ -29,7 +30,9 @@ export function parseVocabularyFile(text) {
   for (const line of lines) {
     if (line.startsWith('#')) {
       currentCategory = line.replace('#', '').trim()
-      out[currentCategory] = []
+      // A header that appears again continues its category, so a hand edit
+      // that repeats a header never discards the lines under the first copy.
+      if (!out[currentCategory]) out[currentCategory] = []
     } else {
       const entry = splitVocabularyEntry(line)
       const occurrence = out[currentCategory].filter(previous => previous === entry.line).length
