@@ -273,6 +273,7 @@ function _adoptAsSelfEntry(link, name, source) {
 }
 import { scopedKey as _scopedKey, loadAccount as _loadAccount } from './account-state.js';
 import { openAiExchangeDialog } from './ai-exchange-dialog.js';
+import { openAiHintsDialog } from './ai-hints-dialog.js';
 import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH } from './ask-ai.js';
 import { readAiVocabulary as _readAiVocabulary } from './ai-vocabulary-import.js';
 import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
@@ -3957,6 +3958,16 @@ function _searchVocabularyHints(query, matcher = _getVocabularyMatcher(), lookup
   return [...hits, ...fallback.filter(hit => !seen.has(hit.index))]
 }
 
+// Stages hint edits, marks the vocabulary as having changes to send, and
+// saves them to this device. Shared by the vocabulary editor and the AI hints
+// window so both leave the same pending state.
+async function _stageVocabularyHintPatch(patch, ownCatalog = _ownVocabularyCatalogForWrite()) {
+  _vocabularyHintEdits = stageVocabularyEdits(_vocabularyHintEdits, ownCatalog, patch, _vocabSyncSnapshot)
+  window._vocabHasPendingChanges = !!(_vocabularyHintEdits.length || Object.keys(window._vocabDirtyCategories || {}).length)
+  _savePendingVocab()
+  await _userData.flush()
+}
+
 async function _editVocabularyMatch(match) {
   if (!_requireSelf()) return
   const context = _dsCaptureSourceContext()
@@ -4022,15 +4033,14 @@ async function _editVocabularyMatch(match) {
         const missing = [...references].filter(meaning => !ownCatalog.meanings[meaning] && _vocabularyCatalog.meanings[meaning])
         if (missing.length) patch.meanings = Object.fromEntries(missing.map(id => [id, _vocabularyCatalog.meanings[id]]))
       }
-      _vocabularyHintEdits = stageVocabularyEdits(_vocabularyHintEdits, ownCatalog, patch, _vocabSyncSnapshot)
+      // The English line is independent of staging, so it is written first and
+      // the shared helper then sees it when it sets the pending flag.
       if (english) {
         _setVocabularyLayers(_dsMergeVocabularyLayers(vocabularyToText(local), window._vocabularyOtherText))
         if (!window._vocabDirtyCategories) window._vocabDirtyCategories = Object.create(null)
         window._vocabDirtyCategories[category] = true
       }
-      window._vocabHasPendingChanges = !!(_vocabularyHintEdits.length || Object.keys(window._vocabDirtyCategories || {}).length)
-      _savePendingVocab()
-      await _userData.flush()
+      await _stageVocabularyHintPatch(patch, ownCatalog)
       context.assertCurrent()
       if (window.unprocessedSearchText === row.line) window.unprocessedSearchText = line
       _installVocabularyCatalog()
@@ -26026,6 +26036,54 @@ function openAskAi(kind, { importContent } = {}) {
   })
 }
 window.openAskAi = openAskAi;
+
+// Lines whose own hints in this language win over the shared ones, counted per
+// English hint, so the window can say a change won't reach them.
+function _hintOverrideCounts(code) {
+  const matcher = _getVocabularyMatcher()
+  const index = _getVocabularyHintIndex(matcher, code)
+  const counts = new Map()
+  for (const row of matcher.rows) {
+    if (!index.groupFor(row.index)?.hintOverrides?.[code]) continue
+    for (const cue of vocabularyLineParts(row.line).hints) {
+      const key = normalizeHint(cue, 'en')
+      counts.set(key, (counts.get(key) || 0) + 1)
+    }
+  }
+  return key => counts.get(key) || 0
+}
+
+// Saves the AI's hints like the vocabulary editor does: staged, kept on this
+// device, then shown in search. They reach GitHub with Sync vocabulary.
+async function _saveAiHints(code, patch) {
+  if (!_requireSelf()) throw new Error(SETUP_REPO_MSG)
+  await _stageVocabularyHintPatch(patch)
+  _installVocabularyCatalog()
+  loadWholeVocabulary()
+  _refreshVocabPendingHint()
+  if (_familiarSearchLanguage() && window._requestedSearchText) {
+    doSearch(window._requestedSearchText).catch(error => console.warn('Could not refresh the search after saving hints:', error))
+  }
+}
+
+// Ask AI to write hints in another language for the words in the vocabulary.
+async function openAiHints() {
+  if (!_requireSelf()) return
+  await _vocabularyCatalogReady
+  const languages = _vocabularyLookupChoices.filter(choice => choice !== 'en')
+  const known = _vocabularyLookupLanguage()
+  return openAiHintsDialog({
+    language: known === 'en' ? languages[0] : known, languages, languageName: _vocabularyLanguageName,
+    studyLanguage: _dsLangFromLocation(),
+    vocabulary: _ownVocabulary, prepare: _loadSharedHintTranslations,
+    hintsOf: (code, key) => sharedVocabularyHints(_vocabularyCatalog, code, _sharedHintTranslations.get(code), key),
+    overrides: _hintOverrideCounts,
+    store: _userData, progressKey: _scopedKey(`cupitor:aiHints:progress:${_dsLangFromLocation()}`),
+    saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
+    copyText: _copyForAi, save: _saveAiHints,
+  })
+}
+window.openAiHints = openAiHints;
 window.openAddToVocabDialog = openAddToVocabDialog;
 window.addToVocab = addToVocab;
 window.deleteVocabLine = deleteVocabLine;

@@ -65,3 +65,12 @@ test('AI exchange snapshots are a known device record, so a backup holding them 
   spec.validate('[]')
   assert.throws(() => spec.validate('{}'))
 })
+
+test('AI hints progress is a known device record, so a backup holding it can be restored', () => {
+  const storage = { getItem: () => null, key: () => null, length: 0 }
+  const spec = legacyUserDataKeys({ login: 'alice', repo: 'data', branch: 'main' }, 'swedish', storage)
+    .find(item => item.key === 'cupitor:aiHints:progress:swedish@alice')
+  assert.ok(spec, 'progress key is listed')
+  spec.validate('{"version":1,"size":150,"scopes":{}}')
+  assert.throws(() => spec.validate('[]'))
+})
