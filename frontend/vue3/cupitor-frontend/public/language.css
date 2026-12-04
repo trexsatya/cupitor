@@ -2441,6 +2441,9 @@ body.practice-mode #srtLoadingBanner {
     align-items: center;
     gap: 8px;
 }
+.ai-word-map .ai-word-map-limit-line {
+    white-space: nowrap;
+}
 .ai-word-map .ai-word-map-category {
     max-width: 100%;
 }
