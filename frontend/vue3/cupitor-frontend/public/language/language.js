@@ -428,6 +428,7 @@ import {
   removeVocabularyLine,
   vocabPendingHintText,
 } from './vocab-merge.js';
+import { pollLocalVocabulary, readLocalVocabulary } from './local-vocabulary.js';
 import {
   escapeHtml,
   decodeHtmlEntities,
@@ -4037,15 +4038,50 @@ async function _editVocabularyMatch(match) {
   })
 }
 
+// On localhost the vocabulary comes from the local vocabulary service and is
+// read again every 5 seconds. When that service is not there (404, or it
+// cannot be reached) the app uses the remote vocabulary for the rest of the
+// session, as it does away from localhost.
+let _localVocabularyMissing = false
+let _localVocabularyPolling = false
+
+async function _readLocalVocabulary() {
+  const result = await readLocalVocabulary('http://localhost:5000/vocabulary?lang=' + getLangFromUrl().fullName)
+  if (result.status === 'error') console.warn('Local vocabulary service:', result.reason)
+  if (result.status === 'gone' && !_localVocabularyMissing) {
+    _localVocabularyMissing = true
+    console.warn('No local vocabulary service at localhost:5000; using the remote vocabulary.')
+  }
+  return result
+}
+
+// Started once the first read found the service. It stops itself when the
+// service goes away.
+function _pollLocalVocabulary() {
+  if (_localVocabularyPolling) return
+  _localVocabularyPolling = true
+  pollLocalVocabulary({
+    read: _readLocalVocabulary,
+    onText: text => {
+      window.vocabularyLines = text.split('\n')
+      window.vocabulary = parseVocabularyFile(text)
+    },
+    // The hint catalog is built from the vocabulary, so it is rebuilt once
+    // the remote vocabulary is in.
+    onGone: () => fetchVocabulary().then(() => { _vocabularyCatalogReady = _loadVocabularyCatalog() }),
+  })
+}
+
 async function fetchVocabulary() {
-  _vocabularyCatalogReady = _loadVocabularyCatalog()
   const context = _dsCaptureSourceContext()
   try {
     let res;
-    if (isLocalhost()) {
-      res = await fetch("http://localhost:5000/vocabulary?lang=" + getLangFromUrl().fullName)
-      res = await res.json()
-      if (res) res = res.text
+    const local = isLocalhost() && !_localVocabularyMissing ? await _readLocalVocabulary() : null
+    if (local && local.status !== 'gone') {
+      // The service is there. A failed first answer leaves the vocabulary
+      // empty until the polling gets a good one.
+      if (local.status === 'ok') res = local.text
+      _pollLocalVocabulary()
     } else {
       // Own file with the usual retries — raw.githubusercontent.com sometimes
       // returns transient 5xx right after a deploy, and a single failed read
@@ -5763,6 +5799,7 @@ async function loadAllSubtitles() {
     // can't strand it. Used to live inside this try-block, where any earlier
     // throw skipped over it and left window.vocabulary undefined for the
     // rest of the session.
+    _vocabularyCatalogReady = _loadVocabularyCatalog()
     const vocabReady = fetchVocabulary()
     const settingsReady = loadAppSettings()
     // Own index first, the other user's under it (self wins per link). A
@@ -12574,15 +12611,6 @@ function isLocalhost() {
 
 if (isLocalhost()) {
   $('#saveRevisionBtn').show()
-
-  setInterval(() => {
-    fetch("http://localhost:5000/vocabulary?lang=" + getLangFromUrl().fullName)
-        .then(it => it.json())
-        .then(it => {
-          window.vocabularyLines = it.text.split("\n")
-          window.vocabulary = parseVocabularyFile(it.text)
-        })
-  }, 5000)
 }
 
 
