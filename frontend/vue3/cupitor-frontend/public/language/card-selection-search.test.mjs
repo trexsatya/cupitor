@@ -4,12 +4,16 @@ import {createRequire} from 'node:module';
 import test from 'node:test';
 
 const require = createRequire(import.meta.url);
-const {JSDOM} = require(process.env.CUPITOR_JSDOM || 'jsdom');
+// These tests need window.getSelection (jsdom 16+). The hoisted `jsdom` is an older
+// transitive copy without it, so fall back to the jsdom the jest suite runs on.
+const jsdomPath = process.env.CUPITOR_JSDOM
+  || createRequire(require.resolve('jest-environment-jsdom')).resolve('jsdom');
+const {JSDOM} = require(jsdomPath);
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 const selectionSource = read('./card-selection-search.js').replace(/^export /gm, '');
 const chromeSource = read('./study-chrome.js').replace(/^import .*;\n/, '').replace(/export /g, '');
 const css = read('../language.css');
-const runtimeRequire = createRequire(require.resolve(process.env.CUPITOR_JSDOM || 'jsdom'));
+const runtimeRequire = createRequire(require.resolve(jsdomPath));
 const {parse} = runtimeRequire('@babel/parser');
 const app = read('./language.js');
 const navigation = parse(app, {sourceType: 'module'}).program.body.find(node =>
