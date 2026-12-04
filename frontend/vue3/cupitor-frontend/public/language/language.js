@@ -13,7 +13,7 @@ import { userDataReady } from './user-data.js';
 import { capturePracticeLogSession } from './practice-log-session.js';
 const _userData = await userDataReady();
 import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
-import {folderPath, folderPaths, folderChange, mergeFolderCatalog} from './playlist-folders.js';
+import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
 import {
@@ -18609,20 +18609,20 @@ function _renumberRecItems($dlg) {
 
 // Folder metadata is synced in the recordings manifest, separately from cards.
 const _playlistFolderStates = new Map()
-function _playlistFolderKey() { return _scopedKey('cupitor:playlistFolders:' + getLangFromUrl().fullName) }
+function _playlistFolderKey() { return playlistFolderKeys(getLangFromUrl().fullName).catalog }
 function _playlistFolderState() {
-  const key = _playlistFolderKey()
-  if (!_playlistFolderStates.has(key)) {
-    const read = suffix => { try { return mergeFolderCatalog(JSON.parse(_userData.getItem(key + suffix) || '{}')) } catch (_) { return {} } }
-    _playlistFolderStates.set(key, {catalog:read(''),base:read(':base')})
+  const keys = playlistFolderKeys(getLangFromUrl().fullName)
+  if (!_playlistFolderStates.has(keys.catalog)) {
+    const read = key => { try { return mergeFolderCatalog(JSON.parse(_userData.getItem(key) || '{}')) } catch (_) { return {} } }
+    _playlistFolderStates.set(keys.catalog, {catalog:read(keys.catalog),base:read(keys.base)})
   }
-  return _playlistFolderStates.get(key)
+  return _playlistFolderStates.get(keys.catalog)
 }
 function _persistPlaylistFolders() {
-  const state = _playlistFolderState(), key = _playlistFolderKey()
+  const state = _playlistFolderState(), keys = playlistFolderKeys(getLangFromUrl().fullName)
   try {
-    _userData.setItem(key, JSON.stringify(state.catalog))
-    _userData.setItem(key + ':base', JSON.stringify(state.base))
+    _userData.setItem(keys.catalog, JSON.stringify(state.catalog))
+    _userData.setItem(keys.base, JSON.stringify(state.base))
   } catch(e) { console.warn('Could not persist playlist folders', e) }
 }
 function _playlistFoldersDirty() {
