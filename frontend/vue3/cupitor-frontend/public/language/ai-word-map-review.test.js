@@ -247,3 +247,16 @@ test('pasting the same answer again offers nothing after applying it, and the sa
   expect(review(FULL)).toEqual(review(FULL))
   expect(review(FULL).map(row => row.key)).toEqual(first.map(row => row.key))
 })
+
+test('a new word written with an expansion marker reads as learners read it', () => {
+  const material = materialItems(['(do the trick)|<*göra susen|'])
+  const [row] = review({ nodes: [{ id: 'a', word: '<*göra susen' }] }, { material })
+  expect(row).toMatchObject({ group: 'newWords', word: 'göra susen', fields: { word: 'göra susen', lookup: 'göra susen' } })
+})
+
+test('a word that becomes plain text gets the plain text colour, unless its colour was chosen', () => {
+  const map = { ...MAP, nodes: [MAP.nodes[0], { ...MAP.nodes[1], textColor: '#ff0000' }, MAP.nodes[2]] }
+  const next = applyAll(review({ nodes: [{ id: 'n1', shape: 'text' }, { id: 'n2', shape: 'text' }, { id: 'n3', shape: 'text', textColor: '#00ff00' }] },
+    { map, snapshot: copyOf(map) }), map)
+  expect(next.nodes.map(item => [item.shape, item.textColor])).toEqual([['text', '#263343'], ['text', '#ff0000'], ['text', '#00ff00']])
+})

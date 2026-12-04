@@ -104,11 +104,13 @@ export function openAiWordMapDialog(app) {
   // Step 2
   const tickOne = element('p', 'Tick at least one thing for the AI to do.', 'ai-word-map-note ai-word-map-tick-one')
   const doneNote = element('p', '', 'ai-word-map-note ai-word-map-done')
+  const untickGrow = element('p', 'To have the AI work on the map without new words, untick "Grow it with words from" in step 1.',
+    'ai-word-map-note ai-word-map-untick-grow')
   const againButton = button('', 'ai-word-map-again ai-steps-wide')
   const { row: actions, download: downloadButton, copy: copyButton, message: messageButton, skip: skipButton, messageBox, copyBox } =
     handOverControls({ prefix: PREFIX, canSave })
   messageBox.value = wordMapMessage({ mapName, copied: !canSave })
-  steps[1].body.append(tickOne, doneNote, againButton, actions, messageBox, copyBox)
+  steps[1].body.append(tickOne, doneNote, untickGrow, againButton, actions, messageBox, copyBox)
 
   // Step 3
   const { fileInput, answerBox, row: answerRow, note: answerNote } = answerControls({ prefix: PREFIX, setStatus, onCheck: checkAnswer })
@@ -169,7 +171,7 @@ export function openAiWordMapDialog(app) {
     const { material, sp, plan } = compute()
     const current = plan?.current || null
     tickOne.hidden = jobs.length > 0
-    doneNote.hidden = againButton.hidden = true
+    doneNote.hidden = againButton.hidden = untickGrow.hidden = true
     let canHandOver = jobs.length > 0
     if (growing() && !current) {
       canHandOver = false
@@ -178,6 +180,7 @@ export function openAiWordMapDialog(app) {
         ? `Done: the AI has looked at all ${plural(handedOut, 'word', 'words')} in ${category}.`
         : `Every word in ${category} is already in this map.`
       doneNote.hidden = false
+      untickGrow.hidden = !jobs.some(job => job !== 'grow')
       if (plan.again.length) {
         againButton.textContent = plan.again.length === 1 ? 'Try that word again' : `Try those ${plan.again.length} again`
         againButton.hidden = false

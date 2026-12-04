@@ -29,7 +29,8 @@ test('a growing file holds the header, the rules, the map and the lines to grow 
   expect(env.instructions[3]).toBe('Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: '
     + '{"cupitor":"word-map","version":1,"language":"swedish","scope":{"map":"Cooking","jobs":["grow","fix"],"category":"Food","part":1,"parts":3,'
     + `"maxNewWords":20,"request":"add the past tense"},"exportId":"${file.exportId}","nodes":[…],"edges":[…]}`)
-  expect(env.instructions[9]).toBe('"relation" is one of: association, made from, means, opposite of, related origin, not related.')
+  expect(env.instructions[9]).toBe('A new connection\'s "relation" is one of: association, made from, means, opposite of, related origin, not related. '
+    + 'Keep a connection\'s existing relation unless it is wrong.')
   expect(file.fileName).toBe('Cooking - word map edit 1 of 3.json')
 })
 
@@ -96,3 +97,8 @@ test('an answer made for another map names that map', () => {
   expect(otherMapMessage({ found: null, scopeMap: undefined, map })).toBe('')
 })
 
+
+test('the lines to grow from reach the AI without the vocabulary file\'s expansion markers', () => {
+  const file = exportWordMap({ ...growing, material: ['(do the trick)|<*göra susen|', '(fry)|steka|stekte|'] })
+  expect(JSON.parse(file.text).material).toEqual(['(do the trick)|göra susen|', '(fry)|steka|stekte|'])
+})

@@ -7,6 +7,7 @@ import { materialMatch, readableForm } from './ai-word-map-parts.js'
 import { LINE_STYLES, MAX_IMAGES, NODE_SHAPES, defaultNodeTextColor, imageLink, keepNodeOnCanvas, newId, nodeTextError, normalizeNodeColor,
   readMap } from './word-map-model.js'
 import { placeNewWords } from './word-map-placement.js'
+import { stripExpansionMarkers } from './vocab-search.js'
 
 export const NODE_FIELDS = ['word', 'note', 'lookup', 'x', 'y', 'shape', 'color', 'textColor', 'images']
 export const EDGE_FIELDS = ['relation', 'label', 'note', 'source', 'arrows', 'lineStyle', 'uncertain']
@@ -188,7 +189,9 @@ export function reviewWordMap({ answer, map, snapshot, exportId, jobs, maxNewWor
       unusable(NOT_HTTPS, { op: 'add' })
       continue
     }
-    if (!('word' in given)) {
+    // A word copied from a vocabulary line may keep its expansion marker.
+    if ('word' in given) given.word = stripExpansionMarkers(given.word).trim()
+    if (!given.word) {
       unusable(NO_TEXT, { op: 'add' })
       continue
     }
@@ -341,7 +344,15 @@ export function applyWordMapChanges(map, rows, { exportId } = {}) {
   edges = edges.filter(edge => !goneWords.has(String(edge.from)) && !goneWords.has(String(edge.to)))
   for (const row of of('node', 'change')) {
     const node = findNode(row.target)
-    if (node) Object.assign(node, row.fields)
+    if (!node) continue
+    const oldShape = node.shape
+    Object.assign(node, row.fields)
+    // A new shape brings its own default text colour, as in the word's
+    // details, unless the colour was chosen.
+    const wasDefault = normalizeNodeColor(node.textColor, defaultNodeTextColor(oldShape)) === defaultNodeTextColor(oldShape)
+    if ('shape' in row.fields && !('textColor' in row.fields) && wasDefault) {
+      node.textColor = defaultNodeTextColor(normalizeField('node', 'shape', node.shape))
+    }
   }
   for (const row of ticked.filter(item => item.op === 'move')) {
     for (const move of row.moves) {

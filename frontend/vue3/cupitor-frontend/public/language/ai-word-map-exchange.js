@@ -4,6 +4,7 @@
 // apply.
 import { ExchangeError, exchangeFileText, findJsonObjects, newExportId, safeFileName } from './ai-exchange.js'
 import { RELATIONS } from './word-map-model.js'
+import { stripExpansionMarkers } from './vocab-search.js'
 
 export { JOBS } from './ai-word-map-parts.js'
 
@@ -27,7 +28,7 @@ export function wordMapInstructions({ language, scope, exportId }) {
     'A changed word: its "id" plus only the fields that change. A removed word: {"id":"…","remove":true}; its connections go with it.',
     'A new connection: {"from":"…","to":"…","relation":"…"}, with no "id". It may use a new word\'s id.',
     'A changed connection: its "id" plus only the fields that change, never "from" or "to". A removed connection: {"id":"…","remove":true}.',
-    `"relation" is one of: ${RELATIONS.join(', ')}.`,
+    `A new connection's "relation" is one of: ${RELATIONS.join(', ')}. Keep a connection's existing relation unless it is wrong.`,
     '"images" are https:// links to image files, never image data.',
     'Keep "x" between 200 and 2200 and "y" between 100 and 1500, with about 400 between words in a row and 140 between rows. Don\'t change the map\'s name or folder.',
   ]
@@ -45,7 +46,8 @@ export function exportWordMap({ language, map, jobs, category, maxNewWords, requ
   const wanted = String(request ?? '').trim()
   if (wanted) scope.request = wanted
   const envelope = { cupitor: 'word-map', version: 1, language, scope, exportId, map: { nodes: map.nodes, edges: map.edges } }
-  if (growing) envelope.material = [...material]
+  // Expansion markers are the vocabulary file's own syntax, not words.
+  if (growing) envelope.material = material.map(line => stripExpansionMarkers(line))
   const items = [...map.nodes.map(node => [`node:${node.id}`, copy(node)]), ...map.edges.map(edge => [`edge:${edge.id}`, copy(edge)])]
   return {
     exportId,

@@ -50,9 +50,10 @@ async function verify(browser,width){
   await dlg.locator('button.ai-exchange-close').click()
   await dlg.waitFor({state:'detached'})
  }
- const checkAnswer=async text=>{
+ const checkAnswer=async(text,name)=>{
   await step(3).locator('button.ai-word-map-step-head').click()
   await dlg.locator('textarea.ai-word-map-answer').fill(text)
+  if(name){await fits();await shot(name)}
   await dlg.getByRole('button',{name:'Check the answer',exact:true}).click()
  }
  // Saving finishes in the background; the status says when it is done.
@@ -101,7 +102,7 @@ async function verify(browser,width){
   const answer=fenced({...header,
    nodes:[{id:'new1',word:'hagla',x:400,y:300,note:'hail verb'},{id:'new2',word:'hagar',note:'pastures'},{id:'n1',note:'the weather'},{id:'n2',x:900,y:500}],
    edges:[{from:'new1',to:'n2',relation:'association'},{from:'new2',to:'n1',relation:'association'}]})
-  await checkAnswer(answer)
+  await checkAnswer(answer,'step3')
   assert.deepEqual(await groups(),['New words (2)','Changed words (1)','New connections (2)','Please check (1)'])
   assert.equal(await dlg.locator('section[data-group="check"] input:checked').count(),0)
   assert.equal(await step(3).locator('.ai-word-map-answer-note').innerText(),'This is the answer for part 1.')

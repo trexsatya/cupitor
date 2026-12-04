@@ -229,3 +229,14 @@ test('no visible words name the file format or its fields', async () => {
   expect(words).not.toMatch(/\b(cues?|scope|snapshot|clash)\b/i)
   expect(words).not.toMatch(/JSON/)
 })
+
+test('when growing is finished, step 2 says how to give the AI the other jobs', async () => {
+  await open(makeApp({ vocabulary: () => ({ Verbs: ['(cook)|laga mat|'] }) }))
+  await click($('.ai-word-map-step-head', step(2)))
+  expect(visible(buttonNamed('Download for AI'))).toBe(false)
+  expect($('.ai-word-map-done').textContent).toBe('Every word in Verbs is already in this map.')
+  expect(visible($('.ai-word-map-untick-grow'))).toBe(true)
+  expect($('.ai-word-map-untick-grow').textContent).toBe('To have the AI work on the map without new words, untick "Grow it with words from" in step 1.')
+  await setJob('fix', false)
+  expect(visible($('.ai-word-map-untick-grow'))).toBe(false)
+})

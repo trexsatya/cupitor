@@ -589,7 +589,7 @@ as these:
 - A changed word: its "id" plus only the fields that change. A removed word: {"id":"…","remove":true}; its connections go with it.
 - A new connection: {"from":"…","to":"…","relation":"…"}, with no "id". It may use a new word's id.
 - A changed connection: its "id" plus only the fields that change, never "from" or "to". A removed connection: {"id":"…","remove":true}.
-- "relation" is one of: association, made from, means, opposite of, related origin, not related.
+- A new connection's "relation" is one of: association, made from, means, opposite of, related origin, not related. Keep a connection's existing relation unless it is wrong.
 - "images" are https:// links to image files, never image data.
 - Keep "x" between 200 and 2200 and "y" between 100 and 1500, with about 400 between words in a row and 140 between rows. Don't change the map's name or folder.
 
@@ -622,7 +622,7 @@ same map, switch to **Edit**, then **More → JSON**, replace the text, and
 press **Apply JSON** to update that map (or **Import as new map** to keep
 both). Either way, press **Save map**, then **Sync**.
 
-### Checklist
+### Checklist for a new map
 
 - [ ] The output is one JSON object with `version: 1`, a `name`, `nodes`
       and `edges`. No comments, no trailing commas.
