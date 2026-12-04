@@ -101,7 +101,7 @@ of 3", "Please check". It never shows "cue", "scope", "snapshot", "clash",
 ### Where it opens
 
 - A magic wand button, **Ask AI to write hints**, next to the **I know well**
-  picker. Icon only on phones, like the other Ask AI buttons.
+  picker. It keeps its label on phones too (it sits in the search Options menu there).
 - It opens with the **I know well** language chosen. When that is English,
   it opens on the first other language that has hints.
 - **One way in** *(my call)*: AI exchange's Content list doesn't get a Hints

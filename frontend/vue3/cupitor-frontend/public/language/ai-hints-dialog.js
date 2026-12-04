@@ -7,6 +7,8 @@ import { DEFAULT_PART_SIZE, PART_SIZES, findPartExport, hintCategories, hintWord
   recordExport, setPartStatus, startRound, writeHintsProgress } from './ai-hints-parts.js'
 import { readFileText } from './ask-ai.js'
 import { canonicalHintLanguage } from './vocabulary-hints.js'
+import { removeHintsInBrackets } from './vocab-expand.js'
+import { stripExpansionMarkers } from './vocab-search.js'
 
 const DIALOG_ID = 'aiHintsDialog'
 const OTHER = '\u0000other'
@@ -25,6 +27,8 @@ const MODE_LABELS = { missing: 'Fill in missing hints', all: 'Check and fix all 
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
 const isEnglish = code => code === 'en' || code.startsWith('en-')
+// A form as learners read it, without bracket hints or expansion markers.
+const readable = form => stripExpansionMarkers(removeHintsInBrackets(form)).trim()
 const forms = list => (list.length ? list.join(' | ') : '(none)')
 
 function element(tag, text, className) {
@@ -59,6 +63,7 @@ export function openAiHintsDialog(app) {
   let category = ''
   let mode = 'missing'
   let ready = false
+  let loadFailed = false
   let busy = false
   let loadToken = 0
   let review = null // { entries, found, known }
@@ -94,9 +99,10 @@ export function openAiHintsDialog(app) {
     const section = element('section', '', 'ai-hints-step')
     section.dataset.step = String(i + 1)
     const head = button('', 'ai-hints-step-head')
+    const number = element('span', String(i + 1), 'ai-hints-step-number')
     const title = element('span', text, 'ai-hints-step-title')
     const summary = element('span', '', 'ai-hints-step-summary')
-    head.append(title, summary)
+    head.append(number, title, summary)
     const body = element('div', '', 'ai-hints-step-body')
     section.append(head, body)
     head.addEventListener('click', () => openStep(i + 1))
@@ -221,14 +227,14 @@ export function openAiHintsDialog(app) {
     const name = langName(code)
     steps[0].summary.textContent = ready ? `${name} · ${categoryName()} · ${MODE_LABELS[mode]}` : ''
     if (!ready) {
-      countLine.textContent = `Loading ${name} hints…`
+      countLine.textContent = loadFailed ? '' : `Loading ${name} hints…`
       splitLine.textContent = ''
       return
     }
     const { words, plan } = compute()
     const missing = words.filter(word => !hasHints(word.key)).length
     const all = plural(words.length, 'word', 'words')
-    countLine.textContent = mode === 'missing' ? `${plural(missing, 'word has', 'words have')} no ${name} hints · ${all}` : all
+    countLine.textContent = mode === 'missing' ? `${plural(missing, 'word has', 'words have')} no ${name} hints` : all
     splitLine.textContent = plan.total ? `The AI gets them in ${plural(plan.total, 'part', 'parts')} of up to ${data.size} words.` : ''
   }
 
@@ -261,8 +267,7 @@ export function openAiHintsDialog(app) {
     }
     messageBox.value = hintsMessage({ languageName: name, copied: !canSave })
     restartButton.disabled = busy || !data.scopes[key]
-    progressLine.textContent = plan.done && mode === 'missing' ? doneText
-      : `${name} hints · ${categoryName()} · ${plan.saved} of ${plural(plan.total, 'part', 'parts')} saved`
+    progressLine.textContent = `${name} hints · ${categoryName()} · ${plan.saved} of ${plural(plan.total, 'part', 'parts')} saved`
   }
 
   function redraw() {
@@ -290,6 +295,7 @@ export function openAiHintsDialog(app) {
   async function loadLanguage(keepAnswer) {
     const token = ++loadToken
     ready = false
+    loadFailed = false
     if (keepAnswer) clearResult()
     else clearAnswer()
     setStatus('')
@@ -298,7 +304,11 @@ export function openAiHintsDialog(app) {
     try {
       await app.prepare(code)
     } catch (error) {
-      if (token === loadToken) setStatus(error.message || `Could not load ${langName(code)} hints.`)
+      if (token === loadToken) {
+        loadFailed = true
+        setStatus(error.message || `Could not load ${langName(code)} hints.`)
+        redraw()
+      }
       return
     }
     if (token !== loadToken) return
@@ -516,7 +526,7 @@ export function openAiHintsDialog(app) {
   function rowBody(entry) {
     const name = langName(code)
     const body = element('span', '', 'ai-exchange-body')
-    const title = element('span', entry.forms ? `${entry.cue} — ${entry.forms}` : entry.cue, 'ai-exchange-line')
+    const title = element('span', readable(entry.forms) ? `${entry.cue} — ${readable(entry.forms)}` : entry.cue, 'ai-exchange-line')
     title.dir = 'auto'
     body.append(title)
     // Unusable rows have nothing to compare, only a reason.

@@ -26066,6 +26066,15 @@ async function _saveAiHints(code, patch) {
   }
 }
 
+// A hint table that failed to download must not pass for "no hints yet": the
+// window would offer every word as new and save over the shared hints unseen.
+async function _prepareHintLanguage(code) {
+  await _loadSharedHintTranslations(code)
+  if (_sharedHintLanguages.includes(code) && !_sharedHintTranslations.has(code)) {
+    throw new Error(`Could not load ${_vocabularyLanguageName(code)} hints.`)
+  }
+}
+
 // Ask AI to write hints in another language for the words in the vocabulary.
 async function openAiHints() {
   if (!_requireSelf()) return
@@ -26075,7 +26084,7 @@ async function openAiHints() {
   return openAiHintsDialog({
     language: known === 'en' ? languages[0] : known, languages, languageName: _vocabularyLanguageName,
     studyLanguage: _dsLangFromLocation(),
-    vocabulary: _ownVocabulary, prepare: _loadSharedHintTranslations,
+    vocabulary: _ownVocabulary, prepare: _prepareHintLanguage,
     hintsOf: (code, key) => sharedVocabularyHints(_vocabularyCatalog, code, _sharedHintTranslations.get(code), key),
     overrides: _hintOverrideCounts,
     store: _userData, progressKey: _scopedKey(`cupitor:aiHints:progress:${_dsLangFromLocation()}`),

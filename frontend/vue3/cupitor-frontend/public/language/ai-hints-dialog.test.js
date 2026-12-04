@@ -77,8 +77,7 @@ test('step 1 shows the counts and how the work is split', async () => {
   category.dispatchEvent(new Event('change', { bubbles: true }))
   const count = $('.ai-hints-count', dialog).textContent
   expect(app.prepare).toHaveBeenCalledWith('th')
-  expect(count).toContain('159 words have no Thai hints')
-  expect(count).toContain('160 words')
+  expect(count).toBe('159 words have no Thai hints')
   expect($('p.ai-hints-split', dialog).textContent).toBe('The AI gets them in 2 parts of up to 150 words.')
 })
 
@@ -307,8 +306,36 @@ test('the Done text uses singular forms for one word', async () => {
   await flush()
   await click(buttonNamed('Download for AI'))
   await checkAnswer(answerFor(app, []))
-  expect($('p.ai-hints-progress').textContent).toBe('Done: 0 of 1 word in Food now has Thai hints. 1 still has none.')
+  expect($('.ai-hints-note:not([hidden])', step(2)).textContent).toBe('Done: 0 of 1 word in Food now has Thai hints. 1 still has none.')
+  expect($('p.ai-hints-progress').textContent).toBe('Thai hints · Food · 1 of 1 part saved')
   expect(buttonNamed('Try that word again')).toBeDefined()
+})
+
+test('each step head shows its number', async () => {
+  await open()
+  expect([1, 2, 3, 4].map(n => $('.ai-hints-step-number', step(n)).textContent)).toEqual(['1', '2', '3', '4'])
+})
+
+test('a language that fails to load shows the error and counts nothing', async () => {
+  const app = makeApp({ prepare: jest.fn(async () => { throw new Error('Could not load Thai hints.') }) })
+  const { dialog } = await open(app)
+  expect($('.ai-hints-status', dialog).textContent).toBe('Could not load Thai hints.')
+  expect($('.ai-hints-count', dialog).textContent).toBe('')
+  expect($('.ai-hints-split', dialog).textContent).toBe('')
+  expect(buttonNamed('Check the answer').disabled).toBe(true)
+})
+
+test('rows show forms as learners read them, without markers', async () => {
+  const app = makeApp({ vocabulary: () => ({ Weather: ['(hail)|hagel(sl-pl)|hagelskur|', '(go on)|<*gå an|'] }), hintsOf: () => [] })
+  await open(app)
+  const category = $('select.ai-hints-category')
+  category.value = 'Weather'
+  category.dispatchEvent(new Event('change', { bubbles: true }))
+  await flush()
+  await click(buttonNamed('Download for AI'))
+  await checkAnswer(answerFor(app, [{ cue: 'hail', hints: ['x'] }, { cue: 'go on', hints: ['y'] }]))
+  const titles = $$('.ai-hints-groups .ai-exchange-line').map(node => node.textContent).filter(text => text.includes('—'))
+  expect(titles).toEqual(['hail — hagel', 'go on — gå an'])
 })
 
 test('a reload opens on the last category and choice', async () => {

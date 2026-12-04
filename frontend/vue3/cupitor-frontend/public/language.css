@@ -2330,6 +2330,10 @@ body.practice-mode #srtLoadingBanner {
         min-width: 44px;
         min-height: 36px;
     }
+    /* The hints button sits in the Options menu, where there is room for its words. */
+    #hintsAskAiBtn .ask-ai-btn-label {
+        display: inline;
+    }
 }
 .ask-ai .ask-ai-prompt {
     margin-top: 4px;
@@ -2350,6 +2354,17 @@ body.practice-mode #srtLoadingBanner {
     text-align: left;
     border: 0;
     background: transparent;
+}
+.ai-hints .ai-hints-step-number {
+    flex: none;
+    min-width: 1.4em;
+    height: 1.4em;
+    line-height: 1.4em;
+    text-align: center;
+    border-radius: 50%;
+    font-size: 0.85rem;
+    font-weight: 600;
+    background: rgba(128, 128, 128, 0.25);
 }
 .ai-hints .ai-hints-step-title {
     font-weight: 600;
@@ -2387,8 +2402,13 @@ body.practice-mode #srtLoadingBanner {
 }
 .ai-hints .ai-hints-tick-row {
     display: flex;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
     margin: 6px 0;
+}
+.ai-hints .ai-hints-tick {
+    padding: 2px 10px;
+    font-size: 0.85rem;
 }
 .ai-hints .ai-hints-progress {
     margin: 6px 0 0;
@@ -2399,19 +2419,8 @@ body.practice-mode #srtLoadingBanner {
     .ai-hints .ai-exchange-copy-row > button,
     .ai-hints .ai-hints-save,
     .ai-hints .ai-hints-again,
-    .ai-hints .ai-hints-restart,
-    .ai-hints .ai-hints-tick-row > button {
+    .ai-hints .ai-hints-restart {
         width: 100%;
-    }
-    .ai-hints .ai-hints-tick-row {
-        flex-direction: column;
-    }
-    /* The progress line stays in view under the open step. */
-    .ai-hints .ai-hints-progress {
-        position: sticky;
-        bottom: 0;
-        padding: 6px 0;
-        background: inherit;
     }
 }
 

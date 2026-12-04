@@ -37,7 +37,8 @@ async function verify(browser,width){
   assert.equal(await button.getAttribute('aria-label'),name)
   assert.equal(await button.getAttribute('title'),name)
   assert.equal(await button.locator('i.fa-magic').isVisible(),true)
-  assert.equal(await button.locator('.ask-ai-btn-label').isVisible(),!mobile,`${name} label at ${width}px`)
+  // The hints button keeps its words on phones too.
+  assert.equal(await button.locator('.ask-ai-btn-label').isVisible(),true,`${name} label at ${width}px`)
  }
  const fits=async()=>{
   const g=await dlg.evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth}))
@@ -47,7 +48,8 @@ async function verify(browser,width){
   const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download for AI',exact:true}).click()])
   return {name:file.suggestedFilename(),json:JSON.parse(fs.readFileSync(await file.path(),'utf8'))}
  }
- // The wand lives with I know well, in the Options menu beside the search box.
+ // The wand sits after I know well: inline on a desktop, in the Options menu
+ // beside the search box on a phone.
  const reveal=async()=>{
   const wand=page.locator('#hintsAskAiBtn')
   if(await wand.isVisible())return wand
@@ -70,7 +72,22 @@ async function verify(browser,width){
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
 
   // 1. The wand beside I know well opens the window.
+  // 0. A hint table that fails to download is an error, not "no hints yet".
+  const failTh=r=>r.abort()
+  await page.route('**/vocabulary-hints/th.txt',failTh)
   await selectKnownLanguage(page,'th')
+  await (await reveal()).click()
+  await dlg.waitFor()
+  await dlg.locator('.ai-hints-status').filter({hasText:'Could not load Thai hints.'}).waitFor()
+  assert.equal(await dlg.locator('.ai-hints-count').textContent(),'')
+  assert.equal(await dlg.locator('section[data-group]').count(),0)
+  assert.equal(await dlg.locator('button.ai-hints-check').isDisabled(),true)
+  await shot('load-failed')
+  await dlg.locator('button.ai-exchange-close').click()
+  await dlg.waitFor({state:'detached'})
+  await hide()
+  await page.unroute('**/vocabulary-hints/th.txt',failTh)
+
   await checkButton(await reveal(),'Ask AI to write hints')
   await shot('wand')
   await open()
@@ -79,7 +96,7 @@ async function verify(browser,width){
 
   // 2. Weather has three words and none has Thai hints.
   await dlg.locator('select.ai-hints-category').selectOption('Weather')
-  assert.match(await dlg.locator('.ai-hints-count').innerText(),/^3 words have no Thai hints/)
+  assert.equal(await dlg.locator('.ai-hints-count').innerText(),'3 words have no Thai hints')
   assert.equal(await dlg.locator('.ai-hints-split').innerText(),'The AI gets them in 1 part of up to 150 words.')
   await fits()
   await shot('counts')
@@ -108,6 +125,19 @@ async function verify(browser,width){
   assert.equal(await added.locator('input[type=checkbox]:checked').count(),2)
   assert.equal(await check.locator('input[type=checkbox]:checked').count(),0)
   assert.equal(await step(3).locator('.ai-hints-answer-note').innerText(),'This is the answer for part 1.')
+  assert.equal(await dlg.locator('section[data-group="added"] .ai-exchange-line').first().innerText(),'hail — hagel')
+  const saveBox=await dlg.getByRole('button',{name:'Save 2 hints',exact:true}).evaluate(el=>{
+   el.scrollIntoView({block:'end'})
+   const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+   return {covered:!(hit===el||el.contains(hit)),bottom:r.bottom,height:innerHeight}
+  })
+  assert.equal(saveBox.covered,false,'Save is not covered')
+  assert(saveBox.bottom<=saveBox.height,JSON.stringify(saveBox))
+  const ticks=await added.locator('.ai-hints-tick').evaluateAll(b=>b.map(x=>{const r=x.getBoundingClientRect();return {top:r.top,width:r.width}}))
+  assert.equal(ticks.length,2)
+  assert.equal(ticks[0].top,ticks[1].top,'Tick all and Untick all share a line')
+  assert(ticks.every(t=>t.width<220),JSON.stringify(ticks))
+  assert.deepEqual(await dlg.locator('.ai-hints-step-number').allInnerTexts(),['1','2','3','4'])
   await fits()
   await shot('review')
 
@@ -119,6 +149,7 @@ async function verify(browser,width){
   // 6. Step 2 says how far the words have come.
   await step(2).locator('button.ai-hints-step-head').waitFor()
   assert.equal(await step(2).locator('.ai-hints-note:not([hidden])').innerText(),DONE)
+  assert.equal(await dlg.locator('.ai-hints-progress').innerText(),'Thai hints · Weather · 1 of 1 part saved')
   assert.equal(await dlg.getByRole('button',{name:'Try that word again',exact:true}).isVisible(),true)
   await shot('saved')
 
