@@ -2423,6 +2423,38 @@ body.practice-mode #srtLoadingBanner {
     width: 100%;
     margin: 4px 0;
 }
+/* Edit with AI for word maps */
+.ai-word-map .ai-word-map-jobs {
+    display: grid;
+    gap: 6px;
+    margin: 8px 0;
+}
+.ai-word-map .ai-word-map-job {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+}
+.ai-word-map .ai-word-map-job-label,
+.ai-word-map .ai-word-map-limit-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-word-map .ai-word-map-category {
+    max-width: 100%;
+}
+.ai-word-map .ai-word-map-request {
+    width: 100%;
+    box-sizing: border-box;
+}
+@media (max-width: 699px) {
+    /* The category and the limit go under their tick box. */
+    .ai-word-map .ai-word-map-grow > select,
+    .ai-word-map .ai-word-map-limit-line {
+        margin-left: 28px;
+    }
+}
 
 .vocab-dialog-toolbar {
     display: flex;
