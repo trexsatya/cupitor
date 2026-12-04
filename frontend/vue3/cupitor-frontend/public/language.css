@@ -2335,6 +2335,86 @@ body.practice-mode #srtLoadingBanner {
     margin-top: 4px;
     min-height: 12rem;
 }
+/* Ask AI to write hints: four steps, one open at a time. */
+.ai-hints .ai-hints-step {
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 6px;
+    margin: 8px 0;
+}
+.ai-hints .ai-hints-step-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+}
+.ai-hints .ai-hints-step-title {
+    font-weight: 600;
+}
+.ai-hints .ai-hints-step-summary {
+    font-size: 0.85rem;
+    opacity: 0.8;
+}
+.ai-hints .ai-hints-step-body {
+    padding: 4px 10px 10px;
+}
+.ai-hints .ai-hints-modes {
+    display: grid;
+    gap: 4px;
+    margin: 8px 0;
+}
+.ai-hints .ai-hints-mode {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-hints .ai-hints-other {
+    width: 100%;
+    margin: 4px 0;
+}
+.ai-hints textarea {
+    width: 100%;
+    min-height: 6rem;
+    margin: 6px 0;
+    box-sizing: border-box;
+}
+.ai-hints .ai-hints-group summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+.ai-hints .ai-hints-tick-row {
+    display: flex;
+    gap: 8px;
+    margin: 6px 0;
+}
+.ai-hints .ai-hints-progress {
+    margin: 6px 0 0;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+@media (max-width: 699px) {
+    .ai-hints .ai-exchange-copy-row > button,
+    .ai-hints .ai-hints-save,
+    .ai-hints .ai-hints-again,
+    .ai-hints .ai-hints-restart,
+    .ai-hints .ai-hints-tick-row > button {
+        width: 100%;
+    }
+    .ai-hints .ai-hints-tick-row {
+        flex-direction: column;
+    }
+    /* The progress line stays in view under the open step. */
+    .ai-hints .ai-hints-progress {
+        position: sticky;
+        bottom: 0;
+        padding: 6px 0;
+        background: inherit;
+    }
+}
+
 .vocab-dialog-toolbar {
     display: flex;
     flex-wrap: wrap;

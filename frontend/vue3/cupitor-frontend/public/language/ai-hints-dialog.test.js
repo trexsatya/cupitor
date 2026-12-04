@@ -1,0 +1,220 @@
+import { openAiHintsDialog } from './ai-hints-dialog.js'
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+const NAMES = { th: 'Thai', bn: 'Bengali', sv: 'Swedish' }
+const lines = (name, count) => Array.from({ length: count }, (_, i) => `(${name} ${i})|mat${i}|`)
+
+function makeApp(over = {}) {
+  const store = new Map()
+  const app = {
+    studyLanguage: 'swedish',
+    languages: ['th', 'sv'],
+    language: 'th',
+    languageName: code => NAMES[code] || code,
+    vocabulary: () => ({ Food: lines('food', 160), Verbs: ['(cook)|laga mat|', '(eat)|ata|'] }),
+    prepare: jest.fn(async () => {}),
+    hintsOf: (code, key) => (key === 'food 0' ? ['x'] : []),
+    overrides: () => () => 0,
+    store: { getItem: key => (store.has(key) ? store.get(key) : null), setItem: (key, value) => store.set(key, value) },
+    progressKey: 'hints-progress',
+    saveFile: jest.fn(),
+    copyText: jest.fn(async () => true),
+    save: jest.fn(async () => {}),
+    ...over,
+  }
+  return app
+}
+
+const $ = (selector, root = document) => root.querySelector(selector)
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
+const step = n => $(`[data-step="${n}"]`)
+const buttonNamed = (text, root = document) => $$('button', root).find(b => b.textContent.trim() === text)
+const click = async node => { node.click(); await flush() }
+const titleOf = n => $('.ai-hints-step-title', step(n)).textContent
+const isOpen = n => $('.ai-hints-step-head', step(n)).getAttribute('aria-expanded') === 'true'
+
+async function open(app = makeApp()) {
+  const dialog = openAiHintsDialog(app)
+  await flush()
+  return { dialog, app }
+}
+
+async function chooseAll() {
+  const all = $('input[name="ai-hints-mode"][value="all"]')
+  all.checked = true
+  all.dispatchEvent(new Event('change', { bubbles: true }))
+  await flush()
+}
+
+const envelopeOf = text => JSON.parse(text.slice(text.indexOf('{')))
+
+const answerFor = (app, rows, extra = {}) => {
+  const env = envelopeOf(app.saveFile.mock.calls.at(-1)[0])
+  return JSON.stringify({ cupitor: 'hints', version: 1, language: 'swedish', hintLanguage: 'th', scope: env.scope, exportId: env.exportId, cues: rows, ...extra })
+}
+
+async function checkAnswer(text) {
+  const box = $('textarea.ai-hints-answer')
+  box.value = text
+  await click(buttonNamed('Check the answer'))
+}
+
+beforeEach(() => {
+  document.body.innerHTML = ''
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new Event('close')) }
+})
+
+test('step 1 shows the counts and how the work is split', async () => {
+  const app = makeApp()
+  const order = []
+  app.prepare = jest.fn(async code => { order.push(`prepare ${code}`) })
+  const dialog = openAiHintsDialog(app)
+  expect($('.ai-hints-count', dialog).textContent).toBe('Loading Thai hints…')
+  await flush()
+  const category = $('select.ai-hints-category')
+  category.value = 'Food'
+  category.dispatchEvent(new Event('change', { bubbles: true }))
+  const count = $('.ai-hints-count', dialog).textContent
+  expect(app.prepare).toHaveBeenCalledWith('th')
+  expect(count).toContain('159 words have no Thai hints')
+  expect(count).toContain('160 words')
+  expect($('p.ai-hints-split', dialog).textContent).toBe('The AI gets them in 2 parts of up to 150 words.')
+})
+
+test('downloading twice gives the same words, and Skip moves to the next part', async () => {
+  const { app } = await open()
+  const category = $('select.ai-hints-category')
+  category.value = 'Food'
+  category.dispatchEvent(new Event('change', { bubbles: true }))
+  await flush()
+  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download for AI'))
+  expect(app.saveFile).toHaveBeenCalledTimes(2)
+  const cuesOf = call => envelopeOf(call[0]).cues.map(c => c.cue)
+  expect(cuesOf(app.saveFile.mock.calls[0])).toEqual(cuesOf(app.saveFile.mock.calls[1]))
+  expect(cuesOf(app.saveFile.mock.calls[0])).toHaveLength(150)
+  expect(titleOf(2)).toBe('Give part 1 of 2 to your AI')
+  await click(buttonNamed('Skip to the next part'))
+  expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
+})
+
+test('a checked answer shows its groups, with Please check unticked and open', async () => {
+  const { app } = await open()
+  await chooseAll()
+  await click(buttonNamed('Download for AI'))
+  expect(isOpen(3)).toBe(true)
+  await checkAnswer(answerFor(app, [
+    { cue: 'food 1', hints: ['ทำอาหาร', 'tham aahaan'] },
+    { cue: 'food 0', hints: ['y'] },
+    { cue: 'cook', hints: ['ทำอาหาร'] },
+  ]))
+  expect($('.ai-hints-answer-note').textContent).toBe('This is the answer for part 1.')
+  const group = name => $(`section.ai-hints-group[data-group="${name}"]`)
+  expect($$('li', group('added'))).toHaveLength(1)
+  expect($$('li', group('changed'))).toHaveLength(1)
+  expect($$('li', group('check'))).toHaveLength(1)
+  expect($('input[type="checkbox"]', group('check')).checked).toBe(false)
+  expect($('details', group('check')).open).toBe(true)
+  expect($('details', group('added')).open).toBe(false)
+  expect($('details', group('changed')).open).toBe(false)
+  expect(group('check').textContent).toContain('cook — laga mat')
+  expect(group('check').textContent).toContain("This word wasn't in the file you gave the AI.")
+  expect(group('added').textContent).toContain('Thai: (none) → ทำอาหาร | tham aahaan')
+  expect($('button.ai-hints-save').textContent).toBe('Save 2 hints')
+  expect(isOpen(4)).toBe(true)
+})
+
+test('saving sends the ticked hints and moves on to the next part', async () => {
+  const { app } = await open()
+  await chooseAll()
+  await click(buttonNamed('Download for AI'))
+  await checkAnswer(answerFor(app, [
+    { cue: 'food 1', hints: ['a'] },
+    { cue: 'food 0', hints: ['y'] },
+    { cue: 'cook', hints: ['z'] },
+  ]))
+  await click($('button.ai-hints-save'))
+  expect(app.save).toHaveBeenCalledWith('th', { sharedHints: { th: { 'food 1': ['a'], 'food 0': ['y'] } } })
+  expect($('p.ai-hints-progress').textContent).toBe('Thai hints · All categories · 1 of 2 parts saved')
+  expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
+  expect(isOpen(2)).toBe(true)
+  expect($('.ai-hints-status').textContent).toBe('Saved Thai hints for 2 words on this device. Press Sync vocabulary to send them to GitHub.')
+  expect($$('section.ai-hints-group')).toHaveLength(0)
+  const saved = JSON.parse(app.store.getItem('hints-progress')).scopes
+  const part = Object.values(saved)[0].parts[0]
+  expect(part.status).toBe('saved')
+  // The unticked Please check row comes back through "Try those again".
+  expect(part.retry).toEqual(['cook'])
+})
+
+test('an answer for a part of another category switches step 1 to it', async () => {
+  const { app } = await open()
+  const category = $('select.ai-hints-category')
+  category.value = 'Verbs'
+  category.dispatchEvent(new Event('change', { bubbles: true }))
+  await flush()
+  await click(buttonNamed('Download for AI'))
+  const answer = answerFor(app, [{ cue: 'cook', hints: ['ทำอาหาร'] }])
+  category.value = 'Food'
+  category.dispatchEvent(new Event('change', { bubbles: true }))
+  await flush()
+  expect(app.saveFile).toHaveBeenCalledTimes(1)
+  await checkAnswer(answer)
+  expect($('select.ai-hints-category').value).toBe('Verbs')
+  expect($('.ai-hints-answer-note').textContent).toBe('This is the answer for part 1.')
+  expect($('button.ai-hints-save').textContent).toBe('Save 1 hint')
+})
+
+test('without file saving only Copy for AI shows', async () => {
+  const { app } = await open(makeApp({ saveFile: null, copyText: jest.fn(async () => false) }))
+  expect(buttonNamed('Download for AI').hidden).toBe(true)
+  expect(buttonNamed('Copy instead')).toBeUndefined()
+  await click(buttonNamed('Copy for AI'))
+  const box = $('textarea.ai-hints-copy-text')
+  expect(box.hidden).toBe(false)
+  expect(box.value.startsWith('Please add Thai hints by following the instructions in the text below.')).toBe(true)
+  expect(box.value).toContain('\n\n')
+  expect(app.copyText).toHaveBeenCalledWith(box.value)
+  await click(buttonNamed('Copy message'))
+  expect(app.copyText).toHaveBeenLastCalledWith('Please add Thai hints by following the instructions in the attached file. Reply with a file if you can.')
+})
+
+test('Another language… adds a language by name or code, and refuses English', async () => {
+  await open()
+  const input = $('input.ai-hints-other')
+  const set = async value => { input.value = value; input.dispatchEvent(new Event('change', { bubbles: true })); await flush() }
+  await set('Bengali')
+  const options = () => $$('select.ai-hints-language option').map(o => o.value)
+  expect(options()).toContain('bn')
+  expect($('select.ai-hints-language').value).toBe('bn')
+  await set('bn')
+  expect(options().filter(v => v === 'bn')).toHaveLength(1)
+  const refusal = 'Choose a language from the list, or type its code, such as bn.'
+  await set('English')
+  expect($('.ai-hints-status').textContent).toBe(refusal)
+  await set('zz-qq-x')
+  expect($('.ai-hints-status').textContent).toBe(refusal)
+})
+
+test('the window never shows technical words', async () => {
+  const { app, dialog } = await open()
+  await chooseAll()
+  await click(buttonNamed('Download for AI'))
+  await checkAnswer(answerFor(app, [{ cue: 'food 1', hints: ['a'] }, { cue: 'food 0', hints: ['y'] }, { cue: 'cook', hints: ['z'] }, { cue: 'nope', hints: ['q'] }]))
+  const text = $$('*', dialog).filter(node => node.tagName !== 'TEXTAREA' && node.tagName !== 'STYLE')
+    .flatMap(node => [...node.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent)).join(' ')
+  expect(text).not.toMatch(/\b(cue|cues|scope|snapshot|clash)\b/i)
+  expect(text).not.toMatch(/\bJSON\b/)
+})
+
+test('a reload resumes at the same part', async () => {
+  const app = makeApp()
+  const first = await open(app)
+  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Skip to the next part'))
+  expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
+  first.dialog.close()
+  await open(app)
+  expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
+})

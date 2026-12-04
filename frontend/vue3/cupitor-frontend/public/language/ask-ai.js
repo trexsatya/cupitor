@@ -118,7 +118,7 @@ export function askAiButton(label, onClick) {
 }
 
 // FileReader rather than Blob.text(), which older in-app web views lack.
-function readFileText(file) {
+export function readFileText(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result || ''))
