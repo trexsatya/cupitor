@@ -5,6 +5,7 @@ import { parseWordMaps } from './word-maps-sync.js'
 import { openUserDataStore } from './user-data-store.js'
 import { withWordMapRecords, MAP_RECORDS_FORMAT } from './word-map-library.js'
 import { practiceLogLocalKey } from './practice-log-session.js'
+import { playlistFolderKeys } from './playlist-folders.js'
 
 const object = raw => {
   const value = JSON.parse(raw)
@@ -41,8 +42,7 @@ export function legacyUserDataKeys(account, language, storage) {
       } },
     { key: key(`cupitor:wordMaps:${language}`), validate: parseWordMaps },
     { key: practiceLogLocalKey(language, account), validate: object },
-    { key: key(`cupitor:playlistFolders:${language}`), validate: object },
-    { key: key(`cupitor:playlistFolders:${language}:base`), validate: object },
+    ...Object.values(playlistFolderKeys(language, account)).map(name => ({ key: name, validate: object })),
     { key: key(`cupitor:recordings:base:db/language/${language}/recordings.json`), validate: object },
     { key: key('cupitor:openView'), validate: json },
     { key: key('cupitor:aiExchange:snapshots'),
@@ -100,6 +100,34 @@ export function userDataReady() {
   return ready
 }
 
+// Restore accepts only records this app keeps for the account and language;
+// the returned check throws for any other record or a malformed value.
+export function backupRecordCheck(backup, account, language, storage) {
+  const specs = legacyUserDataKeys(account, language, storage)
+  const maps = scopedKey('cupitor:wordMaps:' + language, account) + ':base:'
+  const mapRecords = specs.filter(spec=>spec.key.includes('cupitor:wordMaps:')&&!spec.key.includes(':base:')).map(spec=>spec.key+':map:')
+  const takes = 'cupitor:localSpeakOver:' + language + ':'
+  return (key, value) => {
+    const spec = specs.find(item => item.key === key)
+    if (spec) {
+      const directory = key.includes('cupitor:wordMaps:') && JSON.parse(value)
+      if (directory?.format === MAP_RECORDS_FORMAT) {
+        if (!Array.isArray(directory.ids) || new Set(directory.ids).size !== directory.ids.length)
+          throw new Error('Invalid word-map directory in backup.')
+        for (const id of directory.ids) {
+          const mapKey = key + ':map:' + encodeURIComponent(id)
+          const maps = parseWordMaps([JSON.parse(backup.values[mapKey])])
+          if (maps[0].id !== id) throw new Error('Word-map backup identity mismatch.')
+        }
+      } else spec.validate?.(value)
+      return
+    }
+    if (mapRecords.some(prefix=>key.startsWith(prefix))) { parseWordMaps([JSON.parse(value)]); return }
+    if (key.startsWith(maps) || key.startsWith(takes)) { JSON.parse(value); return }
+    throw new Error('This backup includes an unsupported record.')
+  }
+}
+
 function openDeviceDataDialog(store) {
   document.getElementById('deviceDataDialog')?.remove()
   const dialog = document.createElement('dialog'); dialog.id = 'deviceDataDialog'
@@ -116,29 +144,7 @@ function openDeviceDataDialog(store) {
     try {
       const backup = JSON.parse(await file.text())
       if (!confirm('Replace this device’s playlists, maps and pending edits with this backup? Export current work first if you want to keep it.')) return
-      const specs = legacyUserDataKeys(loadAccount(), langFromLocation(), localStorage)
-      await store.importData(backup, (key, value) => {
-        const spec = specs.find(item => item.key === key)
-        if (spec) {
-          const directory = key.includes('cupitor:wordMaps:') && JSON.parse(value)
-          if (directory?.format === MAP_RECORDS_FORMAT) {
-            if (!Array.isArray(directory.ids) || new Set(directory.ids).size !== directory.ids.length)
-              throw new Error('Invalid word-map directory in backup.')
-            for (const id of directory.ids) {
-              const mapKey = key + ':map:' + encodeURIComponent(id)
-              const maps = parseWordMaps([JSON.parse(backup.values[mapKey])])
-              if (maps[0].id !== id) throw new Error('Word-map backup identity mismatch.')
-            }
-          } else spec.validate?.(value)
-          return
-        }
-        const maps = scopedKey('cupitor:wordMaps:' + langFromLocation()) + ':base:'
-        const mapRecords = specs.filter(spec=>spec.key.includes('cupitor:wordMaps:')&&!spec.key.includes(':base:')).map(spec=>spec.key+':map:')
-        const takes = 'cupitor:localSpeakOver:' + langFromLocation() + ':'
-        if (mapRecords.some(prefix=>key.startsWith(prefix))) { parseWordMaps([JSON.parse(value)]); return }
-        if (key.startsWith(maps) || key.startsWith(takes)) { JSON.parse(value); return }
-        throw new Error('This backup includes an unsupported record.')
-      })
+      await store.importData(backup, backupRecordCheck(backup, loadAccount(), langFromLocation(), localStorage))
       location.reload()
     } catch (cause) { status.textContent = 'Restore failed: ' + cause.message }
     finally { input.value = '' }
