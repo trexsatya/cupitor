@@ -1,5 +1,7 @@
 import { materialItems } from './ai-word-map-parts.js'
-import { reviewWordMap, settleTicks } from './ai-word-map-review.js'
+import { applyWordMapChanges, reviewWordMap, settleTicks } from './ai-word-map-review.js'
+import { readMap } from './word-map-model.js'
+import { boxesOverlap } from './word-map-placement.js'
 
 const node = (id, word, extra = {}) => ({ id, word, x: 400, y: 400, lookup: '', note: '', color: '#dc3636', textColor: '#ffffff',
   shape: 'rectangle', images: [], ...extra })
@@ -189,4 +191,59 @@ test('a connection follows its new word, and a removal and a connection to that 
   word.ticked = true
   settleTicks(rows, word)
   expect(link.ticked).toBe(true)
+})
+
+const applyAll = (rows, map = MAP) => applyWordMapChanges(map, rows, { exportId: 'x1' })
+const byId = (map, id) => map.nodes.find(item => item.id === id)
+
+test('applying every row gives a valid map with the new word and the changes, and without the removals', () => {
+  const before = JSON.stringify(MAP)
+  const next = applyAll(review(FULL))
+  expect(JSON.stringify(MAP)).toBe(before)
+  expect(() => readMap({ version: 1, name: 'Cooking', ...next })).not.toThrow()
+  expect(next.nodes.map(item => item.id)).toEqual(['n1', 'n2', 'x1-new1'])
+  expect(byId(next, 'n2').note).toBe('to fry in a pan')
+  expect([byId(next, 'n1').x, byId(next, 'n1').y]).toEqual([1100, 800])
+  expect(byId(next, 'x1-new1')).toMatchObject({ word: 'baka', lookup: 'baka|bakade', x: 1200, y: 300 })
+  expect(next.edges.map(item => [item.from, item.to, item.relation, item.label]))
+    .toEqual([['n1', 'n2', 'association', 'fry'], ['x1-new1', 'n1', 'made from', ''], ['n2', 'n1', 'opposite of', '']])
+  expect(new Set(next.edges.map(item => item.id)).size).toBe(3)
+})
+
+test('an unticked new word takes its connections with it', () => {
+  const rows = review(FULL)
+  rows.find(row => row.kind === 'node' && row.op === 'add').ticked = false
+  const next = applyAll(rows)
+  expect(byId(next, 'x1-new1')).toBeUndefined()
+  expect(next.edges.some(item => item.relation === 'made from')).toBe(false)
+})
+
+test('a ticked row from Please check is applied like any other', () => {
+  const now = { ...MAP, nodes: MAP.nodes.map(item => (item.id === 'n2' ? { ...item, note: 'mine' } : item)) }
+  const rows = review({ nodes: [{ id: 'n2', note: 'AI note' }] }, { map: now })
+  expect(applyAll(rows, now).nodes[1].note).toBe('mine')
+  rows[0].ticked = true
+  expect(applyAll(rows, now).nodes[1].note).toBe('AI note')
+})
+
+test('moves stay on the canvas, and a new word without a position lands clear of the others', () => {
+  const next = applyAll(review({ nodes: [{ id: 'n1', x: 5000, y: 800 }, { id: 'new1', word: 'baka' }], edges: [{ from: 'new1', to: 'n2' }] }))
+  expect(byId(next, 'n1').x).toBe(2320)
+  const added = byId(next, 'x1-new1')
+  expect(next.nodes.filter(item => item !== added).some(item => boxesOverlap(item, added))).toBe(false)
+})
+
+test('without a download to name them, new words get fresh ids', () => {
+  const next = applyWordMapChanges(MAP, review({ nodes: [{ id: 'new1', word: 'baka' }] }), { exportId: undefined })
+  const added = next.nodes[3]
+  expect(added.word).toBe('baka')
+  expect(added.id).not.toMatch(/new1/)
+})
+
+test('pasting the same answer again offers nothing after applying it, and the same changes again after Undo', () => {
+  const first = review(FULL)
+  const next = applyAll(first)
+  expect(review(FULL, { map: next })).toEqual([])
+  expect(review(FULL)).toEqual(review(FULL))
+  expect(review(FULL).map(row => row.key)).toEqual(first.map(row => row.key))
 })

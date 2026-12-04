@@ -4,7 +4,9 @@
 // map.
 import { ExchangeError } from './ai-exchange.js'
 import { materialMatch, readableForm } from './ai-word-map-parts.js'
-import { LINE_STYLES, MAX_IMAGES, NODE_SHAPES, defaultNodeTextColor, imageLink, nodeTextError, normalizeNodeColor } from './word-map-model.js'
+import { LINE_STYLES, MAX_IMAGES, NODE_SHAPES, defaultNodeTextColor, imageLink, keepNodeOnCanvas, newId, nodeTextError, normalizeNodeColor,
+  readMap } from './word-map-model.js'
+import { placeNewWords } from './word-map-placement.js'
 
 export const NODE_FIELDS = ['word', 'note', 'lookup', 'x', 'y', 'shape', 'color', 'textColor', 'images']
 export const EDGE_FIELDS = ['relation', 'label', 'note', 'source', 'arrows', 'lineStyle', 'uncertain']
@@ -317,4 +319,55 @@ export function settleTicks(rows, changed) {
     if (!link.needs.every(key => byKey.get(key).ticked)) link.ticked = false
     if (link.existing.some(id => removalOf(id)?.ticked)) link.ticked = false
   }
+}
+
+// The open map with the ticked rows applied, as a new map that always reads
+// as a valid word map. Rows go by what they do, whatever group they sit in.
+export function applyWordMapChanges(map, rows, { exportId } = {}) {
+  const ticked = rows.filter(row => row.ticked && row.group !== 'unusable')
+  const of = (kind, op) => ticked.filter(row => row.kind === kind && row.op === op)
+  let nodes = map.nodes.map(node => ({ ...node }))
+  let edges = map.edges.map(edge => ({ ...edge }))
+  const findNode = id => nodes.find(node => String(node.id) === id)
+
+  const goneLinks = new Set(of('edge', 'remove').map(row => row.target))
+  edges = edges.filter(edge => !goneLinks.has(String(edge.id)))
+  for (const row of of('edge', 'change')) {
+    const edge = edges.find(item => String(item.id) === row.target)
+    if (edge) Object.assign(edge, row.fields)
+  }
+  const goneWords = new Set(of('node', 'remove').map(row => row.target))
+  nodes = nodes.filter(node => !goneWords.has(String(node.id)))
+  edges = edges.filter(edge => !goneWords.has(String(edge.from)) && !goneWords.has(String(edge.to)))
+  for (const row of of('node', 'change')) {
+    const node = findNode(row.target)
+    if (node) Object.assign(node, row.fields)
+  }
+  for (const row of ticked.filter(item => item.op === 'move')) {
+    for (const move of row.moves) {
+      const node = findNode(move.id)
+      if (node) Object.assign(node, keepNodeOnCanvas({ ...node, x: move.x, y: move.y }))
+    }
+  }
+
+  // New words get ids made from the download, so pasting the same answer
+  // again finds them in the map.
+  const idFor = new Map()
+  const added = of('node', 'add').map(row => {
+    const id = exportId && row.target !== null && row.target !== undefined ? derivedId(exportId, row.target) : newId()
+    if (row.target !== null && row.target !== undefined) idFor.set(row.target, id)
+    return { ...row.fields, id }
+  })
+  const links = of('edge', 'add').map(row => ({ ...row.fields, id: newId(), from: idFor.get(row.from) ?? row.from, to: idFor.get(row.to) ?? row.to }))
+  nodes = [...nodes, ...placeNewWords(nodes, added, links)]
+  const present = new Set(nodes.map(node => String(node.id)))
+  const relationOf = value => normalizeField('edge', 'relation', value)
+  for (const link of links) {
+    if (!present.has(String(link.from)) || !present.has(String(link.to)) || link.from === link.to) continue
+    const relation = relationOf(link.relation)
+    if (edges.some(edge => edge.from === link.from && edge.to === link.to && relationOf(edge.relation) === relation)) continue
+    edges.push(link)
+  }
+  const valid = readMap({ version: 1, id: map.id || 'map', name: map.name || 'Untitled map', nodes, edges })
+  return { nodes: valid.nodes, edges: valid.edges }
 }
