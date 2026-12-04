@@ -419,6 +419,8 @@ import {
   saveQueueOrderInto,
   computeResumePoint,
   recPlayExternalPauseAction,
+  storedIndexOf as _storedIndexOf,
+  shiftQueueAfterRemoval as _shiftQueueAfterRemoval,
 } from './play-queue.js';
 import { createReturnGuard } from './return-guard.js';
 import {
@@ -15613,22 +15615,22 @@ function removeRecordedItem(searchText, word, idx) {
   _markCapturedButtons()
 }
 
-// Remove an item by its queue-row identity (origin recName/st/w + id/lineIndex).
-// Used by the Practice view's delete button — the active recording may not be
-// the row's source (loop='all' crosses recordings), so we resolve the right
-// playlist via _recName and match by identity tuple, not by stored _idx
-// (which may have drifted if other items were removed since).
+// Remove the stored item behind a queue card (origin recName/st/w, found with
+// storedIndexOf). Used by the Practice view's delete button — the active
+// recording may not be the row's source (loop='all' crosses recordings), so
+// the right playlist comes from _recName. Returns the index the item had in
+// its list, or -1 when nothing was removed.
 function _removeQueueItem(it) {
-  if (!it || !it._recName) return false
+  if (!it || !it._recName) return -1
   const rec = window._recordings && window._recordings[it._recName]
-  if (!rec || rec.virtual || !rec.items) return false
-  if (_refuseReadOnlyPlaylist(it._recName)) return false
+  if (!rec || rec.virtual || !rec.items) return -1
+  if (_refuseReadOnlyPlaylist(it._recName)) return -1
   const st = it._st, w = it._w
   const arr = rec.items[st] && rec.items[st][w]
-  if (!Array.isArray(arr)) return false
-  let i = arr.findIndex(x => x && x.id === it.id && x.lineIndex === it.lineIndex)
+  if (!Array.isArray(arr)) return -1
+  let i = _storedIndexOf(arr, it)
   if (i < 0) i = (typeof it._idx === 'number') ? it._idx : -1
-  if (i < 0 || i >= arr.length) return false
+  if (i < 0 || i >= arr.length) return -1
   arr.splice(i, 1)
   if (arr.length === 0) delete rec.items[st][w]
   if (rec.items[st] && Object.keys(rec.items[st]).length === 0) delete rec.items[st]
@@ -15641,7 +15643,7 @@ function _removeQueueItem(it) {
     _markCapturedButtons()
   }
   _updateRecordingUI()
-  return true
+  return i
 }
 
 // Purge every recorded item that references `videoId` (item.id) from ALL
@@ -23692,14 +23694,12 @@ function _replaceCurrentPracticeCard() {
   if (!recName || it._st == null || it._w == null) {
     alert('Cannot locate this card in its playlist.'); return
   }
-  // Resolve the CURRENT index by identity — `_idx` is a snapshot from when the
-  // queue was built and drifts as soon as another card is deleted, which would
-  // otherwise rewrite a different card in the same bucket (same fix as
-  // _removeQueueItem).
+  // Resolve the CURRENT index with storedIndexOf, as _removeQueueItem does, so
+  // a drifted `_idx` or a repeated clip never rewrites a different card.
   const _rec = window._recordings && window._recordings[recName]
   const _arr = _rec && _rec.items && _rec.items[it._st] && _rec.items[it._st][it._w]
   if (!Array.isArray(_arr)) { alert('Cannot locate this card in its playlist.'); return }
-  let _idx = _arr.findIndex(x => x && x.id === it.id && x.lineIndex === it.lineIndex)
+  let _idx = _storedIndexOf(_arr, it)
   if (_idx < 0 && typeof it._idx === 'number' && it._idx < _arr.length) _idx = it._idx
   if (_idx < 0) { alert('Cannot locate this card in its playlist.'); return }
   _openReplaceItemDialog(it._st, it._w, _idx, {
@@ -23773,12 +23773,13 @@ function _deleteCurrentPracticeCard() {
     _cardAudioUrls(it).forEach(u => audioUrls.add(u))
     if (_isAudioMediaUrl(it.mediaUrl)) audioUrls.add(it.mediaUrl)
   }
-  const ok = _removeQueueItem(it)
-  if (!ok) { alert('Could not delete — the item is no longer in the playlist (maybe already removed).'); return }
+  const at = _removeQueueItem(it)
+  if (at < 0) { alert('Could not delete — the item is no longer in the playlist (maybe already removed).'); return }
   // Orphan-checked so a copy of this card in another playlist keeps its file.
   _pruneOrphanAudio(audioUrls)
   // Drop from the in-memory queue too, then re-render. If we deleted the
   // last card, fall back one position so we don't render an empty slot.
+  _shiftQueueAfterRemoval(cards, it, at)
   cards.splice(idx, 1)
   if (!cards.length) { closePracticeMode(); return }
   if (window._practiceIdx >= cards.length) window._practiceIdx = cards.length - 1
@@ -23909,10 +23910,10 @@ function _updatePracticeInfo() {
   const name = it._recName || ''
   const items = !name ? null : _isVirtual(name) ? _resolveVirtualItems(name)
     : (window._recordings[name] && window._recordings[name].items)
-  // Found by identity: `_idx` is a snapshot from when the queue was built and
-  // drifts as soon as another card is deleted.
+  // Found with storedIndexOf: `_idx` alone can drift, and id and line alone
+  // cannot tell a repeated clip's copies apart.
   const bucket = items && items[it._st] && items[it._st][it._w]
-  let rowIdx = Array.isArray(bucket) ? bucket.findIndex(x => x && x.id === it.id && x.lineIndex === it.lineIndex) : -1
+  let rowIdx = _storedIndexOf(bucket, it)
   if (rowIdx < 0) rowIdx = it._idx
   const at = _rowPositionIn(items, it._st, it._w, rowIdx)
   const shownName = name ? _ownerLabeller().prefix(name, window._recordings && window._recordings[name]) : '?'
@@ -24938,7 +24939,7 @@ function _pracRecKeep() {
   const rec = window._recordings && window._recordings[it._recName]
   const arr = rec && rec.items && rec.items[it._st] && rec.items[it._st][it._w]
   if (!Array.isArray(arr)) { alert('Cannot locate this card in its playlist.'); return }
-  let i = arr.findIndex(x => x && x.id === it.id && x.lineIndex === it.lineIndex)
+  let i = _storedIndexOf(arr, it)
   if (i < 0 && typeof it._idx === 'number' && it._idx < arr.length) i = it._idx
   if (i < 0) { alert('Cannot locate this card in its playlist.'); return }
   const takes = st.takes.map(t => ({ t1: t.t1, url: t.url, ms: t.ms }))

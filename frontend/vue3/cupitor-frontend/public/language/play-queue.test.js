@@ -7,6 +7,8 @@ import {
   buildQueueKeys,
   saveQueueOrderInto,
   reconstituteQueue,
+  storedIndexOf,
+  shiftQueueAfterRemoval,
   resumePromptMessage,
   computeResumePoint,
   recPlayExternalPauseAction,
@@ -378,5 +380,39 @@ describe("recPlayExternalPauseAction", () => {
       expect(A({ appPaused: false, playerState: s })).toBeNull();
       expect(A({ appPaused: true, playerState: s })).toBeNull();
     });
+  });
+});
+
+describe("storedIndexOf", () => {
+  const twins = [it("X", 1), it("X", 1, { target: "again" }), it("Y", 2)];
+  test("a clip repeated in its list is the twin at the position it was queued from", () => {
+    expect(storedIndexOf(twins, { ...twins[1], _idx: 1 })).toBe(1);
+    expect(storedIndexOf(twins, { ...twins[0], _idx: 0 })).toBe(0);
+  });
+  test("when that position now holds another line, the first item with its id and line", () => {
+    expect(storedIndexOf(twins, { ...it("Y", 2), _idx: 0 })).toBe(2);
+    expect(storedIndexOf(twins, { ...it("X", 1), _idx: 7 })).toBe(0);
+    expect(storedIndexOf(twins, it("X", 1))).toBe(0);
+  });
+  test("-1 when the list no longer has it", () => {
+    expect(storedIndexOf(twins, { ...it("Z", 9), _idx: 0 })).toBe(-1);
+    expect(storedIndexOf(null, it("X", 1))).toBe(-1);
+    expect(storedIndexOf(twins, null)).toBe(-1);
+  });
+});
+
+describe("shiftQueueAfterRemoval", () => {
+  const q = (recName, st, w, idx) => ({ _recName: recName, _st: st, _w: w, _idx: idx });
+  test("cards queued from later in the same list move up one, the rest stay", () => {
+    const removed = q("P", "s", "w", 1);
+    const queue = [q("P", "s", "w", 0), removed, q("P", "s", "w", 2), q("P", "s", "v", 2), q("Q", "s", "w", 3)];
+    shiftQueueAfterRemoval(queue, removed, 1);
+    expect(queue.map(c => c._idx)).toEqual([0, 1, 1, 2, 3]);
+  });
+  test("ignores cards without a position, and a missing queue", () => {
+    const queue = [{ _recName: "P", _st: "s", _w: "w" }, null];
+    expect(() => shiftQueueAfterRemoval(queue, q("P", "s", "w", 0), 0)).not.toThrow();
+    expect(queue[0]._idx).toBeUndefined();
+    expect(() => shiftQueueAfterRemoval(undefined, q("P", "s", "w", 0), 0)).not.toThrow();
   });
 });
