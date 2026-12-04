@@ -2,15 +2,30 @@
 // the AI's reply. Cards can be edited, added and removed; clips (captured
 // video lines) can only have their phrase translation and enabled flag changed.
 import {
-  ExchangeError, exchangeCopyText, findExchange, findExportSnapshot, newExportId, readExchange, rememberExport, reviewExchange,
+  ExchangeError, exchangeFileName, exchangeFileText, findExchange, findExportSnapshot, newExportId, readExchanges, rememberExport,
+  reviewExchange,
 } from './ai-exchange.js'
 import { insertRecordingItem, orderedRecordingEntries, removeRecordingItem } from './recordings-order.js'
 import { editManualCard } from './manual-card-edit.js'
 
-export const PLAYLIST_INSTRUCTION = 'Edit this Cupitor playlist following the Cupitor AI guide. ' +
-  'Keep every "id" exactly as it is. Leave "id" out for new cards. ' +
-  'For clips, change only "translation" and "enabled". ' +
-  'Reply with the whole JSON block, including the cards you did not change: a missing card is removed.'
+// The rules travel inside the file, so any AI chat can follow them without
+// another document. The reply lists only what changes, so it stays short
+// however long the playlist is. The template's "[…]" is not valid JSON, so
+// an AI quoting it is never read as its reply.
+export function playlistInstructions({ language, name, exportId }) {
+  const header = JSON.stringify({ cupitor: 'playlist', version: 1, language, scope: { playlist: name }, exportId })
+  return [
+    'This is a playlist from the Cupitor language app. Change it as the user asks, following these rules.',
+    `Reply with one JSON code block: ${header.slice(0, -1)},"cards":[…]}`,
+    'In "cards", list only the cards you add, change or remove. Cards you leave out stay as they are.',
+    'To add a card: {"type":"card","source":"…","target":"…"}, with no "id". "source" is the prompt side and "target" the answer side.',
+    'To change a card: its "id" plus only the fields you change. Keep every "id" exactly as it is.',
+    'To remove a card: {"id":"…","remove":true}.',
+    '"enabled": false leaves a card out of Play All; true puts it back.',
+    'Clips ("type": "clip") are lines from videos. Change only their "translation" and "enabled"; clips cannot be added.',
+    'Card text may contain HTML, such as images. Keep any HTML you are not asked to change.',
+  ]
+}
 
 const isCard = item => !!(item && item.manual)
 
@@ -71,9 +86,28 @@ function trimmedText(value) {
   return out
 }
 
+// Only `"remove": true` removes. Any other way of asking is shown as not
+// usable rather than read as an edit that changes nothing.
+const OTHER_REMOVAL_FIELDS = ['removed', 'delete', 'deleted']
+const asksToRemoveAnotherWay = value => (value.remove !== undefined && typeof value.remove !== 'boolean') ||
+  OTHER_REMOVAL_FIELDS.some(field => value[field] != null && value[field] !== false)
+
+// Card images from an AI must be links. Image data passes only where the card
+// already holds that same picture (a learner's own photo, which the app keeps
+// as a data: URL), so the AI can keep it while it edits the text around it.
+const IMAGE_DATA_SRC = /<img\b[^>]*?\ssrc\s*=\s*["']?\s*(data:[^"'\s>]*)/gi
+const imageDataIn = text => typeof text === 'string' ? [...text.matchAll(IMAGE_DATA_SRC)].map(match => match[1]) : []
+function sendsNewImageData(sent, base) {
+  if (!plainObject(sent)) return false
+  const held = new Set(plainObject(base) ? [...imageDataIn(base.source), ...imageDataIn(base.target)] : [])
+  return ['source', 'target'].some(field => imageDataIn(sent[field]).some(src => !held.has(src)))
+}
+
 function playlistValidator(current) {
-  return ({ id, value }) => {
+  return ({ id, value, sent, base }) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return 'Each card must be an object.'
+    if (asksToRemoveAnotherWay(value)) return 'To remove an item, write "remove": true.'
+    if (sendsNewImageData(sent, base)) return 'Images must be links (https://…), not image data.'
     const { type } = value
     if (type !== 'card' && type !== 'clip') return `Unknown type "${type}".`
     const existing = id == null ? undefined : current.get(id)
@@ -91,8 +125,14 @@ function playlistValidator(current) {
 }
 
 export function reviewPlaylistPaste(text, { name, rec, language, snapshot }) {
-  const envelope = readExchange(text, { type: 'playlist', language })
-  if (!Array.isArray(envelope.cards)) throw new ExchangeError('The block has no "cards" list.')
+  // A reply split into several blocks is one set of changes, as long as every
+  // block answers the same download (a new playlist has none).
+  const blocks = readExchanges(text, { type: 'playlist', language })
+  if (blocks.some(block => !Array.isArray(block.cards))) throw new ExchangeError('The block has no "cards" list.')
+  if (!blocks.every(block => block.exportId === blocks[0].exportId)) {
+    throw new ExchangeError('These blocks come from different downloads. Paste one reply at a time.')
+  }
+  const envelope = { ...blocks[0], cards: blocks.flatMap(block => block.cards) }
   const current = exportPlaylist(name, rec, { language }).items
   // A field the AI leaves out keeps its value: it is filled in from what was
   // copied (or, without a copy, from the app), so the review shows, and
@@ -100,10 +140,11 @@ export function reviewPlaylistPaste(text, { name, rec, language, snapshot }) {
   const known = id => (snapshot && snapshot.get(id)) || current.get(id)
   const pasted = envelope.cards.map(raw => {
     const id = plainObject(raw) && raw.id != null ? String(raw.id) : undefined
+    if (plainObject(raw) && raw.remove === true) return id == null ? { value: raw, remove: true } : { id, value: raw, remove: true }
     const value = trimmedText(raw)
-    if (id == null) return { value }
+    if (id == null) return { value, sent: raw }
     const base = known(id)
-    return { id, value: base && plainObject(value) ? { ...base, ...value, id } : value }
+    return { id, value: base && plainObject(value) ? { ...base, ...value, id } : value, sent: raw, base }
   })
   const review = reviewExchange({ current, pasted, snapshot, validate: playlistValidator(current), equal: equalPlaylistValues })
   const from = envelope.scope && envelope.scope.playlist
@@ -192,10 +233,12 @@ export function playlistProvider(app) {
       const name = String(window.prompt('Name for the new playlist:') ?? '').trim()
       return name && app.createPlaylist(name) ? name : null
     },
-    copy(name) {
-      const { envelope, items } = exportPlaylist(name, editable(name), { language: app.language(), lineText: app.lineText })
+    exportFile(name) {
+      const language = app.language()
+      const { envelope, items } = exportPlaylist(name, editable(name), { language, lineText: app.lineText })
       rememberExport(app.store, app.snapshotKey, { exportId: envelope.exportId, type: 'playlist', items })
-      return exchangeCopyText(PLAYLIST_INSTRUCTION, envelope)
+      const rules = playlistInstructions({ language, name, exportId: envelope.exportId })
+      return { fileName: exchangeFileName(name, 'playlist'), text: exchangeFileText(rules, envelope) }
     },
     review(name, text) {
       const rec = editable(name)
@@ -210,5 +253,31 @@ export function playlistProvider(app) {
       app.save(name, { added, removedItems })
       return `Added ${added}, changed ${changed} and removed ${removed} cards in "${name}". Press Sync to save them to GitHub.`
     },
+    // A whole new playlist the AI made, from its file or pasted reply. Its
+    // cards pass the same checks as in a review; the playlist takes the
+    // block's name, or the next free one.
+    importNew(text) {
+      const language = app.language()
+      const [first] = readExchanges(text, { type: 'playlist', language })
+      const name = freePlaylistName(textOf(first.scope && first.scope.playlist) || 'AI playlist', app.playlists() || {})
+      const { review } = reviewPlaylistPaste(text, { name, rec: { items: {} }, language, snapshot: null })
+      const usable = review.entries.filter(entry => entry.kind === 'added').map(entry => ({ ...entry, ticked: true }))
+      const reasons = [...new Set(review.entries.filter(entry => entry.kind === 'invalid').map(entry => entry.reason))].join(' ')
+      if (!usable.length) throw new ExchangeError(`None of the AI's cards can be used${reasons ? `: ${reasons}` : '.'}`)
+      if (!app.createPlaylist(name)) throw new ExchangeError(`Could not create the playlist "${name}".`)
+      const { added } = applyPlaylistChanges(app.playlists()[name], usable, { newManualId: app.newManualId })
+      app.save(name, { added })
+      const skipped = review.entries.length - usable.length
+      return `Created "${name}" with ${added} card${added === 1 ? '' : 's'}.` +
+        (skipped ? ` ${skipped} couldn't be used: ${reasons}` : '') + ' Press Sync to save it to GitHub.'
+    },
   }
+}
+
+function freePlaylistName(name, playlists) {
+  const taken = candidate => Object.prototype.hasOwnProperty.call(playlists, candidate)
+  if (!taken(name)) return name
+  let n = 2
+  while (taken(`${name} (${n})`)) n++
+  return `${name} (${n})`
 }

@@ -2314,6 +2314,39 @@ body.practice-mode #srtLoadingBanner {
     }
 }
 
+/* Ask AI: a magic wand button next to where each kind of content is made,
+   and the dialog with the prompt to paste into an AI chat. */
+.ask-ai-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+@media (max-width: 699px) {
+    .ask-ai-btn .ask-ai-btn-label {
+        display: none;
+    }
+    .ask-ai-btn {
+        min-width: 44px;
+        min-height: 36px;
+    }
+}
+.ask-ai .ask-ai-prompt {
+    margin-top: 4px;
+    min-height: 12rem;
+}
+.vocab-dialog-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin: 10px 0 6px;
+}
+.vocab-dialog-toolbar .vocab-dialog-tools {
+    margin: 0;
+}
+
 .vocabulary-line {
     padding: 0.3em 0.3em 0.3em 1em;
 }

@@ -774,3 +774,32 @@ test('fullscreen retains canvas controls and zoom level while toolbar is hidden'
   actions.lastElementChild.click()
   assert.equal(document.querySelector('#wordMapsDialog'), null)
 })
+
+test('Ask AI sits in the More menu next to New map, in both modes, only when the app offers it', () => {
+  setup()
+  let asked = 0
+  openWordMaps({ storageKey: 'maps', onLookup() {}, onAskAi: () => asked++ })
+  const more = document.querySelector('#wordMapMoreActions')
+  const labels = [...more.querySelectorAll('button')].map(b => b.textContent)
+  assert.equal(labels[labels.indexOf('New map') + 1], 'Ask AI to create a word map')
+  const ask = [...more.querySelectorAll('button')].find(b => b.textContent === 'Ask AI to create a word map')
+  assert.equal(ask.hidden, false, 'shown while reading too')
+  ask.click()
+  assert.equal(asked, 1)
+  document.querySelector('#wordMapsDialog').remove()
+  openWordMaps({ storageKey: 'maps', onLookup() {} })
+  assert.equal([...document.querySelectorAll('button')].some(b => b.textContent === 'Ask AI to create a word map'), false)
+})
+
+test('Ask AI imports the map from the AI reply as a new unsaved map', () => {
+  setup()
+  let importContent
+  openWordMaps({ storageKey: 'maps', onLookup() {}, onAskAi: options => { importContent = options.importContent } })
+  ;[...document.querySelectorAll('button')].find(b => b.textContent === 'Ask AI to create a word map').click()
+  const map = { version: 1, name: 'Mat', nodes: [{ id: 'a', word: 'mat', x: 100, y: 100 }, { id: 'b', word: 'äta', x: 300, y: 100 }],
+    edges: [{ id: 'e1', from: 'a', to: 'b', relation: 'related' }] }
+  const reply = 'Here is your map:\n```json\n' + JSON.stringify(map) + '\n```\nEnjoy!'
+  assert.equal(importContent(reply), 'Imported "Mat" as a new map. Close this window and press Save map to keep it.')
+  assert.equal(document.querySelectorAll('.wm-viewport [data-node]').length, 2)
+  assert.throws(() => importContent('No map today.'), /No word map found\. Import the AI's file, or paste its whole reply\./)
+})

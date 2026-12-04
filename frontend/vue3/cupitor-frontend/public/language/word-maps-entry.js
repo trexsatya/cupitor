@@ -23,6 +23,7 @@ window.openWordMaps = async (focus) => {
       if (settings.hasClass('ui-dialog-content')) settings.dialog('close')
       window.jQuery('#searchText').val(term).trigger('change')
     },
+    onAskAi: ({ importContent }) => window.openAskAi?.('word-map', { importContent }),
     ...(typeof WordMapsHost !== 'undefined' ? hostBridge((m) => WordMapsHost.postMessage(m)) : {}),
   })
 }

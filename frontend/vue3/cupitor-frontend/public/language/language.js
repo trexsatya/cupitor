@@ -273,9 +273,12 @@ function _adoptAsSelfEntry(link, name, source) {
 }
 import { scopedKey as _scopedKey, loadAccount as _loadAccount } from './account-state.js';
 import { openAiExchangeDialog } from './ai-exchange-dialog.js';
+import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH } from './ask-ai.js';
+import { readAiVocabulary as _readAiVocabulary } from './ai-vocabulary-import.js';
 import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
 import { editManualCard as _editManualCard } from './manual-card-edit.js';
 import { cachedUsers as _cachedUsers } from './account.js';
+import { appBridgeAvailable as _appBridgeAvailable } from './account-bridge.js';
 import { ownerLabel as _ownerLabel, withOwnerLabel as _withOwnerLabel } from './owner-label.js';
 
 // Display-only owner labels ("🔒 Satya") for items of the other user's
@@ -10814,11 +10817,9 @@ setInterval(() => {
 }, 100)
 
 
-function export2txt(data, fileName) {
+function export2txt(data, fileName, type = "text/plain") {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([data], {
-    type: "text/plain"
-  }));
+  a.href = URL.createObjectURL(new Blob([data], { type }));
   a.setAttribute("download", fileName);
   document.body.appendChild(a);
   a.click();
@@ -18651,6 +18652,7 @@ function _mountPlaylistLibrary($dialog) {
     onSelect:name=>{_collapsePlaylistBrowser();if(selectRecording(name))openRecordingReviewDialog()},
     onNew:()=>{const name=prompt('Name for the new playlist:');if(name&&createRecording(name)){_collapsePlaylistBrowser();openRecordingReviewDialog()}},
     onCreate:parent=>_openPlaylistFolderEditor(null,parent),onEdit:from=>_openPlaylistFolderEditor(from),
+    onAskAi:()=>openAskAi('playlist'),
     onDelete:from=>{
       try {
         const result=folderChange(window._recordings,_playlistFolderState().catalog,{from,remove:true})
@@ -18740,7 +18742,7 @@ function openRecordingReviewDialog() {
     <button type="button" id="recRecFromCategory" class="btn rec-rec-btn" title="Build a playlist of subtitle examples for every word in one vocabulary category" aria-label="Build playlist from category"><span class="rec-rec-ico">📚</span><span class="rec-rec-lbl">From Category</span></button>
     <button type="button" id="recRecAddManual"  class="btn rec-rec-btn" title="Add a manual flashcard entry (source/target + optional media link)" aria-label="Add manual entry"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">📝</span><span class="rec-rec-lbl">Add card</span></button>
     <button type="button" id="recRecTranslate" class="btn rec-rec-btn" title="Translate each word/phrase (only where a translation is missing) and store it as a placeholder translation" aria-label="Translate phrases"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">🌐</span><span class="rec-rec-lbl">Translate</span></button>
-    <button type="button" id="recRecAiExchange" class="btn rec-rec-btn" title="Copy this playlist for an AI, or paste an AI's edits" aria-label="AI exchange"${itemsLocked || window._recordings[currentName]?.external ? ' disabled' : ''}><span class="rec-rec-ico">🤖</span><span class="rec-rec-lbl">AI exchange</span></button>
+    <button type="button" id="recRecAiExchange" class="btn rec-rec-btn" title="Download this playlist for an AI, or paste an AI's edits" aria-label="AI exchange"${itemsLocked || window._recordings[currentName]?.external ? ' disabled' : ''}><span class="rec-rec-ico">🤖</span><span class="rec-rec-lbl">AI exchange</span></button>
     <button type="button" id="playlistMove" class="btn rec-rec-btn" aria-label="Move playlist to folder"${isReadOnlyCurrent || window._recordings[currentName]?.external ? ' disabled' : ''}>▱ Move to folder</button>
     <button type="button" id="recRecRename"    class="btn rec-rec-btn" title="Rename this playlist" aria-label="Rename this playlist"${isReadOnlyCurrent ? ' disabled' : ''}><span class="rec-rec-ico">✎</span><span class="rec-rec-lbl">Rename</span></button>
     <button type="button" id="recRecDuplicate" class="btn rec-rec-btn" title="Duplicate this playlist" aria-label="Duplicate this playlist"><span class="rec-rec-ico">⎘</span><span class="rec-rec-lbl">Duplicate</span></button>
@@ -25905,7 +25907,8 @@ window.detectSrtConflicts       = detectSrtConflicts
 window.presentSrtMergeDialog    = presentSrtMergeDialog
 window.mergeSrtWithResolution   = mergeSrtWithResolution
 
-// AI exchange: copy content for an AI tool, then review and apply its reply.
+// AI exchange: hand content to an AI tool as a file (or copied text), then
+// review and apply its reply.
 async function _copyForAi(text) {
   try {
     await navigator.clipboard.writeText(text)
@@ -25915,11 +25918,16 @@ async function _copyForAi(text) {
   }
 }
 
-function openAiExchange({ type = 'playlist', scope } = {}) {
+// Inside the installed Cupitor app (its account bridge or GitHub proxy is
+// present), as the account panel tells it apart from a browser.
+const _inCupitorApp = () => _appBridgeAvailable() || typeof GitHubProxy !== 'undefined'
+
+// The playlist side of AI exchange and of Ask AI's playlist import.
+function _playlistExchangeProvider() {
   const redrawPlaylists = () => {
     try { if ($('#recordingReviewDialog').is(':visible')) openRecordingReviewDialog() } catch (_) {}
   }
-  const playlists = _aiPlaylistProvider({
+  return _aiPlaylistProvider({
     language: _dsLangFromLocation,
     playlists: () => window._recordings || {},
     // A new playlist becomes the active one, so an open Playlists panel is
@@ -25943,12 +25951,81 @@ function openAiExchange({ type = 'playlist', scope } = {}) {
     store: _userData,
     snapshotKey: _scopedKey('cupitor:aiExchange:snapshots'),
   })
+}
+
+function openAiExchange({ type = 'playlist', scope } = {}) {
   return openAiExchangeDialog({
-    providers: [playlists], type, scope: scope ?? window._recording?.currentName, copyText: _copyForAi,
+    providers: [_playlistExchangeProvider()], type, scope: scope ?? window._recording?.currentName, copyText: _copyForAi,
+    // The installed app's web view cannot save downloads, so there the
+    // dialog offers copying only.
+    saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
   })
 }
 
 window.openAiExchange = openAiExchange;
+
+// Vocabulary an AI wrote, brought in through Ask AI. Lines go to the
+// categories their "# Category" lines name, or to the one chosen in Add to
+// Vocabulary, and are staged the way Add another stages lines for a chosen
+// category, so Save & Close saves them.
+function _importAiVocabulary(text) {
+  if (!_requireSelf()) throw new Error('Set up your repo first: vocabulary is saved to your own data repository.')
+  const readOnlyLines = window._vocabularyReadOnly || new Set()
+  const { groups, notLines, already } = _readAiVocabulary(text, {
+    category: $('#vocabNewCategory').val() || '',
+    categories: Object.keys(window.vocabulary || {}),
+    existing: category => ownLines(window.vocabulary, category).filter(line => !readOnlyLines.has(line)),
+  })
+  const lines = groups.flatMap(group => group.lines)
+  // A line the learner adds is theirs, even when the other user has it too.
+  const claimed = _dsClaimVocabularyLines(window.vocabulary, readOnlyLines,
+    window._vocabularyOtherCategories || new Set(), lines)
+  if (claimed.readOnly !== readOnlyLines) {
+    window.vocabulary = claimed.vocab
+    window._vocabularyReadOnly = claimed.readOnly
+  }
+  if (!window._vocabDirtyCategories) window._vocabDirtyCategories = Object.create(null)
+  for (const group of groups) {
+    const words = ownLines(window.vocabulary, group.category)
+    Object.defineProperty(window.vocabulary, group.category, {
+      value: words, writable: true, enumerable: true, configurable: true,
+    })
+    spliceVocabularyEntries(window.vocabulary, group.category, words.length, 0, group.lines)
+    window._vocabDirtyCategories[group.category] = true
+  }
+  window._vocabHasPendingChanges = true
+  window._vocabPendingCount = (parseInt(window._vocabPendingCount, 10) || 0) + lines.length
+  _savePendingVocab()
+  loadWholeVocabulary()
+  _refreshVocabPendingHint()
+  const where = groups.map(group => `${group.lines.length} to "${group.category}"`).join(', ')
+  return `Added ${lines.length} line${lines.length === 1 ? '' : 's'} (${where}).` +
+    (already ? ` ${already} ${already === 1 ? 'was' : 'were'} already in your vocabulary.` : '') +
+    (notLines ? ` Skipped ${notLines} line${notLines === 1 ? '' : 's'} that ${notLines === 1 ? "isn't" : "aren't"} vocabulary.` : '') +
+    ' Press Save & Close in Add to Vocabulary to save them.'
+}
+
+// Ask AI to create a playlist, word map or vocabulary: a prompt for any AI
+// chat that links to the Cupitor guide, and an import for what the AI makes.
+// Word maps hand over their own import, which opens the map in Word maps.
+function openAskAi(kind, { importContent } = {}) {
+  const imports = {
+    playlist: text => _playlistExchangeProvider().importNew(text),
+    vocabulary: _importAiVocabulary,
+  }
+  return _openAskAiDialog({
+    kind, language: _dsLangFromLocation(), guide: _askAiGuideUrl(window.location.href), copyText: _copyForAi,
+    // The installed app's web view cannot save downloads: the guide is copied there.
+    saveFile: _inCupitorApp() ? null : (text, fileName, type) => export2txt(text, fileName, type),
+    loadGuide: async () => {
+      const response = await fetch(new URL(_ASK_AI_GUIDE_PATH, window.location.href))
+      if (!response.ok) throw new Error(`Guide request failed (${response.status})`)
+      return response.text()
+    },
+    importContent: importContent || imports[kind],
+  })
+}
+window.openAskAi = openAskAi;
 window.openAddToVocabDialog = openAddToVocabDialog;
 window.addToVocab = addToVocab;
 window.deleteVocabLine = deleteVocabLine;

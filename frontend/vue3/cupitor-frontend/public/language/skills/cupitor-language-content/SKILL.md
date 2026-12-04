@@ -11,6 +11,16 @@ hint mappings. Every format below is the one the app's own code reads.
 
 ## For learners: how to use this guide
 
+- **From the app:** press **Ask AI to create a playlist** (in **Playlists**),
+  **Ask AI to create a word map** (in **Word maps**, under **More**) or
+  **Ask AI to write vocabulary** (in **Add to Vocabulary**). On a phone the
+  playlist and vocabulary buttons show only a magic wand icon. Each one gives
+  you a prompt to paste into any AI chat. The prompt links to this guide and
+  has the AI ask what it needs to know first. If the AI can't open the link,
+  press **Download AI guide** and attach the file (in the installed Cupitor
+  app, **Copy AI guide** copies it instead). When the AI has made it, bring
+  it back in the same dialog: press **Import file…** for the AI's file, or
+  paste its whole reply and press **Import pasted reply**.
 - **Any AI chat** (ChatGPT, Claude, Gemini, Copilot and others): attach this
   file or paste its text into the chat, then ask for what you want.
 - **Tools that support skills** (for example Claude): add the folder
@@ -21,8 +31,8 @@ Example requests:
 
 - "I'm learning Swedish. Give me 15 vocabulary lines about cooking."
 - "Make a Spanish playlist about ordering food in a restaurant."
-- "Here is my playlist from **Copy for AI**. Add an English translation to
-  every clip."
+- "Here is my playlist file from **Download for AI**. Add an English
+  translation to every clip."
 - "Make a word map around the Swedish word *laga mat*."
 - "Here are my vocabulary lines. Write Hindi hint mappings for them."
 
@@ -34,6 +44,9 @@ Example requests:
      **Spanish**, **French**, **German**, **Portuguese**, **Chinese** and
      **Thai**);
    - the topic and roughly how many items;
+   - for playlists and word maps: whether they want images. Images must be
+     links to image files online (https://…), never image data. Use only
+     links you are sure work, or links the learner gives you;
    - for hint mappings: their familiar language and their vocabulary lines
      (you must copy the English cues exactly, see section 4).
 2. **Put each thing the learner will paste in its own code block**, so it can
@@ -58,7 +71,7 @@ Example requests:
 | Vocabulary | Vocabulary lines | **Add to Vocabulary** dialog |
 | Playlist of video clips | Vocabulary lines for a new category | **Add to Vocabulary**, then **Playlists → From Category** |
 | Playlist of flashcards | One playlist JSON block of new cards | **AI exchange**: paste the reply, **Review changes**, **Apply** |
-| Editing an existing playlist | The copied playlist block, edited and sent back whole | **AI exchange**: **Copy for AI**, then paste the reply back the same way |
+| Editing an existing playlist | One JSON block with only the cards to add, change or remove | **AI exchange**: **Download for AI**, attach the file, then paste the reply back the same way |
 | Word map | One JSON object | **Word maps → Edit → More → JSON → Import as new map** |
 | Hint mappings | Lines for a hint file | A file in the learner's GitHub data repository |
 
@@ -167,6 +180,20 @@ Use these only when they help. Plain listed forms always work.
    To fill several categories first, press **Add another**, change the
    category, paste the next lines, and finish with **Save & Close**.
 
+From **Ask AI to write vocabulary**: press **Import file…** and choose the
+AI's file, or paste the AI's whole reply and press **Import pasted reply**.
+Here the lines may be grouped under `# Category` lines: each line goes to the
+category named above it, which is created if it is new. A name matches the
+learner's category whatever its capitals, so `# expansions` fills
+`Expansions`. Lines above any such line go to the category chosen in
+**Or add to a category**, and expansions lines always go to the expansions
+category. When the reply has code blocks, only lines inside them are read; a
+`# Category` line just above a block still names it. Only lines that start
+with a `(cue)` and expansions lines are imported, and lines already in that
+category are left out. Then press **Save & Close**. When the learner
+uses Ask AI, give the lines as a `.txt` file if you can create files,
+otherwise in one code block.
+
 Expansions lines go in the same way: choose the expansions category and paste
 only the `base=…` lines.
 
@@ -263,7 +290,15 @@ If a playlist with that name exists, the app asks before replacing it.
 Each card has a **Source** side (the prompt) and a **Target** side (the
 answer). Both sides accept simple HTML such as `<b>`, `<i>` and `<br>`.
 
-**You produce** one JSON block, in one code block, shaped like this:
+To show an image, add `<img src="https://…" alt="…">` to either side.
+Images must be links to image files online (https://…), never image data.
+Use only links you are sure work, or links the learner gives you. A Google
+Drive link to a file shared with anyone works too. If a card already holds a
+picture as image data (the learner's own photo), keep it exactly as it is.
+The app lists any other image data (`data:…`) under **Not usable**.
+
+**You produce** one JSON block shaped like this: as a `.json` file to
+download if you can create files, otherwise in one code block.
 
 - `"cupitor": "playlist"` and `"version": 1`, exactly;
 - `"language"`: the study language's English name in lower case, such as
@@ -287,7 +322,14 @@ answer). Both sides accept simple HTML such as `<b>`, `<i>` and `<br>`.
 }
 ```
 
-**Bring it into the app:**
+**Bring it into the app:** in **Ask AI to create a playlist**, press
+**Import file…** and choose the AI's file, or paste the AI's whole reply and
+press **Import pasted reply**. The app creates a new playlist with the block's
+name, adding a number if that name is taken, and says how many cards came in
+and why any could not. Then press **Sync** in **Playlists** to save it to
+GitHub.
+
+To add the cards to a playlist you already have, use **AI exchange** instead:
 
 1. Open **AI exchange**: the **AI exchange** button in the header, Settings →
    Tools → **AI exchange…**, or **Playlists → AI exchange**.
@@ -306,14 +348,18 @@ so before anything is applied.
 
 The learner starts in the app:
 
-1. Open **AI exchange**, choose the playlist and press **Copy for AI**.
-   If the browser blocks copying, the text appears in a box instead: press
-   **Select all** and copy it.
-2. Paste it into the chat with this guide, and say what to change.
+1. Open **AI exchange**, choose the playlist and press **Download for AI**.
+   The app saves a file named like `Restaurant - Cupitor playlist.json`.
+   **Copy instead** copies the same text. The installed Cupitor app can't
+   save files, so there the only button is **Copy for AI**. If copying is
+   blocked, the text appears in a box: press **Select all** and copy it.
+2. Attach the file in the chat (or paste the copied text) and say what to
+   change.
 
-**You receive** an instruction line and a JSON block with every item of the
-playlist. Cards look like the ones in B, plus an `"id"` and `"enabled"`.
-Clips (`"type": "clip"`) are captured video lines:
+**You receive** one JSON object. Its `"instructions"` list repeats the rules
+below, and its `"cards"` list holds every item of the playlist. Cards look
+like the ones in B, plus an `"id"` and `"enabled"`. Clips (`"type": "clip"`)
+are captured video lines:
 
 | Field | Cards | Clips |
 | --- | --- | --- |
@@ -327,22 +373,47 @@ Clips (`"type": "clip"`) are captured video lines:
 
 **Rules for your reply:**
 
-- Keep every "id" exactly as it is. A changed id is treated as a different
-  item.
-- Leave "id" out for new cards, and write them as in B.
+- Reply with one JSON block in one code block. Copy `cupitor`, `version`,
+  `language`, `scope` and `exportId` from the file. The `exportId` lets the
+  app tell your changes from edits the learner made in the app after
+  downloading.
+- In `"cards"`, list only the cards you add, change or remove.
+  Cards you leave out stay as they are.
+- To change a card, give its `"id"` and only the fields you change.
+  Keep every "id" exactly as it is. A changed id is treated as a new item.
+- To remove a card, list it as `{"id":"…","remove":true}`.
+- Write new cards as in B, with no `"id"`.
 - Never add clips: a clip can only come from a video. Add a card instead.
 - Never change an item's `type`.
-- Keep `cupitor`, `version`, `language`, `scope` and `exportId` as they are.
-  The `exportId` lets the app tell your changes from edits the learner made
-  in the app after copying.
-- Reply with the whole JSON block, including the cards you did not change:
-  a missing card is removed.
+- Keep any HTML in card text, such as images, unless you are asked to change
+  it.
+
+This reply changes one card's answer, removes a card, retranslates a clip and
+adds a card. Every other item stays as it is:
+
+<!-- validated: playlist-edit -->
+```json
+{
+  "cupitor": "playlist",
+  "version": 1,
+  "language": "spanish",
+  "scope": { "playlist": "Restaurant" },
+  "exportId": "k2v9q1x7m3ab",
+  "cards": [
+    { "id": "mc-restaurant-1", "target": "Could you bring me the menu, please?" },
+    { "id": "mc-restaurant-2", "remove": true },
+    { "id": "clip:abc123:12", "translation": "the bill" },
+    { "type": "card", "source": "¿Tienen mesa para dos?", "target": "Do you have a table for two?" }
+  ]
+}
+```
 
 **Bring it back into the app:** in **AI exchange**, with the same playlist
-chosen, paste the AI's whole reply into **Paste the AI's reply** and press
+chosen, paste the AI's reply into **Paste the AI's reply** and press
 **Review changes**. The review lists **Added**, **Changed**, **Removed** and
-**Not usable** items. Removals start unticked, and so does a change to an
-item that was also edited in the app after copying. Tick what you want, press
+**Not usable** items. Everything starts ticked except a change or removal of
+an item that was also edited in the app after downloading, and a card whose
+id the app doesn't know. Untick what you don't want, press
 **Apply N changes**, then **Sync** in **Playlists**.
 
 ### Checklist
@@ -354,8 +425,9 @@ item that was also edited in the app after copying. Tick what you want, press
       lower case.
 - [ ] Every new card has `"type": "card"`, Source or Target text, and no
       `"id"`.
-- [ ] Edits: every `id` is copied exactly, no clip was added, and every item
-      you did not change is still in the block.
+- [ ] Edits: only the cards you add, change or remove are in the block,
+      every `id` is copied exactly, removals are `{"id":"…","remove":true}`,
+      and no clip was added.
 - [ ] Any HTML tags are closed.
 
 ## 3. Word maps
@@ -448,6 +520,13 @@ Every node needs `x` and `y`; the app does not lay words out on import.
 ```
 
 ### Bring it into the app
+
+From **Ask AI to create a word map**: press **Import file…** and choose the
+AI's file, or paste the AI's whole reply and press **Import pasted reply**.
+The map opens in **Word maps** as a new map. Close the Ask AI window, press
+**Save map**, then **Sync** to save it to GitHub.
+
+Or by hand:
 
 1. Open **Word maps** and turn the **Read / Edit** switch to **Edit**.
 2. Open **More** and press **JSON**. A text box opens.
@@ -575,7 +654,7 @@ priority over the hint file.
 | --- | --- | --- |
 | Vocabulary line starting with `#` | Becomes a category name after reload | Start every entry with `(cue)` |
 | A pipe character inside brackets | The whole paste is rejected | Keep pipes outside `( )` |
-| Pasting `#Category` lines into **Add to Vocabulary** | They become category headers later | Choose the category in the dialog instead |
+| Pasting `#Category` lines into the **Add to Vocabulary** box | They become category headers later | Choose the category in the dialog, or bring the lines in through **Ask AI to write vocabulary**, which reads `# Category` lines |
 | Lines above the first `#Category` header in `vocabulary.txt` | Dropped the next time the app saves | Put every line under a header |
 | Spaces next to a pipe, or punctuation in forms | Searches miss or over-match | Letters only, with no spaces next to pipes |
 | Word map without `x`/`y` | Import fails | Give every node numbers for `x` and `y` |
@@ -586,6 +665,7 @@ priority over the hint file.
 | Several cues before one `=`, like `travel, go = …` | The hint never matches | One hint line per cue |
 | New hint language not in `languages.txt` | The hint file is never loaded | Add the code to `languages.txt` |
 | Hand-editing playlist or word map files on GitHub | The library can fail to load | Change them only through the app |
-| Changing or dropping an `id` | The item is offered as new or removed, unticked | Copy every id exactly |
+| Changing an `id` | The item is listed under **Not usable**, or offered as a new one, unticked | Copy every id exactly |
+| Leaving a card out to remove it | The card stays | List it as `{"id":"…","remove":true}` |
 | Adding a clip, or a card without `"type": "card"` | Listed under **Not usable** | Add cards with `"type": "card"` |
-| Sending back only the changed cards | Every card left out is offered for removal | Send the whole block back |
+| Sending back every card | A long reply can be cut off, and a cut-off reply can't be read | Send only the cards you add, change or remove |

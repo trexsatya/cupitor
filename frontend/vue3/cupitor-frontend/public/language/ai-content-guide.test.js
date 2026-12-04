@@ -12,7 +12,8 @@ import { createVocabularyHintIndex, mergeVocabularyCatalogs, parseVocabularyHint
 import { keepNodeOnCanvas, LINE_STYLES, MAX_IMAGES, MAX_NODE_LINES, MAX_NODE_TEXT, NODE_SHAPES,
   readMap, RELATIONS } from './word-map-model.js'
 import { readExchange } from './ai-exchange.js'
-import { PLAYLIST_INSTRUCTION, reviewPlaylistPaste } from './ai-exchange-playlist.js'
+import { playlistInstructions, reviewPlaylistPaste } from './ai-exchange-playlist.js'
+import { ASK_AI_KINDS, askAiPrompt, openAskAiDialog } from './ask-ai.js'
 
 const fs = require('fs')
 const path = require('path')
@@ -136,9 +137,24 @@ test('the playlist example reads as a playlist block whose cards all come in as 
   }
 })
 
-test('the guide repeats the rules the copied playlist instruction gives the AI', () => {
-  for (const rule of ['Keep every "id"', 'a missing card is removed']) {
-    expect(PLAYLIST_INSTRUCTION).toContain(rule)
+test('the edit example changes, removes and adds only what it lists', () => {
+  const [{ text }] = examples('playlist-edit')
+  const card = (id, source, target) => ({ manual: true, id, source, target, enabled: true })
+  const rec = { items: {
+    Manual: { Card: [card('mc-restaurant-1', '¿Me trae la carta?', 'The menu?'), card('mc-restaurant-2', 'Hola.', 'Hello.'),
+      card('mc-restaurant-3', 'La cuenta, por favor.', 'The bill, please.')] },
+    'la cuenta': { cuenta: [{ id: 'abc123', searchText: 'la cuenta', lineIndex: 12, target: 'bill', enabled: true }] },
+  } }
+  const { review, warnings } = reviewPlaylistPaste(text, { name: 'Restaurant', rec, language: 'spanish', snapshot: null })
+  expect(warnings).toEqual([])
+  expect(review.entries.map(e => [e.kind, e.id, e.ticked])).toEqual([
+    ['changed', 'mc-restaurant-1', true], ['removed', 'mc-restaurant-2', true], ['changed', 'clip:abc123:12', true], ['added', undefined, true]])
+})
+
+test('the guide repeats the rules the downloaded playlist file gives the AI', () => {
+  const rules = playlistInstructions({ language: 'spanish', name: 'P', exportId: 'e1' }).join(' ')
+  for (const rule of ['Cards you leave out stay as they are.', 'Keep every "id" exactly as it is.', '{"id":"…","remove":true}']) {
+    expect(rules).toContain(rule)
     expect(guide).toContain(rule)
   }
 })
@@ -234,4 +250,33 @@ test('a comma-separated list of cues before = matches nothing, as the guide warn
 test('the hint languages example is a valid languages.txt', () => {
   const [{ text }] = examples('hint-languages')
   expect(parseVocabularyHintLanguages(text)).toEqual(linesOf(text))
+})
+
+test('every Ask AI prompt points at sections the guide has, and the guide names each button', () => {
+  const headings = guide.split('\n').filter(line => /^#{2,3} /.test(line)).map(line => line.replace(/^#+ /, ''))
+  for (const [kind, { title, section }] of Object.entries(ASK_AI_KINDS)) {
+    const names = [...section.matchAll(/"([^"]+)"/g)].map(m => m[1])
+    expect(names.length).toBeGreaterThan(0)
+    for (const name of names) expect(headings).toContain(name)
+    expect(guide).toContain(`**${title}**`)
+    expect(askAiPrompt(kind, { language: 'swedish', guide: 'https://x' })).toContain(section)
+  }
+  for (const label of ['Download AI guide', 'Import file…', 'Import pasted reply']) {
+    expect(guide).toContain(`**${label}**`)
+  }
+})
+
+test('the Ask AI dialog uses the button names the guide gives', () => {
+  document.body.innerHTML = ''
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  const d = openAskAiDialog({ kind: 'vocabulary', language: 'swedish', guide: 'https://x', copyText: async () => true,
+    saveFile() {}, loadGuide: async () => '', importContent: () => '' })
+  const labels = [...d.querySelectorAll('button')].map(b => b.textContent)
+  for (const label of ['Download AI guide', 'Import file…', 'Import pasted reply']) expect(labels).toContain(label)
+})
+
+test('the guide gives the AI the same image rule as the Ask AI prompts', () => {
+  const rule = 'Images must be links to image files online (https://…), never image data.'
+  expect(askAiPrompt('playlist', { language: 'swedish', guide: 'https://x' })).toContain(rule)
+  expect(guide).toContain(rule)
 })

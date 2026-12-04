@@ -1,17 +1,18 @@
-// The AI exchange dialog: copy content for an AI tool, paste the AI's reply,
-// review the proposed changes and apply the ticked ones. Each content type
-// plugs in as a provider; the dialog itself knows nothing about playlists.
+// The AI exchange dialog: download content as a file for an AI tool (or copy
+// it), paste the AI's reply, review the proposed changes and apply the ticked
+// ones. Each content type plugs in as a provider; the dialog itself knows
+// nothing about playlists.
 //
 // Provider: { type, label, scopes() → [{ value, label }], newScope?() → name|null,
-//   copy(scope) → text, review(scope, text) → { review, warnings },
+//   exportFile(scope) → { fileName, text }, review(scope, text) → { review, warnings },
 //   apply(scope, entries) → status message, describe?(value) → text }
 
 const DIALOG_ID = 'aiExchangeDialog'
-const SNAPSHOT_NOTICE = 'Compared with what is in the app now. Check changed items: edits made after copying could be undone.'
+const SNAPSHOT_NOTICE = 'Compared with what is in the app now. Check changed items: edits made after downloading or copying could be undone.'
 const SECTIONS = [
   ['added', 'Added', ''],
   ['changed', 'Changed', ''],
-  ['removed', 'Removed', 'These are missing from the reply. Tick the ones to remove.'],
+  ['removed', 'Removed', 'The AI asked to remove these. Untick any you want to keep.'],
   ['invalid', 'Not usable', "These can't be applied."],
 ]
 
@@ -49,7 +50,7 @@ export function describeValue(value) {
 
 const changeCount = entries => entries.filter(entry => entry.ticked && entry.kind !== 'invalid').length
 
-export function openAiExchangeDialog({ providers, type, scope, copyText }) {
+export function openAiExchangeDialog({ providers, type, scope, copyText, saveFile }) {
   let dialog = document.getElementById(DIALOG_ID)
   if (!dialog) {
     dialog = element('dialog', '', 'ai-exchange')
@@ -75,8 +76,12 @@ export function openAiExchangeDialog({ providers, type, scope, copyText }) {
   closeButton.setAttribute('aria-label', 'Close')
   header.append(title, closeButton)
 
-  const help = element('p', "Copy the content for your AI tool and ask for the changes you want. " +
-    "Then paste the AI's whole reply here, review the changes and apply the ones you want.", 'ai-exchange-help')
+  // Where files can't be saved (the installed app's web view), copying is the
+  // only hand-off.
+  const canSave = typeof saveFile === 'function'
+  const help = element('p', (canSave ? 'Download the content and attach it in your AI chat, then ask for the changes you want. '
+    : 'Copy the content and paste it in your AI chat, then ask for the changes you want. ') +
+    "Paste the AI's reply here, review the changes and apply the ones you want.", 'ai-exchange-help')
 
   const contentSelect = element('select', '', 'ai-exchange-content')
   contentSelect.append(...providers.map(p => option(p.type, p.label)))
@@ -91,7 +96,9 @@ export function openAiExchangeDialog({ providers, type, scope, copyText }) {
   const pickers = element('div', '', 'ai-exchange-pickers')
   pickers.append(contentField, scopeField)
 
-  const copyButton = button('Copy for AI', 'ai-exchange-copy')
+  const downloadButton = button('Download for AI', 'ai-exchange-download')
+  downloadButton.hidden = !canSave
+  const copyButton = button(canSave ? 'Copy instead' : 'Copy for AI', 'ai-exchange-copy')
   const copyBox = element('textarea', '', 'ai-exchange-copy-text')
   copyBox.readOnly = true
   copyBox.hidden = true
@@ -122,7 +129,7 @@ export function openAiExchangeDialog({ providers, type, scope, copyText }) {
     const count = changeCount(entries)
     applyButton.textContent = count ? `Apply ${count} change${count === 1 ? '' : 's'}` : 'Apply changes'
     applyButton.disabled = busy || !count
-    copyButton.disabled = reviewButton.disabled = busy || !currentScope
+    downloadButton.disabled = copyButton.disabled = reviewButton.disabled = busy || !currentScope
     contentSelect.disabled = scopeSelect.disabled = cancelButton.disabled = closeButton.disabled = busy
   }
 
@@ -183,14 +190,15 @@ export function openAiExchangeDialog({ providers, type, scope, copyText }) {
     const body = element('span', '', 'ai-exchange-body')
     if (entry.kind === 'changed') {
       body.append(line('Before:', entry.before), line('After:', entry.after))
-      if (entry.conflict) {
-        body.append(line('Now in the app:', entry.now), element('span', 'Changed in the app since you copied it', 'ai-exchange-note'))
-        item.classList.add('ai-exchange-conflict')
-      }
+      if (entry.conflict) body.append(line('Now in the app:', entry.now))
     } else {
       body.append(line('', entry.kind === 'removed' ? entry.before : entry.after))
       if (entry.unknownId) body.append(element('span', 'Unknown id: will be added as a new item', 'ai-exchange-note'))
       if (entry.kind === 'invalid') body.append(element('span', entry.reason, 'ai-exchange-note'))
+    }
+    if (entry.conflict) {
+      body.append(element('span', 'Changed in the app since you downloaded or copied it', 'ai-exchange-note'))
+      item.classList.add('ai-exchange-conflict')
     }
     if (entry.kind === 'invalid') {
       item.append(body)
@@ -255,19 +263,38 @@ export function openAiExchangeDialog({ providers, type, scope, copyText }) {
     fillScopes()
   })
 
-  copyButton.addEventListener('click', async () => {
-    let text
+  // Every download or copy is a fresh export with its own snapshot.
+  function prepareFile() {
+    copyBox.hidden = selectAll.hidden = true
+    copyBox.value = ''
     try {
-      text = provider.copy(currentScope)
+      return provider.exportFile(currentScope)
     } catch (error) {
-      setStatus(error.message || 'Could not prepare the copy.')
+      setStatus(error.message || 'Could not prepare the file.')
+      return null
+    }
+  }
+
+  downloadButton.addEventListener('click', () => {
+    const file = prepareFile()
+    if (!file) return
+    try {
+      saveFile(file.text, file.fileName)
+    } catch (error) {
+      setStatus(error.message || 'Could not save the file.')
       return
     }
-    copyBox.value = text
-    const copied = await copyText(text)
+    setStatus(`Saved "${file.fileName}". Attach it in your AI chat, ask for the changes you want, then paste the AI's reply below.`)
+  })
+
+  copyButton.addEventListener('click', async () => {
+    const file = prepareFile()
+    if (!file) return
+    copyBox.value = file.text
+    const copied = await copyText(file.text)
     copyBox.hidden = selectAll.hidden = !!copied
-    setStatus(copied ? "Copied. Paste it into your AI chat, then paste the AI's whole reply below."
-      : "Your browser blocked copying. Select the text below and copy it.")
+    setStatus(copied ? "Copied. Paste it into your AI chat, ask for the changes you want, then paste the AI's reply below."
+      : 'Your browser blocked copying. Select the text below and copy it.')
   })
 
   selectAll.addEventListener('click', () => {
@@ -309,7 +336,7 @@ export function openAiExchangeDialog({ providers, type, scope, copyText }) {
   closeButton.addEventListener('click', () => dialog.close())
 
   const copyRow = element('div', '', 'ai-exchange-copy-row')
-  copyRow.append(copyButton, selectAll)
+  copyRow.append(downloadButton, copyButton, selectAll)
   dialog.append(header, help, pickers, copyRow, copyBox, pasteField, reviewButton, warningsBox, reviewList, status, actions)
   fillScopes()
   if (!dialog.open) dialog.showModal()

@@ -2,6 +2,7 @@ import { createWordMapIndex } from './word-map-library.js'
 import { folderPath, folderPaths, inFolder } from './playlist-folders.js'
 import { findWordMaps } from './word-map-search.js'
 import { parseWordMaps } from './word-maps-sync.js'
+import { findJsonObjects } from './ai-exchange.js'
 import {
   emptyMap,
   readMap,
@@ -77,7 +78,7 @@ export function hostBridge(postMessage) {
     onImport: () => ask({ type: 'import' }),
   }
 }
-export function openWordMaps({ storage = localStorage, storageKey, onLookup, vocabulary = [], onExport, onImport, sync, focus }) {
+export function openWordMaps({ storage = localStorage, storageKey, onLookup, vocabulary = [], onExport, onImport, onAskAi, sync, focus }) {
   const existing = document.querySelector('#wordMapsDialog')
   if (existing) {
     if (existing.dataset.scope === storageKey) {
@@ -340,6 +341,9 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
       if (folder) m.folder = folder
       activate(m, { draft: true })
     }),
+    // A prompt for an AI chat; the map it makes comes back through the Ask
+    // AI dialog's import, as a new unsaved map here.
+    ...(onAskAi ? [button('Ask AI to create a word map', () => onAskAi({ importContent: importReply }))] : []),
     addWordButton,
     addTextButton,
     undo,
@@ -939,9 +943,17 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
   function importText(text) {
     if (text.length > 2000000) throw Error('Please select a JSON file smaller than 2 MB.')
     const imported = readMap(text)
-    if (!mayLeave()) return
+    if (!mayLeave()) return false
     imported.id = newId()
     activate(imported, { draft: true })
+    return true
+  }
+  // An AI's file or whole reply: the first object shaped like a map in it.
+  function importReply(text) {
+    const [found] = findJsonObjects(text, value => Array.isArray(value.nodes))
+    if (!found) throw Error("No word map found. Import the AI's file, or paste its whole reply.")
+    if (!importText(JSON.stringify(found))) return 'Nothing imported: the open map still has unsaved changes.'
+    return `Imported "${map.name}" as a new map. Close this window and press Save map to keep it.`
   }
   async function copyText(text) {
     try {

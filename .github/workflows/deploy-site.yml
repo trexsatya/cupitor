@@ -192,6 +192,7 @@ jobs:
           node tests/browser/card-insertion-settings.cjs
           node tests/browser/playlist-folders.cjs
           node tests/browser/ai-exchange.cjs
+          node tests/browser/ask-ai.cjs
           node tests/browser/full-srt-dialog.cjs
           node tests/browser/results-scrolling.cjs
           node tests/browser/compound-vocabulary-groups.cjs
@@ -244,6 +245,7 @@ jobs:
           node tests/browser/card-insertion-settings.cjs
           node tests/browser/playlist-folders.cjs
           node tests/browser/ai-exchange.cjs
+          node tests/browser/ask-ai.cjs
           node tests/browser/search-playlist.cjs
           node tests/browser/view-switching.cjs
           node tests/browser/spotify-practice.cjs
