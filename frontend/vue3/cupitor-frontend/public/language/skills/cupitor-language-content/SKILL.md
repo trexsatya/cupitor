@@ -75,6 +75,7 @@ Example requests:
 | Playlist of flashcards | One playlist JSON block of new cards | **AI exchange**: paste the reply, **Review changes**, **Apply** |
 | Editing an existing playlist | One JSON block with only the cards to add, change or remove | **AI exchange**: **Download for AI**, attach the file, then paste the reply back the same way |
 | Word map | One JSON object | **Word maps → Edit → More → JSON → Import as new map** |
+| Editing an existing word map | One JSON block with only the words and connections to add, change or remove | **Word maps → More → Edit with AI**: download the file for the AI, then bring its answer back |
 | Hint mappings | Lines for a hint file | A file in the learner's GitHub data repository |
 
 **Before saving anything**, the learner needs their own data repository on
@@ -540,11 +541,86 @@ Or by hand:
    nothing.
 4. Press **Save map**, then **Sync** to save it to GitHub.
 
-To let an AI change an existing map: open it, then **More → Copy JSON**, and
-paste that JSON into the chat. To bring the result back, open the same map,
-switch to **Edit**, then **More → JSON**, replace the text, and press
-**Apply JSON** to update that map (or **Import as new map** to keep both).
-Either way, press **Save map**, then **Sync**.
+To let an AI change a map you already have, use **Edit with AI** (below).
+
+### Edit with AI
+
+The app can ask an AI to change a map the learner already has. The learner
+opens the map in **Word maps** and presses **More → Edit with AI**, in Read
+or Edit mode. The window has four steps.
+
+1. **What should the AI do?** Tick one or more:
+   - **Grow it with words from** a category, with **At most** 10, 20 or 40
+     **new words**. The AI gets the category's words that the map doesn't
+     have yet, in parts of up to 150.
+   - **Fix notes and connections**.
+   - **Add images and lookups**.
+   - **Tidy the layout**.
+
+   **Anything else?** passes the learner's own request to the AI. **More
+   options** has **Start from the beginning**.
+2. **Give it to your AI.** When growing, the step reads **Give part 1 of 3
+   to your AI**. Press **Download for AI**, then **Copy message**, and send
+   that message with the file attached. Or press **Copy instead** and paste
+   it into the chat; the copied text already holds the message. Downloading
+   again gives the same part until its answer is applied. **Skip to the next
+   part** moves on without this one.
+3. **Bring back the AI's answer.** Press **Import file…** for the AI's file,
+   or paste its whole reply, then press **Check the answer**.
+4. **Check and apply.** The changes are in groups: **New words**, **Changed
+   words**, **Words to remove**, **New connections**, **Changed
+   connections**, **Connections to remove**, **Layout**, **Please check** and
+   **Couldn't use**. **Please check** holds what the learner didn't ask for,
+   new words past the limit or not from the category, and anything the
+   learner changed after downloading; it starts unticked. Untick anything
+   you do not want, then press **Apply N changes**. The changes go into the
+   open map as one step, so **Undo** takes them back. Press **Save map** to
+   keep them, then **Sync**.
+
+For the AI: the learner gives you the file. Its first lines hold these
+rules. If you are given the file, follow the rules in it. They are the same
+as these:
+
+- Reply with `"cupitor": "word-map"` and `"version": 1`, and copy
+  `language`, `scope` and `exportId` from the file's header into your answer
+  exactly. Put the words in `"nodes"` and the connections in `"edges"`.
+- List only changes. Words and connections you leave out stay as they are.
+- A new word: {"id":"new1","word":"…","x":…,"y":…}, with an id that isn't in the map. Add "note", "lookup", "shape", "color" or "images" when it needs them.
+- A changed word: its "id" plus only the fields that change. A removed word: {"id":"…","remove":true}; its connections go with it.
+- A new connection: {"from":"…","to":"…","relation":"…"}, with no "id". It may use a new word's id.
+- A changed connection: its "id" plus only the fields that change, never "from" or "to". A removed connection: {"id":"…","remove":true}.
+- "relation" is one of: association, made from, means, opposite of, related origin, not related.
+- "images" are https:// links to image files, never image data.
+- Keep "x" between 200 and 2200 and "y" between 100 and 1500, with about 400 between words in a row and 140 between rows. Don't change the map's name or folder.
+
+An answer for the example map above looks like this. It adds `baka`,
+connected to `laga mat`, changes the note on `steka`, and removes the
+dotted connection:
+
+<!-- validated: word-map-answer swedish -->
+```json
+{
+  "cupitor": "word-map",
+  "version": 1,
+  "language": "swedish",
+  "scope": { "map": "Cooking", "jobs": ["grow", "fix"], "category": "Food", "part": 1, "parts": 1, "maxNewWords": 20 },
+  "exportId": "k2m8q4",
+  "nodes": [
+    { "id": "new1", "word": "baka", "x": 1200, "y": 1200, "note": "to bake", "lookup": "baka|bakade" },
+    { "id": "n2", "note": "to fry (in a pan)" }
+  ],
+  "edges": [
+    { "from": "new1", "to": "n1", "relation": "association", "label": "bake" },
+    { "id": "e4", "remove": true }
+  ]
+}
+```
+
+Or by hand: to let an AI change an existing map, open it, then **More → Copy
+JSON**, and paste that JSON into the chat. To bring the result back, open the
+same map, switch to **Edit**, then **More → JSON**, replace the text, and
+press **Apply JSON** to update that map (or **Import as new map** to keep
+both). Either way, press **Save map**, then **Sync**.
 
 ### Checklist
 
