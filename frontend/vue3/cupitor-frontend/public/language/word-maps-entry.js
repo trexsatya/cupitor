@@ -24,6 +24,7 @@ window.openWordMaps = async (focus) => {
       window.jQuery('#searchText').val(term).trigger('change')
     },
     onAskAi: ({ importContent }) => window.openAskAi?.('word-map', { importContent }),
+    onEditWithAi: (host) => window.openAiWordMapEdit?.(host),
     ...(typeof WordMapsHost !== 'undefined' ? hostBridge((m) => WordMapsHost.postMessage(m)) : {}),
   })
 }

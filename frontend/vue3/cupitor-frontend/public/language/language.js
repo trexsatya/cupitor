@@ -274,6 +274,7 @@ function _adoptAsSelfEntry(link, name, source) {
 import { scopedKey as _scopedKey, loadAccount as _loadAccount } from './account-state.js';
 import { openAiExchangeDialog } from './ai-exchange-dialog.js';
 import { openAiHintsDialog } from './ai-hints-dialog.js';
+import { openAiWordMapDialog } from './ai-word-map-dialog.js';
 import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH } from './ask-ai.js';
 import { readAiVocabulary as _readAiVocabulary } from './ai-vocabulary-import.js';
 import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
@@ -26126,6 +26127,21 @@ async function openAiHints() {
   })
 }
 window.openAiHints = openAiHints;
+
+// Edit with AI in Word maps: the open map goes to an AI, and the changes the
+// learner ticks come back into it. Growing takes words from the learner's
+// own vocabulary.
+function openAiWordMapEdit(host) {
+  return openAiWordMapDialog({
+    studyLanguage: _dsLangFromLocation(),
+    vocabulary: _ownVocabulary,
+    map: host.map, apply: host.apply,
+    store: _userData, progressKey: _scopedKey(`cupitor:aiWordMap:progress:${_dsLangFromLocation()}`),
+    saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
+    copyText: _copyForAi,
+  })
+}
+window.openAiWordMapEdit = openAiWordMapEdit;
 window.openAddToVocabDialog = openAddToVocabDialog;
 window.addToVocab = addToVocab;
 window.deleteVocabLine = deleteVocabLine;
