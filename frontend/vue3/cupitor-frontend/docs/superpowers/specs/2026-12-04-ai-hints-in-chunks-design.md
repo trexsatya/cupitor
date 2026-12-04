@@ -240,6 +240,8 @@ and the change: `cook — laga mat · Thai: (none) → ทำอาหาร (th
 - It always reads like "Thai hints · Food · 1 of 3 parts saved".
 - When every part is done, step 2 shows "Done: 298 of 312 words in Food now
   have Thai hints. 14 still have none." with **Try those 14 again**.
+  In **Check and fix all hints** it reads "Done: the AI has looked at all
+  312 words."
 - Closing the window and coming back, even after a reload, opens it where
   the learner left off for that language, category and choice. Another
   device starts its own progress. In **Fill in missing hints** that still
@@ -296,7 +298,8 @@ message when they press the wand, before any steps.
     spelling when it isn't written in Latin letters (as guide section 4 says);
   - reply with one JSON block whose header is copied from the file, listing
     only the cues you add hints to or change, as
-    `{"cue": "…", "hints": ["…"]}`;
+    `{"cue": "…", "hints": ["…"]}`, where `"hints"` is the cue's complete
+    new list (keep the hints that are right);
   - `"hints": []` clears a cue's hints;
   - cues you leave out keep their hints;
   - copy each cue exactly, and don't add cues that aren't in the file.
@@ -338,7 +341,7 @@ for playlists.
 ## Left to the builder
 
 - Exact labels beyond the ones quoted here, the file name pattern, and how
-  the progress bar looks.
+  the progress line looks.
 - The details of hint validation beyond the rules above.
 - Which counter **Sync vocabulary (N)** shows for saved hints.
 - How many saved copies to keep.

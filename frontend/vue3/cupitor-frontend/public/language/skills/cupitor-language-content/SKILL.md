@@ -21,6 +21,8 @@ hint mappings. Every format below is the one the app's own code reads.
   app, **Copy AI guide** copies it instead). When the AI has made it, bring
   it back in the same dialog: press **Import file…** for the AI's file, or
   paste its whole reply and press **Import pasted reply**.
+- **Hints for searching:** press **Ask AI to write hints** (the magic wand
+  next to **I know well**) and follow its four steps. See section 4.
 - **Any AI chat** (ChatGPT, Claude, Gemini, Copilot and others): attach this
   file or paste its text into the chat, then ask for what you want.
 - **Tools that support skills** (for example Claude): add the folder
@@ -605,9 +607,67 @@ stove = चूल्हा | chulha
 taste good = स्वादिष्ट लगना | swadisht lagna
 ```
 
+### Ask AI to write hints
+
+The app can ask an AI to fill in, fix or start the hints for a language. The
+learner presses **Ask AI to write hints**, the magic wand next to **I know
+well** (on a phone, it is in the search **Options** menu, with its label).
+The window has four steps.
+
+1. **What should the AI do?** Choose the language in **Hints in** and the
+   category in **Words from**, or **All categories**. Choose **Fill in
+   missing hints** for words with no hints yet, or **Check and fix all
+   hints** to have the AI look at every word. **More options** sets how many
+   words go in each part and has **Start from the beginning**.
+2. **Give part 1 of 3 to your AI.** Press **Download for AI** and attach the
+   file in your AI chat, or press **Copy instead** and paste it. Press **Copy
+   message** and send that message with it. Downloading again gives the same
+   words. **Skip to the next part** moves on without this one. When every
+   part is done, the step shows a **Done** line, with **Try those N again**
+   for words that were not saved.
+3. **Bring back the AI's answer.** Press **Import file…** for the AI's file,
+   or paste its whole reply, then press **Check the answer**.
+4. **Check and save.** The words are in groups: **New hints**, **Changed
+   hints**, **Hints to remove**, **Please check** and **Couldn't use**.
+   Untick anything you do not want. **Save N hints** keeps them on this
+   device. **Sync vocabulary** sends them to GitHub.
+
+For the AI: the learner gives you a part file. Its first lines hold these
+rules. If you are given the file, follow the rules in it. They are the same
+as these:
+
+- In the file's header, copy `language`, `hintLanguage`, `scope` and
+  `exportId` into your answer exactly.
+- In "cues", list only the cues you add hints to or change, as {"cue":"…","hints":["…"]}. "hints" is the cue's complete new list, so keep the hints that are right. Cues you leave out keep their hints.
+- To clear a cue's wrong hints without new ones, write "hints": [].
+- Copy each cue exactly as it is in the file, and don't add cues that aren't in the file.
+- A hint can't contain | or =.
+
+An answer looks like this. `cook` gets new hints, `stove` has its hints
+changed, and `pan` has its wrong hints cleared:
+
+<!-- validated: hints-answer swedish -->
+```json
+{
+  "cupitor": "hints",
+  "version": 1,
+  "language": "swedish",
+  "hintLanguage": "hi",
+  "scope": { "category": "Kitchen", "cues": "missing", "part": 1, "parts": 1 },
+  "exportId": "x7k2p9",
+  "cues": [
+    { "cue": "cook", "hints": ["खाना बनाना", "khana banana"] },
+    { "cue": "stove", "hints": ["चूल्हा", "chulha", "स्टोव", "stove"] },
+    { "cue": "pan", "hints": [] }
+  ]
+}
+```
+
 ### Bring it into the app
 
-Hint files are edited on GitHub; the app only reads them.
+**Ask AI to write hints** is the easiest way to fill, fix or start the hints
+for a language. To write a hint file by hand instead, edit it on GitHub; the
+app only reads it.
 
 1. In the learner's data repository, open or create
    `db/language/shared/vocabulary-hints/<code>.txt`, where `<code>` is the
@@ -629,8 +689,8 @@ Hint files are edited on GitHub; the app only reads them.
    take a few minutes to serve a new file, so reload again if the hints do
    not show yet.
 
-To change the hints of just one vocabulary line, the learner can use the app
-instead. First set **I know well** to the hint language (with English chosen,
+To change the hints of just one vocabulary line, the learner can also use the
+app. First set **I know well** to the hint language (with English chosen,
 the editor changes the English cue in the vocabulary itself). Then turn on
 Search options → **Show Edit vocabulary** and press **Edit vocabulary** on a
 search match. **Save changes** keeps the edit on the device; press

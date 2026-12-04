@@ -13,6 +13,7 @@ import { keepNodeOnCanvas, LINE_STYLES, MAX_IMAGES, MAX_NODE_LINES, MAX_NODE_TEX
   readMap, RELATIONS } from './word-map-model.js'
 import { readExchange } from './ai-exchange.js'
 import { playlistInstructions, reviewPlaylistPaste } from './ai-exchange-playlist.js'
+import { hintsInstructions, readHintsAnswer } from './ai-hints-exchange.js'
 import { ASK_AI_KINDS, askAiPrompt, openAskAiDialog } from './ask-ai.js'
 
 const fs = require('fs')
@@ -157,6 +158,18 @@ test('the guide repeats the rules the downloaded playlist file gives the AI', ()
     expect(rules).toContain(rule)
     expect(guide).toContain(rule)
   }
+})
+
+test('the guide repeats the rules the hints file gives the AI, and names the button', () => {
+  const rules = hintsInstructions({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', scope: {}, exportId: 'e1' })
+  for (const rule of rules.slice(4)) expect(guide).toContain(rule)
+  expect(guide).toContain('**Ask AI to write hints**')
+})
+
+test('the hints answer example reads as one answer with an added, a changed and a cleared word', () => {
+  const [{ text }] = examples('hints-answer')
+  const { rows } = readHintsAnswer(text, { language: 'swedish', hintLanguage: 'hi', nameOf: c => c })
+  expect(rows.map(r => [r.cue, r.hints.length > 0])).toEqual([['cook', true], ['stove', true], ['pan', false]])
 })
 
 test('the word map example imports without values being replaced or moved', () => {
