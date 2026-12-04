@@ -112,3 +112,12 @@ test('AI hints progress is a known device record, so a backup holding it can be 
   spec.validate('{"version":1,"size":150,"scopes":{}}')
   assert.throws(() => spec.validate('[]'))
 })
+
+test('Edit with AI progress for word maps is a known device record, so a backup holding it can be restored', () => {
+  const storage = { getItem: () => null, key: () => null, length: 0 }
+  const spec = legacyUserDataKeys({ login: 'alice', repo: 'data', branch: 'main' }, 'swedish', storage)
+    .find(item => item.key === 'cupitor:aiWordMap:progress:swedish@alice')
+  assert.ok(spec, 'progress key is listed')
+  spec.validate('{"version":1,"scopes":{},"exports":[],"last":{}}')
+  assert.throws(() => spec.validate('[]'))
+})

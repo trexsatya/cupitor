@@ -3,7 +3,7 @@ import { normalizeHint, vocabularyLineParts } from './vocabulary-hints.js'
 export const PART_SIZES = [50, 100, 150, 300]
 export const DEFAULT_PART_SIZE = 150
 
-const SKIPPED_CATEGORIES = new Set(['expansions', 'Expansions', '_expansions', '__empty__'])
+export const SKIPPED_CATEGORIES = new Set(['expansions', 'Expansions', '_expansions', '__empty__'])
 const LINES_PER_WORD = 2
 const EXPORTS_KEPT = 2
 
@@ -66,6 +66,11 @@ function withPart(progress, { number, keys }, change) {
   const next = change(existing || { number, keys: [...keys], status: 'open', exports: [] })
   const parts = existing ? progress.parts.map(part => (part === existing ? next : part)) : [...progress.parts, next]
   return { ...progress, parts }
+}
+
+// Hand out a part without storing anything with it.
+export function openPart(progress, part) {
+  return withPart(progress, part, found => found)
 }
 
 export function recordExport(progress, part, exportId, items) {
