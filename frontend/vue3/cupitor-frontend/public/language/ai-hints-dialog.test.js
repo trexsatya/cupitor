@@ -326,16 +326,21 @@ test('a language that fails to load shows the error and counts nothing', async (
 })
 
 test('rows show forms as learners read them, without markers', async () => {
-  const app = makeApp({ vocabulary: () => ({ Weather: ['(hail)|hagel(sl-pl)|hagelskur|', '(go on)|<*gå an|'] }), hintsOf: () => [] })
+  const alert = jest.spyOn(window, 'alert').mockImplementation(() => {})
+  const app = makeApp({ vocabulary: () => ({ Weather: ['(hail)|hagel(sl-pl)|hagelskur|', '(go on)|<*gå an|', '(take care)|ta hand om (ngn)|',
+    '(take)|ta (ngt) med sig|', '(parse)|för<*se|', '(odd)|ta (hand|'] }), hintsOf: () => [] })
   await open(app)
   const category = $('select.ai-hints-category')
   category.value = 'Weather'
   category.dispatchEvent(new Event('change', { bubbles: true }))
   await flush()
   await click(buttonNamed('Download for AI'))
-  await checkAnswer(answerFor(app, [{ cue: 'hail', hints: ['x'] }, { cue: 'go on', hints: ['y'] }]))
+  await checkAnswer(answerFor(app, [{ cue: 'hail', hints: ['x'] }, { cue: 'go on', hints: ['y'] },
+    { cue: 'take care', hints: ['a'] }, { cue: 'take', hints: ['b'] }, { cue: 'parse', hints: ['c'] }, { cue: 'odd', hints: ['d'] }]))
   const titles = $$('.ai-hints-groups .ai-exchange-line').map(node => node.textContent).filter(text => text.includes('—'))
-  expect(titles).toEqual(['hail — hagel', 'go on — gå an'])
+  expect(titles).toEqual(['hail — hagel', 'go on — gå an', 'take care — ta hand om', 'take — ta med sig', 'parse — förse', 'odd — ta hand'])
+  expect(alert).not.toHaveBeenCalled()
+  alert.mockRestore()
 })
 
 test('a reload opens on the last category and choice', async () => {

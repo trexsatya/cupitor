@@ -154,7 +154,7 @@ Ask AI to write hints                                         ✕
      ▸ Couldn't use (3)
      [ Save 146 hints ]
 ───────────────────────────────────────────────────────────────
-Thai hints · Food   ■■■■□□□□□□□□   part 1 of 3 saved
+Thai hints · Food · 1 of 3 parts saved
 ```
 
 #### 1. What should the AI do?
@@ -237,9 +237,9 @@ and the change: `cook — laga mat · Thai: (none) → ทำอาหาร (th
 
 #### The progress line
 
-- "Thai hints · Food · part 1 of 3 saved", with a small bar.
-- When every part is done: "Done: 298 of 312 words in Food now have Thai
-  hints. 14 still have none." with **Try those 14 again**.
+- It always reads like "Thai hints · Food · 1 of 3 parts saved".
+- When every part is done, step 2 shows "Done: 298 of 312 words in Food now
+  have Thai hints. 14 still have none." with **Try those 14 again**.
 - Closing the window and coming back, even after a reload, opens it where
   the learner left off for that language, category and choice. Another
   device starts its own progress. In **Fill in missing hints** that still

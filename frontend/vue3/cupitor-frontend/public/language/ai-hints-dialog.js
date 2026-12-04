@@ -7,8 +7,7 @@ import { DEFAULT_PART_SIZE, PART_SIZES, findPartExport, hintCategories, hintWord
   recordExport, setPartStatus, startRound, writeHintsProgress } from './ai-hints-parts.js'
 import { readFileText } from './ask-ai.js'
 import { canonicalHintLanguage } from './vocabulary-hints.js'
-import { removeHintsInBrackets } from './vocab-expand.js'
-import { stripExpansionMarkers } from './vocab-search.js'
+import { stripBracketHints, stripExpansionMarkers } from './vocab-search.js'
 
 const DIALOG_ID = 'aiHintsDialog'
 const OTHER = '\u0000other'
@@ -28,7 +27,7 @@ const MODE_LABELS = { missing: 'Fill in missing hints', all: 'Check and fix all 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
 const isEnglish = code => code === 'en' || code.startsWith('en-')
 // A form as learners read it, without bracket hints or expansion markers.
-const readable = form => stripExpansionMarkers(removeHintsInBrackets(form)).trim()
+const readable = form => stripExpansionMarkers(stripBracketHints(form)).replace(/ {2,}/g, ' ').trim()
 const forms = list => (list.length ? list.join(' | ') : '(none)')
 
 function element(tag, text, className) {
