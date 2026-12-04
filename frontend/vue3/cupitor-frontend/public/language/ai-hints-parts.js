@@ -101,7 +101,13 @@ export function readHintsProgress(store, key) {
     const data = JSON.parse(store.getItem(key))
     const valid = data && data.version === 1 && data.scopes && typeof data.scopes === 'object' && !Array.isArray(data.scopes)
     if (!valid) return emptyProgress()
-    return { version: 1, size: PART_SIZES.includes(data.size) ? data.size : DEFAULT_PART_SIZE, scopes: data.scopes }
+    const record = { version: 1, size: PART_SIZES.includes(data.size) ? data.size : DEFAULT_PART_SIZE, scopes: data.scopes }
+    // The last category and choice, so the window opens where the learner left off.
+    const last = data.last
+    if (last && typeof last.category === 'string' && (last.mode === 'missing' || last.mode === 'all')) {
+      record.last = { category: last.category, mode: last.mode }
+    }
+    return record
   } catch {
     return emptyProgress()
   }

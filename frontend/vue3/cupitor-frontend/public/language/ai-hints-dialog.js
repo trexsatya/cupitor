@@ -1,7 +1,7 @@
 // The "Ask AI to write hints" window. Four steps: choose the work, give a part
 // of the vocabulary to an AI, bring its answer back, check and save. Progress
 // lives on this device, so a learner can stop and come back to the same part.
-import { MAX_EXCHANGE_CHARS } from './ai-exchange.js'
+import { MAX_EXCHANGE_CHARS, findJsonObjects } from './ai-exchange.js'
 import { hintsMessage, exportHintsPart, hintsPatch, readHintsAnswer, reviewHints, saveMessage } from './ai-hints-exchange.js'
 import { DEFAULT_PART_SIZE, PART_SIZES, findPartExport, hintCategories, hintWords, planParts, progressScope, readHintsProgress,
   recordExport, setPartStatus, startRound, writeHintsProgress } from './ai-hints-parts.js'
@@ -63,8 +63,15 @@ export function openAiHintsDialog(app) {
   let loadToken = 0
   let review = null // { entries, found, known }
   const canSave = typeof app.saveFile === 'function'
+  const last = data.last
+  if (last && (last.category === '' || hintCategories(app.vocabulary()).includes(last.category))) {
+    category = last.category
+    mode = last.mode
+  }
   const langName = value => app.languageName(value)
   const categoryName = () => category || 'All categories'
+  // Mid-sentence the missing category reads in lower case.
+  const sentenceCategory = () => category || 'all categories'
 
   const dialog = element('dialog', '', 'ai-exchange ai-hints')
   dialog.id = DIALOG_ID
@@ -230,7 +237,7 @@ export function openAiHintsDialog(app) {
     const { current } = plan
     const name = langName(code)
     const left = words.filter(word => !hasHints(word.key)).length
-    const doneText = `Done: ${words.length - left} of ${words.length} words in ${categoryName()} now have ${name} hints. ${left} still ${left === 1 ? 'has' : 'have'} none.`
+    const doneText = `Done: ${words.length - left} of ${plural(words.length, 'word', 'words')} in ${sentenceCategory()} now ${words.length === 1 ? 'has' : 'have'} ${name} hints. ${left} still ${left === 1 ? 'has' : 'have'} none.`
     steps[1].title.textContent = current ? `Give part ${current.number} of ${plan.total} to your AI` : 'Give the words to your AI'
     steps[1].summary.textContent = current && current.handedOut ? `Part ${current.number} of ${plan.total} ${canSave ? 'downloaded' : 'copied'}` : ''
     actions.hidden = messageBox.hidden = !current
@@ -241,7 +248,7 @@ export function openAiHintsDialog(app) {
         everyWord.textContent = 'There are no words to give the AI here.'
         everyWord.hidden = false
       } else if (mode === 'missing' && !sp.parts.length) {
-        everyWord.textContent = `Every word in ${categoryName()} has ${name} hints. Choose Check and fix all hints to have the AI look them over.`
+        everyWord.textContent = `Every word in ${sentenceCategory()} has ${name} hints. Choose Check and fix all hints to have the AI look them over.`
         everyWord.hidden = false
       } else {
         doneNote.textContent = mode === 'missing' ? doneText : `Done: the AI has looked at all ${plural(words.length, 'word', 'words')}.`
@@ -260,8 +267,13 @@ export function openAiHintsDialog(app) {
 
   function redraw() {
     drawStep1()
+    // Nothing can be handed out or checked before the language has loaded.
+    checkButton.disabled = fileButton.disabled = !ready
     if (ready) drawStep2()
-    else progressLine.textContent = ''
+    else {
+      progressLine.textContent = ''
+      actions.hidden = messageBox.hidden = everyWord.hidden = doneNote.hidden = againButton.hidden = true
+    }
   }
 
   function fillPickers() {
@@ -275,10 +287,11 @@ export function openAiHintsDialog(app) {
   }
 
   // A language's hints must be loaded before anything is counted or reviewed.
-  async function loadLanguage() {
+  async function loadLanguage(keepAnswer) {
     const token = ++loadToken
     ready = false
-    clearAnswer()
+    if (keepAnswer) clearResult()
+    else clearAnswer()
     setStatus('')
     copyBox.hidden = true
     redraw()
@@ -295,12 +308,19 @@ export function openAiHintsDialog(app) {
 
   // Any change in step 1 empties steps 3 and 4 and redraws step 2.
   function stepOneChanged() {
+    data.last = { category, mode }
+    writeData()
     clearAnswer()
     setStatus('')
     copyBox.hidden = true
     redraw()
   }
 
+  function ensureLanguage(value) {
+    if (![...languageSelect.options].some(item => item.value === value)) {
+      languageSelect.insertBefore(option(value, langName(value)), languageSelect.lastElementChild)
+    }
+  }
   languageSelect.append(...app.languages.map(value => option(value, langName(value))), option(OTHER, '＋ Another language…'))
   languageSelect.addEventListener('change', () => {
     if (languageSelect.value === OTHER) {
@@ -320,9 +340,7 @@ export function openAiHintsDialog(app) {
       setStatus(REFUSAL)
       return
     }
-    if (![...languageSelect.options].some(item => item.value === chosen)) {
-      languageSelect.insertBefore(option(chosen, langName(chosen)), languageSelect.lastElementChild)
-    }
+    ensureLanguage(chosen)
     otherInput.value = ''
     otherInput.hidden = true
     languageSelect.value = code = chosen
@@ -336,7 +354,7 @@ export function openAiHintsDialog(app) {
     stepOneChanged()
   })
   restartButton.addEventListener('click', () => {
-    if (!window.confirm(`Start ${langName(code)} hints for ${categoryName()} from the beginning? Hints you saved stay.`)) return
+    if (!ready || !window.confirm(`Start ${langName(code)} hints for ${sentenceCategory()} from the beginning? Hints you saved stay.`)) return
     delete data.scopes[progressScope({ hintLanguage: code, category, mode })]
     writeData()
     stepOneChanged()
@@ -344,6 +362,7 @@ export function openAiHintsDialog(app) {
 
   // Step 2. Every hand-over is a fresh export of the part.
   async function handOver(copied) {
+    if (!ready) return
     const { words, key, sp, plan } = compute()
     const { current } = plan
     if (!current) return
@@ -372,16 +391,18 @@ export function openAiHintsDialog(app) {
     }
     data.scopes[key] = recordExport(sp, current, file.exportId, file.items)
     writeData()
+    // Step 2 stays open: its message and copy box are still needed.
     drawStep2()
-    openStep(3)
+    openStep(2)
   }
   downloadButton.addEventListener('click', () => handOver(false))
-  copyButton.addEventListener('click', () => handOver(!canSave))
+  copyButton.addEventListener('click', () => handOver(true))
   messageButton.addEventListener('click', async () => {
     const ok = await app.copyText(hintsMessage({ languageName: langName(code), copied: false }))
     setStatus(ok ? 'Copied the message.' : 'Your browser blocked copying. Select the message and copy it.')
   })
   skipButton.addEventListener('click', () => {
+    if (!ready) return
     const { key, sp, plan } = compute()
     if (!plan.current) return
     data.scopes[key] = setPartStatus(sp, plan.current, 'skipped')
@@ -391,6 +412,7 @@ export function openAiHintsDialog(app) {
     drawStep2()
   })
   againButton.addEventListener('click', () => {
+    if (!ready) return
     const { key, sp, plan } = compute()
     data.scopes[key] = startRound(sp, plan.again)
     writeData()
@@ -398,29 +420,50 @@ export function openAiHintsDialog(app) {
   })
 
   // Step 3
+  // The stored part this answer was made from, if the app handed it out.
+  function partOf(text) {
+    try {
+      const [block] = findJsonObjects(text, value => value.cupitor === 'hints' && Array.isArray(value.cues))
+      return block ? findPartExport(data, block.exportId) : null
+    } catch (_) {
+      return null // readHintsAnswer explains what is wrong with the text
+    }
+  }
+
   async function checkAnswer() {
+    if (!ready) return
     if (!answerBox.value.trim()) {
       setStatus("Paste the AI's answer or import its file first.")
       return
     }
     clearResult()
+    const found = partOf(answerBox.value)
+    if (found) {
+      // The part may belong to another language, category or mode than the pickers show.
+      const [wantedLanguage, wantedCategory, wantedMode] = JSON.parse(found.scope)
+      if (wantedLanguage !== code || wantedCategory !== category || wantedMode !== mode) {
+        const otherLanguage = wantedLanguage !== code
+        category = wantedCategory
+        mode = wantedMode
+        data.last = { category, mode }
+        writeData()
+        if (otherLanguage) {
+          ensureLanguage(wantedLanguage)
+          code = wantedLanguage
+        }
+        fillPickers()
+        if (otherLanguage) {
+          await loadLanguage(true)
+          if (!ready) return
+        } else redraw()
+      }
+    }
     let parsed
     try {
       parsed = readHintsAnswer(answerBox.value, { language: app.studyLanguage, hintLanguage: code, nameOf: app.languageName })
     } catch (error) {
       setStatus(error.message || "Could not read the AI's answer.")
       return
-    }
-    const found = findPartExport(data, parsed.exportId)
-    if (found) {
-      // The part may belong to another category or mode than the pickers show.
-      const [, wantedCategory, wantedMode] = JSON.parse(found.scope)
-      if (wantedCategory !== category || wantedMode !== mode) {
-        category = wantedCategory
-        mode = wantedMode
-        fillPickers()
-        redraw()
-      }
     }
     const everyWord = hintWords(app.vocabulary())
     const result = reviewHints({

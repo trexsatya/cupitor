@@ -71,3 +71,11 @@ test('all mode also offers words the learner unticked or that could not be used'
   progress = setPartStatus(progress, { number: 2, keys: ['c', 'd'] }, 'skipped')
   expect(planParts(words(['a', 'b', 'c', 'd']), progress, { size: 2, mode: 'all', hasHints: () => true }).again).toEqual(['b', 'c', 'd'])
 })
+
+test('the last category and choice are kept when valid and dropped when not', () => {
+  const store = (value) => ({ getItem: () => JSON.stringify(value) })
+  const base = { version: 1, size: 100, scopes: {} }
+  expect(readHintsProgress(store({ ...base, last: { category: 'Food', mode: 'all' } }), 'k').last).toEqual({ category: 'Food', mode: 'all' })
+  expect(readHintsProgress(store({ ...base, last: { category: 3, mode: 'all' } }), 'k')).toEqual(base)
+  expect(readHintsProgress(store({ ...base, last: { category: 'Food', mode: 'x' } }), 'k')).toEqual(base)
+})

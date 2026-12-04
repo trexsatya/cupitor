@@ -103,7 +103,6 @@ test('a checked answer shows its groups, with Please check unticked and open', a
   const { app } = await open()
   await chooseAll()
   await click(buttonNamed('Download for AI'))
-  expect(isOpen(3)).toBe(true)
   await checkAnswer(answerFor(app, [
     { cue: 'food 1', hints: ['ทำอาหาร', 'tham aahaan'] },
     { cue: 'food 0', hints: ['y'] },
@@ -229,4 +228,100 @@ test('an answer with no changes finishes its part', async () => {
   expect(isOpen(2)).toBe(true)
   expect(app.save).not.toHaveBeenCalled()
   expect($('p.ai-hints-progress').textContent).toBe('Thai hints · All categories · 1 of 2 parts saved')
+})
+
+test('Copy instead copies even when files can be saved', async () => {
+  const { app } = await open()
+  await click(buttonNamed('Copy instead'))
+  expect(app.copyText).toHaveBeenCalledTimes(1)
+  expect(app.copyText.mock.calls[0][0].startsWith('Please add Thai hints by following the instructions in the text below.')).toBe(true)
+  expect(app.saveFile).not.toHaveBeenCalled()
+})
+
+test('step 2 stays open after a download or a blocked copy', async () => {
+  const { app } = await open()
+  await click(buttonNamed('Download for AI'))
+  expect(step(2).querySelector('.ai-hints-step-body').hidden).toBe(false)
+  expect(step(3).querySelector('.ai-hints-step-body').hidden).toBe(true)
+  expect(isOpen(2)).toBe(true)
+  app.copyText.mockResolvedValueOnce(false)
+  await click(buttonNamed('Copy instead'))
+  const box = $('textarea.ai-hints-copy-text')
+  expect(box.hidden).toBe(false)
+  expect(isOpen(2)).toBe(true)
+  expect(step(2).querySelector('.ai-hints-step-body').hidden).toBe(false)
+})
+
+test('nothing is exported, skipped or checked until the language has loaded', async () => {
+  let finish
+  const app = makeApp({ prepare: jest.fn(() => new Promise(resolve => { finish = resolve })) })
+  const { dialog } = await open(app)
+  $('textarea.ai-hints-answer').value = '{}'
+  for (const name of ['Download for AI', 'Skip to the next part', 'Check the answer']) await click(buttonNamed(name))
+  expect(app.saveFile).not.toHaveBeenCalled()
+  expect(app.store.getItem('hints-progress')).toBeNull()
+  expect($('.ai-hints-status').textContent).toBe('')
+  expect($('.ai-exchange-copy-row', step(2)).hidden).toBe(true)
+  finish()
+  await flush()
+  await click(buttonNamed('Download for AI'))
+  expect(app.saveFile).toHaveBeenCalledTimes(1)
+  expect(dialog.isConnected).toBe(true)
+})
+
+test('an answer for another hint language switches to it and keeps the pasted text', async () => {
+  const { app } = await open(makeApp({ languages: ['th', 'bn'] }))
+  await click(buttonNamed('Download for AI'))
+  const answer = answerFor(app, [{ cue: 'food 1', hints: ['a'] }])
+  const language = $('select.ai-hints-language')
+  language.value = 'bn'
+  language.dispatchEvent(new Event('change', { bubbles: true }))
+  await flush()
+  expect(app.prepare).toHaveBeenLastCalledWith('bn')
+  await checkAnswer(answer)
+  expect($('select.ai-hints-language').value).toBe('th')
+  expect(app.prepare).toHaveBeenLastCalledWith('th')
+  expect($('textarea.ai-hints-answer').value).toBe(answer)
+  expect($('button.ai-hints-save').textContent).toBe('Save 1 hint')
+})
+
+test('a refused answer is not wiped', async () => {
+  const { app } = await open()
+  const text = JSON.stringify({ cupitor: 'hints', version: 1, language: 'swedish', hintLanguage: 'bn', scope: {}, exportId: 'unknown', cues: [] })
+  await checkAnswer(text)
+  expect($('.ai-hints-status').textContent).toContain('Bengali hints')
+  expect($('textarea.ai-hints-answer').value).toBe(text)
+})
+
+test('sentences say "all categories" in lower case when no category is chosen', async () => {
+  await open(makeApp({ hintsOf: () => ['x'] }))
+  expect($('.ai-hints-note', step(2)).textContent).toBe('Every word in all categories has Thai hints. Choose Check and fix all hints to have the AI look them over.')
+  expect($('select.ai-hints-category option').textContent).toBe('All categories')
+})
+
+test('the Done text uses singular forms for one word', async () => {
+  const { app } = await open(makeApp({ vocabulary: () => ({ Food: ['(cook)|laga mat|'] }), hintsOf: () => [] }))
+  const category = $('select.ai-hints-category')
+  category.value = 'Food'
+  category.dispatchEvent(new Event('change', { bubbles: true }))
+  await flush()
+  await click(buttonNamed('Download for AI'))
+  await checkAnswer(answerFor(app, []))
+  expect($('p.ai-hints-progress').textContent).toBe('Done: 0 of 1 word in Food now has Thai hints. 1 still has none.')
+  expect(buttonNamed('Try that word again')).toBeDefined()
+})
+
+test('a reload opens on the last category and choice', async () => {
+  const app = makeApp()
+  await open(app)
+  const category = $('select.ai-hints-category')
+  category.value = 'Food'
+  category.dispatchEvent(new Event('change', { bubbles: true }))
+  await chooseAll()
+  await click(buttonNamed('Download for AI'))
+  document.getElementById('aiHintsDialog').close()
+  await open(app)
+  expect($('select.ai-hints-category').value).toBe('Food')
+  expect($('input[name="ai-hints-mode"][value="all"]').checked).toBe(true)
+  expect(titleOf(2)).toBe('Give part 1 of 2 to your AI')
 })
