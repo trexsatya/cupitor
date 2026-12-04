@@ -13,7 +13,7 @@ import { keepNodeOnCanvas, LINE_STYLES, MAX_IMAGES, MAX_NODE_LINES, MAX_NODE_TEX
   readMap, RELATIONS } from './word-map-model.js'
 import { readExchange } from './ai-exchange.js'
 import { playlistInstructions, reviewPlaylistPaste } from './ai-exchange-playlist.js'
-import { hintsInstructions, readHintsAnswer } from './ai-hints-exchange.js'
+import { hintsInstructions, readHintsAnswer, reviewHints } from './ai-hints-exchange.js'
 import { ASK_AI_KINDS, askAiPrompt, openAskAiDialog } from './ask-ai.js'
 
 const fs = require('fs')
@@ -170,6 +170,13 @@ test('the hints answer example reads as one answer with an added, a changed and 
   const [{ text }] = examples('hints-answer')
   const { rows } = readHintsAnswer(text, { language: 'swedish', hintLanguage: 'hi', nameOf: c => c })
   expect(rows.map(r => [r.cue, r.hints.length > 0])).toEqual([['cook', true], ['stove', true], ['pan', false]])
+  // Hold words with hints too, so the part is a Check and fix all hints part.
+  expect(JSON.parse(text).scope.cues).toBe('all')
+  const words = new Map(['cook', 'stove', 'pan'].map(key => [key, { cue: key, lines: [`(${key})|laga mat|`] }]))
+  const current = new Map([['cook', []], ['stove', ['चूल्हा', 'chulha']], ['pan', ['x']]])
+  const { entries } = reviewHints({ rows, words, current, partKeys: new Set(current.keys()), snapshot: new Map(current),
+    overrides: () => 0, languageName: 'Hindi' })
+  expect(entries.map(e => [e.group, e.key])).toEqual([['added', 'cook'], ['changed', 'stove'], ['removed', 'pan']])
 })
 
 test('the word map example imports without values being replaced or moved', () => {

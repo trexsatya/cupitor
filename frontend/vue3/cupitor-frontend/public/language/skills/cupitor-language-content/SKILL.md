@@ -619,10 +619,10 @@ The window has four steps.
    missing hints** for words with no hints yet, or **Check and fix all
    hints** to have the AI look at every word. **More options** sets how many
    words go in each part and has **Start from the beginning**.
-2. **Give part 1 of 3 to your AI.** Press **Download for AI** and attach the
-   file in your AI chat, or press **Copy instead** and paste it. Press **Copy
-   message** and send that message with it. Downloading again gives the same
-   words. **Skip to the next part** moves on without this one. When every
+2. **Give part 1 of 3 to your AI.** Press **Download for AI**, then **Copy
+   message**, and send that message with the file attached. Or press **Copy
+   instead** and paste it into the chat; the copied text already holds the
+   message. Downloading again gives the same words. **Skip to the next part** moves on without this one. When every
    part is done, the step shows a **Done** line, with **Try those N again**
    for words that were not saved.
 3. **Bring back the AI's answer.** Press **Import file…** for the AI's file,
@@ -653,7 +653,7 @@ changed, and `pan` has its wrong hints cleared:
   "version": 1,
   "language": "swedish",
   "hintLanguage": "hi",
-  "scope": { "category": "Kitchen", "cues": "missing", "part": 1, "parts": 1 },
+  "scope": { "category": "Kitchen", "cues": "all", "part": 1, "parts": 1 },
   "exportId": "x7k2p9",
   "cues": [
     { "cue": "cook", "hints": ["खाना बनाना", "khana banana"] },
