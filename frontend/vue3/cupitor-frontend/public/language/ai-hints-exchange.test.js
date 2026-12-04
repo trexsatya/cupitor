@@ -88,6 +88,12 @@ test('a word listed twice is merged, and case or spacing in the cue does not mat
   expect(entries[0]).toMatchObject({ group: 'added', key: 'cook', after: ['ก', 'ข'], cue: 'cook', forms: 'laga mat' })
 })
 
+test('a removal beside a row with bad hints is not used', () => {
+  expect(review([{ cue: 'oven', remove: true }, { cue: 'oven', hints: ['a|b'] }])).toEqual([['unusable', 'oven', false, "A hint can't contain | or =."]])
+  expect(review([{ cue: 'oven', remove: true }, { cue: 'oven', hints: [3] }])).toEqual([['unusable', 'oven', false, "This isn't text."]])
+  expect(review([{ cue: 'oven', remove: true }, { cue: 'oven', hints: ['ก'] }])).toEqual([['changed', 'oven', true, '']])
+})
+
 test('a word deleted from the vocabulary since the download cannot be used', () => {
   const gone = new Map(current)
   gone.delete('pan')

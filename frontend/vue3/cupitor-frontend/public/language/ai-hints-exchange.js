@@ -103,7 +103,7 @@ function mergeRows(rows) {
     else item.reason ||= "This isn't text."
   }
   return [...merged.values()]
-    .map(item => ({ ...item, remove: item.remove && !cleanHints(item.hints).length }))
+    .map(item => ({ ...item, remove: item.remove && !item.reason && !cleanHints(item.hints).length }))
     .concat(loose.map(l => ({ key: null, reason: l.reason })))
 }
 
