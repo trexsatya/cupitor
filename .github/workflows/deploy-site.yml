@@ -199,6 +199,7 @@ jobs:
           node tests/browser/full-srt-dialog.cjs
           node tests/browser/results-scrolling.cjs
           node tests/browser/compound-vocabulary-groups.cjs
+          node tests/browser/local-vocabulary-service.cjs
           node tests/browser/regex-search.cjs
           node tests/browser/practice-manual-video.cjs
           node tests/browser/practice-panels.cjs

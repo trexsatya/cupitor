@@ -59,7 +59,7 @@ test('subtitle batches queued before a switch do not start or declare the new so
   const context = vm.createContext({
     window:w, console:{warn() {}, log() {}},
     _dsCaptureSourceContext:captureSourceContext, _dsSourceIdentity:sourceIdentity, requireStudyLanguage() {},
-    fetchVocabulary:async () => {}, loadAppSettings:async () => {},
+    fetchVocabulary:async () => {}, loadAppSettings:async () => {}, _loadVocabularyCatalog:async () => {},
     _dsReadLayers:async () => [{src:'self',owner:'alice',sourceIdentity:entry.sourceIdentity,text:JSON.stringify(entries)}],
     _dsLangFromLocation:() => 'swedish', _dsNotice() {}, _OTHER_LAYER_RETRY:{},
     _dsOtherListProblem:() => null, _dsMergeIndexLayers:mergeIndexLayers, _nfc:x => x,

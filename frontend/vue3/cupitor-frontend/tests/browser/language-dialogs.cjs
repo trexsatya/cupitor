@@ -16,7 +16,9 @@ const cue = '1\n00:00:01,000 --> 00:00:03,000\nEn färgsprakande kväll. Han är
 
 async function serveFixtures(route) {
   const url = new URL(route.request().url())
-  if (url.hostname === '127.0.0.1') {
+  // The app is served from 127.0.0.1:3000, or from localhost:3000 for tests
+  // of the code that runs only on localhost.
+  if (url.hostname === '127.0.0.1' || url.host === 'localhost:3000') {
     const file = path.resolve(root, '.' + decodeURIComponent(url.pathname))
     if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) {
       return route.fulfill({ status: 404, body: '' })
