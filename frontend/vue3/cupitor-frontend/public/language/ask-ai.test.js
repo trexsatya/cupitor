@@ -1,4 +1,5 @@
 import { askAiPrompt, guideUrl, openAskAiDialog, GUIDE_FILE_NAME } from './ask-ai.js'
+import { stepSections } from './ai-steps.js'
 
 const GUIDE = 'https://trexsatya.github.io/language/skills/cupitor-language-content/SKILL.md'
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
@@ -119,4 +120,82 @@ test('closing removes the dialog', () => {
   const d = open({})
   d.querySelector('button.ask-ai-done').click()
   expect(d.isConnected).toBe(false)
+})
+
+// Update: a second side of Ask AI to write vocabulary.
+function updateOptions(over = {}) {
+  const built = { refresh: jest.fn() }
+  return {
+    built,
+    update: {
+      initialMode: 'new',
+      canOpen: jest.fn(() => true),
+      build: jest.fn((container, dialog) => {
+        const steps = stepSections({ dialog, prefix: 'upd', titles: ['A', 'B', 'C', 'D'] })
+        container.append(...steps.nodes)
+        built.steps = steps
+        return built
+      }),
+      remember: jest.fn(),
+      ...over,
+    },
+  }
+}
+const modeButton = (d, name) => [...d.querySelectorAll('.ask-ai-mode')].find(b => b.textContent === name)
+
+test('vocabulary shows New and Update; Update swaps the content and the heading, and each side keeps its state', () => {
+  const { update, built } = updateOptions()
+  const d = open({ kind: 'vocabulary', update })
+  const modes = d.querySelector('.ask-ai-modes')
+  expect([modes.getAttribute('role'), modes.getAttribute('aria-label')]).toEqual(['group', 'What to do'])
+  expect([...d.querySelectorAll('.ask-ai-mode')].map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['New', 'true'], ['Update', 'false']])
+  expect(d.querySelector('h2').textContent).toBe('Ask AI to write vocabulary')
+  expect(d.querySelector('.ask-ai-update').hidden).toBe(true)
+  d.querySelector('textarea.ask-ai-reply').value = 'half-pasted reply'
+  modeButton(d, 'Update').click()
+  expect(d.querySelector('h2').textContent).toBe('Ask AI to update vocabulary')
+  expect([d.querySelector('.ask-ai-new').hidden, d.querySelector('.ask-ai-update').hidden]).toEqual([true, false])
+  expect(update.build).toHaveBeenCalledTimes(1)
+  expect(update.build.mock.calls[0][1]).toBe(d)
+  expect(update.remember).toHaveBeenLastCalledWith('update')
+  modeButton(d, 'New').click()
+  modeButton(d, 'Update').click()
+  expect(update.build).toHaveBeenCalledTimes(1)
+  expect(built.refresh).toHaveBeenCalledTimes(1)
+  modeButton(d, 'New').click()
+  expect(d.querySelector('textarea.ask-ai-reply').value).toBe('half-pasted reply')
+  expect(update.remember).toHaveBeenLastCalledWith('new')
+})
+
+test('Update stays on New when it cannot open, and the dialog opens on the side used last', () => {
+  const blocked = updateOptions({ canOpen: jest.fn(() => false) })
+  const d = open({ kind: 'vocabulary', update: blocked.update })
+  modeButton(d, 'Update').click()
+  expect(d.querySelector('.ask-ai-update').hidden).toBe(true)
+  expect(modeButton(d, 'New').getAttribute('aria-pressed')).toBe('true')
+  expect(blocked.update.build).not.toHaveBeenCalled()
+  const last = updateOptions({ initialMode: 'update' })
+  const e = open({ kind: 'vocabulary', update: last.update })
+  expect(e.querySelector('.ask-ai-update').hidden).toBe(false)
+  expect(e.querySelector('h2').textContent).toBe('Ask AI to update vocabulary')
+  expect(last.update.remember).not.toHaveBeenCalled()
+})
+
+test('playlists and word maps show no toggle', () => {
+  for (const kind of ['playlist', 'word-map']) {
+    const d = open({ kind })
+    expect(d.querySelector('.ask-ai-modes')).toBeNull()
+    expect(d.querySelector('.ask-ai-new')).toBeNull()
+  }
+})
+
+test('Escape does not close the dialog while Update is saving', () => {
+  const { update, built } = updateOptions()
+  const d = open({ kind: 'vocabulary', update })
+  modeButton(d, 'Update').click()
+  built.steps.setBusy(true)
+  expect(modeButton(d, 'New').disabled).toBe(true)
+  const cancel = new Event('cancel', { cancelable: true })
+  d.dispatchEvent(cancel)
+  expect(cancel.defaultPrevented).toBe(true)
 })

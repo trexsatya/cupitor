@@ -2339,8 +2339,28 @@ body.practice-mode #srtLoadingBanner {
     margin-top: 4px;
     min-height: 12rem;
 }
-/* The four-step AI windows (Ask AI to write hints, Edit with AI): one step
-   open at a time. */
+/* New / Update in Ask AI to write vocabulary */
+.ask-ai .ask-ai-modes {
+    display: inline-flex;
+    margin: 4px 0 10px;
+}
+.ask-ai .ask-ai-mode {
+    border-radius: 0;
+}
+.ask-ai .ask-ai-mode:first-child {
+    border-radius: 4px 0 0 4px;
+}
+.ask-ai .ask-ai-mode:last-child {
+    border-left: 0;
+    border-radius: 0 4px 4px 0;
+}
+.ask-ai .ask-ai-mode[aria-pressed="true"] {
+    background: #0d6efd;
+    border-color: #0d6efd;
+    color: #fff;
+}
+/* The four-step AI windows (Ask AI to write hints, Edit with AI, Update in
+   Ask AI to write vocabulary): one step open at a time. */
 .ai-steps .ai-steps-step {
     border: 1px solid rgba(128, 128, 128, 0.35);
     border-radius: 6px;
@@ -2457,6 +2477,35 @@ body.practice-mode #srtLoadingBanner {
     .ai-word-map .ai-word-map-limit-line {
         margin-left: 28px;
     }
+}
+
+/* Update in Ask AI to write vocabulary */
+.ai-vocabulary-update .ai-vocabulary-update-jobs,
+.ai-vocabulary-update .ai-vocabulary-update-kinds {
+    display: grid;
+    gap: 6px;
+    margin: 8px 0;
+}
+.ai-vocabulary-update .ai-vocabulary-update-job,
+.ai-vocabulary-update .ai-vocabulary-update-kind {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-vocabulary-update .ai-vocabulary-update-category,
+.ai-vocabulary-update .ai-vocabulary-update-size {
+    max-width: 100%;
+}
+.ai-vocabulary-update .ai-vocabulary-update-request {
+    width: 100%;
+    box-sizing: border-box;
+}
+/* Vocabulary lines are long and have no spaces around |. */
+.ai-vocabulary-update .ai-exchange-line {
+    overflow-wrap: anywhere;
+}
+.ai-vocabulary-update .ai-vocabulary-update-hint-check {
+    margin: 4px 0 8px;
 }
 
 .vocab-dialog-toolbar {

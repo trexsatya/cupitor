@@ -1,5 +1,6 @@
 // The frame shared by the four-step AI windows (Ask AI to write hints, Edit
-// with AI for word maps): numbered steps with one open at a time, a status
+// with AI for word maps, and Update in Ask AI to write vocabulary, whose
+// steps sit inside another dialog): numbered steps with one open at a time, a status
 // line, a progress line, the hand-over and answer rows, and the review
 // groups. Every part carries `ai-steps-<part>` for styling and
 // `<prefix>-<part>` for the window's own tests and rules.
@@ -36,12 +37,10 @@ export function option(value, text) {
 const part = (prefix, name) => `ai-steps-${name} ${prefix}-${name}`
 
 export function stepsWindow({ id, prefix, heading: headingText, titles }) {
-  let busy = false
   const dialog = element('dialog', '', `ai-exchange ai-steps ${prefix}`)
   dialog.id = id
   const titleId = `${id}Title`
   dialog.setAttribute('aria-labelledby', titleId)
-  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
   dialog.addEventListener('close', () => dialog.remove())
 
   const header = element('div', '', 'ai-exchange-header')
@@ -52,6 +51,18 @@ export function stepsWindow({ id, prefix, heading: headingText, titles }) {
   closeButton.setAttribute('aria-label', 'Close')
   closeButton.addEventListener('click', () => dialog.close())
   header.append(heading, closeButton)
+
+  const { nodes, ...sections } = stepSections({ dialog, prefix, titles })
+  dialog.append(header, ...nodes)
+  return { dialog, heading, ...sections }
+}
+
+// The steps, status and progress lines on their own, for a dialog that has
+// other content too. `nodes` go wherever the caller puts them; busy covers
+// the whole dialog, and Escape can't close it while busy.
+export function stepSections({ dialog, prefix, titles }) {
+  let busy = false
+  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault() })
 
   // One step's body is open at a time.
   const steps = titles.map((text, i) => {
@@ -95,8 +106,8 @@ export function stepsWindow({ id, prefix, heading: headingText, titles }) {
     }
   }
 
-  dialog.append(header, ...steps.map(step => step.section), status, progressLine)
-  return { dialog, heading, steps, openStep, status, setStatus, progressLine, setBusy, isBusy: () => busy }
+  const nodes = [...steps.map(step => step.section), status, progressLine]
+  return { nodes, steps, openStep, status, setStatus, progressLine, setBusy, isBusy: () => busy }
 }
 
 // Download or copy the file for the AI, and copy the message to send with it.

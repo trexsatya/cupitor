@@ -1,4 +1,4 @@
-import { answerControls, button, handOverControls, plural, reviewGroups, stepsWindow } from './ai-steps.js'
+import { answerControls, button, handOverControls, plural, reviewGroups, stepSections, stepsWindow } from './ai-steps.js'
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 async function until(check) {
@@ -140,4 +140,28 @@ test('a file over 2 MB is refused, and a readable file is put in the box and che
 
 test('plural picks the word for the count', () => {
   expect([plural(1, 'word', 'words'), plural(0, 'word', 'words'), plural(2, 'word', 'words')]).toEqual(['1 word', '0 words', '2 words'])
+})
+
+test('steps can live inside another dialog, which then ignores Escape while busy', () => {
+  const dialog = document.createElement('dialog')
+  const toggle = document.createElement('button')
+  dialog.append(toggle)
+  const s = stepSections({ dialog, prefix: 'q', titles: ['A', 'B', 'C', 'D'] })
+  const box = document.createElement('div')
+  box.append(...s.nodes)
+  dialog.append(box)
+  s.openStep(3)
+  expect(s.steps.map(step => step.body.hidden)).toEqual([true, true, false, true])
+  expect(box.querySelector('[data-step="3"] .q-step-head.ai-steps-step-head').getAttribute('aria-expanded')).toBe('true')
+  s.setBusy(true)
+  expect(toggle.disabled).toBe(true)
+  expect(s.isBusy()).toBe(true)
+  const cancel = new Event('cancel', { cancelable: true })
+  dialog.dispatchEvent(cancel)
+  expect(cancel.defaultPrevented).toBe(true)
+  s.setBusy(false)
+  expect(toggle.disabled).toBe(false)
+  const later = new Event('cancel', { cancelable: true })
+  dialog.dispatchEvent(later)
+  expect(later.defaultPrevented).toBe(false)
 })

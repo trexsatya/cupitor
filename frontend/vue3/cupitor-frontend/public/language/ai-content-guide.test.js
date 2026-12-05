@@ -17,6 +17,10 @@ import { hintsInstructions, readHintsAnswer, reviewHints } from './ai-hints-exch
 import { readWordMapAnswer, wordMapInstructions } from './ai-word-map-exchange.js'
 import { reviewWordMap } from './ai-word-map-review.js'
 import { ASK_AI_KINDS, askAiPrompt, openAskAiDialog } from './ask-ai.js'
+import { readVocabularyAnswer, vocabularyUpdateInstructions } from './ai-vocabulary-exchange.js'
+import { hintCheckInstructions } from './ai-vocabulary-hint-check.js'
+import { reviewVocabularyUpdate } from './ai-vocabulary-review.js'
+import { JOBS as UPDATE_JOBS } from './ai-vocabulary-parts.js'
 
 const fs = require('fs')
 const path = require('path')
@@ -318,4 +322,26 @@ test('the guide gives the AI the same image rule as the Ask AI prompts', () => {
   const rule = 'Images must be links to image files online (https://…), never image data.'
   expect(askAiPrompt('playlist', { language: 'swedish', guide: 'https://x' })).toContain(rule)
   expect(guide).toContain(rule)
+})
+
+test('the guide repeats the rules the vocabulary update file gives the AI, and names the toggle', () => {
+  for (const rule of vocabularyUpdateInstructions({ language: 'swedish', scope: {}, exportId: 'e1' }).slice(3)) expect(guide).toContain(rule)
+  for (const rule of hintCheckInstructions({ language: 'swedish', scope: {}, exportId: 'e1' }).slice(3)) expect(guide).toContain(rule)
+  for (const label of ['Update', 'New', 'Check their hints with AI', 'Fix spelling and English hints', 'Add missing forms', 'Merge repeats',
+    'Split lines with two meanings', 'Move lines to a better category']) expect(guide).toContain(`**${label}**`)
+})
+
+test('the vocabulary update answer example reads as a change, a merge, a split and a move', () => {
+  const [{ text }] = examples('vocabulary-update-answer')
+  const answer = readVocabularyAnswer(text, { language: 'swedish' })
+  const lines = [
+    ['b71e44d0', '(wake up)|vakna|'], ['0c5d9e3a', '(wake)|vakna|'], ['3f9a01c2', '(kind, type)|snäll|sort|'],
+    ['5d0f22a1', '(cook)|laga mat|'], ['9e21b4c7', '(fry)|steka|steker|'],
+  ].map(([short, line]) => ({ short, id: `entry-${short}00000000000000000000000000`.slice(0, 38), category: 'Everyday Life', line }))
+  const current = new Map(lines.map(l => [l.id, { category: l.category, line: l.line }]))
+  const snapshot = new Map(lines.map(l => [l.short, { id: l.id, category: l.category, line: l.line, related: false }]))
+  const rows = reviewVocabularyUpdate({ answer, current, snapshot, ids: [...current.keys()], category: 'Everyday Life', jobs: UPDATE_JOBS,
+    categories: ['Everyday Life', 'Food'], notes: () => '' })
+  expect(rows.map(row => row.group).sort()).toEqual(['changed', 'merged', 'moved', 'split'])
+  expect(rows.every(row => row.ticked)).toBe(true)
 })

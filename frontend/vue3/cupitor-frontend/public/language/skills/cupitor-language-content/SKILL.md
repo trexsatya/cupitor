@@ -71,6 +71,7 @@ Example requests:
 | Job | You produce | The learner brings it in with |
 | --- | --- | --- |
 | Vocabulary | Vocabulary lines | **Add to Vocabulary** dialog |
+| Updating existing vocabulary | One JSON block with only the lines to change, move, merge or split | **Add to Vocabulary → Ask AI to write vocabulary → Update**: download the file for the AI, then bring its answer back |
 | Playlist of video clips | Vocabulary lines for a new category | **Add to Vocabulary**, then **Playlists → From Category** |
 | Playlist of flashcards | One playlist JSON block of new cards | **AI exchange**: paste the reply, **Review changes**, **Apply** |
 | Editing an existing playlist | One JSON block with only the cards to add, change or remove | **AI exchange**: **Download for AI**, attach the file, then paste the reply back the same way |
@@ -199,6 +200,99 @@ otherwise in one code block.
 
 Expansions lines go in the same way: choose the expansions category and paste
 only the `base=…` lines.
+
+### Update vocabulary with AI
+
+The app can ask an AI to improve lines the learner already has. In **Add to
+Vocabulary**, the learner presses **Ask AI to write vocabulary**, then
+**Update** at the top of the dialog. **New** is the prompt for new lines
+described above. Update needs the learner's own data repository, and it has
+four steps.
+
+1. **What should the AI do?** Choose a category in **Lines from**, then tick
+   what the AI may do:
+   - **Fix spelling and English hints**;
+   - **Add missing forms**;
+   - **Merge repeats**;
+   - **Split lines with two meanings**;
+   - **Move lines to a better category**.
+
+   The AI gets the category's lines in parts of up to 100. With each part
+   come the lines elsewhere that repeat one of its forms, from other
+   categories or from the category's other parts, so the AI can merge them.
+   Every line in the file says which category it is in. **Anything else?**
+   passes the learner's own request to the AI. **More options** has **Lines
+   in each part** (50, 100 or 150) and **Start from the beginning**.
+2. **Give it to your AI.** The step reads **Give part 1 of 3 to your AI**.
+   Press **Download for AI**, then **Copy message**, and send that message
+   with the file attached. Or press **Copy instead** and paste it into the
+   chat; the copied text already holds the message. Downloading again gives
+   the same part until its answer is saved. **Skip to the next part** moves
+   on without this one.
+3. **Bring back the AI's answer.** Press **Import file…** for the AI's file,
+   or paste its whole reply, then press **Check the answer**.
+4. **Check and save.** The changes are in groups: **Changed lines**, **Moved
+   lines**, **Merged lines**, **Split lines**, **Please check** and
+   **Couldn't use**. Each merge and each split is one row holding every line
+   it touches. **Please check** starts unticked. It holds:
+   - merges across categories;
+   - changes the learner didn't ask for;
+   - changes to related lines outside a merge;
+   - moves or splits into a new category;
+   - anything the learner changed after downloading.
+
+   Untick anything you do not want, then press **Save N changes**. The
+   changes are kept on this device, and **Sync vocabulary** sends them to
+   GitHub.
+
+A line keeps its hints in other languages while its English hint stays the
+same. When the AI changes a line's English hint, the line's hints wait until
+they are checked. After saving, press **Check their hints with AI**. Step 1
+then shows **Hints of N lines with a new English hint**, with those lines and
+their languages ticked. The AI gets each line's old and new line and its
+hints, for every language in one file, up to 50 lines at a time. Its answer
+comes back in **Changed hints** and **Hints that still fit**. **Save N
+hints** makes them the line's own hints, and the line counts as checked in
+those languages.
+
+For the AI: the learner gives you the file. Its first lines hold these
+rules. If you are given the file, follow the rules in it. They are the same
+as these:
+
+- Reply with `"cupitor": "vocabulary"` and `"version": 1`, and copy
+  `language`, `scope` and `exportId` from the file's header into your answer
+  exactly. Put the changes in `"changes"`.
+- List only changes. Lines you leave out stay as they are.
+- "lines" are the lines to work on. "related" are lines elsewhere that repeat one of their forms: use them only in merges.
+- Each line is "(English hint)|form|form|" as section 1 of the Cupitor guide says: no spaces next to |, no =, never a # at the start, balanced brackets, and at least two letters in each form.
+- Some forms contain "<*", for example "för<*se". Keep it exactly where it is.
+- A changed line: {"id":"…","line":"…"}, with the whole new line.
+- A moved line: {"id":"…","category":"…"}, with "line" too if it also changes. "category" is one of "categories".
+- A merge: {"id":"…","mergeInto":"…"} removes the first line and keeps the second. If the kept line gains forms, list it as a changed line too.
+- A split: list the line as a changed line holding its first meaning, and add each other meaning as {"splitFrom":"…","line":"…"}, with "category" if it belongs elsewhere.
+- Never remove a line except by merging it, and never add new words.
+
+An answer looks like this. It adds forms to `vakna` and merges a repeat into
+it, splits `snäll` from `sort`, adds forms to `laga mat`, and moves `steka`
+to Food:
+
+<!-- validated: vocabulary-update-answer swedish -->
+```json
+{"cupitor":"vocabulary","version":1,"language":"swedish","scope":{"category":"Everyday Life","jobs":["spelling","forms","merge","split","move"],"part":1,"parts":2},"exportId":"k2m8x1","changes":[
+  {"id":"b71e44d0","line":"(wake up)|vakna|vaknar|vaknade|vaknat|"},
+  {"id":"0c5d9e3a","mergeInto":"b71e44d0"},
+  {"id":"3f9a01c2","line":"(kind)|snäll|snällt|snälla|"},
+  {"splitFrom":"3f9a01c2","line":"(type, sort)|sort|sorten|sorter|"},
+  {"id":"5d0f22a1","line":"(cook)|laga mat|lagar mat|lagade mat|lagat mat|"},
+  {"id":"9e21b4c7","category":"Food"}
+]}
+```
+
+For the hint check, reply with `"cupitor": "vocabulary-hint-check"`, copy
+the header from the file in the same way, and put the items in `"checks"`:
+
+- Give every line in every language, also when its hints stay the same. A line or language you leave out stays waiting.
+- Each item: {"id":"…","hints":{"<language code>":["…","…"]}}.
 
 ### Editing the file on GitHub instead
 
