@@ -8,14 +8,14 @@ import { resolveId } from './ai-vocabulary-parts.js'
 
 export const GROUP_ORDER = ['changed', 'moved', 'merged', 'split', 'check', 'unusable']
 
-const NOT_A_CHANGE = "This isn't a change to a line."
+export const NOT_A_CHANGE = "This isn't a change to a line."
 const NOT_IN_FILE = "This line isn't in the file you gave the AI."
 const REMOVED = 'You removed this line after downloading the file.'
 const MERGED = 'This line is merged into another one.'
 const IN_A_MERGE = 'This line is already in a merge.'
 const NOT_A_NAME = 'A category must be a name.'
-const OTHER_DEVICE = "This answer came from another device or an older file, so the app can't tell whether you changed this since."
-const CHANGED_SINCE = 'You changed this line after downloading the file.'
+export const OTHER_DEVICE = "This answer came from another device or an older file, so the app can't tell whether you changed this since."
+export const CHANGED_SINCE = 'You changed this line after downloading the file.'
 const ACROSS = 'This merges lines from different categories.'
 const NOT_ASKED = "You didn't ask for this."
 
@@ -62,33 +62,42 @@ export function changeJobs(before, after) {
   return jobs
 }
 
-export function reviewVocabularyUpdate({ answer, current, snapshot, ids, category, jobs, categories, notes }) {
-  const rows = []
-  const unusable = []
-  const refuse = (text, reason) => unusable.push({ kind: 'unusable', group: 'unusable', ticked: false, text, reason })
-  const textOf = raw => (typeof raw === 'string' ? raw : JSON.stringify(raw))
+// Finds the line an answer names, with its saved copy when there is one:
+// `{ id, saved }`, or `{ reason }` when it can't be used.
+export function lineFinder({ current, snapshot, ids }) {
   const savedIds = snapshot ? [...snapshot.values()].map(item => item.id) : null
   const shortOf = snapshot ? new Map([...snapshot].map(([short, item]) => [item.id, short])) : null
-  const saved = new Map()
-
-  // The line an answer names, with its saved copy when there is one.
-  function find(written) {
+  return written => {
     let id
+    let item = null
     if (snapshot) {
       const key = written === null || written === undefined ? '' : String(written).trim()
-      let item = snapshot.get(key)
+      item = snapshot.get(key) || null
       if (!item) {
         const full = resolveId(written, savedIds)
         item = full ? snapshot.get(shortOf.get(full)) : null
       }
       if (!item) return { reason: NOT_IN_FILE }
       id = item.id
-      if (current.has(id)) saved.set(id, item)
     } else {
       id = resolveId(written, ids)
       if (!id) return { reason: NOT_IN_FILE }
     }
-    return current.has(id) ? { id } : { reason: REMOVED }
+    return current.has(id) ? { id, saved: item } : { reason: REMOVED }
+  }
+}
+
+export function reviewVocabularyUpdate({ answer, current, snapshot, ids, category, jobs, categories, notes }) {
+  const rows = []
+  const unusable = []
+  const refuse = (text, reason) => unusable.push({ kind: 'unusable', group: 'unusable', ticked: false, text, reason })
+  const textOf = raw => (typeof raw === 'string' ? raw : JSON.stringify(raw))
+  const saved = new Map()
+  const lookup = lineFinder({ current, snapshot, ids })
+  function find(written) {
+    const found = lookup(written)
+    if (found.saved) saved.set(found.id, found.saved)
+    return found
   }
 
   const edits = new Map()
