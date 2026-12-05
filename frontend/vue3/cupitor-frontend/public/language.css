@@ -2459,6 +2459,35 @@ body.practice-mode #srtLoadingBanner {
     }
 }
 
+/* Update in Ask AI to write vocabulary */
+.ai-vocabulary-update .ai-vocabulary-update-jobs,
+.ai-vocabulary-update .ai-vocabulary-update-kinds {
+    display: grid;
+    gap: 6px;
+    margin: 8px 0;
+}
+.ai-vocabulary-update .ai-vocabulary-update-job,
+.ai-vocabulary-update .ai-vocabulary-update-kind {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ai-vocabulary-update .ai-vocabulary-update-category,
+.ai-vocabulary-update .ai-vocabulary-update-size {
+    max-width: 100%;
+}
+.ai-vocabulary-update .ai-vocabulary-update-request {
+    width: 100%;
+    box-sizing: border-box;
+}
+/* Vocabulary lines are long and have no spaces around |. */
+.ai-vocabulary-update .ai-exchange-line {
+    overflow-wrap: anywhere;
+}
+.ai-vocabulary-update .ai-vocabulary-update-hint-check {
+    margin: 4px 0 8px;
+}
+
 .vocab-dialog-toolbar {
     display: flex;
     flex-wrap: wrap;
