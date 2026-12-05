@@ -1,5 +1,6 @@
 // The frame shared by the four-step AI windows (Ask AI to write hints, Edit
-// with AI for word maps): numbered steps with one open at a time, a status
+// with AI for word maps, and Update in Ask AI to write vocabulary, whose
+// steps sit inside another dialog): numbered steps with one open at a time, a status
 // line, a progress line, the hand-over and answer rows, and the review
 // groups. Every part carries `ai-steps-<part>` for styling and
 // `<prefix>-<part>` for the window's own tests and rules.

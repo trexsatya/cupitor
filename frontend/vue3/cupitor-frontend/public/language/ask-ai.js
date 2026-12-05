@@ -133,7 +133,9 @@ const DIALOG_ID = 'askAiDialog'
 // installed app's web view); the guide is then copied instead.
 // `loadGuide()`: the guide's text. `importContent(text)`: brings in what the
 // AI made and returns a message, or throws with one.
-export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loadGuide, importContent }) {
+// `update` (vocabulary only) adds a New / Update toggle:
+// `{ initialMode, canOpen(), build(container, dialog) → { refresh() }, remember(mode) }`.
+export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loadGuide, importContent, update }) {
   document.getElementById(DIALOG_ID)?.close()
   const { title, noun, accept } = ASK_AI_KINDS[kind]
   const prompt = askAiPrompt(kind, { language, guide })
@@ -255,10 +257,50 @@ export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loa
   closeIcon.addEventListener('click', () => dialog.close())
   close.addEventListener('click', () => dialog.close())
 
-  dialog.append(header, help, box, row, copyStatus)
-  if (typeof importContent === 'function') dialog.append(importHeading, importHelp, fileInput, paste, importRow, importStatus)
-  dialog.append(actions)
+  const newParts = [help, box, row, copyStatus]
+  if (typeof importContent === 'function') newParts.push(importHeading, importHelp, fileInput, paste, importRow, importStatus)
+  if (update) {
+    dialog.append(header, ...updateToggle({ dialog, heading, title, newParts, update }), actions)
+  } else {
+    dialog.append(header, ...newParts, actions)
+  }
   document.body.append(dialog)
   dialog.showModal()
   return dialog
+}
+
+const UPDATE_TITLE = 'Ask AI to update vocabulary'
+
+// New is the dialog as it is; Update is built the first time it shows. Each
+// side keeps its state while the dialog is open.
+function updateToggle({ dialog, heading, title, newParts, update }) {
+  const modes = element('div', '', 'ask-ai-modes')
+  modes.setAttribute('role', 'group')
+  modes.setAttribute('aria-label', 'What to do')
+  const buttons = { new: button('New', 'ask-ai-mode'), update: button('Update', 'ask-ai-mode') }
+  modes.append(buttons.new, buttons.update)
+  const newBox = element('div', '', 'ask-ai-new')
+  newBox.append(...newParts)
+  const updateBox = element('div', '', 'ask-ai-update')
+  let built = null
+
+  function show(mode) {
+    for (const [name, node] of Object.entries(buttons)) node.setAttribute('aria-pressed', String(name === mode))
+    newBox.hidden = mode !== 'new'
+    updateBox.hidden = mode !== 'update'
+    heading.textContent = mode === 'update' ? UPDATE_TITLE : title
+    if (mode !== 'update') return
+    if (built) built.refresh()
+    else built = update.build(updateBox, dialog)
+  }
+  // The choice is remembered before Update reads what this device keeps.
+  for (const [mode, node] of Object.entries(buttons)) {
+    node.addEventListener('click', () => {
+      if (mode === 'update' && !update.canOpen()) return
+      update.remember(mode)
+      show(mode)
+    })
+  }
+  show(update.initialMode === 'update' && update.canOpen() ? 'update' : 'new')
+  return [modes, newBox, updateBox]
 }

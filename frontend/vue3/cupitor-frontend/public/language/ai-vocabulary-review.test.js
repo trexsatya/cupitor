@@ -1,4 +1,4 @@
-import { changeJobs, englishHintChanged, GROUP_ORDER, lineProblem, reviewVocabularyUpdate, tidyLine } from './ai-vocabulary-review.js'
+import { changeJobs, englishHintChanged, GROUP_ORDER, languageList, lineProblem, reviewVocabularyUpdate, tidyLine } from './ai-vocabulary-review.js'
 import { JOBS } from './ai-vocabulary-parts.js'
 
 const line = (key, category, text, related = false) => ({ id: `entry-${key.repeat(8)}xx`, short: key.repeat(8), category, line: text, related })
@@ -142,4 +142,12 @@ test('row notes come from the page for new English hints and merged-away lines',
   expect(review([{ id: 'aaaaaaaa', line: '(wake)|vakna|vaknar|' }], lines, { notes })[0].note).toBeUndefined()
   expect(review([{ id: 'bbbbbbbb', mergeInto: 'aaaaaaaa' }], lines, { notes })[0].note).toBe('goes:b')
   expect(review([{ id: 'bbbbbbbb', mergeInto: 'aaaaaaaa' }], lines, { notes: () => '' })[0].note).toBeUndefined()
+})
+
+test('row notes name up to three languages, then say how many more', () => {
+  expect(languageList(['French'])).toBe('French')
+  expect(languageList(['French', 'Hindi'])).toBe('French and Hindi')
+  expect(languageList(['French', 'Hindi', 'Thai'])).toBe('French, Hindi and Thai')
+  expect(languageList(['French', 'Hindi', 'Thai', 'German', 'Polish', 'Spanish', 'Ukrainian', 'Portuguese', 'Chinese'])).toBe('French, Hindi and 7 more languages')
+  expect(languageList(['French', 'Hindi', 'Thai', 'German'])).toBe('French, Hindi and 2 more languages')
 })

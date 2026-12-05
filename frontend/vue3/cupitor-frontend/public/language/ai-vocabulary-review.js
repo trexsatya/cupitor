@@ -43,6 +43,14 @@ export function englishHintChanged(before, after) {
   return hintKey(before) !== hintKey(after)
 }
 
+// "French", "French and Hindi", "French, Hindi and Thai", then
+// "French, Hindi and 7 more languages".
+export function languageList(names) {
+  if (names.length <= 1) return names.join('')
+  if (names.length <= 3) return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+  return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more languages`
+}
+
 // Which jobs a change needs. Forms compare as written, so dropping a "<*"
 // mark changes a form.
 export function changeJobs(before, after) {
