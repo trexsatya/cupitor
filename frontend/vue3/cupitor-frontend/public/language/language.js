@@ -26161,22 +26161,31 @@ async function _saveAiVocabularyUpdate(rows) {
   const index = _getVocabularyHintIndex(matcher, 'en')
   const rowsById = _vocabularyRowsById(matcher)
   const ownCatalog = _ownVocabularyCatalogForWrite()
+  const language = getLangFromUrl().code
   const groups = {}
   const waiting = []
   for (const line of result.saved) {
     const row = rowsById.get(line.id)
-    const group = row && index.groupFor(row.index)
-    if (!group?.id) continue
-    const owned = ownCatalog.groups[group.id]
-    const current = owned && !owned.storagePlaceholder ? owned : group || owned
-    groups[group.id] = keptHintRecord(current, { entryId: line.id, category: line.category, before: line.before, after: line.after })
-    if (!line.hintChanged) continue
+    if (!row) continue
+    const group = index.groupFor(row.index)
     const hints = {}
-    for (const code of codes) {
-      const shown = _getVocabularyHintIndex(matcher, code).hintsFor(row.line, row.index)
-      if (shown.length) hints[code] = [...shown]
+    if (line.hintChanged) {
+      for (const code of codes) {
+        const shown = _getVocabularyHintIndex(matcher, code).hintsFor(row.line, row.index)
+        if (shown.length) hints[code] = [...shown]
+      }
     }
-    if (Object.keys(hints).length) waiting.push({ id: line.id, category: line.category, before: line.before, line: line.after, hints })
+    const waits = Object.keys(hints).length > 0
+    const saved = { entryId: line.id, category: line.category, before: line.before, after: line.after }
+    if (group?.id) {
+      const owned = ownCatalog.groups[group.id]
+      groups[group.id] = keptHintRecord(owned && !owned.storagePlaceholder ? owned : group || owned, saved)
+    } else if (waits) {
+      // A line whose hints were only shared ones gets a record of its own,
+      // so it waits for its check like any other reworded line.
+      groups[line.id] = keptHintRecord({ language, category: row.category, line: line.before, forms: [], entryId: line.id }, saved)
+    }
+    if (waits) waiting.push({ id: line.id, category: line.category, before: line.before, line: line.after, hints })
   }
   _setVocabularyLayers(_dsMergeVocabularyLayers(vocabularyToText(result.vocab), window._vocabularyOtherText))
   if (!window._vocabDirtyCategories) window._vocabDirtyCategories = Object.create(null)
