@@ -212,3 +212,105 @@ test('no screen text says cue, scope, snapshot, clash or JSON', async () => {
     { splitFrom: env.lines[4].id, line: '(other)|sovit|' }, { id: env.lines[5].id, category: 'Life' }]))
   expect(container.textContent).not.toMatch(/\b(cue|scope|snapshot|clash)\b|JSON/i)
 })
+
+// The hint check: lines whose English hint changed wait for their hints to be checked.
+const waitingItem = n => ({ id: `entry-${String(n).padStart(8, '0')}aa`, category: 'Sleep and rest', before: `(sleep ${n - 1})|sova${n - 1}|`,
+  line: `(sova ${n - 1})|sova${n - 1}|`, hints: { fr: [`dormir ${n}`], hi: [`सोना ${n}`] } })
+function seeded(waiting, over = {}) {
+  const app = makeApp({ waitsIn: jest.fn(() => ['fr', 'hi']), ...over })
+  app.store.setItem('vocab-progress', JSON.stringify({ version: 1, scopes: {}, exports: [], last: {}, waiting }))
+  return app
+}
+const chooseKind = async value => {
+  const radio = $(`input[name="ai-vocabulary-update-kind"][value="${value}"]`)
+  radio.checked = true
+  radio.dispatchEvent(new Event('change'))
+  await flush()
+}
+const untick = async boxes => {
+  boxes.forEach(box => {
+    box.checked = false
+    box.dispatchEvent(new Event('change'))
+  })
+  await flush()
+}
+const hintAnswer = (env, checks) => JSON.stringify({ cupitor: 'vocabulary-hint-check', version: 1, language: 'swedish', scope: env.scope, exportId: env.exportId, checks })
+
+test('the hints choice shows only while lines wait, and lists each line with its old English hint', async () => {
+  const { app } = open(seeded([waitingItem(1), waitingItem(2)]))
+  expect(visible($('.ai-vocabulary-update-kinds'))).toBe(true)
+  expect($$('.ai-vocabulary-update-kind').map(label => label.textContent)).toEqual(['Lines', 'Hints of 2 lines with a new English hint'])
+  await chooseKind('hints')
+  expect(visible($('.ai-vocabulary-update-lines'))).toBe(false)
+  expect($$('.ai-vocabulary-update-hint-line').map(label => label.textContent)).toEqual(['(sova 0)|sova0| was (sleep 0)', '(sova 1)|sova1| was (sleep 1)'])
+  expect($$('.ai-vocabulary-update-language').map(label => label.textContent)).toEqual(['French', 'Hindi'])
+  expect($$('.ai-vocabulary-update-hint-category option').map(o => o.textContent)).toEqual(['All waiting lines', 'Sleep and rest'])
+  expect(text('.ai-vocabulary-update-hint-split')).toBe('The AI gets 2 lines at a time, up to 50.')
+  expect(text('.ai-vocabulary-update-progress')).toBe('Hints · 2 lines waiting')
+  expect(JSON.parse(app.store.getItem('vocab-progress')).last.kind).toBe('hints')
+})
+
+test('lines that no longer wait drop off the list when Update opens', () => {
+  const app = seeded([waitingItem(1)], { waitsIn: jest.fn(() => []) })
+  open(app)
+  expect(visible($('.ai-vocabulary-update-kinds'))).toBe(false)
+  expect(JSON.parse(app.store.getItem('vocab-progress')).waiting).toEqual([])
+})
+
+test('Check their hints with AI picks Hints with those lines and opens step 2', async () => {
+  const app = makeApp({ save: jest.fn(async () => ({ waiting: [waitingItem(1)] })), waitsIn: jest.fn(() => ['fr', 'hi']) })
+  app.store.setItem('vocab-progress', JSON.stringify({ version: 1, scopes: {}, exports: [], last: {}, waiting: [waitingItem(5)] }))
+  open(app)
+  await click(buttonNamed('Download for AI'))
+  const { env } = lastFile(app)
+  await paste(answerFor(env, [{ id: env.lines[0].id, line: '(sleep 0)|sova0|' }]))
+  await click(buttonNamed('Save 1 change'))
+  await click(buttonNamed('Check their hints with AI'))
+  expect($('input[name="ai-vocabulary-update-kind"][value="hints"]').checked).toBe(true)
+  expect(isOpen(2)).toBe(true)
+  expect($$('.ai-vocabulary-update-hint-line input').map(box => [box.value, box.checked])).toEqual([['entry-00000005aa', false], ['entry-00000001aa', true]])
+  expect(visible(buttonNamed('Check their hints with AI'))).toBe(false)
+})
+
+test('the hint file holds at most 50 ticked lines and only the ticked languages', async () => {
+  const app = seeded(Array.from({ length: 60 }, (_, i) => waitingItem(i + 1)))
+  open(app)
+  await chooseKind('hints')
+  await untick([$('.ai-vocabulary-update-language input[value="hi"]')])
+  expect(text('.ai-vocabulary-update-hint-split')).toBe('The AI gets 50 lines at a time, up to 50.')
+  await click(buttonNamed('Download for AI'))
+  const { name, env } = lastFile(app)
+  expect(name).toBe('Vocabulary - hint check.json')
+  expect(env.lines).toHaveLength(50)
+  expect(env.scope).toEqual({ languages: ['fr'], category: '' })
+  expect(env.lines[0]).toEqual({ id: '00000001', category: 'Sleep and rest', before: '(sleep 0)|sova0|', line: '(sova 0)|sova0|', hints: { fr: ['dormir 1'] } })
+  expect($('.ai-vocabulary-update-message').value).toBe('Please check the hints in my vocabulary by following the instructions in the attached file. Reply with a file if you can.')
+  expect(visible(buttonNamed('Skip to the next part'))).toBe(false)
+  await untick($$('.ai-vocabulary-update-hint-line input'))
+  expect($('.ai-vocabulary-update-tick-line').hidden).toBe(false)
+})
+
+test('saving hints hands ticked rows to the page and drops checked lines from the waiting list', async () => {
+  let checked = false
+  const app = seeded([waitingItem(1)], { waitsIn: jest.fn(() => (checked ? [] : ['fr', 'hi'])), saveHints: jest.fn(async () => { checked = true }) })
+  open(app)
+  await chooseKind('hints')
+  await click(buttonNamed('Download for AI'))
+  const { env } = lastFile(app)
+  await paste(hintAnswer(env, [{ id: env.lines[0].id, hints: { fr: ['dormir tôt'], hi: ['सोना 1'] } }]))
+  expect($$('.ai-vocabulary-update-group').map(section => section.dataset.group)).toEqual(['changed', 'same'])
+  await click(buttonNamed('Save 2 hints'))
+  expect(app.saveHints.mock.calls[0][0].map(row => [row.id, row.code, row.after])).toEqual([
+    ['entry-00000001aa', 'fr', ['dormir tôt']], ['entry-00000001aa', 'hi', ['सोना 1']]])
+  expect(statusText()).toBe('Checked hints for 1 line on this device. Press Sync vocabulary to send them to GitHub.')
+  expect(visible($('.ai-vocabulary-update-kinds'))).toBe(false)
+  expect(visible($('.ai-vocabulary-update-lines'))).toBe(true)
+  expect(JSON.parse(app.store.getItem('vocab-progress')).waiting).toEqual([])
+})
+
+test('a lines answer pasted under Hints is refused', async () => {
+  open(seeded([waitingItem(1)]))
+  await chooseKind('hints')
+  await paste(JSON.stringify({ cupitor: 'vocabulary', version: 1, language: 'swedish', exportId: 'x', changes: [] }))
+  expect(statusText()).toBe('This is the answer for vocabulary lines. Choose Lines in step 1 first.')
+})
