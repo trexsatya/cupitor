@@ -115,6 +115,19 @@ test('a line already waiting keeps waiting in the same languages', () => {
   expect(kept).toMatchObject({ reviewRequired: true, reviewedHints: ['fr'] })
 })
 
+test('a line the app shows as waiting keeps waiting after a change with the same English hint', () => {
+  // The line's English hint was edited before Sync, so its record still has the old one.
+  const record = { language: 'sv', category: 'Sleep', line: '(nap)|tupplur|', entryId: ID, forms: [], hintOverrides: { fr: ['sieste'] } }
+  const before = withIds({ Sleep: [['(short nap)|tupplur|', ID]] })
+  const rows = createVocabularyMatcher(before).rows
+  const shown = createVocabularyHintIndex(rows, 'sv', { groups: { g: record }, meanings: {} }, 'fr').groupFor(rows[0].index)
+  expect(shown.reviewRequired).toBe(true)
+  const kept = keptHintRecord(record, { entryId: ID, category: 'Sleep', before: '(short nap)|tupplur|', after: '(short nap)|tupplur|tupplurer|' }, shown)
+  expect(kept).toMatchObject({ reviewRequired: true, reviewedHints: [], line: '(short nap)|tupplur|tupplurer|' })
+  const after = createVocabularyMatcher(withIds({ Sleep: [['(short nap)|tupplur|tupplurer|', ID]] })).rows
+  expect(createVocabularyHintIndex(after, 'sv', { groups: { g: kept }, meanings: {} }, 'fr').hintsFor(after[0].line, after[0].index)).toEqual([])
+})
+
 test('Sync does not make a kept line wait, but does make a reworded one wait', () => {
   const group = { language: 'sv', category: 'Sleep', line: '(wake up)|vakna|', forms: [], hintOverrides: { hi: ['जागना'] } }
   const previous = withIds({ Sleep: [['(wake up)|vakna|', ID]] })

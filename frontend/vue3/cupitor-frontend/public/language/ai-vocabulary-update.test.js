@@ -146,6 +146,23 @@ test('Save hands only ticked rows to the page, then says what it saved and offer
   expect(JSON.parse(app.store.getItem('vocab-progress')).waiting.map(item => item.id)).toEqual(['entry-00000001aa'])
 })
 
+test('row notes are read after the page has loaded the hints they need, and a failed load says why', async () => {
+  let loaded = false
+  const app = makeApp({ prepareNotes: jest.fn(async () => { loaded = true }),
+    notes: jest.fn((id, kind) => (loaded && kind === 'checking' ? 'Its hints in French will need checking.' : '')) })
+  open(app)
+  await click(buttonNamed('Download for AI'))
+  const { env } = lastFile(app)
+  const answer = answerFor(env, [{ id: env.lines[0].id, line: '(sleep 0)|sova0|' }, { id: env.lines[1].id, line: '(sova 1)|sova1|sover1|' }])
+  await paste(answer)
+  expect(app.prepareNotes.mock.calls).toEqual([[[['entry-00000001aa', 'checking']]]])
+  expect($('[data-group="changed"]').textContent).toContain('Its hints in French will need checking.')
+  app.prepareNotes.mockImplementation(async () => { throw new Error('Could not load French hints.') })
+  await paste(answer)
+  expect(statusText()).toBe('Could not load French hints.')
+  expect(dialog.dataset.busy).toBeUndefined()
+})
+
 test('a failed save keeps the rows and says why', async () => {
   const app = makeApp({ save: jest.fn(async () => { throw new Error('Could not save') }) })
   open(app)
@@ -255,6 +272,34 @@ test('lines that no longer wait drop off the list when Update opens', () => {
   open(app)
   expect(visible($('.ai-vocabulary-update-kinds'))).toBe(false)
   expect(JSON.parse(app.store.getItem('vocab-progress')).waiting).toEqual([])
+})
+
+test('the waiting list is kept until the hints have loaded', async () => {
+  let ready = false
+  const app = seeded([waitingItem(1)], { waitsIn: jest.fn(() => []), hintsReady: jest.fn(async () => ready) })
+  const { view } = open(app)
+  await flush()
+  expect(visible($('.ai-vocabulary-update-kinds'))).toBe(true)
+  expect(JSON.parse(app.store.getItem('vocab-progress')).waiting).toHaveLength(1)
+  ready = true
+  view.refresh()
+  await flush()
+  expect(visible($('.ai-vocabulary-update-kinds'))).toBe(false)
+  expect(JSON.parse(app.store.getItem('vocab-progress')).waiting).toEqual([])
+})
+
+test('a hint checked elsewhere after downloading waits for a tick', async () => {
+  let frChecked = false
+  const app = seeded([waitingItem(1)], { waitsIn: jest.fn(() => (frChecked ? ['hi'] : ['fr', 'hi'])) })
+  open(app)
+  await chooseKind('hints')
+  await click(buttonNamed('Download for AI'))
+  const { env } = lastFile(app)
+  frChecked = true
+  await paste(hintAnswer(env, [{ id: env.lines[0].id, hints: { fr: ['dormir tôt'], hi: ['सोना 1'] } }]))
+  expect($$('.ai-vocabulary-update-group').map(section => section.dataset.group)).toEqual(['same', 'check'])
+  expect($('[data-group="check"]').textContent).toContain("You checked this line's hints after downloading the file.")
+  expect(text('.ai-vocabulary-update-save')).toBe('Save 1 hint')
 })
 
 test('Check their hints with AI picks Hints with those lines and opens step 2', async () => {

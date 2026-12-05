@@ -26101,7 +26101,12 @@ function _vocabularyUpdateApp(progressKey) {
     vocabulary: _ownVocabulary,
     hintLanguages: () => _vocabularyHintCodes().map(code => ({ code, name: _vocabularyLanguageName(code) })),
     notes: _vocabularyUpdateNote,
+    prepareNotes: _prepareVocabularyUpdateNotes,
     waitsIn: _vocabularyWaitsIn,
+    hintsReady: async () => {
+      await _vocabularyCatalogReady
+      return _vocabularyStorageReaders.has('self')
+    },
     save: _saveAiVocabularyUpdate,
     saveHints: _saveAiHintChecks,
     store: _userData,
@@ -26113,16 +26118,45 @@ function _vocabularyUpdateApp(progressKey) {
 
 const _vocabularyRowsById = matcher => new Map(matcher.rows.filter(row => row.entryId).map(row => [row.entryId, row]))
 
-// A row's note: the languages the line shows hints in now ('checking'), or
-// has its own hints in ('goes', for a line merged away).
-function _vocabularyUpdateNote(id, kind) {
-  const matcher = _getVocabularyMatcher()
-  const row = _vocabularyRowsById(matcher).get(id)
-  if (!row) return ''
-  const names = _vocabularyHintCodes().filter(code => {
+// The app keeps hint tables for only a few languages at a time, so reading
+// hints in every language goes one language at a time. A table that can't
+// load stops the caller before anything changes; the language the learner
+// reads hints in is loaded again at the end.
+async function _eachHintLanguage(context, read) {
+  try {
+    for (const code of _vocabularyHintCodes()) {
+      await _prepareHintLanguage(code)
+      context.assertCurrent()
+      read(code, _getVocabularyMatcher())
+    }
+  } finally {
+    await _loadSharedHintTranslations(_vocabularyLookupLanguage()).catch(error => console.warn('Could not reload vocabulary hints:', error))
+  }
+}
+
+// Row notes: the languages a line shows hints in now ('checking'), or has
+// its own hints in ('goes', for a line merged away). They are worked out
+// before the rows are drawn, then read from here.
+let _vocabularyUpdateNotes = new Map()
+async function _prepareVocabularyUpdateNotes(asked) {
+  const context = _dsCaptureSourceContext()
+  await _vocabularyCatalogReady
+  const found = new Map(asked.map(([id, kind]) => [`${kind} ${id}`, { id, kind, codes: [] }]))
+  await _eachHintLanguage(context, (code, matcher) => {
+    const rowsById = _vocabularyRowsById(matcher)
     const index = _getVocabularyHintIndex(matcher, code)
-    return kind === 'goes' ? !!index.groupFor(row.index)?.hintOverrides?.[code]?.length : index.hintsFor(row.line, row.index).length > 0
-  }).map(code => _vocabularyLanguageName(code))
+    for (const note of found.values()) {
+      const row = rowsById.get(note.id)
+      if (!row) continue
+      const has = note.kind === 'goes' ? !!index.groupFor(row.index)?.hintOverrides?.[code]?.length : index.hintsFor(row.line, row.index).length > 0
+      if (has) note.codes.push(code)
+    }
+  })
+  _vocabularyUpdateNotes = found
+}
+
+function _vocabularyUpdateNote(id, kind) {
+  const names = (_vocabularyUpdateNotes.get(`${kind} ${id}`)?.codes || []).map(code => _vocabularyLanguageName(code))
   if (!names.length) return ''
   return kind === 'goes' ? `Its own hints in ${languageList(names)} go with it.` : `Its hints in ${languageList(names)} will need checking.`
 }
@@ -26152,9 +26186,20 @@ async function _saveAiVocabularyUpdate(rows) {
   const context = _dsCaptureSourceContext()
   await _vocabularyCatalogReady
   const result = applyVocabularyUpdate(_ownVocabulary(), rows)
-  const codes = _vocabularyHintCodes()
-  // The hints a reworded line shows now include shared ones, so every hint table is loaded first.
-  if (result.saved.some(line => line.hintChanged)) await Promise.all(codes.map(code => _prepareHintLanguage(code).catch(() => {})))
+  // The hints a reworded line shows now, shared ones included, in every language.
+  const reworded = result.saved.filter(line => line.hintChanged)
+  const shownHints = new Map(reworded.map(line => [line.id, {}]))
+  if (reworded.length) {
+    await _eachHintLanguage(context, (code, matcher) => {
+      const rowsById = _vocabularyRowsById(matcher)
+      const index = _getVocabularyHintIndex(matcher, code)
+      for (const line of reworded) {
+        const row = rowsById.get(line.id)
+        const shown = row ? index.hintsFor(row.line, row.index) : []
+        if (shown.length) shownHints.get(line.id)[code] = [...shown]
+      }
+    })
+  }
   context.assertCurrent()
   // Everything about the lines as they were is read before anything changes.
   const matcher = _getVocabularyMatcher()
@@ -26168,18 +26213,12 @@ async function _saveAiVocabularyUpdate(rows) {
     const row = rowsById.get(line.id)
     if (!row) continue
     const group = index.groupFor(row.index)
-    const hints = {}
-    if (line.hintChanged) {
-      for (const code of codes) {
-        const shown = _getVocabularyHintIndex(matcher, code).hintsFor(row.line, row.index)
-        if (shown.length) hints[code] = [...shown]
-      }
-    }
+    const hints = shownHints.get(line.id) || {}
     const waits = Object.keys(hints).length > 0
     const saved = { entryId: line.id, category: line.category, before: line.before, after: line.after }
     if (group?.id) {
       const owned = ownCatalog.groups[group.id]
-      groups[group.id] = keptHintRecord(owned && !owned.storagePlaceholder ? owned : group || owned, saved)
+      groups[group.id] = keptHintRecord(owned && !owned.storagePlaceholder ? owned : group || owned, saved, group)
     } else if (waits) {
       // A line whose hints were only shared ones gets a record of its own,
       // so it waits for its check like any other reworded line.

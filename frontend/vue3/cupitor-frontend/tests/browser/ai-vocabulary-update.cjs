@@ -3,8 +3,9 @@
 // go to the AI as a file with a related line from Life; its answer brings a
 // fixed form, a merge inside the category, a merge across categories (left
 // unticked), a split, a move and a new English hint. Saving keeps the lines
-// for Sync vocabulary; the reworded line's Thai hints are then checked with
-// AI, a later forms-only change keeps them, and all of it survives a reload.
+// for Sync vocabulary; the reworded line's hints in four languages (more
+// than the app keeps loaded at once) are then checked with AI, a later
+// forms-only change keeps them, and all of it survives a reload.
 const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
@@ -14,6 +15,10 @@ const shots=process.env.SCREENSHOT_DIR||'test-results'
 const fenced=value=>'Here you go!\n\n```json\n'+JSON.stringify(value,null,2)+'\n```\n\nEnjoy.'
 const VOCABULARY='#Sleep\n(sleep)|sova|sover|\n(wake up)|vakna|\n(wake)|vakna|vaknar|\n(kind, type)|snäll|sort|\n(doze)|slumra|\n(fry)|steka|\n(night)|natt|\n'+
  '#Life\n(nap)|slumra|\n(eat)|äta|\n#Food\n(cook)|laga mat|\n#Expansions\nsova=sova,sover,sov,sovit\n'
+// Shared hint tables: "night" has hints in four languages.
+const HINT_TABLES={'languages.txt':'th\nfr\nde\nes','th.txt':'sleep = นอน | non\nnight = กลางคืน | klaang khuen\n',
+ 'fr.txt':'night = nuit\n','de.txt':'night = Nacht\n','es.txt':'night = noche\n'}
+const NIGHT={th:['กลางคืน','klaang khuen'],fr:['nuit'],de:['Nacht'],es:['noche']}
 const SAVED='Saved 5 changes on this device. Press Sync vocabulary to send them to GitHub. 1 line got a new English hint, so their hints in other languages need checking.'
 
 async function verify(browser,width){
@@ -26,8 +31,9 @@ async function verify(browser,width){
  await page.route('**/*',serveFixtures)
  // Later routes win.
  await page.route('**/vocabulary.txt',r=>r.fulfill({contentType:'text/plain',body:VOCABULARY}))
- await page.route('**/vocabulary-hints/languages.txt',r=>r.fulfill({contentType:'text/plain',body:'th'}))
- await page.route('**/vocabulary-hints/th.txt',r=>r.fulfill({contentType:'text/plain',body:'sleep = นอน | non\nnight = กลางคืน | klaang khuen\n'}))
+ // The learner has no hint file of their own yet.
+ await page.route('**/vocabulary-meanings.json',r=>r.fulfill({status:404,body:''}))
+ await page.route('**/vocabulary-hints/*.txt',r=>r.fulfill({contentType:'text/plain',body:HINT_TABLES[new URL(r.request().url()).pathname.split('/').pop()]||''}))
  await page.addInitScript(()=>{
   window.dontConfirmOnRefresh=true
   localStorage.setItem('cupitor:account',JSON.stringify({login:'trexsatya',repo:'trexsatya.github.io',branch:'gh-pages',other:null}))
@@ -122,7 +128,7 @@ async function verify(browser,width){
   await step(4).locator('.ai-vocabulary-update-groups section').first().waitFor()
   assert.deepEqual(await upd.locator('.ai-vocabulary-update-group').evaluateAll(s=>s.map(x=>x.dataset.group)),['changed','moved','merged','split','check'])
   assert.match(await upd.locator('[data-group="check"]').textContent(),/This merges lines from different categories\./)
-  assert.match(await upd.locator('[data-group="changed"]').textContent(),/Its hints in Thai will need checking\./)
+  assert.match(await upd.locator('[data-group="changed"]').textContent(),/Its hints in Thai, French and 2 more languages will need checking\./)
   await fits()
   await shot('step-4')
 
@@ -134,18 +140,18 @@ async function verify(browser,width){
   assert.match(await page.locator('#syncVocabularyBtn').innerText(),/^Sync vocabulary \([1-9]\d*\)$/)
   await shot('saved')
 
-  // 5. The reworded line's Thai hints are checked with AI.
+  // 5. The reworded line's hints are checked with AI in every language.
   await upd.getByRole('button',{name:'Check their hints with AI',exact:true}).click()
   assert.equal(await upd.locator('input[name="ai-vocabulary-update-kind"][value="hints"]').isChecked(),true)
   assert.match(await upd.locator('.ai-vocabulary-update-hint-line').innerText(),/\(night time\)\|natt\|natten\| was \(night\)/)
   const hintFile=await download()
   assert.equal(hintFile.name,'Vocabulary - hint check.json')
-  assert.deepEqual(hintFile.json.lines.map(l=>[l.before,l.line,l.hints]),[['(night)|natt|','(night time)|natt|natten|',{th:['กลางคืน','klaang khuen']}]])
+  assert.deepEqual(hintFile.json.lines.map(l=>[l.before,l.line,l.hints]),[['(night)|natt|','(night time)|natt|natten|',NIGHT]])
   await checkAnswer({cupitor:'vocabulary-hint-check',version:1,language:'swedish',scope:hintFile.json.scope,exportId:hintFile.json.exportId,
-   checks:[{id:hintFile.json.lines[0].id,hints:{th:['กลางคืน','klaang khuen','yaam kham']}}]})
+   checks:[{id:hintFile.json.lines[0].id,hints:{...NIGHT,th:['กลางคืน','klaang khuen','yaam kham']}}]})
   await step(4).locator('[data-group="changed"]').waitFor()
   await shot('hint-check')
-  await saveWith('Save 1 hint','Checked hints for 1 line on this device. Press Sync vocabulary to send them to GitHub.')
+  await saveWith('Save 4 hints','Checked hints for 1 line on this device. Press Sync vocabulary to send them to GitHub.')
   assert.equal(await upd.locator('.ai-vocabulary-update-kinds').isVisible(),false)
 
   // 6. A later change that only adds forms keeps the line's own hints.

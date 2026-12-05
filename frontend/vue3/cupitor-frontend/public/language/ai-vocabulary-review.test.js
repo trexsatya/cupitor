@@ -56,6 +56,18 @@ test('each line rule gives its reason, in order', () => {
   expect(lineProblem('(provide)|för<*se|ta hand om (någon)|')).toBe('')
 })
 
+test('line breaks and tabs in a line or a category, and lines going into Expansions, cannot be used', () => {
+  expect(lineProblem('(wake)|vakna\n#Life|vaknar|')).toBe("A line can't contain line breaks or tabs.")
+  expect(lineProblem('(wake)|vakna\tvaknar|')).toBe("A line can't contain line breaks or tabs.")
+  const lines = [line('a', 'Sleep', '(wake)|vakna|')]
+  const unusable = changes => review(changes, lines).filter(row => row.group === 'unusable').map(row => row.reason)
+  expect(unusable([{ id: 'aaaaaaaa', line: '(wake)|vakna\n#Life|vaknar|' }])).toEqual(["A line can't contain line breaks or tabs."])
+  expect(unusable([{ id: 'aaaaaaaa', category: 'Life\n(x)|yy|' }])).toEqual(['A category must be a name.'])
+  expect(unusable([{ splitFrom: 'aaaaaaaa', line: '(wake up)|vakna|', category: 'Night\tx' }])).toEqual(['A category must be a name.'])
+  expect(unusable([{ id: 'aaaaaaaa', category: 'Expansions' }])).toEqual(["Lines can't go into Expansions."])
+  expect(unusable([{ splitFrom: 'aaaaaaaa', line: '(wake up)|vakna|', category: '__empty__' }])).toEqual(["Lines can't go into __empty__."])
+})
+
 test('a change no ticked job covers is offered unticked', () => {
   const rows = review([{ id: 'aaaaaaaa', line: '(wake)|vakna|vaknar|' }], [line('a', 'Sleep', '(wake)|vakna|')], { jobs: ['merge'] })
   expect(rows[0]).toMatchObject({ kind: 'change', group: 'check', ticked: false, reason: "You didn't ask for this." })

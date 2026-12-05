@@ -5,6 +5,7 @@
 import { isProperlyBracketed } from './vocab-merge.js'
 import { normalizeHint, vocabularyLineParts } from './vocabulary-hints.js'
 import { resolveId } from './ai-vocabulary-parts.js'
+import { SKIPPED_CATEGORIES } from './ai-hints-parts.js'
 
 export const GROUP_ORDER = ['changed', 'moved', 'merged', 'split', 'check', 'unusable']
 
@@ -20,6 +21,8 @@ const ACROSS = 'This merges lines from different categories.'
 const NOT_ASKED = "You didn't ask for this."
 
 const plainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
+// Line breaks and tabs would break the vocabulary file's lines and ids.
+const CONTROL = /[\u0000-\u001f\u007f]/
 
 // Spaces next to | change how a form is searched, so they go.
 export function tidyLine(line) {
@@ -27,6 +30,7 @@ export function tidyLine(line) {
 }
 
 export function lineProblem(line) {
+  if (CONTROL.test(line)) return "A line can't contain line breaks or tabs."
   if (line.startsWith('#')) return "A line can't start with #."
   const { hints, forms } = vocabularyLineParts(line)
   if (!line.startsWith('(') || !hints.length || !hints.some(hint => hint.trim())) return 'A line needs an English hint in brackets first.'
@@ -113,7 +117,8 @@ export function reviewVocabularyUpdate({ answer, current, snapshot, ids, categor
   const splits = []
   for (const raw of Array.isArray(answer?.changes) ? answer.changes : []) {
     if (!plainObject(raw)) { refuse(textOf(raw), NOT_A_CHANGE); continue }
-    if ('category' in raw && (typeof raw.category !== 'string' || !raw.category.trim())) { refuse(textOf(raw), NOT_A_NAME); continue }
+    if ('category' in raw && (typeof raw.category !== 'string' || !raw.category.trim() || CONTROL.test(raw.category.trim()))) { refuse(textOf(raw), NOT_A_NAME); continue }
+    if ('category' in raw && SKIPPED_CATEGORIES.has(raw.category.trim())) { refuse(textOf(raw), `Lines can't go into ${raw.category.trim()}.`); continue }
     if ('line' in raw && typeof raw.line !== 'string') { refuse(textOf(raw), NOT_A_CHANGE); continue }
     if ('splitFrom' in raw) {
       const source = find(raw.splitFrom)

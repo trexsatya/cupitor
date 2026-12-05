@@ -415,7 +415,7 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
     writeData()
   }
 
-  function readRows(answer) {
+  async function readRows(answer) {
     vocabulary = app.vocabulary()
     const current = ownLines(vocabulary)
     const ids = [...current.keys()]
@@ -426,14 +426,23 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
     if (kind === 'hints') {
       const named = Array.isArray(scope.languages) ? scope.languages.filter(code => typeof code === 'string') : []
       const languages = found ? found.entry.languages : named.length ? named : hintChoice().languages
-      return { found, rows: reviewHintCheck({ checks: answer.checks, current, snapshot, ids, languages, nameOf: languageName }) }
+      if (app.hintsReady && !await app.hintsReady()) throw new Error("Your hints in other languages haven't loaded yet. Try again in a moment.")
+      return { found, rows: reviewHintCheck({ checks: answer.checks, current, snapshot, ids, languages, nameOf: languageName, waitsIn: app.waitsIn }) }
     }
     const wanted = found ? { jobs: found.entry.jobs, category: found.entry.category } : {
       jobs: Array.isArray(scope.jobs) && scope.jobs.some(job => JOBS.includes(job)) ? JOBS.filter(job => scope.jobs.includes(job)) : [...JOBS],
       category: typeof scope.category === 'string' ? scope.category : '',
     }
-    return { found, rows: reviewVocabularyUpdate({ answer, current, snapshot, ids, category: wanted.category, jobs: wanted.jobs,
-      categories: moveTargets(vocabulary), notes: app.notes }) }
+    const reviewWith = notes => reviewVocabularyUpdate({ answer, current, snapshot, ids, category: wanted.category, jobs: wanted.jobs,
+      categories: moveTargets(vocabulary), notes })
+    if (!app.prepareNotes) return { found, rows: reviewWith(app.notes) }
+    // Notes need hints the page may have to load first, so a first pass
+    // finds which notes the rows ask for.
+    const asked = []
+    const rows = reviewWith((id, notesKind) => { asked.push([id, notesKind]); return '' })
+    if (!asked.length) return { found, rows }
+    await app.prepareNotes(asked)
+    return { found, rows: reviewWith(app.notes) }
   }
 
   async function checkAnswer() {
@@ -443,6 +452,7 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
     }
     clearResult()
     let rows, found
+    frame.setBusy(true)
     try {
       const answer = readVocabularyAnswer(answerBox.value, { language: app.studyLanguage })
       if (answer.kind !== kind) {
@@ -450,10 +460,12 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
           : 'This is the answer for vocabulary lines. Choose Lines in step 1 first.')
         return
       }
-      ({ rows, found } = readRows(answer))
+      ({ rows, found } = await readRows(answer))
     } catch (error) {
       setStatus(error.message || "Could not read the AI's answer.")
       return
+    } finally {
+      frame.setBusy(false)
     }
     review = { kind, rows, found }
     answerNote.textContent = found?.part ? `This is the answer for part ${found.part.number}.` : ''
@@ -516,11 +528,15 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
   }
 
   // Lines drop off the waiting list once they are checked in every
-  // language they wait in, here or in the vocabulary editor.
-  function prune() {
+  // language they wait in, here or in the vocabulary editor. Until the
+  // page's hints have loaded, nobody can tell, so the list stays.
+  async function prune() {
+    if (app.hintsReady && !await app.hintsReady().catch(() => false)) return false
     const before = data.waiting.length
     data = pruneWaiting(data, item => app.waitsIn(item.id).some(code => code in item.hints))
-    if (data.waiting.length !== before) writeData()
+    if (data.waiting.length === before) return false
+    writeData()
+    return true
   }
 
   saveButton.addEventListener('click', async () => {
@@ -541,7 +557,7 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
     let message
     let offerHintCheck = false
     if (checkingHints) {
-      prune()
+      await prune()
       message = `Checked hints for ${plural(new Set(chosen.map(row => row.id)).size, 'line', 'lines')} on this device. Press Sync vocabulary to send them to GitHub.`
     } else {
       finishPart(found, rows.filter(row => !row.ticked && row.group !== 'unusable').flatMap(rowIds))
@@ -566,7 +582,7 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
 
   function refresh() {
     data = readUpdateProgress(app.store, app.progressKey)
-    prune()
+    prune().then(changed => { if (changed) redraw() })
     vocabulary = app.vocabulary()
     categories = updateCategories(vocabulary)
     if (!categories.includes(category)) category = categories[0] || ''

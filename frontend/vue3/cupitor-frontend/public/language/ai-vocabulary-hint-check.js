@@ -44,7 +44,9 @@ export function exportHintCheck({ language, languages, category, lines, shortIdO
 }
 
 // One row per line and language.
-export function reviewHintCheck({ checks, current, snapshot, ids, languages, nameOf }) {
+// `waitsIn(id)`, when given, is the languages a line still waits in: hints
+// checked there after the download wait for a tick.
+export function reviewHintCheck({ checks, current, snapshot, ids, languages, nameOf, waitsIn }) {
   const rows = []
   const unusable = []
   const refuse = (text, reason, extra = {}) => unusable.push({ group: 'unusable', ticked: false, text, reason, ...extra })
@@ -62,7 +64,8 @@ export function reviewHintCheck({ checks, current, snapshot, ids, languages, nam
       if (!after.length) { refuse(text, 'Give at least one hint.', { id, code }); continue }
       const before = saved?.hints?.[code] || []
       const row = { id, code, language: nameOf(code), line, before, after, group: sameHints(before, after) ? 'same' : 'changed', ticked: true }
-      const reason = !snapshot ? OTHER_DEVICE : saved.line !== line ? CHANGED_SINCE : ''
+      const reason = !snapshot ? OTHER_DEVICE : saved.line !== line ? CHANGED_SINCE
+        : waitsIn && !waitsIn(id).includes(code) ? "You checked this line's hints after downloading the file." : ''
       if (reason) Object.assign(row, { group: 'check', ticked: false, reason })
       rows.push(row)
     }

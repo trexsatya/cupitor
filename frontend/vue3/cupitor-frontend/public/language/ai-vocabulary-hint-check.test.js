@@ -9,10 +9,10 @@ const SHORT = '01234567'
 const waitingLine = { id: ID, category: 'Sleep', before: '(wake)|vakna|', line: '(wake early)|vakna|', hints: { fr: ['se réveiller'], hi: ['जागना'], th: [] } }
 const names = { fr: 'French', hi: 'Hindi', th: 'Thai' }
 
-function review(checks, { snapshot = true, current, languages = ['fr', 'hi'] } = {}) {
+function review(checks, { snapshot = true, current, languages = ['fr', 'hi'], waitsIn } = {}) {
   const now = current || new Map([[ID, { category: 'Sleep', line: '(wake early)|vakna|' }]])
   const saved = snapshot ? new Map([[SHORT, { id: ID, category: 'Sleep', line: '(wake early)|vakna|', hints: { fr: ['se réveiller'], hi: ['जागना'] } }]]) : null
-  return reviewHintCheck({ checks, current: now, snapshot: saved, ids: [...now.keys()], languages, nameOf: code => names[code] })
+  return reviewHintCheck({ checks, current: now, snapshot: saved, ids: [...now.keys()], languages, nameOf: code => names[code], waitsIn })
 }
 
 test('the groups come in the order the window shows them', () => {
@@ -68,6 +68,12 @@ test('a line changed since the download, or an answer without a saved copy, wait
   expect(review([{ id: SHORT, hints: { fr: ['x'] } }], { current })[0]).toMatchObject({ group: 'check', ticked: false, reason: 'You changed this line after downloading the file.' })
   expect(review([{ id: ID, hints: { fr: ['x'] } }], { snapshot: false })[0]).toMatchObject({ group: 'check', ticked: false, before: [],
     reason: "This answer came from another device or an older file, so the app can't tell whether you changed this since." })
+})
+
+test('hints the learner checked after downloading wait for a tick', () => {
+  const rows = review([{ id: SHORT, hints: { fr: ['se lever tôt'], hi: ['जल्दी उठना'] } }], { waitsIn: () => ['hi'] })
+  expect(rows.map(row => [row.code, row.group, row.ticked, row.reason || ''])).toEqual([
+    ['fr', 'check', false, "You checked this line's hints after downloading the file."], ['hi', 'changed', true, '']])
 })
 
 test('a checked line shows its new hints in that language, and still waits in the others', () => {

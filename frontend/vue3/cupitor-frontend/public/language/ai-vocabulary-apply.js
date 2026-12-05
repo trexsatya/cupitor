@@ -83,15 +83,16 @@ export function applyVocabularyUpdate(own, rows) {
 }
 
 // The saved line's hint record: its hints keep working while its English hint
-// stays the same, and wait for a check when it changes.
-export function keptHintRecord(group, { entryId, category, before, after }) {
+// stays the same, and wait for a check when it changes. `shown` is the record
+// as the app shows it now, which says whether the line already waits.
+export function keptHintRecord(group, { entryId, category, before, after }, shown = group) {
   const next = reviseVocabularyGroup({ ...group, entryId }, before, { category, line: after })
   if (englishHintChanged(before, after)) {
     next.reviewRequired = true
     next.reviewedHints = []
-  } else if (group.reviewRequired) {
+  } else if (shown?.reviewRequired) {
     next.reviewRequired = true
-    next.reviewedHints = [...(group.reviewedHints || [])]
+    next.reviewedHints = [...(shown.reviewedHints || [])]
   } else {
     delete next.reviewRequired
     delete next.reviewedHints
