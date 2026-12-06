@@ -11,7 +11,7 @@ hint mappings. Every format below is the one the app's own code reads.
 
 ## For learners: how to use this guide
 
-- **From the app:** press **Ask AI to create a playlist** (in **Playlists**),
+- **From the app:** press **Ask AI to create or edit a playlist** (in **Playlists**),
   **Ask AI to create a word map** (in **Word maps**, under **More**) or
   **Ask AI to write vocabulary** (in **Add to Vocabulary**). On a phone the
   playlist and vocabulary buttons show only a magic wand icon. Each one gives
@@ -73,8 +73,8 @@ Example requests:
 | Vocabulary | Vocabulary lines | **Add to Vocabulary** dialog |
 | Updating existing vocabulary | One JSON block with only the lines to change, move, merge or split | **Add to Vocabulary → Ask AI to write vocabulary → Update**: download the file for the AI, then bring its answer back |
 | Playlist of video clips | Vocabulary lines for a new category | **Add to Vocabulary**, then **Playlists → From Category** |
-| Playlist of flashcards | One playlist JSON block of new cards | **AI exchange**: paste the reply, **Review changes**, **Apply** |
-| Editing an existing playlist | One JSON block with only the cards to add, change or remove | **AI exchange**: **Download for AI**, attach the file, then paste the reply back the same way |
+| Playlist of flashcards | One playlist JSON block of new cards | **Playlists → Ask AI to create or edit a playlist → Create**: import the file or the pasted reply |
+| Editing an existing playlist | One JSON block with only the cards to add, change or remove | **Playlists → Ask AI to create or edit a playlist → Edit**: **Download for AI**, attach the file, then paste the reply back, **Review changes**, **Apply** |
 | Word map | One JSON object | **Word maps → Edit → More → JSON → Import as new map** |
 | Editing an existing word map | One JSON block with only the words and connections to add, change or remove | **Word maps → More → Edit with AI**: download the file for the AI, then bring its answer back |
 | Hint mappings | Lines for a hint file | A file in the learner's GitHub data repository |
@@ -92,7 +92,7 @@ The repository is called `cupitor-data` unless the learner chose another name.
 move to the bar at the bottom of the screen:
 
 - **Playlists** and **Word Maps** are buttons on that bar.
-- **Add to Vocabulary**, **AI exchange**, **Show Edit vocabulary** and
+- **Add to Vocabulary**, **Show Edit vocabulary** and
   **Sync vocabulary** are under **Tools → Study**. **Settings** is under
   **Tools** too.
 - **I know well** is inside the search **Options** menu.
@@ -349,8 +349,10 @@ bestå=bestå,består,bestod,bestått
 
 A playlist is a list of study cards that the learner plays and practises.
 The app fills a playlist with video clips found from a vocabulary category
-(A), or with cards brought in through **AI exchange** (B). AI exchange also
-edits a playlist the learner already has (C).
+(A), or with cards an AI writes (B). The same Ask AI dialog also edits a
+playlist the learner already has (C). Open it from **Playlists** with
+**Ask AI to create or edit a playlist**. It has two sides: **Create** for a
+new playlist and **Edit** for one that exists.
 
 ### A. Playlist of video clips (bulk)
 
@@ -387,6 +389,14 @@ If a playlist with that name exists, the app asks before replacing it.
 Each card has a **Source** side (the prompt) and a **Target** side (the
 answer). Both sides accept simple HTML such as `<b>`, `<i>` and `<br>`.
 
+Each side also has a language: the one the app reads that side aloud in.
+Set it on every card with `"sourceLanguage"` and `"targetLanguage"`, as a
+language tag such as `"es-ES"`, `"sv-SE"` or `"en-GB"` (a language name such
+as `"spanish"` works too). Name the language that side is actually written
+in: a Spanish prompt with an English answer is `"es-ES"` and `"en-GB"`. The
+app lists a language it doesn't know under **Not usable**. An empty `""`
+means **Automatic**.
+
 To show an image, add `<img src="https://…" alt="…">` to either side.
 Images must be links to image files online (https://…), never image data.
 Use only links you are sure work, or links the learner gives you. A Google
@@ -402,7 +412,8 @@ download if you can create files, otherwise in one code block.
   `"spanish"` or `"swedish"`. The app refuses a block for another language;
 - `"scope": { "playlist": "…" }`: the playlist name the learner wants;
 - `"cards"`: the cards. Each card has `"type": "card"`, a `"source"` and a
-  `"target"`, and **no** `"id"` (the app gives new cards their ids).
+  `"target"`, a `"sourceLanguage"` and a `"targetLanguage"`, and **no**
+  `"id"` (the app gives new cards their ids).
 
 <!-- validated: playlist-exchange -->
 ```json
@@ -412,30 +423,29 @@ download if you can create files, otherwise in one code block.
   "language": "spanish",
   "scope": { "playlist": "Restaurant" },
   "cards": [
-    { "type": "card", "source": "¿Me trae la carta, por favor?", "target": "Could you bring me the menu, please?" },
-    { "type": "card", "source": "Quisiera <b>la sopa</b> del día.", "target": "I would like the <b>soup</b> of the day." },
-    { "type": "card", "source": "La cuenta, por favor.", "target": "The bill, please." }
+    { "type": "card", "source": "¿Me trae la carta, por favor?", "target": "Could you bring me the menu, please?", "sourceLanguage": "es-ES", "targetLanguage": "en-GB" },
+    { "type": "card", "source": "Quisiera <b>la sopa</b> del día.", "target": "I would like the <b>soup</b> of the day.", "sourceLanguage": "es-ES", "targetLanguage": "en-GB" },
+    { "type": "card", "source": "La cuenta, por favor.", "target": "The bill, please.", "sourceLanguage": "es-ES", "targetLanguage": "en-GB" }
   ]
 }
 ```
 
-**Bring it into the app:** in **Ask AI to create a playlist**, press
-**Import file…** and choose the AI's file, or paste the AI's whole reply and
-press **Import pasted reply**. The app creates a new playlist with the block's
-name, adding a number if that name is taken, and says how many cards came in
-and why any could not. Then press **Sync** in **Playlists** to save it to
-GitHub.
+**Bring it into the app:** in **Ask AI to create or edit a playlist**, on
+the **Create** side, press **Import file…** and choose the AI's file, or paste
+the AI's whole reply and press **Import pasted reply**. The app creates a new
+playlist with the block's name, adding a number if that name is taken, and
+says how many cards came in and why any could not. Then press **Sync** in
+**Playlists** to save it to GitHub.
 
-To add the cards to a playlist you already have, use **AI exchange** instead:
+To add the cards to a playlist you already have, use the **Edit** side
+instead:
 
-1. Open **AI exchange**: the **AI exchange** button in the header, Settings →
-   Tools → **AI exchange…**, or **Playlists → AI exchange**.
-2. Leave **Content** on **Playlist**. Under **Playlist**, choose the playlist,
-   or choose **＋ New playlist…** and enter a name.
-3. Paste the AI's whole reply into **Paste the AI's reply**. Text around the
+1. Under **Playlist**, choose the playlist, or choose **＋ New playlist…** and
+   enter a name.
+2. Paste the AI's whole reply into **Paste the AI's reply**. Text around the
    JSON block is fine.
-4. Press **Review changes**. The new cards are listed under **Added**, ticked.
-5. Press **Apply N changes**, then **Sync** in **Playlists** to save the
+3. Press **Review changes**. The new cards are listed under **Added**, ticked.
+4. Press **Apply N changes**, then **Sync** in **Playlists** to save the
    playlist to GitHub.
 
 If the block names a different playlist from the one chosen, the review says
@@ -445,7 +455,8 @@ so before anything is applied.
 
 The learner starts in the app:
 
-1. Open **AI exchange**, choose the playlist and press **Download for AI**.
+1. Open **Ask AI to create or edit a playlist**, switch to **Edit**, choose
+   the playlist and press **Download for AI**.
    The app saves a file named like `Restaurant - Cupitor playlist.json`.
    **Copy instead** copies the same text. The installed Cupitor app can't
    save files, so there the only button is **Copy for AI**. If copying is
@@ -462,6 +473,7 @@ are captured video lines:
 | --- | --- | --- |
 | `id` | Keep exactly | Keep exactly |
 | `source`, `target` | May change | Not present |
+| `sourceLanguage`, `targetLanguage` | May change; present when set | Not allowed: a clip's language comes from its video |
 | `translation` | Not present | May change; an empty one removes it |
 | `phrase`, `line`, `video`, `start`, `end` | Not present | Context only; changes are ignored |
 | `enabled` | May change | May change |
@@ -479,7 +491,9 @@ are captured video lines:
 - To change a card, give its `"id"` and only the fields you change.
   Keep every "id" exactly as it is. A changed id is treated as a new item.
 - To remove a card, list it as `{"id":"…","remove":true}`.
-- Write new cards as in B, with no `"id"`.
+- Write new cards as in B, with no `"id"` and with both languages.
+- When you change a card's text into another language, change that side's
+  language too. Give a card that has no language yet both languages.
 - Never add clips: a clip can only come from a video. Add a card instead.
 - Never change an item's `type`.
 - Keep any HTML in card text, such as images, unless you are asked to change
@@ -500,12 +514,12 @@ adds a card. Every other item stays as it is:
     { "id": "mc-restaurant-1", "target": "Could you bring me the menu, please?" },
     { "id": "mc-restaurant-2", "remove": true },
     { "id": "clip:abc123:12", "translation": "the bill" },
-    { "type": "card", "source": "¿Tienen mesa para dos?", "target": "Do you have a table for two?" }
+    { "type": "card", "source": "¿Tienen mesa para dos?", "target": "Do you have a table for two?", "sourceLanguage": "es-ES", "targetLanguage": "en-GB" }
   ]
 }
 ```
 
-**Bring it back into the app:** in **AI exchange**, with the same playlist
+**Bring it back into the app:** on the **Edit** side, with the same playlist
 chosen, paste the AI's reply into **Paste the AI's reply** and press
 **Review changes**. The review lists **Added**, **Changed**, **Removed** and
 **Not usable** items. Everything starts ticked except a change or removal of
@@ -520,8 +534,9 @@ id the app doesn't know. Untick what you don't want, press
 - [ ] Flashcards and edits: one JSON block in one code block, with
       `"cupitor": "playlist"`, `"version": 1` and the study language in
       lower case.
-- [ ] Every new card has `"type": "card"`, Source or Target text, and no
-      `"id"`.
+- [ ] Every new card has `"type": "card"`, Source or Target text, a
+      `"sourceLanguage"` and a `"targetLanguage"` that match its text, and
+      no `"id"`.
 - [ ] Edits: only the cards you add, change or remove are in the block,
       every `id` is copied exactly, removals are `{"id":"…","remove":true}`,
       and no clip was added.

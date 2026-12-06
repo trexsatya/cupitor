@@ -17,7 +17,7 @@ export function mountPlaylistBrowser(host, opts) {
   const actions=node('div','pl-browser-new')
   const newPlaylist=node('button','lang-tool-btn pl-primary','+ New playlist');newPlaylist.type='button';newPlaylist.id='playlistCreate';newPlaylist.onclick=onNew
   actions.append(newPlaylist)
-  if(onAskAi){const ask=askAiButton('Ask AI to create a playlist',onAskAi);ask.id='playlistAskAi';actions.append(ask)}
+  if(onAskAi){const ask=askAiButton('Ask AI to create or edit a playlist',onAskAi);ask.id='playlistAskAi';actions.append(ask)}
   actions.append(create);toolbar.append(heading,actions)
   const filters=node('div','pl-browser-filters')
   const label=node('label','pl-filter');label.append(node('span','sr-only','Filter playlists'))

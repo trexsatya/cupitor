@@ -1,13 +1,13 @@
-// The AI exchange dialog: download content as a file for an AI tool (or copy
-// it), paste the AI's reply, review the proposed changes and apply the ticked
-// ones. Each content type plugs in as a provider; the dialog itself knows
-// nothing about playlists.
+// AI exchange: download content as a file for an AI tool (or copy it), paste
+// the AI's reply, review the proposed changes and apply the ticked ones. It is
+// built into a container inside another dialog (Ask AI's Edit side). Each
+// content type plugs in as a provider; this module knows nothing about
+// playlists.
 //
 // Provider: { type, label, scopes() → [{ value, label }], newScope?() → name|null,
 //   exportFile(scope) → { fileName, text }, review(scope, text) → { review, warnings },
 //   apply(scope, entries) → status message, describe?(value) → text }
 
-const DIALOG_ID = 'aiExchangeDialog'
 const SNAPSHOT_NOTICE = 'Compared with what is in the app now. Check changed items: edits made after downloading or copying could be undone.'
 const SECTIONS = [
   ['added', 'Added', ''],
@@ -50,31 +50,19 @@ export function describeValue(value) {
 
 const changeCount = entries => entries.filter(entry => entry.ticked && entry.kind !== 'invalid').length
 
-export function openAiExchangeDialog({ providers, type, scope, copyText, saveFile }) {
-  let dialog = document.getElementById(DIALOG_ID)
-  if (!dialog) {
-    dialog = element('dialog', '', 'ai-exchange')
-    dialog.id = DIALOG_ID
-    dialog.setAttribute('aria-labelledby', 'aiExchangeTitle')
+// Builds the exchange into `container`. While changes are being applied the
+// host `dialog` is marked busy (data-busy) and refuses Escape; the host's own
+// close buttons check the mark. Returns { refresh() }, which re-reads the
+// scopes (for example after playlists changed elsewhere).
+export function buildAiExchange({ container, dialog, providers, type, scope, copyText, saveFile }) {
+  if (!dialog.dataset.aiExchangeGuard) {
+    dialog.dataset.aiExchangeGuard = 'true'
     dialog.addEventListener('cancel', event => { if (dialog.dataset.busy) event.preventDefault() })
-    dialog.addEventListener('close', () => dialog.remove())
-    document.body.append(dialog)
   }
-  dialog.replaceChildren()
-  delete dialog.dataset.busy
-
   let provider = providers.find(p => p.type === type) || providers[0]
   let currentScope = scope || ''
   let entries = []
   let busy = false
-
-  const header = element('div', '', 'ai-exchange-header')
-  const title = element('h2', 'AI exchange')
-  title.id = 'aiExchangeTitle'
-  const closeButton = element('button', '✕', 'ai-exchange-close')
-  closeButton.type = 'button'
-  closeButton.setAttribute('aria-label', 'Close')
-  header.append(title, closeButton)
 
   // Where files can't be saved (the installed app's web view), copying is the
   // only hand-off.
@@ -88,6 +76,8 @@ export function openAiExchangeDialog({ providers, type, scope, copyText, saveFil
   contentSelect.value = provider.type
   const contentField = element('label', '', 'ai-exchange-field')
   contentField.append(element('span', 'Content'), contentSelect)
+  // One kind of content needs no choice.
+  contentField.hidden = providers.length < 2
 
   const scopeSelect = element('select', '', 'ai-exchange-scope')
   const scopeName = element('span')
@@ -118,10 +108,9 @@ export function openAiExchangeDialog({ providers, type, scope, copyText, saveFil
   const status = element('p', '', 'ai-exchange-status')
   status.setAttribute('role', 'status')
 
-  const cancelButton = button('Cancel', 'ai-exchange-cancel')
   const applyButton = button('Apply changes', 'ai-exchange-apply')
-  const actions = element('div', '', 'ai-exchange-actions')
-  actions.append(cancelButton, applyButton)
+  const applyRow = element('div', '', 'ai-exchange-copy-row')
+  applyRow.append(applyButton)
 
   const setStatus = text => { status.textContent = text || '' }
 
@@ -130,7 +119,7 @@ export function openAiExchangeDialog({ providers, type, scope, copyText, saveFil
     applyButton.textContent = count ? `Apply ${count} change${count === 1 ? '' : 's'}` : 'Apply changes'
     applyButton.disabled = busy || !count
     downloadButton.disabled = copyButton.disabled = reviewButton.disabled = busy || !currentScope
-    contentSelect.disabled = scopeSelect.disabled = cancelButton.disabled = closeButton.disabled = busy
+    contentSelect.disabled = scopeSelect.disabled = busy
   }
 
   function setBusy(value) {
@@ -332,13 +321,9 @@ export function openAiExchangeDialog({ providers, type, scope, copyText, saveFil
     }
   })
 
-  cancelButton.addEventListener('click', () => dialog.close())
-  closeButton.addEventListener('click', () => dialog.close())
-
   const copyRow = element('div', '', 'ai-exchange-copy-row')
   copyRow.append(downloadButton, copyButton, selectAll)
-  dialog.append(header, help, pickers, copyRow, copyBox, pasteField, reviewButton, warningsBox, reviewList, status, actions)
+  container.append(help, pickers, copyRow, copyBox, pasteField, reviewButton, warningsBox, reviewList, status, applyRow)
   fillScopes()
-  if (!dialog.open) dialog.showModal()
-  return dialog
+  return { refresh: fillScopes }
 }

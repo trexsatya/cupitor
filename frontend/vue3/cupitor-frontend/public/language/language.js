@@ -272,7 +272,7 @@ function _adoptAsSelfEntry(link, name, source) {
   if (sub) { sub.readOnly = false; delete sub._parsedSv; delete sub._parsedEn }
 }
 import { scopedKey as _scopedKey, loadAccount as _loadAccount } from './account-state.js';
-import { openAiExchangeDialog } from './ai-exchange-dialog.js';
+import { buildAiExchange } from './ai-exchange-dialog.js';
 import { openAiHintsDialog } from './ai-hints-dialog.js';
 import { openAiWordMapDialog } from './ai-word-map-dialog.js';
 import { buildVocabularyUpdate } from './ai-vocabulary-update.js';
@@ -280,7 +280,7 @@ import { applyVocabularyUpdate, keptHintRecord } from './ai-vocabulary-apply.js'
 import { checkedHintRecord } from './ai-vocabulary-hint-check.js';
 import { readUpdateProgress, writeUpdateProgress } from './ai-vocabulary-parts.js';
 import { languageList } from './ai-vocabulary-review.js';
-import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH } from './ask-ai.js';
+import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH, ASK_AI_KINDS as _ASK_AI_KINDS } from './ask-ai.js';
 import { readAiVocabulary as _readAiVocabulary } from './ai-vocabulary-import.js';
 import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
 import { editManualCard as _editManualCard } from './manual-card-edit.js';
@@ -18792,7 +18792,6 @@ function openRecordingReviewDialog() {
     <button type="button" id="recRecFromCategory" class="btn rec-rec-btn" title="Build a playlist of subtitle examples for every word in one vocabulary category" aria-label="Build playlist from category"><span class="rec-rec-ico">📚</span><span class="rec-rec-lbl">From Category</span></button>
     <button type="button" id="recRecAddManual"  class="btn rec-rec-btn" title="Add a manual flashcard entry (source/target + optional media link)" aria-label="Add manual entry"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">📝</span><span class="rec-rec-lbl">Add card</span></button>
     <button type="button" id="recRecTranslate" class="btn rec-rec-btn" title="Translate each word/phrase (only where a translation is missing) and store it as a placeholder translation" aria-label="Translate phrases"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">🌐</span><span class="rec-rec-lbl">Translate</span></button>
-    <button type="button" id="recRecAiExchange" class="btn rec-rec-btn" title="Download this playlist for an AI, or paste an AI's edits" aria-label="AI exchange"${itemsLocked || window._recordings[currentName]?.external ? ' disabled' : ''}><span class="rec-rec-ico">🤖</span><span class="rec-rec-lbl">AI exchange</span></button>
     <button type="button" id="playlistMove" class="btn rec-rec-btn" aria-label="Move playlist to folder"${isReadOnlyCurrent || window._recordings[currentName]?.external ? ' disabled' : ''}>▱ Move to folder</button>
     <button type="button" id="recRecRename"    class="btn rec-rec-btn" title="Rename this playlist" aria-label="Rename this playlist"${isReadOnlyCurrent ? ' disabled' : ''}><span class="rec-rec-ico">✎</span><span class="rec-rec-lbl">Rename</span></button>
     <button type="button" id="recRecDuplicate" class="btn rec-rec-btn" title="Duplicate this playlist" aria-label="Duplicate this playlist"><span class="rec-rec-ico">⎘</span><span class="rec-rec-lbl">Duplicate</span></button>
@@ -19101,10 +19100,6 @@ function openRecordingReviewDialog() {
   $dlg.off('click', '#recRecTranslate').on('click', '#recRecTranslate', function (e) {
     e.preventDefault(); e.stopPropagation()
     _translatePlaylistPhrases($(this))
-  })
-  $dlg.off('click', '#recRecAiExchange').on('click', '#recRecAiExchange', function (e) {
-    e.preventDefault(); e.stopPropagation()
-    openAiExchange({ type: 'playlist', scope: window._recording.currentName })
   })
   $dlg.off('click', '.rec-item-epub').on('click', '.rec-item-epub', function (e) {
     e.preventDefault(); e.stopPropagation()
@@ -26002,16 +25997,25 @@ function _playlistExchangeProvider() {
   })
 }
 
-function openAiExchange({ type = 'playlist', scope } = {}) {
-  return openAiExchangeDialog({
-    providers: [_playlistExchangeProvider()], type, scope: scope ?? window._recording?.currentName, copyText: _copyForAi,
-    // The installed app's web view cannot save downloads, so there the
-    // dialog offers copying only.
-    saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
-  })
+// Edit in Ask AI to create or edit a playlist: download (or copy) a playlist
+// for the AI, then review and apply its changes. Opens on Create, with the
+// active playlist chosen for Edit.
+function _playlistEditOptions() {
+  return {
+    initialMode: 'new',
+    canOpen: () => true,
+    remember: () => {},
+    labels: { new: 'Create', update: 'Edit' },
+    title: _ASK_AI_KINDS.playlist.title,
+    build: (container, dialog) => buildAiExchange({
+      container, dialog, providers: [_playlistExchangeProvider()], type: 'playlist',
+      scope: window._recording?.currentName, copyText: _copyForAi,
+      // The installed app's web view cannot save downloads, so there the
+      // exchange offers copying only.
+      saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
+    }),
+  }
 }
-
-window.openAiExchange = openAiExchange;
 
 // Vocabulary an AI wrote, brought in through Ask AI. Lines go to the
 // categories their "# Category" lines name, or to the one chosen in Add to
@@ -26072,7 +26076,8 @@ function openAskAi(kind, { importContent } = {}) {
       return response.text()
     },
     importContent: importContent || imports[kind],
-    update: kind === 'vocabulary' ? _vocabularyUpdateOptions() : undefined,
+    update: kind === 'vocabulary' ? _vocabularyUpdateOptions()
+      : kind === 'playlist' ? _playlistEditOptions() : undefined,
   })
 }
 window.openAskAi = openAskAi;

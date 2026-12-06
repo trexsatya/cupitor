@@ -54,10 +54,10 @@ async function verify(browser,width){
   // 1. Playlists: the button beside + New playlist opens the playlist prompt.
   if(!await page.locator('#playlistBrowserPanel').evaluate(el=>el.open))await page.locator('#playlistBrowserPanel > summary').click()
   const playlistAsk=page.locator('#playlistAskAi')
-  await checkButton(playlistAsk,'Ask AI to create a playlist')
+  await checkButton(playlistAsk,'Ask AI to create or edit a playlist')
   await shot('playlists')
   await playlistAsk.click()
-  assert.equal(await ask.locator('h2').innerText(),'Ask AI to create a playlist')
+  assert.equal(await ask.locator('h2').innerText(),'Ask AI to create or edit a playlist')
   const prompt=await promptText()
   assert.match(prompt,/^I'm learning Swedish with the Cupitor language app\./)
   for(const part of [GUIDE,'never image data','as a .json file to download if you can create files'])assert(prompt.includes(part),part)

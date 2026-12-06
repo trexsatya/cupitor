@@ -229,3 +229,31 @@ describe('importing a playlist the AI made', () => {
     expect(() => provider.importNew('no block')).toThrow(/No Cupitor block found/)
   })
 })
+
+test('a card exports its languages, and the AI can set them on new and changed cards', () => {
+  const r = { items: { Manual: { Card: [{ ...card('mc-a', 'Hola', 'Hi'), sourceTtsLocale: 'es-ES' }] } } }
+  expect([...exportPlaylist('P', r, opts).items.values()][0]).toEqual(
+    { id: 'mc-a', type: 'card', source: 'Hola', target: 'Hi', sourceLanguage: 'es-ES', enabled: true })
+  const { review } = reviewPlaylistPaste(paste([
+    { id: 'mc-a', targetLanguage: 'english' },
+    { type: 'card', source: 'Adiós', target: 'Bye', sourceLanguage: 'es-ES', targetLanguage: 'en-GB' },
+  ]), { name: 'P', rec: r, language: 'spanish', snapshot: null })
+  expect(review.entries.map(e => [e.kind, e.ticked])).toEqual([['changed', true], ['added', true]])
+  applyPlaylistChanges(r, review.entries, { newManualId: () => 'mc-n' })
+  expect(r.items.Manual.Card.map(c => [c.id, c.sourceTtsLocale, c.targetTtsLocale])).toEqual([
+    ['mc-a', 'es-ES', 'en-US'], ['mc-n', 'es-ES', 'en-GB']])
+})
+test('an unknown language, or a language on a clip, is not usable; "" sets Automatic', () => {
+  const r = { items: { Manual: { Card: [{ ...card('mc-a', 'Hola'), sourceTtsLocale: 'es-ES' }] }, 'la estación': { estación: [{ ...clip }] } } }
+  const { review } = reviewPlaylistPaste(paste([
+    { type: 'card', source: 'X', sourceLanguage: 'klingon tongue' },
+    { id: 'clip:vid1:12', targetLanguage: 'en-GB' },
+    { id: 'mc-a', sourceLanguage: '' },
+  ]), { name: 'P', rec: r, language: 'spanish', snapshot: null })
+  expect(review.entries.map(e => [e.kind, e.reason || ''])).toEqual([
+    ['invalid', 'sourceLanguage must be a language such as "sv-SE" or "swedish".'],
+    ['invalid', "Clips take their language from the video; targetLanguage can't be set."],
+    ['changed', '']])
+  applyPlaylistChanges(r, review.entries.filter(e => e.kind === 'changed'), { newManualId: () => 'x' })
+  expect('sourceTtsLocale' in r.items.Manual.Card[0]).toBe(false)
+})
