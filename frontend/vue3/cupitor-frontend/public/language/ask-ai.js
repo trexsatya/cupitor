@@ -133,8 +133,11 @@ const DIALOG_ID = 'askAiDialog'
 
 // `saveFile(text, name, type)`: null where files can't be saved (the
 // installed app's web view); the guide is then copied instead.
-// `loadGuide()`: the guide's text. `importContent(text)`: brings in what the
-// AI made and returns a message, or throws with one.
+// `loadGuide()`: the guide's text. `importContent(text, destination)`: brings
+// in what the AI made and returns a message, or throws with one.
+// `destination` (optional) asks where the import goes before importing:
+// `{ label, options: [{ value, label }], value }`; the chosen value is passed
+// to importContent.
 // `update` adds a second side next to the prompt (vocabulary's Update,
 // playlists' Edit):
 // `{ initialMode, canOpen(), build(container, dialog) → { refresh() }, remember(mode),
@@ -142,7 +145,7 @@ const DIALOG_ID = 'askAiDialog'
 // heading on the second side defaults to the vocabulary update title.
 // While the second side applies changes it marks the dialog data-busy, and
 // the close buttons wait.
-export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loadGuide, importContent, update }) {
+export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loadGuide, importContent, destination, update }) {
   document.getElementById(DIALOG_ID)?.close()
   const { title, noun, accept } = ASK_AI_KINDS[kind]
   const prompt = askAiPrompt(kind, { language, guide })
@@ -188,6 +191,17 @@ export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loa
   const pasteButton = button('Import pasted reply', 'ask-ai-import-paste')
   const importRow = element('div', '', 'ai-exchange-copy-row')
   importRow.append(fileButton, pasteButton)
+  const destinationSelect = element('select', '', 'ask-ai-destination')
+  const destinationField = element('label', '', 'ai-exchange-field ask-ai-destination-field')
+  if (destination) {
+    for (const { value, label } of destination.options) {
+      const choice = element('option', label)
+      choice.value = value
+      destinationSelect.append(choice)
+    }
+    destinationSelect.value = destination.value ?? ''
+    destinationField.append(element('span', destination.label), destinationSelect)
+  }
   const importStatus = element('p', '', 'ai-exchange-status ask-ai-import-status')
   importStatus.setAttribute('role', 'status')
 
@@ -226,16 +240,16 @@ export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loa
   async function bringIn(text) {
     if (importing) return false
     importing = true
-    fileButton.disabled = pasteButton.disabled = true
+    fileButton.disabled = pasteButton.disabled = destinationSelect.disabled = true
     try {
-      importStatus.textContent = await importContent(text)
+      importStatus.textContent = await (destination ? importContent(text, destinationSelect.value) : importContent(text))
       return true
     } catch (error) {
       importStatus.textContent = error.message || 'Could not import it.'
       return false
     } finally {
       importing = false
-      fileButton.disabled = pasteButton.disabled = false
+      fileButton.disabled = pasteButton.disabled = destinationSelect.disabled = false
     }
   }
 
@@ -266,7 +280,9 @@ export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loa
   close.addEventListener('click', closeUnlessBusy)
 
   const newParts = [help, box, row, copyStatus]
-  if (typeof importContent === 'function') newParts.push(importHeading, importHelp, fileInput, paste, importRow, importStatus)
+  if (typeof importContent === 'function') {
+    newParts.push(importHeading, importHelp, ...(destination ? [destinationField] : []), fileInput, paste, importRow, importStatus)
+  }
   if (update) {
     dialog.append(header, ...updateToggle({ dialog, heading, title, newParts, update }), actions)
   } else {

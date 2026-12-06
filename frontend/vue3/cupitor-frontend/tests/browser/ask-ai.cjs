@@ -47,12 +47,16 @@ async function verify(browser,width){
   await page.goto('http://127.0.0.1:3000/language.html?lang=swedish',{waitUntil:'networkidle'})
   await page.evaluate(async()=>{
    await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])
-   window._recordings={Directions:{items:{}}}
+   window._recordings={Directions:{items:{},folder:'Spanish/Travel'},Basics:{items:{},folder:'Basics'}}
    window.selectRecording('Directions');window.openRecordingReviewDialog()
   })
 
   // 1. Playlists: the button beside + New playlist opens the playlist prompt.
   if(!await page.locator('#playlistBrowserPanel').evaluate(el=>el.open))await page.locator('#playlistBrowserPanel > summary').click()
+  // Browsing the Spanish/Travel folder, which an import then starts on.
+  const folders=page.locator('.pl-folder-pane')
+  if(!await folders.evaluate(el=>el.open))await folders.locator('summary').click()
+  await page.locator('.pl-folder-list button[data-folder="Spanish/Travel"]').click()
   const playlistAsk=page.locator('#playlistAskAi')
   await checkButton(playlistAsk,'Ask AI to create or edit a playlist')
   await shot('playlists')
@@ -75,21 +79,29 @@ async function verify(browser,width){
   await fits()
   await shot('playlist-prompt')
 
-  // 4. The AI's playlist file becomes a new playlist, without AI exchange.
+  // 4. The AI's playlist file becomes a new playlist, in the folder chosen
+  // before importing: it starts on the folder being browsed.
   const playlist={cupitor:'playlist',version:1,language:'swedish',scope:{playlist:'Food'},cards:[
    {type:'card',source:'Jag äter bröd.',target:'I eat bread.',sourceLanguage:'sv-SE',targetLanguage:'en-GB'},
    {type:'card',source:'<img src="https://upload.wikimedia.org/x.png" alt="mjölk"> mjölk',target:'milk',sourceLanguage:'swedish',targetLanguage:'en-GB'}]}
+  const folder=ask.locator('select.ask-ai-destination')
+  assert.deepEqual(await folder.locator('option').allInnerTexts(),['Unfiled','Basics','Spanish','Spanish/Travel'])
+  assert.equal(await folder.inputValue(),'Spanish/Travel')
   await ask.locator('input.ask-ai-file').setInputFiles({name:'Food.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(playlist))})
   await page.waitForFunction(()=>/Created/.test(document.querySelector('#askAiDialog .ask-ai-import-status').textContent))
-  assert.equal(await importStatus(),'Created "Food" with 2 cards. Press Sync to save it to GitHub.')
+  assert.equal(await importStatus(),'Created "Food" in "Spanish/Travel" with 2 cards. Press Sync to save it to GitHub.')
+  assert.equal(await page.evaluate(()=>window._recordings.Food.folder),'Spanish/Travel')
   assert.deepEqual(await page.evaluate(()=>window._recordings.Food.items.Manual.Card.map(c=>c.target)),['I eat bread.','milk'])
   assert.deepEqual(await page.evaluate(()=>window._recordings.Food.items.Manual.Card.map(c=>[c.sourceTtsLocale,c.targetTtsLocale])),
    [['sv-SE','en-GB'],['sv-SE','en-GB']],'each side is read aloud in the language the AI set')
 
-  // 5. A pasted reply works too; the name is taken, so a number is added.
+  // 5. A pasted reply works too, here into Unfiled; the name is taken, so a number is added.
+  await folder.selectOption({label:'Unfiled'})
   await pasteImport(fenced(playlist))
   assert.equal(await importStatus(),'Created "Food (2)" with 2 cards. Press Sync to save it to GitHub.')
   assert.equal(await ask.locator('textarea.ask-ai-reply').inputValue(),'')
+  assert.equal(await page.evaluate(()=>window._recordings['Food (2)'].folder),'')
+  await fits()
   await shot('playlist-imported')
   await closeAsk()
 

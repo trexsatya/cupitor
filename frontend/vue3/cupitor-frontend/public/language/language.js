@@ -14051,14 +14051,17 @@ function selectRecording(name) {
   return true
 }
 
-function createRecording(name) {
+// A new playlist goes into `folder` when given ("" is Unfiled), else into the
+// folder being browsed in Playlists.
+function createRecording(name, { folder } = {}) {
   name = String(name || '').trim()
   if (!name) return false
   if (window._recordings[name]) {
     alert(`A playlist named "${name}" already exists.`)
     return false
   }
-  window._recordings[name] = { items: {}, folder:playlistBrowserState(_playlistFolderKey()).folder || '', createdAt: Date.now(), updatedAt: Date.now() }
+  const place = typeof folder === 'string' ? folderPath(folder) : (playlistBrowserState(_playlistFolderKey()).folder || '')
+  window._recordings[name] = { items: {}, folder:place, createdAt: Date.now(), updatedAt: Date.now() }
   selectRecording(name)
   return true
 }
@@ -25976,8 +25979,10 @@ function _playlistExchangeProvider() {
     playlists: () => window._recordings || {},
     // A new playlist becomes the active one, so an open Playlists panel is
     // redrawn to show it.
-    createPlaylist: name => {
-      const created = !!createRecording(name)
+    createPlaylist: (name, { folder } = {}) => {
+      const created = !!createRecording(name, { folder })
+      // Playlists then shows the folder the playlist went into.
+      if (created && typeof folder === 'string') playlistBrowserState(_playlistFolderKey()).folder = folderPath(folder)
       if (created) redrawPlaylists()
       return created
     },
@@ -26063,7 +26068,7 @@ function _importAiVocabulary(text) {
 // Word maps hand over their own import, which opens the map in Word maps.
 function openAskAi(kind, { importContent } = {}) {
   const imports = {
-    playlist: text => _playlistExchangeProvider().importNew(text),
+    playlist: (text, folder) => _playlistExchangeProvider().importNew(text, { folder }),
     vocabulary: _importAiVocabulary,
   }
   return _openAskAiDialog({
@@ -26076,11 +26081,24 @@ function openAskAi(kind, { importContent } = {}) {
       return response.text()
     },
     importContent: importContent || imports[kind],
+    destination: kind === 'playlist' && !importContent ? _playlistImportFolder() : undefined,
     update: kind === 'vocabulary' ? _vocabularyUpdateOptions()
       : kind === 'playlist' ? _playlistEditOptions() : undefined,
   })
 }
 window.openAskAi = openAskAi;
+
+// Where an imported playlist goes, chosen before importing. It starts on the
+// folder being browsed in Playlists.
+function _playlistImportFolder() {
+  const paths = folderPaths(window._recordings, _playlistFolderState().catalog)
+  const browsed = playlistBrowserState(_playlistFolderKey()).folder || ''
+  return {
+    label: 'Folder',
+    options: [{ value: '', label: 'Unfiled' }, ...paths.map(path => ({ value: path, label: path }))],
+    value: paths.includes(browsed) ? browsed : '',
+  }
+}
 
 // Update in Ask AI to write vocabulary: the AI improves the learner's own
 // lines, and lines whose English hint changed get their hints checked.
