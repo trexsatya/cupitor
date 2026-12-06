@@ -27,7 +27,7 @@ const JSON_FILES = '.json,application/json,.txt,text/plain'
 
 export const ASK_AI_KINDS = {
   playlist: {
-    title: 'Ask AI to create a playlist',
+    title: 'Ask AI to create or edit a playlist',
     noun: 'playlist',
     task: 'create a new playlist of flashcards',
     section: 'section "2. Playlists", part "B. Playlist of flashcards"',
@@ -37,7 +37,8 @@ export const ASK_AI_KINDS = {
       `whether the cards should have images. ${IMAGE_RULE}`,
     ],
     result: "give me the playlist as a .json file to download if you can create files. If you can't, reply with it " +
-      'as one JSON code block. Use the format the guide shows either way.',
+      'as one JSON code block. Use the format the guide shows either way, and give every card the language of ' +
+      'each side ("sourceLanguage" and "targetLanguage").',
     accept: JSON_FILES,
   },
   'word-map': {
@@ -133,8 +134,13 @@ const DIALOG_ID = 'askAiDialog'
 // installed app's web view); the guide is then copied instead.
 // `loadGuide()`: the guide's text. `importContent(text)`: brings in what the
 // AI made and returns a message, or throws with one.
-// `update` (vocabulary only) adds a New / Update toggle:
-// `{ initialMode, canOpen(), build(container, dialog) → { refresh() }, remember(mode) }`.
+// `update` adds a second side next to the prompt (vocabulary's Update,
+// playlists' Edit):
+// `{ initialMode, canOpen(), build(container, dialog) → { refresh() }, remember(mode),
+//    labels?: { new, update }, title? }`. Labels default to New / Update; the
+// heading on the second side defaults to the vocabulary update title.
+// While the second side applies changes it marks the dialog data-busy, and
+// the close buttons wait.
 export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loadGuide, importContent, update }) {
   document.getElementById(DIALOG_ID)?.close()
   const { title, noun, accept } = ASK_AI_KINDS[kind]
@@ -254,8 +260,9 @@ export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loa
     }
     if (await bringIn(paste.value)) paste.value = ''
   })
-  closeIcon.addEventListener('click', () => dialog.close())
-  close.addEventListener('click', () => dialog.close())
+  const closeUnlessBusy = () => { if (!dialog.dataset.busy) dialog.close() }
+  closeIcon.addEventListener('click', closeUnlessBusy)
+  close.addEventListener('click', closeUnlessBusy)
 
   const newParts = [help, box, row, copyStatus]
   if (typeof importContent === 'function') newParts.push(importHeading, importHelp, fileInput, paste, importRow, importStatus)
@@ -270,14 +277,17 @@ export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loa
 }
 
 const UPDATE_TITLE = 'Ask AI to update vocabulary'
+const MODE_LABELS = { new: 'New', update: 'Update' }
 
-// New is the dialog as it is; Update is built the first time it shows. Each
-// side keeps its state while the dialog is open.
+// New is the dialog as it is; the second side is built the first time it
+// shows. Each side keeps its state while the dialog is open.
 function updateToggle({ dialog, heading, title, newParts, update }) {
   const modes = element('div', '', 'ask-ai-modes')
   modes.setAttribute('role', 'group')
   modes.setAttribute('aria-label', 'What to do')
-  const buttons = { new: button('New', 'ask-ai-mode'), update: button('Update', 'ask-ai-mode') }
+  const labels = { ...MODE_LABELS, ...update.labels }
+  const updateTitle = update.title || UPDATE_TITLE
+  const buttons = { new: button(labels.new, 'ask-ai-mode'), update: button(labels.update, 'ask-ai-mode') }
   modes.append(buttons.new, buttons.update)
   const newBox = element('div', '', 'ask-ai-new')
   newBox.append(...newParts)
@@ -288,7 +298,7 @@ function updateToggle({ dialog, heading, title, newParts, update }) {
     for (const [name, node] of Object.entries(buttons)) node.setAttribute('aria-pressed', String(name === mode))
     newBox.hidden = mode !== 'new'
     updateBox.hidden = mode !== 'update'
-    heading.textContent = mode === 'update' ? UPDATE_TITLE : title
+    heading.textContent = mode === 'update' ? updateTitle : title
     if (mode !== 'update') return
     if (built) built.refresh()
     else built = update.build(updateBox, dialog)

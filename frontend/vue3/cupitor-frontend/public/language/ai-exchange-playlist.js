@@ -7,6 +7,14 @@ import {
 } from './ai-exchange.js'
 import { insertRecordingItem, orderedRecordingEntries, removeRecordingItem } from './recordings-order.js'
 import { editManualCard } from './manual-card-edit.js'
+import { speechLocale } from './language-config.js'
+
+// A card's languages travel as "sourceLanguage" / "targetLanguage" and are
+// kept as the card's read-aloud locales, the ones the card editor sets. The
+// AI may write a language name ("swedish") or a tag ("sv-SE"); "" means
+// Automatic.
+const LANGUAGE_FIELDS = [['sourceLanguage', 'sourceTtsLocale'], ['targetLanguage', 'targetTtsLocale']]
+const localeOf = value => speechLocale(value, '')
 
 // The rules travel inside the file, so any AI chat can follow them without
 // another document. The reply lists only what changes, so it stays short
@@ -18,7 +26,8 @@ export function playlistInstructions({ language, name, exportId }) {
     'This is a playlist from the Cupitor language app. Change it as the user asks, following these rules.',
     `Reply with one JSON code block: ${header.slice(0, -1)},"cards":[…]}`,
     'In "cards", list only the cards you add, change or remove. Cards you leave out stay as they are.',
-    'To add a card: {"type":"card","source":"…","target":"…"}, with no "id". "source" is the prompt side and "target" the answer side.',
+    'To add a card: {"type":"card","source":"…","target":"…","sourceLanguage":"…","targetLanguage":"…"}, with no "id". "source" is the prompt side and "target" the answer side.',
+    '"sourceLanguage" and "targetLanguage" name the language each side is written in, as a language tag such as "sv-SE" or "en-GB". Set both on every card you add, and on any card whose side changes language.',
     'To change a card: its "id" plus only the fields you change. Keep every "id" exactly as it is.',
     'To remove a card: {"id":"…","remove":true}.',
     '"enabled": false leaves a card out of Play All; true puts it back.',
@@ -47,7 +56,10 @@ export function isEditablePlaylist(rec) {
 
 function exportValue(id, item, lineText) {
   if (isCard(item)) {
-    return { id, type: 'card', source: item.source || '', target: item.target || '', enabled: item.enabled !== false }
+    const card = { id, type: 'card', source: item.source || '', target: item.target || '' }
+    for (const [field, key] of LANGUAGE_FIELDS) if (item[key]) card[field] = item[key]
+    card.enabled = item.enabled !== false
+    return card
   }
   const value = { id, type: 'clip', phrase: item.searchText || '' }
   const line = lineText ? lineText(item) : ''
@@ -74,7 +86,10 @@ const textOf = value => String(value ?? '').trim()
 function equalPlaylistValues(a, b) {
   if (!a || !b || a.type !== b.type) return false
   if (enabledOf(a) !== enabledOf(b)) return false
-  if (a.type === 'card') return textOf(a.source) === textOf(b.source) && textOf(a.target) === textOf(b.target)
+  if (a.type === 'card') {
+    return textOf(a.source) === textOf(b.source) && textOf(a.target) === textOf(b.target) &&
+      LANGUAGE_FIELDS.every(([field]) => localeOf(a[field]) === localeOf(b[field]))
+  }
   return textOf(a.translation) === textOf(b.translation)
 }
 
@@ -103,6 +118,17 @@ function sendsNewImageData(sent, base) {
   return ['source', 'target'].some(field => imageDataIn(sent[field]).some(src => !held.has(src)))
 }
 
+function languageProblem(type, value) {
+  for (const [field] of LANGUAGE_FIELDS) {
+    if (value[field] == null) continue
+    if (type === 'clip') return `Clips take their language from the video; ${field} can't be set.`
+    if (typeof value[field] !== 'string' || (value[field].trim() && !localeOf(value[field]))) {
+      return `${field} must be a language such as "sv-SE" or "swedish".`
+    }
+  }
+  return null
+}
+
 function playlistValidator(current) {
   return ({ id, value, sent, base }) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return 'Each card must be an object.'
@@ -117,6 +143,8 @@ function playlistValidator(current) {
       if (value[field] != null && typeof value[field] !== 'string') return `${field} must be text.`
     }
     if (value.enabled != null && typeof value.enabled !== 'boolean') return 'enabled must be true or false.'
+    const languageError = languageProblem(type, value)
+    if (languageError) return languageError
     if (type === 'card' && !String(value.source || '').trim() && !String(value.target || '').trim()) {
       return 'A card needs Source or Target text.'
     }
@@ -157,7 +185,17 @@ const MANUAL_ST = 'Manual'
 const MANUAL_W = 'Card'
 
 const itemState = item => JSON.stringify(isCard(item)
-  ? [item.source, item.target, enabledOf(item)] : [item.target, enabledOf(item)])
+  ? [item.source, item.target, item.sourceTtsLocale, item.targetTtsLocale, enabledOf(item)] : [item.target, enabledOf(item)])
+
+// A language the AI sent becomes the card's read-aloud locale; "" clears it.
+function applyLanguages(card, after) {
+  for (const [field, key] of LANGUAGE_FIELDS) {
+    if (typeof after[field] !== 'string') continue
+    const locale = localeOf(after[field])
+    if (locale) card[key] = locale
+    else delete card[key]
+  }
+}
 
 // Change one item to the reviewed value; true when anything changed. Only
 // fields that differ are touched, so an edit never disturbs the rest.
@@ -171,6 +209,7 @@ function applyChange(item, after) {
     }
     // The card editor's own rules: trimmed text, stale caption timing dropped.
     editManualCard(item, patch)
+    applyLanguages(item, after)
   } else if (typeof after.translation === 'string' && textOf(after.translation) !== textOf(item.target)) {
     // An AI translation is kept like a typed one, so Translate phrases
     // (which only refreshes automatic placeholders) never overwrites it.
@@ -206,6 +245,7 @@ export function applyPlaylistChanges(rec, entries, { newManualId }) {
     const after = entry.after || {}
     const card = { manual: true, id: newManualId(), source: textOf(after.source), target: textOf(after.target),
       enabled: after.enabled !== false }
+    applyLanguages(card, after)
     if (insertRecordingItem(rec.items, MANUAL_ST, MANUAL_W, card)) counts.added++
   }
   if (counts.added || counts.changed || counts.removed) rec.updatedAt = Date.now()

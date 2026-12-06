@@ -45,7 +45,7 @@ test('the dialog shows the prompt read-only and copies it', async () => {
   const copyText = jest.fn(async () => true)
   const d = open({ copyText })
   expect(d.open).toBe(true)
-  expect(d.querySelector('h2').textContent).toBe('Ask AI to create a playlist')
+  expect(d.querySelector('h2').textContent).toBe('Ask AI to create or edit a playlist')
   const box = d.querySelector('textarea.ask-ai-prompt')
   expect([box.readOnly, box.value]).toEqual([true, askAiPrompt('playlist', { language: 'swedish', guide: GUIDE })])
   d.querySelector('button.ask-ai-copy').click(); await flush()
@@ -198,4 +198,20 @@ test('Escape does not close the dialog while Update is saving', () => {
   const cancel = new Event('cancel', { cancelable: true })
   d.dispatchEvent(cancel)
   expect(cancel.defaultPrevented).toBe(true)
+})
+
+test('a playlist side can carry its own labels and keep the heading; close waits while it is busy', () => {
+  const { update } = updateOptions({ labels: { new: 'Create', update: 'Edit' }, title: 'Ask AI to create or edit a playlist' })
+  const d = open({ update })
+  expect([...d.querySelectorAll('.ask-ai-mode')].map(b => b.textContent)).toEqual(['Create', 'Edit'])
+  modeButton(d, 'Edit').click()
+  expect(d.querySelector('h2').textContent).toBe('Ask AI to create or edit a playlist')
+  expect(d.querySelector('.ask-ai-update').hidden).toBe(false)
+  d.dataset.busy = 'true'
+  d.querySelector('button.ask-ai-done').click()
+  d.querySelector('button.ask-ai-close').click()
+  expect(d.isConnected).toBe(true)
+  delete d.dataset.busy
+  d.querySelector('button.ask-ai-done').click()
+  expect(d.isConnected).toBe(false)
 })

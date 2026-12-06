@@ -1,7 +1,7 @@
-// AI exchange for playlists in a real browser: download a playlist as a file
-// for an AI (and copy it with the clipboard blocked), paste a changes-only
-// reply, review and apply it, and fill a new playlist from a pasted block, at
-// desktop and phone widths.
+// Editing playlists with AI in a real browser, on the Edit side of Ask AI to
+// create or edit a playlist: download a playlist as a file for an AI (and copy
+// it with the clipboard blocked), paste a changes-only reply, review and apply
+// it, and fill a new playlist from a pasted block, at desktop and phone widths.
 const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
@@ -21,8 +21,13 @@ async function verify(browser,width){
   window.dontConfirmOnRefresh=true
   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>Promise.reject(new Error('blocked'))}})
  })
- const dialog=page.locator('#aiExchangeDialog')
+ const ask=page.locator('#askAiDialog')
+ const dialog=ask.locator('.ask-ai-update')
  const headings=()=>dialog.locator('.ai-exchange-section h3').allInnerTexts()
+ const openEdit=async()=>{
+  await ask.locator('.ask-ai-mode',{hasText:'Edit'}).click()
+  await dialog.waitFor({state:'visible'})
+ }
  const fenced=text=>'Here is the playlist with your changes.\n\n```json\n'+JSON.stringify(text,null,2)+'\n```\n\nLet me know if you want more.'
  try{
   await page.goto('http://127.0.0.1:3000/language.html',{waitUntil:'networkidle'})
@@ -40,9 +45,16 @@ async function verify(browser,width){
    window.selectRecording('Directions');window.openRecordingReviewDialog()
   })
 
-  // 1. The toolbar button opens the dialog on this playlist; only own playlists are offered.
-  await page.locator('#recRecAiExchange').click()
-  assert.equal(await dialog.locator('h2').innerText(),'AI exchange')
+  // 1. There is no separate AI exchange. Ask AI in Playlists opens on Create;
+  // its Edit side starts on this playlist and offers only own playlists.
+  assert.equal(await page.locator('#recRecAiExchange, #headerAiExchangeBtn, #aiExchangeBtn').count(),0)
+  await page.evaluate(()=>window.openAskAi('playlist'))
+  assert.equal(await ask.locator('h2').innerText(),'Ask AI to create or edit a playlist')
+  assert.deepEqual(await ask.locator('.ask-ai-mode').allInnerTexts(),['Create','Edit'])
+  assert.equal(await dialog.isHidden(),true)
+  await openEdit()
+  assert.equal(await ask.locator('h2').innerText(),'Ask AI to create or edit a playlist')
+  assert.equal(await dialog.locator('select.ai-exchange-content').isHidden(),true,'one kind of content: no picker')
   const scopes=await dialog.locator('select.ai-exchange-scope option').evaluateAll(os=>os.filter(o=>!o.dataset.newScope).map(o=>o.value))
   assert.deepEqual(scopes,['Directions'])
   assert.equal(await dialog.locator('select.ai-exchange-scope').inputValue(),'Directions')
@@ -73,7 +85,8 @@ async function verify(browser,width){
   const [first,second,clip]=copied.cards
   const reply={cupitor,version,language,scope,exportId,cards:[
    {id:first.id,target:'Where is the train station?'},{id:clip.id,translation:'the train station'},{id:second.id,remove:true},
-   {type:'card',source:'Gira a la izquierda.',target:'Turn left.'},{type:'card',source:'Sigue recto.',target:'Go straight on.'}]}
+   {type:'card',source:'Gira a la izquierda.',target:'Turn left.',sourceLanguage:'es-ES',targetLanguage:'en-GB'},
+   {type:'card',source:'Sigue recto.',target:'Go straight on.',sourceLanguage:'spanish',targetLanguage:'en-GB'}]}
   await dialog.locator('textarea.ai-exchange-paste').fill(fenced(reply))
   await dialog.getByRole('button',{name:'Review changes',exact:true}).click()
 
@@ -93,6 +106,8 @@ async function verify(browser,width){
   assert.deepEqual(after.Manual.Card.map(c=>[c.source,c.target]),[
    ['¿Dónde está la estación?','Where is the train station?'],['Gira a la izquierda.','Turn left.'],['Sigue recto.','Go straight on.']])
   assert(after.Manual.Card.slice(1).every(c=>c.manual===true&&/^mc-/.test(c.id)),JSON.stringify(after.Manual.Card))
+  assert.deepEqual(after.Manual.Card.slice(1).map(c=>[c.sourceTtsLocale,c.targetTtsLocale]),[['es-ES','en-GB'],['es-ES','en-GB']],
+   'the languages the AI set are the cards\' read-aloud languages')
   const changedClip=after['la estación'].estación[0]
   assert.deepEqual([changedClip.target,'targetAuto' in changedClip],['the train station',false])
   // Sync turns on once the local save has finished.
@@ -102,7 +117,7 @@ async function verify(browser,width){
   // 7. A new playlist filled from a pasted block of cards without ids.
   promptAnswer='Bulk cards'
   await dialog.locator('select.ai-exchange-scope').selectOption({label:'＋ New playlist…'})
-  await page.waitForFunction(()=>document.querySelector('#aiExchangeDialog select.ai-exchange-scope').value==='Bulk cards')
+  await page.waitForFunction(()=>document.querySelector('#askAiDialog select.ai-exchange-scope').value==='Bulk cards')
   assert.equal(await page.locator('#recRecSelect').inputValue(),'Bulk cards','the open Playlists panel shows the new playlist')
   const bulk={cupitor:'playlist',version:1,language,scope:{playlist:'Bulk cards'},exportId:'from-ai',
    cards:['Uno','Dos','Tres'].map(source=>({type:'card',source,target:source+'!'}))}
@@ -112,16 +127,17 @@ async function verify(browser,width){
   await dialog.getByRole('button',{name:'Apply 3 changes',exact:true}).click()
   assert.deepEqual(await page.evaluate(()=>window._recordings['Bulk cards'].items.Manual.Card.map(c=>c.source)),['Uno','Dos','Tres'])
 
-  await dialog.getByRole('button',{name:'Cancel',exact:true}).click()
-  await dialog.waitFor({state:'detached'})
+  await ask.locator('button.ask-ai-done').click()
+  await ask.waitFor({state:'detached'})
 
   // 8. Inside the installed app, which cannot save downloads, copying is the only hand-off.
-  await page.evaluate(()=>{window.AccountBridge={postMessage(){}};window.openAiExchange()})
+  await page.evaluate(()=>{window.AccountBridge={postMessage(){}};window.openAskAi('playlist')})
+  await openEdit()
   assert.equal(await dialog.locator('button.ai-exchange-download').isHidden(),true)
   assert.equal(await dialog.locator('button.ai-exchange-copy').innerText(),'Copy for AI')
   await page.screenshot({path:path.join(shots,`ai-exchange-in-app-${width}.png`)})
-  await dialog.getByRole('button',{name:'Cancel',exact:true}).click()
-  await dialog.waitFor({state:'detached'})
+  await ask.locator('button.ask-ai-done').click()
+  await ask.waitFor({state:'detached'})
   assert.deepEqual(errors,[]);assert.deepEqual(alerts,[])
   console.log(width+'px: download, copy with a blocked clipboard, changes-only review and apply, and a new playlist from pasted cards passed')
  }finally{await page.close()}

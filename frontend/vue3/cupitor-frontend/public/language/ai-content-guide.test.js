@@ -6,7 +6,7 @@ import { parseVocabularyFile, isProperlyBracketed, mergeVocabulary } from './voc
 import { createVocabularyMatcher } from './vocabulary-matcher.js'
 import { buildExpansionMap, expandWords, removeHintsInBrackets } from './vocab-expand.js'
 import { getSearchedTerms, withWordBoundaries } from './search-text.js'
-import { LANGUAGES } from './language-config.js'
+import { LANGUAGES, speechLocale } from './language-config.js'
 import { createVocabularyHintIndex, mergeVocabularyCatalogs, parseVocabularyHintLanguages,
   parseVocabularyHintTranslations, vocabularyLineParts } from './vocabulary-hints.js'
 import { keepNodeOnCanvas, LINE_STYLES, MAX_IMAGES, MAX_NODE_LINES, MAX_NODE_TEXT, NODE_SHAPES,
@@ -344,4 +344,15 @@ test('the vocabulary update answer example reads as a change, a merge, a split a
     categories: ['Everyday Life', 'Food'], notes: () => '' })
   expect(rows.map(row => row.group).sort()).toEqual(['changed', 'merged', 'moved', 'split'])
   expect(rows.every(row => row.ticked)).toBe(true)
+})
+
+test('every new card in the playlist examples names both of its languages, and the app knows them', () => {
+  const cards = [...examples('playlist-exchange'), ...examples('playlist-edit')]
+    .flatMap(({ text }) => readExchange(text, { type: 'playlist', language: 'spanish' }).cards)
+    .filter(card => card.type === 'card' && card.id == null)
+  expect(cards.length).toBeGreaterThan(1)
+  for (const card of cards) {
+    expect([speechLocale(card.sourceLanguage, ''), speechLocale(card.targetLanguage, '')]).toEqual(['es-ES', 'en-GB'])
+  }
+  expect(playlistInstructions({ language: 'spanish', name: 'P', exportId: 'e1' }).join(' ')).toContain('"sourceLanguage"')
 })
