@@ -60,7 +60,8 @@ async function verify(browser,width){
   assert.equal(await ask.locator('h2').innerText(),'Ask AI to create or edit a playlist')
   const prompt=await promptText()
   assert.match(prompt,/^I'm learning Swedish with the Cupitor language app\./)
-  for(const part of [GUIDE,'never image data','as a .json file to download if you can create files'])assert(prompt.includes(part),part)
+  for(const part of [GUIDE,'never image data','as a .json file to download if you can create files',
+   'which language each side is in','Give every card a "sourceLanguage" and a "targetLanguage"','"sv-SE"'])assert(prompt.includes(part),part)
 
   // 2. A blocked clipboard leaves the whole prompt selected.
   await ask.getByRole('button',{name:'Copy prompt',exact:true}).click()
@@ -76,11 +77,14 @@ async function verify(browser,width){
 
   // 4. The AI's playlist file becomes a new playlist, without AI exchange.
   const playlist={cupitor:'playlist',version:1,language:'swedish',scope:{playlist:'Food'},cards:[
-   {type:'card',source:'Jag äter bröd.',target:'I eat bread.'},{type:'card',source:'<img src="https://upload.wikimedia.org/x.png" alt="mjölk"> mjölk',target:'milk'}]}
+   {type:'card',source:'Jag äter bröd.',target:'I eat bread.',sourceLanguage:'sv-SE',targetLanguage:'en-GB'},
+   {type:'card',source:'<img src="https://upload.wikimedia.org/x.png" alt="mjölk"> mjölk',target:'milk',sourceLanguage:'swedish',targetLanguage:'en-GB'}]}
   await ask.locator('input.ask-ai-file').setInputFiles({name:'Food.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(playlist))})
   await page.waitForFunction(()=>/Created/.test(document.querySelector('#askAiDialog .ask-ai-import-status').textContent))
   assert.equal(await importStatus(),'Created "Food" with 2 cards. Press Sync to save it to GitHub.')
   assert.deepEqual(await page.evaluate(()=>window._recordings.Food.items.Manual.Card.map(c=>c.target)),['I eat bread.','milk'])
+  assert.deepEqual(await page.evaluate(()=>window._recordings.Food.items.Manual.Card.map(c=>[c.sourceTtsLocale,c.targetTtsLocale])),
+   [['sv-SE','en-GB'],['sv-SE','en-GB']],'each side is read aloud in the language the AI set')
 
   // 5. A pasted reply works too; the name is taken, so a number is added.
   await pasteImport(fenced(playlist))

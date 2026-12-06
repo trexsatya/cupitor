@@ -9,7 +9,7 @@ export const GUIDE_FILE_NAME = 'Cupitor AI guide.md'
 // or a private network links to the published site instead.
 const PUBLISHED_SITE = 'https://trexsatya.github.io/'
 const PRIVATE_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|.+\.(localhost|local|test))$/i
-const MAX_FILE_BYTES = 2000000
+export const MAX_FILE_BYTES = 2000000
 
 export function guideUrl(pageUrl) {
   try {
@@ -23,7 +23,7 @@ export function guideUrl(pageUrl) {
 
 const IMAGE_RULE = 'Images must be links to image files online (https://…), never image data. ' +
   'Use only links you are sure work, or links I give you.'
-const JSON_FILES = '.json,application/json,.txt,text/plain'
+export const JSON_FILES = '.json,application/json,.txt,text/plain'
 
 export const ASK_AI_KINDS = {
   playlist: {
@@ -33,12 +33,13 @@ export const ASK_AI_KINDS = {
     section: 'section "2. Playlists", part "B. Playlist of flashcards"',
     questions: [
       'what the playlist is about, and how many cards it should have',
-      'my level, and what goes on the front ("source") and the back ("target") of each card',
+      'my level, what goes on the front ("source") and the back ("target") of each card, and which language each side is in',
       `whether the cards should have images. ${IMAGE_RULE}`,
     ],
     result: "give me the playlist as a .json file to download if you can create files. If you can't, reply with it " +
-      'as one JSON code block. Use the format the guide shows either way, and give every card the language of ' +
-      'each side ("sourceLanguage" and "targetLanguage").',
+      'as one JSON code block. Use the format the guide shows either way. Give every card a "sourceLanguage" and a ' +
+      '"targetLanguage": the language its source and its target are written in, as a language tag such as "sv-SE" ' +
+      'or "en-GB". The app reads each side aloud in that language.',
     accept: JSON_FILES,
   },
   'word-map': {

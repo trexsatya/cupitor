@@ -8,6 +8,8 @@
 //   exportFile(scope) → { fileName, text }, review(scope, text) → { review, warnings },
 //   apply(scope, entries) → status message, describe?(value) → text }
 
+import { JSON_FILES, MAX_FILE_BYTES, readFileText } from './ask-ai.js'
+
 const SNAPSHOT_NOTICE = 'Compared with what is in the app now. Check changed items: edits made after downloading or copying could be undone.'
 const SECTIONS = [
   ['added', 'Added', ''],
@@ -69,7 +71,7 @@ export function buildAiExchange({ container, dialog, providers, type, scope, cop
   const canSave = typeof saveFile === 'function'
   const help = element('p', (canSave ? 'Download the content and attach it in your AI chat, then ask for the changes you want. '
     : 'Copy the content and paste it in your AI chat, then ask for the changes you want. ') +
-    "Paste the AI's reply here, review the changes and apply the ones you want.", 'ai-exchange-help')
+    "Import the AI's file or paste its reply here, review the changes and apply the ones you want.", 'ai-exchange-help')
 
   const contentSelect = element('select', '', 'ai-exchange-content')
   contentSelect.append(...providers.map(p => option(p.type, p.label)))
@@ -101,6 +103,15 @@ export function buildAiExchange({ container, dialog, providers, type, scope, cop
   const pasteField = element('label', '', 'ai-exchange-field')
   pasteField.append(element('span', "Paste the AI's reply"), pasteBox)
   const reviewButton = button('Review changes', 'ai-exchange-review')
+  // The AI's reply may come back as a file: reading it fills the reply box
+  // and reviews it at once.
+  const fileInput = element('input', '', 'ai-exchange-file')
+  fileInput.type = 'file'
+  fileInput.accept = JSON_FILES
+  fileInput.hidden = true
+  const fileButton = button('Import file…', 'ai-exchange-import-file')
+  const reviewRow = element('div', '', 'ai-exchange-copy-row')
+  reviewRow.append(fileButton, reviewButton, fileInput)
 
   const warningsBox = element('div', '', 'ai-exchange-warnings')
   warningsBox.hidden = true
@@ -118,7 +129,7 @@ export function buildAiExchange({ container, dialog, providers, type, scope, cop
     const count = changeCount(entries)
     applyButton.textContent = count ? `Apply ${count} change${count === 1 ? '' : 's'}` : 'Apply changes'
     applyButton.disabled = busy || !count
-    downloadButton.disabled = copyButton.disabled = reviewButton.disabled = busy || !currentScope
+    downloadButton.disabled = copyButton.disabled = reviewButton.disabled = fileButton.disabled = busy || !currentScope
     contentSelect.disabled = scopeSelect.disabled = busy
   }
 
@@ -291,6 +302,24 @@ export function buildAiExchange({ container, dialog, providers, type, scope, cop
     copyBox.select()
   })
 
+  fileButton.addEventListener('click', () => fileInput.click())
+  fileInput.addEventListener('change', async () => {
+    const [file] = fileInput.files || []
+    fileInput.value = ''
+    if (!file) return
+    if (file.size > MAX_FILE_BYTES) {
+      setStatus('The file is too big (over 2 MB).')
+      return
+    }
+    try {
+      pasteBox.value = await readFileText(file)
+    } catch (error) {
+      setStatus(error.message)
+      return
+    }
+    reviewButton.click()
+  })
+
   reviewButton.addEventListener('click', () => {
     clearReview()
     let result
@@ -323,7 +352,7 @@ export function buildAiExchange({ container, dialog, providers, type, scope, cop
 
   const copyRow = element('div', '', 'ai-exchange-copy-row')
   copyRow.append(downloadButton, copyButton, selectAll)
-  container.append(help, pickers, copyRow, copyBox, pasteField, reviewButton, warningsBox, reviewList, status, applyRow)
+  container.append(help, pickers, copyRow, copyBox, pasteField, reviewRow, warningsBox, reviewList, status, applyRow)
   fillScopes()
   return { refresh: fillScopes }
 }

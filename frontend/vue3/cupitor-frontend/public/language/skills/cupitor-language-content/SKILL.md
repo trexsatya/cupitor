@@ -74,7 +74,7 @@ Example requests:
 | Updating existing vocabulary | One JSON block with only the lines to change, move, merge or split | **Add to Vocabulary → Ask AI to write vocabulary → Update**: download the file for the AI, then bring its answer back |
 | Playlist of video clips | Vocabulary lines for a new category | **Add to Vocabulary**, then **Playlists → From Category** |
 | Playlist of flashcards | One playlist JSON block of new cards | **Playlists → Ask AI to create or edit a playlist → Create**: import the file or the pasted reply |
-| Editing an existing playlist | One JSON block with only the cards to add, change or remove | **Playlists → Ask AI to create or edit a playlist → Edit**: **Download for AI**, attach the file, then paste the reply back, **Review changes**, **Apply** |
+| Editing an existing playlist | One JSON block with only the cards to add, change or remove | **Playlists → Ask AI to create or edit a playlist → Edit**: **Download for AI**, attach the file, then **Import file…** with the AI's file or paste its reply and **Review changes**, then **Apply** |
 | Word map | One JSON object | **Word maps → Edit → More → JSON → Import as new map** |
 | Editing an existing word map | One JSON block with only the words and connections to add, change or remove | **Word maps → More → Edit with AI**: download the file for the AI, then bring its answer back |
 | Hint mappings | Lines for a hint file | A file in the learner's GitHub data repository |
@@ -442,9 +442,10 @@ instead:
 
 1. Under **Playlist**, choose the playlist, or choose **＋ New playlist…** and
    enter a name.
-2. Paste the AI's whole reply into **Paste the AI's reply**. Text around the
-   JSON block is fine.
-3. Press **Review changes**. The new cards are listed under **Added**, ticked.
+2. Press **Import file…** and choose the AI's file, or paste the AI's whole
+   reply into **Paste the AI's reply** (text around the JSON block is fine)
+   and press **Review changes**.
+3. The new cards are listed under **Added**, ticked.
 4. Press **Apply N changes**, then **Sync** in **Playlists** to save the
    playlist to GitHub.
 
@@ -473,7 +474,7 @@ are captured video lines:
 | --- | --- | --- |
 | `id` | Keep exactly | Keep exactly |
 | `source`, `target` | May change | Not present |
-| `sourceLanguage`, `targetLanguage` | May change; present when set | Not allowed: a clip's language comes from its video |
+| `sourceLanguage`, `targetLanguage` | May change; always present, `""` means Automatic: set the real language | Not allowed: a clip's language comes from its video |
 | `translation` | Not present | May change; an empty one removes it |
 | `phrase`, `line`, `video`, `start`, `end` | Not present | Context only; changes are ignored |
 | `enabled` | May change | May change |
@@ -520,8 +521,8 @@ adds a card. Every other item stays as it is:
 ```
 
 **Bring it back into the app:** on the **Edit** side, with the same playlist
-chosen, paste the AI's reply into **Paste the AI's reply** and press
-**Review changes**. The review lists **Added**, **Changed**, **Removed** and
+chosen, press **Import file…** and choose the AI's file, or paste the AI's
+reply into **Paste the AI's reply** and press **Review changes**. The review lists **Added**, **Changed**, **Removed** and
 **Not usable** items. Everything starts ticked except a change or removal of
 an item that was also edited in the app after downloading, and a card whose
 id the app doesn't know. Untick what you don't want, press

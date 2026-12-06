@@ -1,7 +1,8 @@
 // Editing playlists with AI in a real browser, on the Edit side of Ask AI to
 // create or edit a playlist: download a playlist as a file for an AI (and copy
 // it with the clipboard blocked), paste a changes-only reply, review and apply
-// it, and fill a new playlist from a pasted block, at desktop and phone widths.
+// it, and fill a new playlist from the AI's file, whose card languages are the
+// ones the cards are spoken in, at desktop and phone widths.
 const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
@@ -20,6 +21,13 @@ async function verify(browser,width){
  await page.addInitScript(()=>{
   window.dontConfirmOnRefresh=true
   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:()=>Promise.reject(new Error('blocked'))}})
+  // Speech is recorded instead of played, to check the language of each side.
+  window.__ttsSpoken=[]
+  class Utterance{constructor(text){this.text=text}}
+  const synth={speak(u){window.__ttsSpoken.push({text:u.text,lang:u.lang});setTimeout(()=>u.onend?.(),20)},
+   cancel(){},pause(){},resume(){},getVoices(){return[]}}
+  Object.defineProperty(window,'speechSynthesis',{configurable:true,value:synth})
+  Object.defineProperty(window,'SpeechSynthesisUtterance',{configurable:true,value:Utterance})
  })
  const ask=page.locator('#askAiDialog')
  const dialog=ask.locator('.ask-ai-update')
@@ -67,6 +75,8 @@ async function verify(browser,width){
   assert.equal(Object.keys(file)[0],'instructions')
   assert(file.instructions.some(rule=>rule.includes('Cards you leave out stay as they are.')),JSON.stringify(file.instructions))
   assert.deepEqual(file.cards.map(c=>c.type),['card','card','clip'])
+  assert(file.cards.filter(c=>c.type==='card').every(c=>c.sourceLanguage===''&&c.targetLanguage===''),
+   'every card shows where its languages go, even before one is set')
   assert.match(await dialog.locator('[role=status]').innerText(),/^Saved "Directions - Cupitor playlist\.json"\. Attach it in your AI chat/)
   fs.mkdirSync(shots,{recursive:true})
   await page.screenshot({path:path.join(shots,`ai-exchange-download-${width}.png`)})
@@ -114,18 +124,32 @@ async function verify(browser,width){
   await page.waitForFunction(()=>!document.querySelector('#recRecSync').disabled)
   await page.screenshot({path:path.join(shots,`ai-exchange-after-${width}.png`)})
 
-  // 7. A new playlist filled from a pasted block of cards without ids.
+  // 7. A new playlist filled from the AI's file of cards without ids, each
+  // with its languages.
   promptAnswer='Bulk cards'
   await dialog.locator('select.ai-exchange-scope').selectOption({label:'＋ New playlist…'})
   await page.waitForFunction(()=>document.querySelector('#askAiDialog select.ai-exchange-scope').value==='Bulk cards')
   assert.equal(await page.locator('#recRecSelect').inputValue(),'Bulk cards','the open Playlists panel shows the new playlist')
   const bulk={cupitor:'playlist',version:1,language,scope:{playlist:'Bulk cards'},exportId:'from-ai',
-   cards:['Uno','Dos','Tres'].map(source=>({type:'card',source,target:source+'!'}))}
-  await dialog.locator('textarea.ai-exchange-paste').fill(fenced(bulk))
-  await dialog.getByRole('button',{name:'Review changes',exact:true}).click()
-  assert.deepEqual(await headings(),['Added (3)'])
+   cards:['Uno','Dos','Tres'].map(source=>({type:'card',source,target:source+'!',sourceLanguage:'es-ES',targetLanguage:'sv-SE'}))}
+  assert.equal(await dialog.getByRole("button",{name:"Import file…",exact:true}).isVisible(),true)
+  await dialog.locator('input.ai-exchange-file').setInputFiles({name:'Bulk cards - Cupitor playlist.json',mimeType:'application/json',
+   buffer:Buffer.from(JSON.stringify(bulk))})
+  await dialog.locator('.ai-exchange-section h3').first().waitFor()
+  assert.deepEqual(await headings(),['Added (3)'],'importing the file reviews it at once')
+  await page.screenshot({path:path.join(shots,`ai-exchange-file-import-${width}.png`)})
   await dialog.getByRole('button',{name:'Apply 3 changes',exact:true}).click()
-  assert.deepEqual(await page.evaluate(()=>window._recordings['Bulk cards'].items.Manual.Card.map(c=>c.source)),['Uno','Dos','Tres'])
+  const bulkCards=await page.evaluate(()=>window._recordings['Bulk cards'].items.Manual.Card)
+  assert.deepEqual(bulkCards.map(c=>c.source),['Uno','Dos','Tres'])
+
+  // The card's languages decide how each side is spoken.
+  await page.evaluate(card=>{
+   Object.assign(window._appSettings,{recPlayTtsFallback:true,recPlayShuffle:false,recPlayLoop:'off',recPlayGapSeconds:0,recPlaySrcTgtGapSeconds:0})
+   window.playRecording({queue:[{...card,_temporary:true}],shuffle:false,loop:'off',temporary:true})
+  },bulkCards[0])
+  await page.waitForFunction(()=>window.__ttsSpoken.length>=2)
+  assert.deepEqual(await page.evaluate(()=>window.__ttsSpoken.slice(0,2)),[{text:'Uno',lang:'es-ES'},{text:'Uno!',lang:'sv-SE'}])
+  await page.evaluate(()=>window.stopPlayingRecording())
 
   await ask.locator('button.ask-ai-done').click()
   await ask.waitFor({state:'detached'})
@@ -139,7 +163,7 @@ async function verify(browser,width){
   await ask.locator('button.ask-ai-done').click()
   await ask.waitFor({state:'detached'})
   assert.deepEqual(errors,[]);assert.deepEqual(alerts,[])
-  console.log(width+'px: download, copy with a blocked clipboard, changes-only review and apply, and a new playlist from pasted cards passed')
+  console.log(width+'px: download, copy with a blocked clipboard, changes-only review and apply, and a new playlist from the AI\'s file, spoken in its card languages passed')
  }finally{await page.close()}
 }
 ;(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});try{for(const width of [1280,390])await verify(browser,width)}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})
