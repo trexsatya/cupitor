@@ -127,3 +127,26 @@ test('while applying, the host dialog is busy and Escape does not close it', asy
   finish('Applied.'); await Promise.resolve(); await Promise.resolve()
   expect(d.dataset.busy).toBe(undefined)
 })
+test("Import file reads the AI's file into the reply box and reviews it", async () => {
+  const p = { ...provider(), review: jest.fn(provider().review) }
+  const d = build({ providers: [p], type: 'playlist', scope: 'P', copyText: async () => true })
+  const input = d.querySelector('input.ai-exchange-file')
+  expect(input.accept).toContain('.json')
+  expect(d.querySelector('button.ai-exchange-import-file').textContent).toBe('Import file…')
+  Object.defineProperty(input, 'files', { configurable: true, value: [new File(['{"cupitor":"playlist"}'], 'reply.json', { type: 'application/json' })] })
+  input.dispatchEvent(new Event('change'))
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(d.querySelector('textarea.ai-exchange-paste').value).toBe('{"cupitor":"playlist"}')
+  expect(p.review).toHaveBeenCalledWith('P', '{"cupitor":"playlist"}')
+  expect([...d.querySelectorAll('.ai-exchange-section h3')].length).toBe(4)
+})
+test('a file over 2 MB is refused without reviewing', async () => {
+  const p = { ...provider(), review: jest.fn() }
+  const d = build({ providers: [p], type: 'playlist', scope: 'P', copyText: async () => true })
+  const input = d.querySelector('input.ai-exchange-file')
+  Object.defineProperty(input, 'files', { configurable: true, value: [{ size: 3000000, name: 'big.json' }] })
+  input.dispatchEvent(new Event('change'))
+  await Promise.resolve()
+  expect(d.querySelector('[role=status]').textContent).toBe('The file is too big (over 2 MB).')
+  expect(p.review).not.toHaveBeenCalled()
+})

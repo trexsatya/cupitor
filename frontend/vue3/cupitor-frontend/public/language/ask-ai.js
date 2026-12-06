@@ -9,7 +9,7 @@ export const GUIDE_FILE_NAME = 'Cupitor AI guide.md'
 // or a private network links to the published site instead.
 const PUBLISHED_SITE = 'https://trexsatya.github.io/'
 const PRIVATE_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|.+\.(localhost|local|test))$/i
-const MAX_FILE_BYTES = 2000000
+export const MAX_FILE_BYTES = 2000000
 
 export function guideUrl(pageUrl) {
   try {
@@ -23,7 +23,7 @@ export function guideUrl(pageUrl) {
 
 const IMAGE_RULE = 'Images must be links to image files online (https://…), never image data. ' +
   'Use only links you are sure work, or links I give you.'
-const JSON_FILES = '.json,application/json,.txt,text/plain'
+export const JSON_FILES = '.json,application/json,.txt,text/plain'
 
 export const ASK_AI_KINDS = {
   playlist: {
