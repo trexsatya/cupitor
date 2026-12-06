@@ -92,7 +92,7 @@ The repository is called `cupitor-data` unless the learner chose another name.
 move to the bar at the bottom of the screen:
 
 - **Playlists** and **Word Maps** are buttons on that bar.
-- **Add to Vocabulary**, **Show Edit vocabulary** and
+- **Add to Vocabulary**, **Show Edit Vocabulary Hints** and
   **Sync vocabulary** are under **Tools → Study**. **Settings** is under
   **Tools** too.
 - **I know well** is inside the search **Options** menu.
@@ -880,9 +880,11 @@ app only reads it.
 To change the hints of just one vocabulary line, the learner can also use the
 app. First set **I know well** to the hint language (with English chosen,
 the editor changes the English cue in the vocabulary itself). Then turn on
-Search options → **Show Edit vocabulary** and press **Edit vocabulary** on a
+Search options → **Show Edit Vocabulary Hints** and press **Edit vocabulary** on a
 search match. **Save changes** keeps the edit on the device; press
-**Sync vocabulary (N)** to send it to GitHub. Hints saved this way take
+**Sync vocabulary (N)** to send it to GitHub; it sends vocabulary lines and
+hints together. **Discard changes** next to it drops what is waiting on the
+device and loads the GitHub version again. Hints saved this way take
 priority over the hint file.
 
 ### Checklist

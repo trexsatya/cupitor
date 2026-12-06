@@ -6,24 +6,49 @@ export function studyTimeoutMinutes(value) {
     ? minutes : DEFAULT_STUDY_TIMEOUT_MINUTES
 }
 
-export function createStudySessionTimeout(onExpire, { canStart = () => true } = {}) {
-  let deadline = null
+// idleAfterMs: with it, only active time counts. Each activity() keeps the
+// session active for up to idleAfterMs; any longer gap without activity is
+// idle and does not count. busy() counts as activity while it is true (such
+// as a recording in progress). Without idleAfterMs every minute counts.
+export function createStudySessionTimeout(onExpire, { canStart = () => true, idleAfterMs, busy = () => false } = {}) {
+  let budget = null
+  let used = 0
+  let lastActivity = 0
   let timer = null
   let expired = false
 
   function cancel() {
     clearTimeout(timer)
     timer = null
-    deadline = null
+    budget = null
+    used = 0
     expired = false
   }
 
+  // Active time since the last activity, at most idleAfterMs.
+  function counted(now) {
+    if (!idleAfterMs) return now - lastActivity
+    return Math.min(Math.max(0, now - lastActivity), idleAfterMs)
+  }
+
+  function activity(now = Date.now()) {
+    if (budget == null) return
+    used += counted(now)
+    lastActivity = now
+    check()
+  }
+
   function check() {
-    if (deadline == null) return
+    if (budget == null) return
     clearTimeout(timer)
-    const remaining = deadline - Date.now()
+    timer = null
+    const now = Date.now()
+    if (idleAfterMs && busy()) { used += counted(now); lastActivity = now }
+    const remaining = budget - used - counted(now)
     if (remaining > 0) {
-      timer = setTimeout(check, remaining)
+      // While idle nothing counts: the next activity checks again.
+      const untilIdle = idleAfterMs ? lastActivity + idleAfterMs - now : Infinity
+      if (untilIdle > 0) timer = setTimeout(check, Math.min(remaining, untilIdle))
       return
     }
     // Practice can be finishing a recording at the deadline. Wait for the
@@ -41,7 +66,8 @@ export function createStudySessionTimeout(onExpire, { canStart = () => true } = 
     cancel()
     const minutes = studyTimeoutMinutes(value)
     if (!minutes) return true
-    deadline = Date.now() + minutes * 60000
+    budget = minutes * 60000
+    lastActivity = Date.now()
     check()
     return true
   }
@@ -50,11 +76,12 @@ export function createStudySessionTimeout(onExpire, { canStart = () => true } = 
     start,
     cancel,
     check,
+    activity,
     get expired() { return expired },
     get blocked() { return !canStart() },
     ensure(value) {
       if (!canStart()) return false
-      if (deadline == null) return start(value)
+      if (budget == null) return start(value)
       return true
     },
   }

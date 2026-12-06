@@ -67,10 +67,51 @@ async function check(browser, mobile, minimized) {
   } finally { await page.close() }
 }
 
+// Given a 2-minute Practice session, when the learner leaves it alone for 10
+// minutes, then only the first idle minute counts: a tap and one more minute
+// end the session.
+async function idle(browser) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 844 } })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('**/*', serveFixtures)
+  await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
+  try {
+    await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+    await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
+    await page.evaluate(() => {
+      window._appSettings.studySessionTimeoutMinutes = 2
+      Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { speak() {}, cancel() {}, getVoices() { return [] } } })
+      window.openPracticeMode({ queue: [{ manual: true, id: 'idle-one', source: 'hej', target: 'hello' }], temporary: true })
+      // Later steps run at a chosen time after now.
+      const start = Date.now(), original = Date.now
+      window.__at = (ms, run) => { Date.now = () => start + ms; try { run() } finally { Date.now = original } }
+    })
+    await page.locator('#practiceMode').waitFor({ state: 'visible' })
+    const popup = page.getByRole('alertdialog', { name: 'Practice session timed out' })
+    const foreground = ms => page.evaluate(ms => window.__at(ms, () =>
+      window.dispatchEvent(new CustomEvent('cupitorAppLifecycle', { detail: { isForeground: true } }))), ms)
+    await foreground(10 * 60000)
+    await page.waitForTimeout(200)
+    assert.equal(await popup.count(), 0, 'ten idle minutes count as one')
+    await page.evaluate(() => window.__at(10 * 60000, () => document.querySelector('#practiceMode').dispatchEvent(new Event('pointerdown', { bubbles: true }))))
+    await foreground(10 * 60000 + 59000)
+    await page.waitForTimeout(200)
+    assert.equal(await popup.count(), 0)
+    await foreground(11 * 60000)
+    await popup.waitFor({ state: 'visible' })
+    assert.deepEqual(errors, [])
+    console.log('Practice timeout counts only active time: a minute without activity is idle')
+  } finally { await page.close() }
+}
+
 ;(async () => {
   const browser = await chromium.launch({ headless: true,
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-zygote'] })
-  try { for (const mobile of [false, true]) for (const minimized of [false, true]) await check(browser, mobile, minimized) }
+  try {
+    for (const mobile of [false, true]) for (const minimized of [false, true]) await check(browser, mobile, minimized)
+    await idle(browser)
+  }
   finally { await browser.close() }
 })().catch(error => { console.error(error); process.exitCode = 1 })

@@ -21,6 +21,7 @@ export function wireMobileSearch() {
     ['headerAddToVocabBtn', document.getElementById('mobileStudyActions')],
     ['vocabularyEditOption', document.getElementById('mobileStudyActions')],
     ['syncVocabularyBtn', document.getElementById('mobileStudyActions')],
+    ['discardVocabularyBtn', document.getElementById('mobileStudyActions')],
     ['cupTimerToggle', document.getElementById('mobileStudyActions'), 'Timer'],
     ['cupPageFindToggle', pageActions, 'Find on page'],
     ['vocabularyLanguages', options, null, options.firstElementChild],

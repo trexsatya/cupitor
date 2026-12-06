@@ -808,12 +808,21 @@ const _practiceSessionTimeout = createStudySessionTimeout(() => {
     }
   }
   _practiceTimeoutPrompt.show()
-}, { canStart: () => !_practiceTimeoutPrompt.blocked })
+}, {
+  canStart: () => !_practiceTimeoutPrompt.blocked,
+  // A minute or more without a tap, key or scroll is idle and does not count
+  // towards the session; a recording in progress counts as activity.
+  idleAfterMs: 60000,
+  busy: () => ['starting', 'recording', 'stopping'].includes(_pracRec?.phase),
+})
 
 function _checkStudySessionTimeouts() {
   _playerSessionTimeout.check()
   _practiceSessionTimeout.check()
 }
+;['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(event => document.addEventListener(event, () => {
+  if (window._practiceActive) _practiceSessionTimeout.activity()
+}, { capture: true, passive: true }))
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
@@ -2141,12 +2150,14 @@ async function _commitVocabularyBatch() {
     const pendingSnapshot = _userData.getItem(PENDING_VOCAB_KEY)
     const catalog = _ownVocabularyCatalogForWrite(false)
     _vocabSyncSnapshot = parseVocabularyEdits(_vocabularyHintEdits)
-    const patch = vocabularyEditsPatch(catalog, _vocabSyncSnapshot)
+    const storageSnapshot = _vocabularyStorageReaders.get('self')?.snapshot()
+    const patch = vocabularyEditsPatch(catalog, _vocabSyncSnapshot,
+      { loadedLanguages: storageSnapshot?.index ? storageSnapshot.loadedLanguages : undefined })
     const commit = vocabularyCommitFiles({
       path: filePath, baselineText, local: localVocab, language: getLangFromUrl().code,
-      catalog, patch, catalogBaseline: _vocabularyStorageReaders.get('self')?.snapshot().legacyRaw
+      catalog, patch, edits: _vocabSyncSnapshot, catalogBaseline: _vocabularyStorageReaders.get('self')?.snapshot().legacyRaw
         ? parseVocabularyCatalog(_vocabularyStorageReaders.get('self').snapshot().legacyRaw) : _vocabularyCatalogSelf,
-      storageSnapshot: _vocabularyStorageReaders.get('self')?.snapshot(),
+      storageSnapshot,
       assertCurrent: () => context.assertCurrent(),
     })
     await _userData.flush()
@@ -2172,6 +2183,21 @@ async function _commitVocabularyBatch() {
     console.error('Failed to commit vocabulary to GitHub:', e)
     alert('Your vocabulary changes are saved on this device, but could not be synced: ' + e.message)
   }
+}
+
+// Drops every vocabulary and hint change waiting on this device, then loads
+// the page again so it shows the repository's version.
+async function discardVocabularyChanges() {
+  if (_vocabSyncPromise || !window._vocabHasPendingChanges) return
+  const count = vocabularyEditCount(_vocabularyHintEdits)
+    + Math.max(0, parseInt(window._vocabPendingCount, 10) || 0)
+    + Math.max(0, parseInt(window._vocabPendingDeleteCount, 10) || 0)
+  const what = count ? `${count} vocabulary and hint change${count === 1 ? '' : 's'}` : 'your vocabulary and hint changes'
+  if (!confirm(`Discard ${what} waiting on this device? The saved version from GitHub is loaded again. This can't be undone.`)) return
+  _clearPendingVocab()
+  await _userData.flush()
+  window.dontConfirmOnRefresh = true
+  location.reload()
 }
 
 // ─── Unpushed vocab buffer (parallel to pendingSrtEdits) ─────────────────
@@ -2236,6 +2262,7 @@ function _refreshVocabPendingHint() {
     + Math.max(0, parseInt(window._vocabPendingDeleteCount, 10) || 0)
   $('#syncVocabularyBtn').css('display', pending ? '' : 'none').prop('disabled', !!_vocabSyncPromise)
     .text(_vocabSyncPromise ? `Syncing vocabulary (${count})…` : `Sync vocabulary (${count})`)
+  $('#discardVocabularyBtn').css('display', pending ? '' : 'none').prop('disabled', !!_vocabSyncPromise)
   const $h = $('#vocabPendingHint')
   if (!$h.length) return
   if (!window._vocabHasPendingChanges) { $h.hide(); return }
@@ -4616,6 +4643,7 @@ $('document').ready(e => {
     saveAppSettings()
   })
   $('#syncVocabularyBtn').on('click', () => commitVocabularyToGithub())
+  $('#discardVocabularyBtn').on('click', () => discardVocabularyChanges())
   _refreshVocabPendingHint()
 
   const $searchOptionsButton = $('#searchVocabularyByPrefixBtn')
