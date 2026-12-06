@@ -283,6 +283,7 @@ import { languageList } from './ai-vocabulary-review.js';
 import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH, ASK_AI_KINDS as _ASK_AI_KINDS } from './ask-ai.js';
 import { readAiVocabulary as _readAiVocabulary } from './ai-vocabulary-import.js';
 import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
+import { appFileSaver as _appFileSaver } from './app-file-save.js';
 import { editManualCard as _editManualCard } from './manual-card-edit.js';
 import { cachedUsers as _cachedUsers } from './account.js';
 import { appBridgeAvailable as _appBridgeAvailable } from './account-bridge.js';
@@ -25968,6 +25969,13 @@ async function _copyForAi(text) {
 // Inside the installed Cupitor app (its account bridge or GitHub proxy is
 // present), as the account panel tells it apart from a browser.
 const _inCupitorApp = () => _appBridgeAvailable() || typeof GitHubProxy !== 'undefined'
+// How a file for an AI chat (or the AI guide) is saved: a download in a
+// browser, the app's save dialog in an app that offers one, and null in an
+// app that doesn't, where the dialogs copy instead.
+function _fileSaver(defaultType) {
+  if (!_inCupitorApp()) return (text, fileName, type) => export2txt(text, fileName, type || defaultType)
+  return _appFileSaver()
+}
 
 // The playlist side of AI exchange and of Ask AI's playlist import.
 function _playlistExchangeProvider() {
@@ -26017,7 +26025,7 @@ function _playlistEditOptions() {
       scope: window._recording?.currentName, copyText: _copyForAi,
       // The installed app's web view cannot save downloads, so there the
       // exchange offers copying only.
-      saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
+      saveFile: _fileSaver('application/json'),
     }),
   }
 }
@@ -26074,7 +26082,7 @@ function openAskAi(kind, { importContent } = {}) {
   return _openAskAiDialog({
     kind, language: _dsLangFromLocation(), guide: _askAiGuideUrl(window.location.href), copyText: _copyForAi,
     // The installed app's web view cannot save downloads: the guide is copied there.
-    saveFile: _inCupitorApp() ? null : (text, fileName, type) => export2txt(text, fileName, type),
+    saveFile: _fileSaver('text/plain'),
     loadGuide: async () => {
       const response = await fetch(new URL(_ASK_AI_GUIDE_PATH, window.location.href))
       if (!response.ok) throw new Error(`Guide request failed (${response.status})`)
@@ -26134,7 +26142,7 @@ function _vocabularyUpdateApp(progressKey) {
     saveHints: _saveAiHintChecks,
     store: _userData,
     progressKey,
-    saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
+    saveFile: _fileSaver('application/json'),
     copyText: _copyForAi,
   }
 }
@@ -26355,7 +26363,7 @@ async function openAiHints() {
     hintsOf: (code, key) => sharedVocabularyHints(_vocabularyCatalog, code, _sharedHintTranslations.get(code), key),
     overrides: _hintOverrideCounts,
     store: _userData, progressKey: _scopedKey(`cupitor:aiHints:progress:${_dsLangFromLocation()}`),
-    saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
+    saveFile: _fileSaver('application/json'),
     copyText: _copyForAi, save: _saveAiHints,
   })
 }
@@ -26370,7 +26378,7 @@ function openAiWordMapEdit(host) {
     vocabulary: _ownVocabulary,
     map: host.map, apply: host.apply,
     store: _userData, progressKey: _scopedKey(`cupitor:aiWordMap:progress:${_dsLangFromLocation()}`),
-    saveFile: _inCupitorApp() ? null : (text, fileName) => export2txt(text, fileName, 'application/json'),
+    saveFile: _fileSaver('application/json'),
     copyText: _copyForAi,
   })
 }

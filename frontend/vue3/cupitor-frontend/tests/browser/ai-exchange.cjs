@@ -154,7 +154,7 @@ async function verify(browser,width){
   await ask.locator('button.ask-ai-done').click()
   await ask.waitFor({state:'detached'})
 
-  // 8. Inside the installed app, which cannot save downloads, copying is the only hand-off.
+  // 8. Inside an installed app without a save bridge, copying is the only hand-off.
   await page.evaluate(()=>{window.AccountBridge={postMessage(){}};window.openAskAi('playlist')})
   await openEdit()
   assert.equal(await dialog.locator('button.ai-exchange-download').isHidden(),true)
@@ -162,8 +162,21 @@ async function verify(browser,width){
   await page.screenshot({path:path.join(shots,`ai-exchange-in-app-${width}.png`)})
   await ask.locator('button.ask-ai-done').click()
   await ask.waitFor({state:'detached'})
+
+  // 9. An app with a save bridge offers Download for AI, saved by its own save dialog.
+  await page.evaluate(()=>{window.__saved=[];window.FileSaveBridge={postMessage(m){const r=JSON.parse(m);window.__saved.push(r);setTimeout(()=>window.cupitorFileSaved(r.id,'saved'),10)}};window.openAskAi('playlist')})
+  await openEdit()
+  assert.equal(await dialog.locator('button.ai-exchange-copy').innerText(),'Copy instead')
+  await dialog.getByRole('button',{name:'Download for AI',exact:true}).click()
+  await page.waitForFunction(()=>window.__saved.length===1)
+  const saved=await page.evaluate(()=>window.__saved[0])
+  assert.equal(saved.name,'Bulk cards - Cupitor playlist.json')
+  assert.equal(JSON.parse(saved.text).scope.playlist,'Bulk cards')
+  await page.screenshot({path:path.join(shots,`ai-exchange-in-app-save-${width}.png`)})
+  await ask.locator('button.ask-ai-done').click()
+  await ask.waitFor({state:'detached'})
   assert.deepEqual(errors,[]);assert.deepEqual(alerts,[])
-  console.log(width+'px: download, copy with a blocked clipboard, changes-only review and apply, and a new playlist from the AI\'s file, spoken in its card languages passed')
+  console.log(width+'px: download, copy with a blocked clipboard, changes-only review and apply, and a new playlist from the AI\'s file, spoken in its card languages, and saving through the app passed')
  }finally{await page.close()}
 }
 ;(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});try{for(const width of [1280,390])await verify(browser,width)}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

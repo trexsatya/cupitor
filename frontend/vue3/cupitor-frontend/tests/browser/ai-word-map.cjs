@@ -140,8 +140,24 @@ async function verify(browser,width){
   const words=await maps.locator('.wm-viewport [data-node]').evaluateAll(nodes=>nodes.map(node=>node.textContent.trim()))
   assert.deepEqual(words.sort(),['hagar','hagel','hagla','väder'])
 
+  // Inside the installed app, Download for AI saves through the app's save dialog.
+  if(await dlg.count())await close()
+  await page.evaluate(()=>{window.AccountBridge={postMessage(){}};window.__saved=[];window.FileSaveBridge={postMessage(m){const r=JSON.parse(m);window.__saved.push(r);setTimeout(()=>window.cupitorFileSaved(r.id,'saved'),10)}}})
+  await openEdit()
+  // Weather has no new words left for the map, so the AI only fixes it.
+  await step(1).locator('button.ai-word-map-step-head').click()
+  await dlg.locator('input[name="ai-word-map-job"][value="grow"]').uncheck()
+  await dlg.locator('input[name="ai-word-map-job"][value="fix"]').check()
+  await step(2).locator('button.ai-word-map-step-head').click()
+  await dlg.getByRole('button',{name:'Download for AI',exact:true}).click()
+  await page.waitForFunction(()=>window.__saved.length===1)
+  const saved=await page.evaluate(()=>window.__saved[0])
+  assert.match(saved.name,/^Väder - word map edit.*\.json$/)
+  assert.equal(Array.isArray(JSON.parse(saved.text).map.nodes),true)
+  await shot('in-app-save')
+
   assert.deepEqual(errors,[])
-  console.log(width+'px: Edit with AI grew a saved map from Weather in Read mode, applied as one undo step, applied again after Undo and kept it with Save map passed')
+  console.log(width+'px: Edit with AI grew a saved map from Weather in Read mode, applied as one undo step, applied again after Undo and kept it with Save map, and saved its file through the app passed')
  }finally{await page.close()}
 }
 ;(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});try{for(const width of [1280,390])await verify(browser,width)}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})
