@@ -350,7 +350,7 @@
                                 <button type="button" class="lang-tool-btn search-vocab-menu-item" data-mode="rerun" title="Run the current search again">Rerun Search</button>
                                 <label id="vocabularyEditOption" class="vocab-edit-option">
                                     <input type="checkbox" id="showEditVocabulary" aria-controls="vocabularyResult">
-                                    Show Edit vocabulary
+                                    Show Edit Vocabulary Hints
                                 </label>
                             </div>
                         </div>
@@ -463,7 +463,7 @@
                     <label class="lang-panel-label">Silence between repeats (seconds)
                         <input type="number" id="practiceLoopSilenceSeconds" min="0" max="600" step="any" value="0">
                     </label>
-                    <label class="lang-panel-label" title="Pause Player or Practice after this many minutes from the start of a session. Changes apply to the next session.">
+                    <label class="lang-panel-label" title="Pause Player after this many minutes from the start of a session, and Practice after this many active minutes: a minute or more without a tap, key or scroll does not count. Changes apply to the next session.">
                         Session timeout (min, 0 = off)
                         <input type="number" id="studySessionTimeoutMinutes" min="0" max="1440" step="1" value="30">
                     </label>
@@ -652,7 +652,8 @@
                     </symbol>
                 </defs>
             </svg>
-            <button id="syncVocabularyBtn" class="lang-tool-btn" type="button" style="display:none;" aria-live="polite">Sync vocabulary (0)</button>
+            <button id="syncVocabularyBtn" class="lang-tool-btn" type="button" style="display:none;" aria-live="polite" title="Send your vocabulary and hint changes to GitHub in one commit">Sync vocabulary (0)</button>
+            <button id="discardVocabularyBtn" class="lang-tool-btn" type="button" style="display:none;" title="Drop the vocabulary and hint changes waiting on this device and load the saved version again">Discard changes</button>
             <div id="resultContainer" style="display: none;">
                 <div id="searchLoadingOverlay" class="search-loading-overlay" role="status" hidden>
                     <span>Loading results…</span>

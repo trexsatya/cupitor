@@ -192,8 +192,25 @@ async function verify(browser,width){
   await fits()
   await shot('reopened')
 
+  // 11. Discard changes drops the saved hints and loads the GitHub version.
+  await dlg.locator('button.ai-exchange-close').click()
+  await dlg.waitFor({state:'detached'})
+  await hide()
+  const discard=page.locator('#discardVocabularyBtn')
+  if(mobile&&!await discard.isVisible())await page.locator('#mobileSearchToolsBtn').click()
+  await discard.waitFor()
+  assert.equal(await page.locator('#syncVocabularyBtn').isVisible(),true)
+  await shot('discard')
+  const confirmText=page.waitForEvent('dialog').then(d=>d.message())
+  await Promise.all([page.waitForEvent('load'),discard.click()])
+  assert.equal(await confirmText,"Discard 2 vocabulary and hint changes waiting on this device? The saved version from GitHub is loaded again. This can't be undone.")
+  await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
+  assert.equal(await page.evaluate(()=>!!window._vocabHasPendingChanges),false)
+  assert.equal(await page.locator('#syncVocabularyBtn').isVisible(),false)
+  assert.equal(await page.locator('#discardVocabularyBtn').isVisible(),false)
+
   assert.deepEqual(errors,[])
-  console.log(width+'px: AI hints window opened from I know well, downloaded a part, saved the answer for Sync vocabulary and resumed after a reload passed')
+  console.log(width+'px: AI hints window opened from I know well, downloaded a part, saved the answer for Sync vocabulary, resumed after a reload and discarded it passed')
  }finally{await page.close()}
 }
 ;(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});try{for(const width of [1280,390])await verify(browser,width)}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

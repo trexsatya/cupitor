@@ -24,9 +24,9 @@ async function fixture(data = source(), language = 'hi', vocabulary = vocab()) {
   await reader.loadLanguage(language)
   return { ...packed, read, reader, catalog: await reader.catalog(), snapshot: reader.snapshot() }
 }
-async function save(base, { patch = {}, files = new Map(base.files), local = vocab(), baselineText = vocabText, catalog = base.catalog } = {}) {
+async function save(base, { patch = {}, edits = [], files = new Map(base.files), local = vocab(), baselineText = vocabText, catalog = base.catalog } = {}) {
   const commit = vocabularyCommitFiles({ path: 'vocabulary.txt', baselineText, local, language: 'sv', catalog,
-    catalogBaseline: catalog, storageSnapshot: base.snapshot, patch })
+    catalogBaseline: catalog, storageSnapshot: base.snapshot, patch, edits })
   const read = jest.fn(async path => path === 'vocabulary.txt' ? vocabText : files.get(path.replace('db/language/shared/', '')) ?? null)
   const plan = await commit.prepareFiles({ headSha: 'head', read })
   for (const file of plan) {
@@ -108,7 +108,8 @@ test('several locally saved hint edits publish through one vocabulary storage tr
 test('adding a language preserves the active language roots and never reads the other hint payload', async () => {
   const base = await fixture()
   const group = base.catalog.groups['entry-one']
-  const result = await save(base, { patch: { groups: { 'entry-one': { ...group, hintOverrides: { ...group.hintOverrides, fr: ['se lever tôt'] } } } } })
+  const result = await save(base, { patch: { groups: { 'entry-one': { ...group, hintOverrides: { ...group.hintOverrides, fr: ['se lever tôt'] } } } },
+    edits: [{ path: ['groups', 'entry-one', 'hintOverrides', 'fr'], before: undefined, after: ['se lever tôt'] }] })
   expect(result.storage.index.streams['hints/sv/th']).toBe(base.index.streams['hints/sv/th'])
   expect(result.read.mock.calls.some(([path]) => path.includes('/hints/sv/th/'))).toBe(false)
   expect(result.plan.some(file => file.path.includes('/hints/sv/fr/'))).toBe(true)
@@ -160,6 +161,45 @@ test('first save migrates legacy hints and meanings for every language without r
   expect((await spanish.catalog()).meanings.truth.examples?.sv).toBeUndefined()
   await spanish.loadLanguage('sv')
   expect((await spanish.catalog()).meanings.truth.examples.sv).toBe('Sanning')
+})
+
+// Given a device that loaded only English and Hindi hints, when it syncs a
+// Thai edit, then only the edited Thai records change and nothing reads as a
+// repository change: the Thai stream was never loaded here.
+test('an edit in a hint language this device did not load syncs without a false conflict', async () => {
+  const base = await fixture()
+  expect(base.snapshot.loadedLanguages).toEqual(['en', 'hi'])
+  const loadedLanguages = base.snapshot.loadedLanguages
+  for (const before of [undefined, ['ตื่นแต่เช้า']]) {
+    const edits = [
+      { path: ['groups', 'entry-one', 'hintOverrides', 'th'], before, after: ['ตื่นเช้ามาก'] },
+      { path: ['meanings', 'truth', 'hints', 'th'], before: undefined, after: ['ความจริงแท้'] },
+      { path: ['sharedHints', 'th', 'early'], before: undefined, after: ['เช้าตรู่'] },
+    ]
+    const patch = vocabularyEditsPatch(base.catalog, edits, { loadedLanguages })
+    const result = await save(base, { patch, edits })
+    const read = async path => result.files.get(path) ?? null
+    const reader = createVocabularyCatalogReader({ read, target: 'sv', vocabulary: vocab })
+    await reader.loadLanguage('hi')
+    await reader.loadLanguage('th')
+    const saved = await reader.catalog()
+    expect(saved.groups['entry-one'].hintOverrides).toEqual({ hi: ['जल्दी उठना'], th: ['ตื่นเช้ามาก'] })
+    expect(saved.meanings.truth.hints.th).toEqual(['ความจริงแท้'])
+    expect(saved.sharedHints.th.early).toEqual(['เช้าตรู่'])
+    // Records the edits don't name stay as the repository has them.
+    const spanish = await readVocabularyStream(result.storage.index, 'hints/es/th', read)
+    expect(spanish.records.spanish).toEqual(['ความจริง'])
+    expect(saved.meanings.truth.examples?.sv).toBeUndefined()
+    await reader.loadLanguage('sv')
+    expect((await reader.catalog()).meanings.truth.examples.sv).toBe('Sanning')
+  }
+})
+
+test('without the loaded languages, an edit made before its language loaded still reads as a conflict', async () => {
+  const base = await fixture()
+  const edits = [{ path: ['groups', 'entry-one', 'hintOverrides', 'hi'], before: ['old'], after: ['ny'] }]
+  expect(() => vocabularyEditsPatch(base.catalog, edits)).toThrow('A vocabulary hint changed in the repository')
+  expect(() => vocabularyEditsPatch(base.catalog, edits, { loadedLanguages: ['en', 'hi'] })).toThrow('A vocabulary hint changed in the repository')
 })
 
 test('chunk ordering preserves legacy group precedence and translated form matches', async () => {

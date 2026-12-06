@@ -42,12 +42,24 @@ export function stageVocabularyEdits(pending, catalog, patch, inFlight = []) {
   return [...changes.values()]
 }
 
-export function applyVocabularyEdits(catalog, pending, { checkConflicts = false } = {}) {
+// The hint language a change is in, or undefined for one that is not.
+function changeLanguage([kind, id, field, language]) {
+  if (kind === 'sharedHints') return id
+  if (kind === 'groups' && field === 'hintOverrides') return language
+  if (kind === 'meanings' && (field === 'hints' || field === 'examples')) return language
+}
+
+// loadedLanguages: the hint languages the catalog holds. A change in another
+// language can't be checked here, as the catalog doesn't hold that language;
+// the save writes it as edited.
+export function applyVocabularyEdits(catalog, pending, { checkConflicts = false, loadedLanguages } = {}) {
   if (!pending.length) return catalog
   const result = copy(catalog)
   for (const change of parseVocabularyEdits(pending)) {
     const live = at(result, change.path)
-    if (checkConflicts && !same(live, change.before) && !same(live, change.after)) {
+    const language = changeLanguage(change.path)
+    const checkable = !loadedLanguages || language === undefined || loadedLanguages.includes(language)
+    if (checkConflicts && checkable && !same(live, change.before) && !same(live, change.after)) {
       throw new Error('A vocabulary hint changed in the repository. Your edits are kept on this device; resolve the conflict before syncing.')
     }
     let parent = result
@@ -62,8 +74,8 @@ export function applyVocabularyEdits(catalog, pending, { checkConflicts = false 
   return result
 }
 
-export function vocabularyEditsPatch(catalog, pending) {
-  const updated = applyVocabularyEdits(catalog, pending, { checkConflicts: true })
+export function vocabularyEditsPatch(catalog, pending, { loadedLanguages } = {}) {
+  const updated = applyVocabularyEdits(catalog, pending, { checkConflicts: true, loadedLanguages })
   const patch = {}
   for (const { path: [kind, id, cue] } of parseVocabularyEdits(pending)) {
     patch[kind] ||= {}
