@@ -474,7 +474,7 @@ are captured video lines:
 | --- | --- | --- |
 | `id` | Keep exactly | Keep exactly |
 | `source`, `target` | May change | Not present |
-| `sourceLanguage`, `targetLanguage` | May change; present when set | Not allowed: a clip's language comes from its video |
+| `sourceLanguage`, `targetLanguage` | May change; always present, `""` means Automatic: set the real language | Not allowed: a clip's language comes from its video |
 | `translation` | Not present | May change; an empty one removes it |
 | `phrase`, `line`, `video`, `start`, `end` | Not present | Context only; changes are ignored |
 | `enabled` | May change | May change |

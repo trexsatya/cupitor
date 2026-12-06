@@ -33,12 +33,13 @@ export const ASK_AI_KINDS = {
     section: 'section "2. Playlists", part "B. Playlist of flashcards"',
     questions: [
       'what the playlist is about, and how many cards it should have',
-      'my level, and what goes on the front ("source") and the back ("target") of each card',
+      'my level, what goes on the front ("source") and the back ("target") of each card, and which language each side is in',
       `whether the cards should have images. ${IMAGE_RULE}`,
     ],
     result: "give me the playlist as a .json file to download if you can create files. If you can't, reply with it " +
-      'as one JSON code block. Use the format the guide shows either way, and give every card the language of ' +
-      'each side ("sourceLanguage" and "targetLanguage").',
+      'as one JSON code block. Use the format the guide shows either way. Give every card a "sourceLanguage" and a ' +
+      '"targetLanguage": the language its source and its target are written in, as a language tag such as "sv-SE" ' +
+      'or "en-GB". The app reads each side aloud in that language.',
     accept: JSON_FILES,
   },
   'word-map': {

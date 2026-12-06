@@ -27,7 +27,7 @@ export function playlistInstructions({ language, name, exportId }) {
     `Reply with one JSON code block: ${header.slice(0, -1)},"cards":[…]}`,
     'In "cards", list only the cards you add, change or remove. Cards you leave out stay as they are.',
     'To add a card: {"type":"card","source":"…","target":"…","sourceLanguage":"…","targetLanguage":"…"}, with no "id". "source" is the prompt side and "target" the answer side.',
-    '"sourceLanguage" and "targetLanguage" name the language each side is written in, as a language tag such as "sv-SE" or "en-GB". Set both on every card you add, and on any card whose side changes language.',
+    '"sourceLanguage" and "targetLanguage" name the language each side is written in, as a language tag such as "sv-SE" or "en-GB". Set both on every card you add, and on any card whose side changes language. "" means Automatic: set it to the real language.',
     'To change a card: its "id" plus only the fields you change. Keep every "id" exactly as it is.',
     'To remove a card: {"id":"…","remove":true}.',
     '"enabled": false leaves a card out of Play All; true puts it back.',
@@ -57,7 +57,8 @@ export function isEditablePlaylist(rec) {
 function exportValue(id, item, lineText) {
   if (isCard(item)) {
     const card = { id, type: 'card', source: item.source || '', target: item.target || '' }
-    for (const [field, key] of LANGUAGE_FIELDS) if (item[key]) card[field] = item[key]
+    // Always present, so the AI sees where each side's language goes; "" is Automatic.
+    for (const [field, key] of LANGUAGE_FIELDS) card[field] = item[key] || ''
     card.enabled = item.enabled !== false
     return card
   }

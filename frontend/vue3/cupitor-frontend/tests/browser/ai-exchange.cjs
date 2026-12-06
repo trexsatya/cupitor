@@ -75,6 +75,8 @@ async function verify(browser,width){
   assert.equal(Object.keys(file)[0],'instructions')
   assert(file.instructions.some(rule=>rule.includes('Cards you leave out stay as they are.')),JSON.stringify(file.instructions))
   assert.deepEqual(file.cards.map(c=>c.type),['card','card','clip'])
+  assert(file.cards.filter(c=>c.type==='card').every(c=>c.sourceLanguage===''&&c.targetLanguage===''),
+   'every card shows where its languages go, even before one is set')
   assert.match(await dialog.locator('[role=status]').innerText(),/^Saved "Directions - Cupitor playlist\.json"\. Attach it in your AI chat/)
   fs.mkdirSync(shots,{recursive:true})
   await page.screenshot({path:path.join(shots,`ai-exchange-download-${width}.png`)})

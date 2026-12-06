@@ -206,6 +206,11 @@ describe('importing a playlist the AI made', () => {
       ['mc-new1', 'La cuenta.', 'The bill.'], ['mc-new2', 'Hola', 'Hi']])
     expect(saved).toEqual([['Restaurant', { added: 2 }]])
   })
+  test("a new playlist's cards keep the languages the AI set as their read-aloud languages", () => {
+    const { recs, provider } = setup()
+    provider.importNew(block([{ type: 'card', source: 'Hola', target: 'Hi', sourceLanguage: 'es-ES', targetLanguage: 'english' }]))
+    expect(recs.Restaurant.items.Manual.Card.map(c => [c.sourceTtsLocale, c.targetTtsLocale])).toEqual([['es-ES', 'en-US']])
+  })
   test('a new playlist split into blocks with different names becomes one playlist', () => {
     const { recs, provider } = setup()
     const text = block([cards[0]], 'Food (part 1)') + '\n' + block([cards[1]], 'Food (part 2)')
@@ -233,7 +238,7 @@ describe('importing a playlist the AI made', () => {
 test('a card exports its languages, and the AI can set them on new and changed cards', () => {
   const r = { items: { Manual: { Card: [{ ...card('mc-a', 'Hola', 'Hi'), sourceTtsLocale: 'es-ES' }] } } }
   expect([...exportPlaylist('P', r, opts).items.values()][0]).toEqual(
-    { id: 'mc-a', type: 'card', source: 'Hola', target: 'Hi', sourceLanguage: 'es-ES', enabled: true })
+    { id: 'mc-a', type: 'card', source: 'Hola', target: 'Hi', sourceLanguage: 'es-ES', targetLanguage: '', enabled: true })
   const { review } = reviewPlaylistPaste(paste([
     { id: 'mc-a', targetLanguage: 'english' },
     { type: 'card', source: 'Adiós', target: 'Bye', sourceLanguage: 'es-ES', targetLanguage: 'en-GB' },
