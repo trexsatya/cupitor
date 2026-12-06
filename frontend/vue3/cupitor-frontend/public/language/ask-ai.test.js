@@ -215,3 +215,27 @@ test('a playlist side can carry its own labels and keep the heading; close waits
   d.querySelector('button.ask-ai-done').click()
   expect(d.isConnected).toBe(false)
 })
+
+test('a destination is chosen before importing and passed with what is imported', async () => {
+  const importContent = jest.fn(() => 'Created "Food" in "Spanish/Travel" with 1 card.')
+  const d = open({ importContent, destination: { label: 'Folder', value: 'Spanish',
+    options: [{ value: '', label: 'Unfiled' }, { value: 'Spanish', label: 'Spanish' }, { value: 'Spanish/Travel', label: 'Spanish/Travel' }] } })
+  const select = d.querySelector('select.ask-ai-destination')
+  expect(select.closest('label').textContent.startsWith('Folder')).toBe(true)
+  expect([...select.options].map(o => o.textContent)).toEqual(['Unfiled', 'Spanish', 'Spanish/Travel'])
+  expect(select.value).toBe('Spanish')
+  // It sits above the import buttons, so it is decided first.
+  expect(select.compareDocumentPosition(d.querySelector('button.ask-ai-import-file')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  select.value = 'Spanish/Travel'
+  d.querySelector('textarea.ask-ai-reply').value = 'reply'
+  d.querySelector('button.ask-ai-import-paste').click(); await flush()
+  expect(importContent).toHaveBeenLastCalledWith('reply', 'Spanish/Travel')
+})
+test('without a destination there is no picker and nothing extra is passed', async () => {
+  const importContent = jest.fn(() => 'Imported.')
+  const d = open({ importContent })
+  expect(d.querySelector('select.ask-ai-destination')).toBe(null)
+  d.querySelector('textarea.ask-ai-reply').value = 'reply'
+  d.querySelector('button.ask-ai-import-paste').click(); await flush()
+  expect(importContent.mock.lastCall).toEqual(['reply'])
+})

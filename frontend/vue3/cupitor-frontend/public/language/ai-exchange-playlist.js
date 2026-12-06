@@ -296,8 +296,9 @@ export function playlistProvider(app) {
     },
     // A whole new playlist the AI made, from its file or pasted reply. Its
     // cards pass the same checks as in a review; the playlist takes the
-    // block's name, or the next free one.
-    importNew(text) {
+    // block's name, or the next free one, and goes into `folder` ("" is
+    // Unfiled; left out, the app decides).
+    importNew(text, { folder } = {}) {
       const language = app.language()
       const [first] = readExchanges(text, { type: 'playlist', language })
       const name = freePlaylistName(textOf(first.scope && first.scope.playlist) || 'AI playlist', app.playlists() || {})
@@ -305,11 +306,12 @@ export function playlistProvider(app) {
       const usable = review.entries.filter(entry => entry.kind === 'added').map(entry => ({ ...entry, ticked: true }))
       const reasons = [...new Set(review.entries.filter(entry => entry.kind === 'invalid').map(entry => entry.reason))].join(' ')
       if (!usable.length) throw new ExchangeError(`None of the AI's cards can be used${reasons ? `: ${reasons}` : '.'}`)
-      if (!app.createPlaylist(name)) throw new ExchangeError(`Could not create the playlist "${name}".`)
+      if (!app.createPlaylist(name, { folder })) throw new ExchangeError(`Could not create the playlist "${name}".`)
       const { added } = applyPlaylistChanges(app.playlists()[name], usable, { newManualId: app.newManualId })
       app.save(name, { added })
       const skipped = review.entries.length - usable.length
-      return `Created "${name}" with ${added} card${added === 1 ? '' : 's'}.` +
+      const place = folder ? ` in "${folder}"` : ''
+      return `Created "${name}"${place} with ${added} card${added === 1 ? '' : 's'}.` +
         (skipped ? ` ${skipped} couldn't be used: ${reasons}` : '') + ' Press Sync to save it to GitHub.'
     },
   }

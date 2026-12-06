@@ -431,9 +431,11 @@ download if you can create files, otherwise in one code block.
 ```
 
 **Bring it into the app:** in **Ask AI to create or edit a playlist**, on
-the **Create** side, press **Import file…** and choose the AI's file, or paste
-the AI's whole reply and press **Import pasted reply**. The app creates a new
-playlist with the block's name, adding a number if that name is taken, and
+the **Create** side, choose the **Folder** the playlist goes into (it starts
+on the folder open in **Playlists**), then press **Import file…** and choose
+the AI's file, or paste the AI's whole reply and press **Import pasted
+reply**. The app creates a new playlist in that folder with the block's
+name, adding a number if that name is taken, and
 says how many cards came in and why any could not. Then press **Sync** in
 **Playlists** to save it to GitHub.
 

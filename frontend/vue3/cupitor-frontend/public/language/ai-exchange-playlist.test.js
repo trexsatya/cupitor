@@ -191,7 +191,7 @@ describe('importing a playlist the AI made', () => {
   const setup = (recs = {}) => {
     const saved = []
     const app = { language: () => 'spanish', playlists: () => recs, lineText: () => '', store: { getItem: () => null, setItem() {} }, snapshotKey: 'k',
-      createPlaylist: name => { if (recs[name]) return false; recs[name] = { items: {} }; return true },
+      createPlaylist: (name, { folder } = {}) => { if (recs[name]) return false; recs[name] = { items: {}, ...(folder === undefined ? {} : { folder }) }; return true },
       save: (name, info) => saved.push([name, info]), newManualId: (n => () => 'mc-new' + ++n)(0) }
     return { recs, saved, provider: playlistProvider(app) }
   }
@@ -210,6 +210,14 @@ describe('importing a playlist the AI made', () => {
     const { recs, provider } = setup()
     provider.importNew(block([{ type: 'card', source: 'Hola', target: 'Hi', sourceLanguage: 'es-ES', targetLanguage: 'english' }]))
     expect(recs.Restaurant.items.Manual.Card.map(c => [c.sourceTtsLocale, c.targetTtsLocale])).toEqual([['es-ES', 'en-US']])
+  })
+  test('a new playlist goes into the folder chosen before importing, and says so', () => {
+    const { recs, provider } = setup()
+    expect(provider.importNew(block(cards), { folder: 'Spanish/Food' })).toBe(
+      'Created "Restaurant" in "Spanish/Food" with 2 cards. Press Sync to save it to GitHub.')
+    expect(recs.Restaurant.folder).toBe('Spanish/Food')
+    provider.importNew(block(cards), { folder: '' })
+    expect(recs['Restaurant (2)'].folder).toBe('')
   })
   test('a new playlist split into blocks with different names becomes one playlist', () => {
     const { recs, provider } = setup()
