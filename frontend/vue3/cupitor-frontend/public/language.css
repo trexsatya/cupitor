@@ -2373,6 +2373,9 @@ body.practice-mode #srtLoadingBanner {
     gap: 4px 12px;
     width: 100%;
     text-align: left;
+    /* The head is a button, and buttons keep their text on one line; a long
+       title or summary must wrap to stay inside a phone-width dialog. */
+    white-space: normal;
     border: 0;
     background: transparent;
 }
@@ -2391,6 +2394,8 @@ body.practice-mode #srtLoadingBanner {
     font-weight: 600;
 }
 .ai-steps .ai-steps-step-summary {
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-size: 0.85rem;
     opacity: 0.8;
 }
