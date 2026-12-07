@@ -6939,3 +6939,27 @@ body.dialog-above-practice .ui-dialog {
     outline: 2px solid currentColor;
     outline-offset: 2px;
 }
+
+/* Shown when a page start-up step fails. */
+#startupFailureNotice {
+  position: sticky;
+  top: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.6rem 0.9rem;
+  background: #fff3cd;
+  color: #664d03;
+  border-bottom: 1px solid #ffe69c;
+  font-size: 0.95rem;
+}
+#startupFailureNotice .startup-failure-text { flex: 1; }
+#startupFailureNotice .startup-failure-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}

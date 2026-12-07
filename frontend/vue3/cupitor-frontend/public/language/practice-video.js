@@ -1,23 +1,24 @@
+import { youtubeMuteHolds } from './youtube-mute.js'
+
 // A card prepares a clip; only a deliberate Play action starts it. Request
 // identities let navigation, playback and closing cancel a pending ready wait.
-export function createPracticeVideoCues({ getPlayer, isReady, isActive, waitUntil }) {
+export function createPracticeVideoCues({ getPlayer, isReady, isActive, waitUntil, muteHolds = youtubeMuteHolds }) {
   let latest = 0
   let mutedPlayer = null
-  let wasMuted = false
+  let release = null
   const releaseMute = () => {
-    const player = mutedPlayer
+    const done = release
     mutedPlayer = null
-    if (player && !wasMuted) { try { player.unMute() } catch (_) {} }
+    release = null
+    if (done) done()
   }
   const mute = () => {
     const player = getPlayer()
     if (!player || typeof player.isMuted !== 'function' || typeof player.mute !== 'function') return
-    if (mutedPlayer !== player) {
-      releaseMute()
-      wasMuted = player.isMuted()
-      mutedPlayer = player
-    }
-    player.mute()
+    if (mutedPlayer === player) { player.mute(); return }
+    releaseMute()
+    release = muteHolds.hold(player)
+    mutedPlayer = player
   }
   const isCurrent = token => token === latest && isActive()
   const invalidate = ({ mute: silence = true } = {}) => {

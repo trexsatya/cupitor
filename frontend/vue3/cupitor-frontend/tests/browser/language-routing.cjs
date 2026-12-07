@@ -157,7 +157,7 @@ async function checkMultilingualVocabulary(browser, mobile) {
     })
     // Search/selection tokens are assigned before the asynchronous render.
     // Wait for this entry, not an Edit button belonging to the previous query.
-    await reduce.getByRole('button', {name:'Edit vocabulary'}).waitFor()
+    await reduce.getByRole('button', {name:'Edit Vocabulary Hints'}).waitFor()
     await page.evaluate(() => {
       const select = document.getElementById('searchedWords')
       const option = [...select.options].find(option => {
@@ -168,12 +168,12 @@ async function checkMultilingualVocabulary(browser, mobile) {
     })
     await page.waitForFunction(() => window.unprocessedSearchText === '(reduce)|reducera|')
     await results.locator('h2').filter({hasText:/^Vocabulary match$/}).waitFor({state:'attached'})
-    await reduce.getByRole('button', {name:'Edit vocabulary'}).click()
+    await reduce.getByRole('button', {name:'Edit Vocabulary Hints'}).click()
     assert.equal(await editor.getByRole('textbox', {name:'English hints'}).inputValue(), 'reduce')
     await editor.getByRole('textbox', {name:'English hints'}).fill('reduce, decrease')
     await editor.getByRole('button', {name:'Save changes'}).click()
     await editor.waitFor({state:'detached'})
-    await reduce.getByRole('button', {name:'Edit vocabulary'}).waitFor()
+    await reduce.getByRole('button', {name:'Edit Vocabulary Hints'}).waitFor()
     assert.match(await results.innerText(), /reduce, decrease/)
     await search('fräsa med och löken')
     await results.locator('.similar-segment-header').filter({hasText:'fräsa'}).first().waitFor()
@@ -287,7 +287,7 @@ async function checkMultilingualVocabulary(browser, mobile) {
     await closeOptions()
     await search('sip')
     const sip = results.locator('[data-vocab-match-kind="hint"]').filter({hasText:'smuttar'})
-    await sip.getByRole('button', {name:'Edit vocabulary'}).click()
+    await sip.getByRole('button', {name:'Edit Vocabulary Hints'}).click()
     const hindiHints = editor.getByRole('textbox', {name:'Hindi hints for this line'})
     assert.equal(await hindiHints.inputValue(), 'घूँट लेना')
     const sharedSip = editor.getByRole('group', {name:'Shared Hindi catalog'}).getByRole('textbox', {name:'sip'})
@@ -320,7 +320,7 @@ async function checkMultilingualVocabulary(browser, mobile) {
     await editor.getByRole('button', {name:'Save changes'}).click()
     await editor.waitFor({state:'detached'})
     assert.deepEqual(await page.evaluate(() => window.__hintWrites), [], 'saving hints stays local')
-    await sip.getByRole('button', {name:'Edit vocabulary'}).click()
+    await sip.getByRole('button', {name:'Edit Vocabulary Hints'}).click()
     await hindiHints.fill('घूँट भरना | ghoont bharna')
     await editor.getByRole('button', {name:'Save changes'}).click()
     await editor.waitFor({state:'detached'})

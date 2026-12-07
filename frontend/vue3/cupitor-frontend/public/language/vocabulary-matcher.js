@@ -4,7 +4,7 @@ import { vocabularyEntryId } from './vocabulary-entries.js'
 import { createWordFormMatcher, normalizeWord } from './word-forms.js'
 import {
   stripBracketHints, stripExpansionMarkers, VOCAB_OVERLAP_STOP_WORDS,
-  vocabPrefixOverlapDetail, isVocabularyStopWord
+  vocabPrefixOverlapDetail, isVocabularyStopWord, VOCAB_COMPOUND_SUFFIXES
 } from './vocab-search.js'
 import { COMMON_PREFIXES } from './different-prefix.js'
 import { isVocabularySearchStopWord, vocabularyFallbackWords } from './vocabulary-stop-words.js'
@@ -122,18 +122,32 @@ export function createVocabularyMatcher(vocabulary, {
     const complete = compoundParts(word)
     if (complete.length) return complete
     if (known.has(word)) return []
-    // An unfamiliar modifier can still precede a known compound head.
+    // When only one part is known, keep the longer known part: either a
+    // known last part after an unfamiliar first part (ränn + sten), or a
+    // known first part before an unfamiliar last part (kost + fiber).
     // Keep the longest complete head, never a nested two-letter suffix.
+    let head = null, headAt = 0
     for (let i = 3; i <= word.length - 3; i++) {
-      const head = word.slice(i)
-      if (recognized(head)) {
-        const left = word.slice(0, i)
-        const modifier = left.endsWith('s') ? left.slice(0, -1) : left
-        if (modifier.length >= 3 && !derivationalPrefixes.has(modifier) && !isVocabularyStopWord(modifier, lang)) {
-          modifiers.add(modifier)
-        }
-        return [head]
+      if (recognized(word.slice(i))) { head = word.slice(i); headAt = i; break }
+    }
+    // The first part must leave a word of at least four letters, not just an
+    // ending (spring + ande).
+    let lead = null
+    for (let i = word.length - 4; i >= 3; i--) {
+      const left = word.slice(0, i)
+      if (!recognized(left) || [...forms.forms(left)].some(f => derivationalPrefixes.has(f))) continue
+      if (VOCAB_COMPOUND_SUFFIXES.includes(word.slice(i))) continue
+      lead = left
+      break
+    }
+    if (lead && (!head || lead.length > head.length)) return [lead]
+    if (head) {
+      const left = word.slice(0, headAt)
+      const modifier = left.endsWith('s') ? left.slice(0, -1) : left
+      if (modifier.length >= 3 && !derivationalPrefixes.has(modifier) && !isVocabularyStopWord(modifier, lang)) {
+        modifiers.add(modifier)
       }
+      return [head]
     }
     return []
   }

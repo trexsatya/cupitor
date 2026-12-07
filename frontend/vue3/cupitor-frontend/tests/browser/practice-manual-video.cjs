@@ -178,6 +178,17 @@ async function checkManualVideo(browser, mobile) {
     assert.equal(await playAll.isEnabled(), true, 'a captured item on page two enables Play All')
     await page.evaluate(() => { window._recordings.Mixed.items.Mixed.Cards.pop(); window.openRecordingReviewDialog() })
     assert.equal(await playAll.isEnabled(), false, 'refresh updates Play All when the last captured item is removed')
+    // Given text-only cards, when speaking cards without audio is on, then
+    // Player can speak them, so Play All is enabled.
+    await page.evaluate(() => {
+      window.speechSynthesis ||= { speak() {}, cancel() {}, getVoices() { return [] } }
+      window.SpeechSynthesisUtterance ||= class { constructor(text) { this.text = text } }
+      window._appSettings.recPlayTtsFallback = true
+      window.openRecordingReviewDialog()
+    })
+    assert.equal(await playAll.isEnabled(), true, 'speaking text-only cards enables Play All')
+    await page.evaluate(() => { window._appSettings.recPlayTtsFallback = false; window.openRecordingReviewDialog() })
+    assert.equal(await playAll.isEnabled(), false, 'text-only cards without speech keep Play All off')
     await page.evaluate(name => {
       window._recordings.VirtualManual = { virtual: true, members: [name] }
       window.selectRecording('VirtualManual'); window.openRecordingReviewDialog()

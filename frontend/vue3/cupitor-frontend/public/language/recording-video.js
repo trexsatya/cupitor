@@ -1,3 +1,5 @@
+import { youtubeMuteHolds } from './youtube-mute.js'
+
 // One bounded attempt spans metadata, iframe readiness, loading, seeking and
 // playback. In particular, BUFFERING is not permission to wait indefinitely.
 export const VIDEO_RECOVERY_MS = 20000
@@ -133,18 +135,20 @@ export function confirmRecordingSeek({ player, videoId, start, requirePlaying = 
 
 export function createRecordingVideoAttempt({ videoId, isCurrent, isPaused = () => false, now = Date.now,
   isAdPlaying = () => isYoutubeAdPlaying(),
-  setTimer = setTimeout, clearTimer = clearTimeout, timeoutMs = VIDEO_RECOVERY_MS }) {
+  setTimer = setTimeout, clearTimer = clearTimeout, timeoutMs = VIDEO_RECOVERY_MS, muteHolds = youtubeMuteHolds }) {
   let ended = null, timer = null, lastProgress = now(), lastCheck = now(), lastSample = now(), lastTime = null, played = false, requested = false, recovering = false
   let finishWait
-  let mutedPlayer = null, wasMuted = true
+  let mutedPlayer = null, release = null
   let adWait = 0, wasAd = false
   const releaseMute = (pause = false) => {
     const player = mutedPlayer
+    const done = release
     mutedPlayer = null
+    release = null
     if (!player) return
     // Cancelling or failing a load must pause before restoring sound.
     if (pause) { try { player.pauseVideo() } catch (_) {} }
-    if (!wasMuted) { try { player.unMute() } catch (_) {} }
+    if (done) done()
   }
   const finished = new Promise(resolve => { finishWait = resolve })
   const finish = (kind, code) => {
@@ -180,12 +184,10 @@ export function createRecordingVideoAttempt({ videoId, isCurrent, isPaused = () 
     preparePlayer(player) {
       if (!active() || !player || typeof player.isMuted !== 'function' || typeof player.mute !== 'function') return
       try {
-        if (mutedPlayer !== player) {
-          releaseMute(true)
-          wasMuted = player.isMuted()
-          mutedPlayer = player
-        }
-        player.mute()
+        if (mutedPlayer === player) { player.mute(); return }
+        releaseMute(true)
+        release = muteHolds.hold(player)
+        mutedPlayer = player
       } catch (_) {}
     },
     releaseMute() { if (active()) releaseMute() },
