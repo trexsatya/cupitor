@@ -45,6 +45,8 @@ function fixture(baseline = original()) {
     $: w.jQuery, recordingsHaveChanges, mergeFolderCatalog,
     _userData: { getItem: key => w.localStorage.getItem(key), setItem: (key,value) => w.localStorage.setItem(key,value), removeItem: key => w.localStorage.removeItem(key), flush: async () => {}, status: {} },
     _scopedKey: key => key, getLangFromUrl: () => ({fullName:"swedish"}),
+    // The sync reminder's record of kinds with unsent changes.
+    unsentChanges: { waiting: new Set(), update(kind, unsent) { if (unsent) this.waiting.add(kind); else this.waiting.delete(kind); } },
     playlistFolderKeys: language => playlistFolderKeys(language, {login:'alice', repo:'data', branch:'main'}), _sameJson: sameJson, _threeWayRecordings: threeWayRecordings,
     requireStudyLanguage() {},
     _dsWriteTarget: () => ({owner:'alice', repo:'data', branch:'main'}),
@@ -145,7 +147,9 @@ test('editing enables Sync and reverting the content disables it again', () => {
   try {
     p.edit(); assert.equal(p.button.disabled, false);
     assert.equal(p.w.localStorage.getItem('dirty'), '1');
+    assert.equal(p.w.unsentChanges.waiting.has('playlists'), true, 'the sync reminder sees unsent playlists');
     p.edit('First'); assert.equal(p.button.disabled, true);
+    assert.equal(p.w.unsentChanges.waiting.has('playlists'), false);
   } finally {p.close();}
 });
 
