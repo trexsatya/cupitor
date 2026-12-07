@@ -538,6 +538,6 @@
     throw lastErr || new Error("commitMultipleFiles: exhausted retries");
   }
 
-  global.GitHubUtils = { getGHToken, setGHToken, clearGHToken, hasGHToken, request, getFile, putFile, putFileWithContent, updateFile, deleteFile, deleteFileWithLookup, commitMultipleFiles, setSubtitleAdapter };
+  global.GitHubUtils = { getGHToken, setGHToken, clearGHToken, hasGHToken, request, isNotFound, readFile: getPhysicalFile, getFile, putFile, putFileWithContent, updateFile, deleteFile, deleteFileWithLookup, commitMultipleFiles, setSubtitleAdapter };
 
 })(window);

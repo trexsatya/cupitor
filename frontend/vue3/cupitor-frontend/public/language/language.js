@@ -466,6 +466,10 @@ import {
 } from './log-buffer.js';
 import { filterLogs, formatLogsAsText } from './renderer/log-viewer-vm.js';
 import { runStartupStep, createStartupFailureReport, startupFailureMessage } from './startup-steps.js';
+import { installPrivateRepoReads } from './private-repo-reads.js';
+import { unsentChanges, syncReminderDue, syncReminderText, SNOOZE_MS, UNSENT_KINDS } from './sync-reminder.js';
+import { fetchAppConfig } from './account.js';
+import { currentSources as _privateReadSources } from './data-source.js';
 import { renderLogViewerBody } from './renderer/log-viewer-render.js';
 import {
   RARE_WORDS_PAGE_SIZE,
@@ -585,6 +589,24 @@ window.addEventListener('unhandledrejection', (e) => {
   try { pushLog(window.__logBuffer, makeUnhandledRejectionEntry(e), LOG_BUFFER_MAX) }
   catch (_) {}
 })
+
+// Private data repos: reads that answer 404 without signing in are retried
+// through the signed-in GitHub API (the app's proxy, or a browser token).
+installPrivateRepoReads(window, {
+  github: {
+    request: (method, path) => window.GitHubUtils.request(method, path),
+    readFile: (owner, repo, path, branch) => window.GitHubUtils.readFile(owner, repo, path, '', branch),
+    isNotFound: error => window.GitHubUtils.isNotFound(error),
+  },
+  signedIn: () => !!window.GitHubUtils && (typeof window.GitHubProxy !== 'undefined' || window.GitHubUtils.hasGHToken()),
+  branchesFor: (owner, repo) => Object.values(_privateReadSources())
+    .filter(src => src && src.owner.toLowerCase() === owner.toLowerCase() && src.repo.toLowerCase() === repo.toLowerCase())
+    .map(src => src.branch),
+  log: message => console.log('[private repo] ' + message),
+})
+
+// Unsent changes are kept per account and language.
+try { unsentChanges.configure({ storage: localStorage, key: _scopedKey('cupitor:unsentSince') }) } catch (_) {}
 
 const SEPARATOR_PIPE = '|'
 window.onbeforeunload = function (event) {
@@ -2258,6 +2280,7 @@ function _clearPendingVocab() {
 // message when no count is known (e.g. an older buffer replayed on boot).
 function _refreshVocabPendingHint() {
   const pending = !!window._vocabHasPendingChanges
+  unsentChanges.update('vocabulary', pending)
   const count = vocabularyEditCount(_vocabularyHintEdits)
     + Math.max(0, parseInt(window._vocabPendingCount, 10) || 0)
     + Math.max(0, parseInt(window._vocabPendingDeleteCount, 10) || 0)
@@ -3463,6 +3486,7 @@ function _practiceLogActiveWeekLabel() {
 }
 
 function _refreshPracticeLogPendingHint() {
+  unsentChanges.update('practiceLog', !!window._practiceLogPending)
   $('#practiceLogPendingHint').text(window._practiceLogPending ? 'Saved locally · changes to sync' : 'Saved on this device')
   _refreshPracticeLogBtnHighlight()
 }
@@ -5748,6 +5772,48 @@ _onPageReady('dialogs and pickers', () => {
   })
 })
 
+// Ask to sync when a change has waited on this device for the number of days
+// set in cupitor-users' config.json. Checked after start-up, then hourly.
+const SYNC_REMINDER_SNOOZE_KEY = _scopedKey('cupitor:syncReminderSnoozedUntil')
+const _SYNC_ACTIONS = {
+  vocabulary: () => commitVocabularyToGithub(),
+  playlists: () => syncRecordingsToGithub(),
+  practiceLog: () => _commitPracticeLogToGithub(),
+  wordMaps: () => window.openWordMaps?.({}),
+  captures: () => $('#reviewCapturedBtn').trigger('click'),
+  subtitleEdits: () => $('#syncSrtEditsBtn').trigger('click'),
+}
+async function _checkSyncReminder() {
+  if (!_dsHasSelf()) return
+  const { syncReminderDays } = await fetchAppConfig()
+  let snoozedUntil = 0
+  try { snoozedUntil = Number(localStorage.getItem(SYNC_REMINDER_SNOOZE_KEY)) || 0 } catch (_) {}
+  const state = syncReminderDue({ entries: unsentChanges.entries(), days: syncReminderDays, now: Date.now(), snoozedUntil })
+  $('#syncReminderNotice').remove()
+  if (!state.due) return
+  const $notice = $('<div id="syncReminderNotice" role="status"></div>')
+    .append($('<span class="sync-reminder-text"></span>').text(syncReminderText(state)))
+  const $actions = $('<span class="sync-reminder-actions"></span>')
+  for (const kind of state.kinds) {
+    $actions.append($('<button type="button" class="lang-tool-btn"></button>').text('Sync ' + UNSENT_KINDS[kind])
+      .on('click', async () => {
+        $notice.remove()
+        try { await _SYNC_ACTIONS[kind]?.() } catch (error) { console.warn('[sync reminder] ' + kind + ' sync failed', error) }
+      }))
+  }
+  $actions.append($('<button type="button" class="lang-tool-btn"></button>').text('Remind me tomorrow').on('click', () => {
+    try { localStorage.setItem(SYNC_REMINDER_SNOOZE_KEY, String(Date.now() + SNOOZE_MS)) } catch (_) {}
+    $notice.remove()
+  }))
+  $('body').prepend($notice.append($actions))
+}
+window._checkSyncReminder = _checkSyncReminder
+window._unsentChanges = unsentChanges
+_onPageReady('sync reminder', () => {
+  setTimeout(() => { _checkSyncReminder().catch(() => {}) }, 20000)
+  setInterval(() => { _checkSyncReminder().catch(() => {}) }, 60 * 60 * 1000)
+})
+
 // { link: category } from srts/categorisation.txt, own file first, the other
 // user's under it. Own file: one plain request (tries: 1, default cache), as
 // before layering. With no own repo (a guest) the other user's file is the
@@ -7857,7 +7923,10 @@ async function flushPendingSrtEdits(selected = null) {
 window.flushPendingSrtEdits = flushPendingSrtEdits
 
 function _updateSrtEditsUi() {
-  const n = _pendingSrtEditCount()
+  const edits = _loadPendingSrtEdits()
+  const times = Object.values(edits || {}).flatMap(lines => Object.values(lines || {}).map(entry => Number(entry?.ts) || Infinity))
+  const n = _pendingSrtEditCount(edits)
+  unsentChanges.update('subtitleEdits', n > 0, Math.min(...times))
   const $btn = $('#syncSrtEditsBtn')
   if (!$btn.length) return
   $btn.attr('data-count', n)
@@ -12003,9 +12072,11 @@ function saveCapturedBuffer(buf) {
 }
 
 function updateCapturedBtn() {
+  const buffer = loadCapturedBuffer()
+  unsentChanges.update('captures', buffer.length > 0, Math.min(...buffer.map(item => Number(item.capturedAt) || Infinity)))
   const $btn = $('#reviewCapturedBtn')
   if (!$btn.length) return
-  const n = loadCapturedBuffer().length
+  const n = buffer.length
   if (n === 0) $btn.hide()
   else $btn.text(`Review Captured (${n})`).show()
 }
@@ -14054,6 +14125,7 @@ function _refreshRecordingSyncBtn() {
     if (window._recordingsDirty) _userData.setItem(REC_DIRTY_KEY, '1')
     else _userData.removeItem(REC_DIRTY_KEY)
   } catch (_) {}
+  unsentChanges.update('playlists', !!window._recordingsDirty)
   const $btn = $('#recRecSync')
   const syncing = !!window._recordingsSyncing, dirty = !!window._recordingsDirty || !!_userData.status?.error
   $btn.prop('disabled', !dirty || syncing || !!_userData.status?.pending || !!_userData.status?.error)

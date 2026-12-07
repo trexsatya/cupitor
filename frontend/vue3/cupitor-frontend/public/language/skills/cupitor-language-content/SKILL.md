@@ -82,8 +82,10 @@ Example requests:
 **Before saving anything**, the learner needs their own data repository on
 GitHub. Open Settings → **Data & account** → **Account** and sign in: in the
 installed Cupitor app, press **Sign in with GitHub**; in a web browser,
-paste a classic GitHub token with the `public_repo` scope (the panel links to
-GitHub to create one). Then press **Set up your repo**. Without a repository
+paste a classic GitHub token with the `repo` scope (the panel links to
+GitHub to create one). Then press **Set up your repo**. The new repository is
+private unless the learner ticks **Make my repo public**; only learners with a
+public repository appear in the list of users other learners can load from. Without a repository
 the app cannot save vocabulary ("Set up your repo to save changes.") and
 **Sync** does not work, so playlists and word maps stay on this device only.
 The repository is called `cupitor-data` unless the learner chose another name.

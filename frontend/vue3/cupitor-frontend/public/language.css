@@ -6456,6 +6456,8 @@ body.study-split-active.study-media-combined.practice-mode #practiceMode .practi
 #accountDialog .acct-step-failed { color: #a00; }
 #accountDialog .acct-token input[type="password"] { width: 100%; box-sizing: border-box; }
 #accountDialog .acct-remember { display: block; margin: 4px 0; font-weight: normal; }
+#accountDialog .acct-repo-public { display: block; margin: 6px 0 2px; font-weight: normal; }
+#accountDialog .acct-hint { margin: 0 0 6px; font-size: 0.9em; opacity: 0.8; }
 #accountDialog .acct-setup, #accountDialog .acct-token, #accountDialog .acct-other { border-top: 1px solid #eee; padding-top: 6px; margin-top: 6px; }
 #accountDialog .acct-other select { max-width: 100%; margin-left: 4px; }
 #accountDialog .acct-other-data { margin-top: 8px; }
@@ -6963,3 +6965,21 @@ body.dialog-above-practice .ui-dialog {
   line-height: 1;
   cursor: pointer;
 }
+
+/* Asks to sync changes that have waited on this device for a while. */
+#syncReminderNotice {
+  position: sticky;
+  top: 0;
+  z-index: 1990;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0.9rem;
+  background: #e7f1ff;
+  color: #084298;
+  border-bottom: 1px solid #b6d4fe;
+  font-size: 0.95rem;
+}
+#syncReminderNotice .sync-reminder-text { flex: 1 1 18rem; }
+#syncReminderNotice .sync-reminder-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }

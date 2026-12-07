@@ -110,6 +110,70 @@ export async function fetchUsers({
   }
 }
 
+// ---- user stats and shared settings (cupitor-users) ----
+// stats.json is written daily by cupitor-users' "Update user stats" job:
+// whether each listed user's data repo is public, and their SRT, playlist
+// and word map counts. config.json holds settings that apply to every user.
+
+export const USER_STATS_URL = `https://raw.githubusercontent.com/${OWNER.login}/${USERS_REPO}/main/stats.json`
+export const APP_CONFIG_URL = `https://raw.githubusercontent.com/${OWNER.login}/${USERS_REPO}/main/config.json`
+export const USER_STATS_CACHE_KEY = 'cupitor:userStats'
+export const APP_CONFIG_CACHE_KEY = 'cupitor:appConfig'
+export const DEFAULT_SYNC_REMINDER_DAYS = 10
+
+const count = v => (Number.isInteger(v) && v >= 0 ? v : 0)
+
+// stats.json text → Map of lower-case login → { public, srts, playlists, wordMaps }.
+export function parseUserStats(text) {
+  if (tooLarge(text)) throw new Error('stats.json is too large')
+  const v = JSON.parse(text)
+  if (!v || typeof v !== 'object' || !v.users || typeof v.users !== 'object') throw new Error('stats.json has no users')
+  const out = new Map()
+  for (const [key, entry] of Object.entries(v.users)) {
+    if (!entry || typeof entry !== 'object') continue
+    out.set(key.toLowerCase(), entry.public === true
+      ? { public: true, srts: count(entry.srts), playlists: count(entry.playlists), wordMaps: count(entry.wordMaps) }
+      : { public: false })
+  }
+  return out
+}
+
+async function fetchCachedText(url, cacheKey, { fetchFn, storage, tries = 2, timeoutMs = 10000, sleep } = {}) {
+  const s = store(storage)
+  try {
+    if (!fetchFn) throw new Error('no fetch')
+    const r = await fetchWithRetry(url, { tries, timeoutMs }, { fetch: fetchFn, sleep })
+    const text = await r.text()
+    return { text, save: () => { try { if (s) s.setItem(cacheKey, text) } catch (_) {} } }
+  } catch (_) {
+    try { const text = s ? s.getItem(cacheKey) : null; return text ? { text, save: () => {} } : null } catch (_) { return null }
+  }
+}
+
+// The user stats, or null when they are not available yet. Never throws.
+export async function fetchUserStats({ fetchFn = (typeof fetch !== 'undefined' ? fetch : null), storage, sleep } = {}) {
+  const got = await fetchCachedText(USER_STATS_URL, USER_STATS_CACHE_KEY, { fetchFn, storage, sleep })
+  if (!got) return null
+  try { const stats = parseUserStats(got.text); got.save(); return stats } catch (_) { return null }
+}
+
+// config.json text → { syncReminderDays }; anything missing or invalid uses
+// its default.
+export function parseAppConfig(text) {
+  let v = null
+  try { v = JSON.parse(text) } catch (_) {}
+  const days = v && Number.isInteger(v.syncReminderDays) && v.syncReminderDays >= 1 && v.syncReminderDays <= 365
+    ? v.syncReminderDays : DEFAULT_SYNC_REMINDER_DAYS
+  return { syncReminderDays: days }
+}
+
+// Shared settings; defaults when they cannot be read. Never throws.
+export async function fetchAppConfig({ fetchFn = (typeof fetch !== 'undefined' ? fetch : null), storage, sleep } = {}) {
+  const got = await fetchCachedText(APP_CONFIG_URL, APP_CONFIG_CACHE_KEY, { fetchFn, storage, sleep })
+  if (got) got.save()
+  return parseAppConfig(got ? got.text : null)
+}
+
 // ---- GitHub adapter helpers ----
 
 // The GitHub calls this module makes, from window.GitHubUtils (direct fetch
@@ -256,11 +320,12 @@ async function markerOnMain(gh, login, repo) {
 // generated from the template that is still filling in is waited for, not
 // generated again. A repo of that name that is not a Cupitor data repo →
 // SetupError 'repo_taken' (ask for another name). The owner's repo is never
-// created. `report(step, status)` gets 'checking' / 'creating' / 'done'.
+// created. A new repo is private unless `visibility` is 'public'; an
+// existing repo keeps its visibility. `report(step, status)` gets 'checking' / 'creating' / 'done'.
 // Throws SetupError (step 'repo') on any failure; `sleep` / `now` are
 // injected so tests do not wait.
 export async function ensureDataRepo({
-  login, repoName = DATA_REPO, gh, sleep = defaultSleep, now = Date.now, report = () => {},
+  login, repoName = DATA_REPO, visibility = 'private', gh, sleep = defaultSleep, now = Date.now, report = () => {},
 } = {}) {
   if (!isValidLogin(login)) throw new SetupError('repo', 'bad_login', 'Sign in before setting up a repo.')
   if (!isValidRepo(repoName)) throw new SetupError('repo', 'bad_name', 'That repo name cannot be used. Use letters, digits, ".", "-" or "_".')
@@ -279,7 +344,7 @@ export async function ensureDataRepo({
       report('repo', 'creating')
       try {
         await github.request('POST', `/repos/${OWNER.login}/${TEMPLATE_REPO}/generate`,
-          { owner: login, name: repoName, private: false, include_all_branches: false, description: 'Cupitor language data' })
+          { owner: login, name: repoName, private: visibility !== 'public', include_all_branches: false, description: 'Cupitor language data' })
         created = true
       } catch (e) {
         // 422: the name is taken after all (an earlier attempt whose answer
@@ -588,12 +653,12 @@ export async function ensureListing({
 // when the record could not be written (the listing is then not started).
 // A retry with the same arguments resumes.
 export async function runSetup({
-  login, name, repoName, gh, storage, sleep = defaultSleep, now = Date.now, report = () => {},
+  login, name, repoName, visibility = 'private', gh, storage, sleep = defaultSleep, now = Date.now, report = () => {},
 } = {}) {
   const prev = loadAccount(storage)
   const samePrev = isValidLogin(login) && !prev.legacy && sameLogin(prev.login, login)
   const wanted = isOwnerLogin(login) ? undefined : repoName || (samePrev && prev.repo) || DATA_REPO
-  const r = await ensureDataRepo({ login, repoName: wanted, gh, sleep, now, report })
+  const r = await ensureDataRepo({ login, repoName: wanted, visibility, gh, sleep, now, report })
   // Re-read after the network calls: the other may have been changed (e.g.
   // in another tab) meanwhile.
   const cur = loadAccount(storage)
