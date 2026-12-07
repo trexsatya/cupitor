@@ -16,7 +16,7 @@ import {
 import { langFromLocation, layerStats } from './data-source.js'
 import { fetchSubtitleCaptureWordCount } from './subtitle-capture-words.js'
 import {
-  fetchUsers, cachedUsers, ownerEntry, runSetup, listingStatus, SetupError,
+  fetchUsers, cachedUsers, ownerEntry, runSetup, listingStatus, SetupError, fetchUserStats,
   signInWithToken, signOut, reconcileLogin, installUnauthorizedHandler, fetchLogin,
   UNAUTHORIZED_AT_KEY, REFUSED_GRACE_MS,
 } from './account.js'
@@ -25,7 +25,7 @@ import {
 } from './account-bridge.js'
 import { ownerName } from './owner-label.js'
 
-export const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=public_repo&description=Cupitor'
+export const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo&description=Cupitor'
 export const SETUP_REPO_MSG = 'Set up your repo to save changes.'
 export const NO_TOKEN_MSG = 'Paste your GitHub token to save.'
 export const VISITOR_MSG = 'Sign in to save changes.'
@@ -55,6 +55,8 @@ const LISTING_LINES = {
   none: 'Not listed yet. Ask to be listed so others can load your library.',
   error: "Couldn't check whether you are listed.",
 }
+
+export const PRIVATE_SIGN_IN_MSG = "Cupitor's sign-in can't use private repos yet. Sign out, sign in again and approve access to your repos. Or tick \"Make my repo public\"."
 
 // A failed setup step in plain words.
 export function setupErrorText(err) {
@@ -90,7 +92,7 @@ export function appSignInErrorText(code) {
 export function tokenErrorText(e) {
   const msg = String((e && e.message) || e || '')
   const m = /^GitHub API error (\d+)\b/.exec(msg)
-  if (m) return `GitHub refused the request (error ${m[1]}). Check the token has the public_repo scope.`
+  if (m) return `GitHub refused the request (error ${m[1]}). Check the token has the repo scope.`
   return msg || 'Sign-in failed. Try again.'
 }
 
@@ -137,6 +139,32 @@ function userLabel(u) {
   return u.name && u.name !== u.login ? `${u.name} (${u.login})` : u.login
 }
 
+export const USER_SORTS = [
+  { value: 'listed', label: 'Listed order' },
+  { value: 'srts', label: 'Most SRTs' },
+  { value: 'playlists', label: 'Most playlists' },
+  { value: 'wordMaps', label: 'Most word maps' },
+]
+
+const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`
+function statsSuffix(stats) {
+  if (!stats || !stats.public) return ''
+  return ` · ${plural(stats.srts, 'SRT', 'SRTs')} · ${plural(stats.playlists, 'playlist', 'playlists')} · ${plural(stats.wordMaps, 'word map', 'word maps')}`
+}
+
+// Sorts in place by the chosen count, largest first; equal counts keep the
+// listed order and users without counts go last. 'listed' keeps the order.
+export function sortUsers(list, by, statsOf) {
+  const key = USER_SORTS.some(o => o.value === by) && by !== 'listed' ? by : null
+  if (!key) return list
+  return list.sort((a, b) => {
+    const av = statsOf(a)?.[key], bv = statsOf(b)?.[key]
+    const ah = Number.isInteger(av), bh = Number.isInteger(bv)
+    if (ah !== bh) return ah ? -1 : 1
+    return ah ? bv - av : 0
+  })
+}
+
 // inApp: inside the Cupitor app (no token form). bridge: the app can sign
 // in/out from here (AccountBridge). listing: listingStatus result, 'error',
 // or null while unknown. setup: { steps: { repo, listing }, error, running }.
@@ -144,6 +172,7 @@ function userLabel(u) {
 export function accountPanelVM({
   state, users, captureWordCounts = new Map(), inApp = false, bridge = inApp, listing = null, setup = null, reconcile = null,
   notices = [], message = null, busy = false, signedOutRecently = false, repoName = null,
+  userStats = null, userSort = 'listed',
 }) {
   const status = statusOf(state)
   const login = state.login
@@ -172,6 +201,7 @@ export function accountPanelVM({
   } else {
     lines.push(`Signed in as ${login}.`)
     lines.push(`Your data repo ${login}/${state.missingRepo.repo} can't be found (deleted, renamed or made private).`)
+    lines.push('If it is private, sign out and sign in again, and approve access to your repos.')
   }
   if (noToken && !visitor) lines.push(NO_TOKEN_MSG)
   if (reconcile === 'unchecked' && status !== 'guest') lines.push(UNCHECKED_MSG)
@@ -185,10 +215,16 @@ export function accountPanelVM({
   else if (status === 'missing-repo') banner = "Your data repo can't be found. Set it up again to save changes."
   else if (reconcile === 'unchecked') banner = "Couldn't check your sign-in."
 
+  // Only users whose repo is public are listed. A user the stats do not
+  // cover yet (just listed) is shown until the next count. The library
+  // chosen now stays in the list, so it can be seen and changed.
+  const statsOf = u => (userStats ? userStats.get(String(u.login).toLowerCase()) : undefined)
   const list = (users && users.length ? users : [ownerEntry()]).filter(u => u && !sameLogin(u.login, login))
+    .filter(u => isOwnerLogin(u.login) || statsOf(u)?.public !== false)
   if (state.other && !list.some(u => sameLogin(u.login, state.other.login)) && !sameLogin(state.other.login, login)) {
     list.push(state.other)
   }
+  sortUsers(list, userSort, statsOf)
   const chosen = state.other ? state.other.login : ''
   const otherOptions = [{ value: '', label: 'none', selected: chosen === '' }]
     .concat(list.map(u => {
@@ -196,7 +232,7 @@ export function accountPanelVM({
       const suffix = count === null ? ' · capture count unavailable'
         : count === undefined ? ''
           : ` · ${count.toLocaleString()} captured ${count === 1 ? 'word or phrase' : 'words or phrases'}`
-      return { value: u.login, label: userLabel(u) + suffix, selected: chosen !== '' && sameLogin(u.login, chosen) }
+      return { value: u.login, label: userLabel(u) + statsSuffix(statsOf(u)) + suffix, selected: chosen !== '' && sameLogin(u.login, chosen) }
     }))
 
   const err = setup && setup.error ? setup.error : null
@@ -227,11 +263,15 @@ export function accountPanelVM({
     otherData: normalizeOtherData(state.otherData),
     // A visitor already reads the owner's library and cannot add another.
     showOtherPicker: !visitor,
+    userSortOptions: USER_SORTS.map(o => ({ ...o, selected: o.value === userSort })),
+    showUserSort: !!userStats,
     setupSteps,
     setupError: err ? { step: err.step, code: err.code, text: setupErrorText(err) } : null,
     showSetup,
     setupLabel: err ? 'Retry' : (status === 'ready' ? 'Ask to be listed' : 'Set up your repo'),
     repoNameInput,
+    // A new repo is private unless the user ticks this.
+    showVisibilityChoice: showSetup && (status === 'no-repo' || status === 'missing-repo'),
     showTokenForm: !inApp && (status === 'guest' || noToken),
     showAppSignIn: inApp && status === 'guest',
     appSignInWorks: !!bridge,
@@ -246,7 +286,7 @@ export function accountPanelVM({
 // ---- live state and dependencies (replaceable in tests) ----
 
 const defaultDeps = () => ({
-  loadAccount, saveAccount, fetchUsers, cachedUsers, runSetup, listingStatus, fetchLogin, fetchSubtitleCaptureWordCount,
+  loadAccount, saveAccount, fetchUsers, cachedUsers, runSetup, listingStatus, fetchLogin, fetchSubtitleCaptureWordCount, fetchUserStats,
   signInWithToken, signOut, reconcileLogin, installUnauthorizedHandler,
   requestAppSignIn, requestAppSignOut, requestAppStatus, appBridgeAvailable, installAckListener,
   layerStats,
@@ -261,7 +301,7 @@ let ui = freshUi()
 function freshUi() {
   return {
     users: null, listing: null, setup: null, reconcile: null, message: null, busy: false, repoName: null, bootState: null, open: false,
-    hiddenBanners: [], otherDraft: null, captureWordCounts: new Map(),
+    hiddenBanners: [], otherDraft: null, captureWordCounts: new Map(), userStats: null, userSort: 'listed',
   }
 }
 
@@ -348,7 +388,7 @@ function currentVM() {
   const state = D.loadAccount()
   const inApp = D.inApp()
   const vm = accountPanelVM({
-    state, users: currentUsers(), captureWordCounts: ui.captureWordCounts, inApp, bridge: D.appBridgeAvailable(), listing: ui.listing,
+    state, users: currentUsers(), captureWordCounts: ui.captureWordCounts, userStats: ui.userStats, userSort: ui.userSort, inApp, bridge: D.appBridgeAvailable(), listing: ui.listing,
     setup: ui.setup, reconcile: ui.reconcile, notices: [], message: ui.message, busy: ui.busy,
     signedOutRecently: signedOutRecently(), repoName: ui.repoName,
   })
@@ -383,6 +423,7 @@ export function renderAccountPanel() {
   const typedToken = $('#acctToken').val()
   const remember = $('#acctRemember').prop('checked')
   const typedRepo = $('#acctRepoName').val()
+  const typedPublic = $('#acctRepoPublic').length ? $('#acctRepoPublic').prop('checked') : null
 
   const $root = $('<div class="acct-root"></div>')
   const $lines = $('<div class="acct-lines"></div>')
@@ -399,7 +440,7 @@ export function renderAccountPanel() {
   if (vm.showTokenForm) {
     const $t = $('<div class="acct-token"></div>')
     $t.append($('<p></p>').append(
-      'Paste a classic GitHub token with the public_repo scope. ',
+      'Paste a classic GitHub token with the repo scope. ',
       $('<a target="_blank" rel="noopener noreferrer"></a>').attr('href', vm.tokenUrl).text('Create one on GitHub'),
       '.'))
     $t.append($('<input type="password" id="acctToken" autocomplete="off" spellcheck="false">')
@@ -421,6 +462,12 @@ export function renderAccountPanel() {
         $('<input type="text" id="acctRepoName" autocomplete="off" spellcheck="false">')
           .attr('placeholder', 'cupitor-data').val(typedRepo != null ? typedRepo : vm.repoNameInput).prop('disabled', vm.busy)))
     }
+    if (vm.showVisibilityChoice) {
+      $s.append($('<label class="acct-repo-public"></label>').append(
+        $('<input type="checkbox" id="acctRepoPublic">').prop('checked', !!typedPublic).prop('disabled', vm.busy),
+        ' Make my repo public, so other people can find and use my library'))
+      $s.append(para('Left unticked, your repo is private: only you can see it, and you are not shown in the list of users.', 'acct-hint'))
+    }
     if (vm.showSetup) $s.append($('<p></p>').append(btn('acctSetup', vm.setupLabel, vm.busy)))
     $root.append($s)
   }
@@ -431,8 +478,13 @@ export function renderAccountPanel() {
     vm.otherOptions.forEach(o => $sel.append($('<option></option>').val(o.value).text(o.label)))
     $sel.val(vm.otherOptions.find(option => sameLogin(option.value, draft.login))?.value || '')
     const $other = $('<div class="acct-other"></div>')
-      .append($('<label></label>').append('Also load data from ', $sel),
-        para('Capture totals count distinct search terms tracked for this language.'))
+    if (vm.showUserSort) {
+      const $sort = $('<select id="acctUserSort"></select>').prop('disabled', vm.busy)
+      vm.userSortOptions.forEach(o => $sort.append($('<option></option>').val(o.value).text(o.label).prop('selected', o.selected)))
+      $other.append($('<label class="acct-user-sort"></label>').append('Sort users by ', $sort))
+    }
+    $other.append($('<label></label>').append('Also load data from ', $sel),
+      para('Only users with a public repo are listed. Capture totals count distinct search terms tracked for this language.'))
     if (draft.login) {
       const $choices = $('<fieldset class="acct-other-data"></fieldset>')
         .append($('<legend></legend>').text('Show alongside your data'))
@@ -466,6 +518,17 @@ async function doSetup() {
   if (typed) ui.repoName = typed
   const repoName = state.repo ? undefined
     : typed || ui.repoName || (state.missingRepo ? state.missingRepo.repo : undefined)
+  const visibility = typeof $ === 'function' && $('#acctRepoPublic').prop('checked') ? 'public' : 'private'
+  // An app sign-in from before private repos were supported cannot create or
+  // read one. Ask for a fresh sign-in rather than failing half-way.
+  if (visibility === 'private' && !state.repo && D.appBridgeAvailable()) {
+    let status = null
+    try { status = await D.requestAppStatus() } catch (_) {}
+    if (status && status.signed_in === true && status.private_repos === false) {
+      setBusy(false, PRIVATE_SIGN_IN_MSG)
+      return
+    }
+  }
   ui.setup = { steps: {}, error: null, running: true, startedAt: D.now() }
   setBusy(true, null)
   try {
@@ -475,7 +538,7 @@ async function doSetup() {
       if (me && sameLogin(me.login, state.login)) name = me.name
     } catch (_) {}
     await D.runSetup({
-      login: state.login, name, repoName,
+      login: state.login, name, repoName, visibility,
       report: (step, st) => { if (ui.setup) { ui.setup.steps[step] = st; renderAccountPanel() } },
     })
     setBusy(true, 'Done. Reloading...')
@@ -654,6 +717,11 @@ export function openAccountDialog(message = null) {
   // Options alone never reopen an existing dialog; it needs an explicit open.
   if ($d.hasClass('ui-dialog-content')) $d.dialog('option', opts).dialog('open')
   else $d.dialog(opts)
+  Promise.resolve().then(() => D.fetchUserStats()).then(stats => {
+    if (!ui.open || ui.captureWordCounts !== captureWordCounts || !stats) return
+    ui.userStats = stats
+    renderAccountPanel()
+  }).catch(() => {})
   // Show the cached list now, the fresh one when it arrives.
   Promise.resolve().then(() => D.fetchUsers()).then(async users => {
     const isCurrent = () => ui.open && ui.captureWordCounts === captureWordCounts
@@ -702,6 +770,11 @@ export function initAccountPanel() {
     .on('keydown.acctPanel', '#acctToken', e => { if (e.key === 'Enter') doTokenSignIn() })
     .on('click.acctPanel', '#acctSignOut', doSignOut)
     .on('change.acctPanel', '#acctOther, .acct-other-data input', onOtherChange)
+    .on('change.acctPanel', '#acctUserSort', event => {
+      ui.userSort = event.target.value
+      renderAccountPanel()
+      $('#acctUserSort').trigger('focus')
+    })
     .on('click.acctPanel', '#acctApplyOther', applyOtherSelection)
   renderAccountPanel()
   // The other-layer notices are known once the subtitles have loaded.

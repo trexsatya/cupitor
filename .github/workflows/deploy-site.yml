@@ -63,7 +63,7 @@ jobs:
           CUPITOR_TEST_ASSETS: dist
   frontend:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       TZ: UTC
     defaults:
@@ -162,6 +162,8 @@ jobs:
         run: |
           node tests/browser/practice-timeout.cjs
           node tests/browser/startup-steps.cjs
+          node tests/browser/private-repo.cjs
+          node tests/browser/sync-reminder.cjs
           node --test tests/browser/subtitle-video-height.cjs public/page-scripts/*.browser.cjs
 
       - name: Test search, scrolling and dialogs on desktop and mobile

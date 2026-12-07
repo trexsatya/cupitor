@@ -4,7 +4,9 @@
 //               op: 'signIn' | 'signOut' | 'getStatus'
 //   Dart → JS   CustomEvent 'cupitorAccountAck' on window (detail also on
 //               window.__cupitorAccountAck)
-//               detail { request_id, op, ok, error?, data?: { signed_in } }
+//               detail { request_id, op, ok, error?, data?: { signed_in, private_repos? } }
+//               getStatus adds private_repos while signed in: whether the
+//               app's sign-in may use private repos (null when unknown).
 // Errors: cancelled | denied | expired | network | busy | internal |
 // unknown_op, and bad_json (request_id null, never matched here). A signOut
 // while a signIn is pending makes that signIn's ack 'cancelled'. The token

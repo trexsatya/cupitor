@@ -1,3 +1,4 @@
+import { unsentChanges } from './sync-reminder.js'
 import { createWordMapIndex } from './word-map-library.js'
 import { folderPath, folderPaths, inFolder } from './playlist-folders.js'
 import { findWordMaps } from './word-map-search.js'
@@ -1102,6 +1103,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     })
   }
   function refreshSync() {
+    if (sync) unsentChanges.update('wordMaps', !!sync.dirty(maps))
     syncButton.disabled = !sync || syncing || saving || storageBroken || !!storage.status?.error
     syncButton.textContent = syncing ? 'Syncing…' : (sync?.dirty(maps) || storage.status?.error) ? 'Sync*' : 'Sync'
     iconButton(syncButton, 'M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-2l2 2M4 17l2 2a7 7 0 0 0 12-2')

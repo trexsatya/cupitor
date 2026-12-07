@@ -3,6 +3,7 @@ import {
   parseUsers, cachedUsers, fetchUsers, ownerEntry, USERS_RAW_URL,
   MAX_USERS, MAX_USERS_BYTES, fetchLogin, adoptLogin, defaultGh,
   ensureDataRepo, SetupError, listingStatus, ensureListing, runSetup,
+  parseUserStats, parseAppConfig, DEFAULT_SYNC_REMINDER_DAYS,
   TOKEN_SESSION_KEY, TOKEN_REMEMBER_KEY, GUEST_SINCE_KEY, UNAUTHORIZED_AT_KEY, storedToken, rememberToken, forgetToken, applyStoredToken,
   signInWithToken, signOut, reconcileLogin, installUnauthorizedHandler, carryGuestCaptures,
 } from './account.js'
@@ -394,7 +395,7 @@ describe('ensureDataRepo', () => {
     const gh = fakeGh({
       'GET /repos/alice/cupitor-data': () => (created ? FROM_TEMPLATE : err(404)),
       [GENERATE]: (body) => {
-        expect(body).toEqual({ owner: 'alice', name: 'cupitor-data', private: false, include_all_branches: false, description: 'Cupitor language data' })
+        expect(body).toEqual({ owner: 'alice', name: 'cupitor-data', private: true, include_all_branches: false, description: 'Cupitor language data' })
         created = true; return { name: 'cupitor-data' }
       },
       'GET /repos/alice/cupitor-data/contents/cupitor.json': () => (++polls >= 2 ? { sha: 's' } : err(404)),
@@ -405,6 +406,16 @@ describe('ensureDataRepo', () => {
     expect(gh.calls.filter(c => c === GENERATE)).toHaveLength(1)
     expect(gh.calls).toContain('GET /repos/alice/cupitor-data/contents/cupitor.json?ref=main')
     expect(steps).toEqual(['repo:checking', 'repo:creating', 'repo:done'])
+  })
+  test('given the user chose public, when the repo is created, then it is public', async () => {
+    let body = null
+    const gh = fakeGh({
+      'GET /repos/alice/cupitor-data': () => (body ? FROM_TEMPLATE : err(404)),
+      [GENERATE]: (b) => { body = b; return { name: 'cupitor-data' } },
+      'GET /repos/alice/cupitor-data/contents/cupitor.json': { sha: 's' },
+    })
+    await ensureDataRepo({ login: 'alice', visibility: 'public', gh, sleep: noSleep, now: clock().now })
+    expect(body.private).toBe(false)
   })
   test('already done: no generate call', async () => {
     const gh = fakeGh({
@@ -1566,5 +1577,24 @@ describe("a guest's unsent captures follow them into their new account", () => {
     const storage = brokenStorage({ [GUEST]: JSON.stringify([capture('g1', 150)]) }, `${BASE}@alice`)
     expect(carryGuestCaptures('alice', { storage })).toBe(0)
     expect(JSON.parse(storage.getItem(GUEST)).map(c => c.id)).toEqual(['g1'])
+  })
+})
+
+describe('user stats and shared settings', () => {
+  test('given stats.json, then counts are kept for public repos and nothing else for private ones', () => {
+    const stats = parseUserStats(JSON.stringify({ users: {
+      Bob: { login: 'Bob', public: true, srts: 3, playlists: -1, wordMaps: 2, languages: {} },
+      alice: { login: 'alice', public: false, srts: 9 },
+    } }))
+    expect(stats.get('bob')).toEqual({ public: true, srts: 3, playlists: 0, wordMaps: 2 })
+    expect(stats.get('alice')).toEqual({ public: false })
+    expect(() => parseUserStats('[]')).toThrow()
+  })
+
+  test('given config.json, then the sync reminder days are read, with a default when missing or odd', () => {
+    expect(parseAppConfig('{"syncReminderDays": 14}')).toEqual({ syncReminderDays: 14 })
+    for (const text of [null, '{}', '{"syncReminderDays": 0}', '{"syncReminderDays": "5"}', 'not json']) {
+      expect(parseAppConfig(text)).toEqual({ syncReminderDays: DEFAULT_SYNC_REMINDER_DAYS })
+    }
   })
 })

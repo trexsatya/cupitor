@@ -225,7 +225,7 @@ describe('plain-word helpers', () => {
   })
   test('tokenErrorText', () => {
     expect(tokenErrorText(new Error('GitHub did not accept this token'))).toBe('GitHub did not accept this token')
-    expect(tokenErrorText(new Error('GitHub API error 403: rate'))).toMatch(/error 403.*public_repo/)
+    expect(tokenErrorText(new Error('GitHub API error 403: rate'))).toMatch(/error 403.*repo scope/)
   })
   test('otherNoticesOf: empty layer first, then latest distinct notices', () => {
     const st = { ...aliceReady }
@@ -881,4 +881,44 @@ test('showSetupPrompt defaults the message', () => {
   setup({ state: aliceNoRepo })
   showSetupPrompt()
   expect(jq('.acct-msg').text()).toBe(SETUP_REPO_MSG)
+})
+
+describe('users list: public repos only, sortable by counts', () => {
+  const carol = { login: 'carol', name: 'Carol', repo: 'cupitor-data', branch: 'main' }
+  const stats = new Map([
+    ['trexsatya', { public: true, srts: 100, playlists: 2, wordMaps: 1 }],
+    ['alice', { public: false }],
+    ['bob', { public: true, srts: 5, playlists: 9, wordMaps: 0 }],
+  ])
+  const values = vm => vm.otherOptions.map(o => o.value)
+
+  test('given stats, when a user\'s repo is private, then they are not listed; a user not counted yet is', () => {
+    const vm = accountPanelVM({ state: { ...guest, other: null }, users: [owner, alice, bob, carol], userStats: stats })
+    expect(values(vm)).toEqual(['', 'trexsatya', 'bob', 'carol'])
+    expect(vm.otherOptions.find(o => o.value === 'bob').label).toMatch('5 SRTs · 9 playlists · 0 word maps')
+    expect(vm.showUserSort).toBe(true)
+  })
+
+  test('given a sort by playlists, then the most playlists come first and uncounted users last', () => {
+    const vm = accountPanelVM({ state: { ...guest, other: null }, users: [owner, alice, bob, carol], userStats: stats, userSort: 'playlists' })
+    expect(values(vm)).toEqual(['', 'bob', 'trexsatya', 'carol'])
+  })
+
+  test('given the chosen library became private, then it stays listed so it can be changed', () => {
+    const vm = accountPanelVM({ state: { ...guest, other: alice }, users, userStats: stats })
+    expect(values(vm)).toContain('alice')
+  })
+
+  test('given no stats yet, then everyone is listed in listed order and no sort is offered', () => {
+    const vm = accountPanelVM({ state: { ...guest, other: null }, users })
+    expect(values(vm)).toEqual(['', 'trexsatya', 'alice', 'bob'])
+    expect(vm.showUserSort).toBe(false)
+  })
+})
+
+describe('repo setup visibility', () => {
+  test('given a user without a repo, then the public choice is offered', () => {
+    expect(accountPanelVM({ state: aliceNoRepo, users }).showVisibilityChoice).toBe(true)
+    expect(accountPanelVM({ state: aliceReady, users, listing: 'listed' }).showVisibilityChoice).toBe(false)
+  })
 })
