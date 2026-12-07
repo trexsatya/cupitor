@@ -140,9 +140,9 @@ async function fixture(options, run) {
     await run(page);
   } finally { await page.close(); }
 }
-async function start(page, before = 1, after = 1, session = 1) {
+async function start(page, before = 1, after = 1, session = 1, extra = {}) {
   return JSON.parse(await page.evaluate(`(function() {
-    var options = ${JSON.stringify({before, after, session})};
+    var options = ${JSON.stringify({before, after, session, ...extra})};
     function readCapture() { return ${captureScript} }
     return ${script}
   })()`));
@@ -286,6 +286,21 @@ test('does not reintroduce a blocked video when every result is hidden', () => f
   assert.equal((await reports(page)).at(-1).state, 'error');
   assert.equal(await page.evaluate(() => window.calls.some(c => c[0] === 'play')), false);
   assert.equal(await page.evaluate(() => window.playerState), 2);
+}));
+
+test('given seconds are chosen, when a result loads, then it plays seconds around Filmot\'s timestamp without waiting for captions', () => fixture({lines: []}, async page => {
+  await start(page, 1, 1, 1, {unit: 'seconds', secondsBefore: 2, secondsAfter: 4});
+  await waitForPlay(page, firstId);
+  const playing = (await reports(page)).find(m => m.state === 'playing');
+  assert.deepEqual([playing.start, playing.end], [8, 14]);
+  assert.match(playing.message, /2s before and 4s after/);
+}));
+
+test('given no captions at all, when lines are chosen, then seconds are used after a short wait', () => fixture({lines: []}, async page => {
+  await start(page);
+  await page.waitForFunction(id => window.calls.some(c => c[0] === 'play' && c[1] === id), firstId, {timeout: 9000});
+  const playing = (await reports(page)).find(m => m.state === 'playing');
+  assert.deepEqual([playing.start, playing.end], [7, 16]);
 }));
 
 test('clamps context at transcript edges and gives the last cue its capture tail', () => fixture({}, async page => {

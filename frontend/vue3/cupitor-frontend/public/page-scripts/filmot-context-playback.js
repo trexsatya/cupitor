@@ -194,6 +194,26 @@
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) return null;
     return {start: start, end: end};
   }
+  // Seconds around the matched moment: used when the user picks seconds, and
+  // whenever the caption lines can't give a range (no captions, no match, or
+  // Filmot's caption panel changed).
+  var secondsBefore = Number.isFinite(options.secondsBefore) ? Math.max(0, options.secondsBefore) : 3;
+  var secondsAfter = Number.isFinite(options.secondsAfter) ? Math.max(1, options.secondsAfter) : 6;
+  function matchTime(data, current) {
+    var hint = Number(current.url.searchParams.get('start'));
+    if (current.url.searchParams.has('start') && Number.isFinite(hint) && hint >= 0) return hint;
+    if (data && Array.isArray(data.lines) && Number.isInteger(data.matchIdx) && data.lines[data.matchIdx] &&
+        data.matchReason !== 'firstNonEmpty' && data.matchReason !== 'no-query') {
+      var ts = Number(data.lines[data.matchIdx].ts);
+      if (Number.isFinite(ts) && ts >= 0) return ts;
+    }
+    return null;
+  }
+  function secondsRange(data, current) {
+    var time = matchTime(data, current);
+    if (time === null) return null;
+    return {start: Math.max(0, time - secondsBefore), end: time + secondsAfter, seconds: true};
+  }
   function selectResult(result, direct) {
     internalClick = true;
     try {
@@ -250,6 +270,7 @@
         if (owner !== window) owner.addEventListener('message', onMessage);
       }
       command('pauseVideo');
+      if (options.unit === 'seconds' && (range = secondsRange(null, current))) { begin(current); return; }
       var data = snapshot();
       var key = signature(data);
       // The iframe often changes before the previous video's captions are
@@ -257,25 +278,10 @@
       var fresh = key !== lastSignature || (captionNode() && captionNode() !== lastCaptionNode);
       if (data && data.videoId === videoId && data.lines && data.lines.length && fresh) {
         if (key === stableSignature) {
-          range = contextRange(data, current);
+          range = options.unit === 'seconds' ? secondsRange(data, current)
+            : (contextRange(data, current) || secondsRange(data, current));
           if (!range) { next(); return; }
-          var p = apiPlayer();
-          if (!p) {
-            // Enable the standard YouTube command/event channel when Filmot
-            // hasn't exposed a YT.Player object. The embed also has a native
-            // end bound while the command/event channel initializes.
-            current.url.searchParams.set('enablejsapi', '1');
-            current.url.searchParams.set('autoplay', '1');
-            current.url.searchParams.set('start', String(Math.floor(range.start)));
-            current.url.searchParams.set('end', String(Math.ceil(range.end)));
-            if (frame.src !== current.url.href) frame.src = current.url.href;
-          }
-          observedTime = observedState = null;
-          seekConfirmed = false; seekSince = Date.now(); lastSeekAt = 0;
-          phase = 'playing';
-          listenToPlayer(p);
-          report('playing', 'Playing result ' + (position + 1) + ' of ' + results.length + ' with context');
-          schedule(playTick);
+          begin(current);
           return;
         }
         stableSignature = key;
@@ -285,8 +291,34 @@
       navigationRetried = true;
       selectResult(results[position], true);
     }
-    if (Date.now() - loadingSince > 15000) { next(); return; }
+    // Without usable captions, fall back to seconds around Filmot's own
+    // timestamp instead of skipping the result.
+    var fallback = current && current.id === results[position].id ? secondsRange(null, current) : null;
+    if (Date.now() - loadingSince > (fallback ? 6000 : 15000)) {
+      if (fallback) { range = fallback; begin(current); return; }
+      next(); return;
+    }
     schedule(waitForCaptions);
+  }
+  function begin(current) {
+    var p = apiPlayer();
+    if (!p) {
+      // Enable the standard YouTube command/event channel when Filmot
+      // hasn't exposed a YT.Player object. The embed also has a native
+      // end bound while the command/event channel initializes.
+      current.url.searchParams.set('enablejsapi', '1');
+      current.url.searchParams.set('autoplay', '1');
+      current.url.searchParams.set('start', String(Math.floor(range.start)));
+      current.url.searchParams.set('end', String(Math.ceil(range.end)));
+      if (frame.src !== current.url.href) frame.src = current.url.href;
+    }
+    observedTime = observedState = null;
+    seekConfirmed = false; seekSince = Date.now(); lastSeekAt = 0;
+    phase = 'playing';
+    listenToPlayer(p);
+    report('playing', 'Playing result ' + (position + 1) + ' of ' + results.length +
+      (range.seconds ? ' with ' + secondsBefore + 's before and ' + secondsAfter + 's after' : ' with context'));
+    schedule(playTick);
   }
   function playTick() {
     if (!active) return;

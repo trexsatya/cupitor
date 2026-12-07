@@ -93,6 +93,17 @@ test('an unknown compound modifier still retains the longest known head', () => 
   const results = matcher({ People: ['(corps)|kår|', '(year)|år|'] }).search('väljarkår')
   expect(results.map(r => r.line)).toEqual(['(corps)|kår|'])
 })
+test('given a known first part and an unfamiliar last part, when searching the compound, then the first part is shown', () => {
+  const m = matcher({ Food: ['(food)|mat|kost|koster|'], Ask: ['(ask for)|be (om)|ber|bad|'], Plants: ['(spring)|spring|'] })
+  for (const includePrefix of [false, true]) {
+    expect(m.search('kostfiber', { includePrefix })).toEqual(expect.arrayContaining([
+      expect.objectContaining({ line: '(food)|mat|kost|koster|', kind: 'compound', constituent: 'kost' }),
+    ]))
+    // The shorter known ending "ber" must not win over "kost".
+    expect(m.search('kostfiber', { includePrefix }).some(hit => hit.kind === 'compound' && hit.line.includes('ber|'))).toBe(false)
+  }
+  expect(m.search('springande').filter(hit => hit.kind === 'compound')).toEqual([])
+})
 test('compound matches retain their component and the actual inflected word', () => {
   const m = matcher({ Words: ['(flow)|ränna|', '(stone)|sten|', '(persistence)|Droppen kan urholka stenen|'] })
   for (const [query, constituent] of [['rännsten', 'sten'], ['rännstenar', 'stenar']]) {

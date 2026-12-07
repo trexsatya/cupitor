@@ -465,6 +465,7 @@ import {
   makeUnhandledRejectionEntry,
 } from './log-buffer.js';
 import { filterLogs, formatLogsAsText } from './renderer/log-viewer-vm.js';
+import { runStartupStep, createStartupFailureReport, startupFailureMessage } from './startup-steps.js';
 import { renderLogViewerBody } from './renderer/log-viewer-render.js';
 import {
   RARE_WORDS_PAGE_SIZE,
@@ -4505,7 +4506,60 @@ function toggleControlPanel(panelId) {
 }
 window.toggleControlPanel = toggleControlPanel
 
-$('document').ready(e => {
+// Each start-up step runs on page ready by itself. A failing step is logged
+// and named in a notice at the top of the page; the other steps still run.
+const _reportStartupFailure = createStartupFailureReport(names => {
+  let $notice = $('#startupFailureNotice')
+  if (!$notice.length) {
+    $notice = $('<div id="startupFailureNotice" role="alert"><span class="startup-failure-text"></span><button type="button" class="startup-failure-close" aria-label="Dismiss">×</button></div>')
+    $notice.find('.startup-failure-close').on('click', () => $notice.remove())
+    $('body').prepend($notice)
+  }
+  $notice.find('.startup-failure-text').text(startupFailureMessage(names))
+})
+
+function _onPageReady(name, fn) {
+  $(() => runStartupStep(name, fn, _reportStartupFailure))
+}
+
+// Registered before the other start-up steps, so the players exist even if
+// another step fails.
+_onPageReady('media players', () => {
+  try {
+    const audioPlayer = new MediaElementPlayer('localAudio', {
+      iconSprite: '/img/icons/mejs-controls.svg',
+      defaultSpeed: 0.75,
+      speeds: ['0.50', '0.75', '1.00', '0.75'],
+      features: ['playpause', 'speed', 'current', 'progress', 'duration', 'loop'],
+      success: function (mediaElement, originalNode, instance) {
+        addListeners(mediaElement)
+      }
+    })
+    const videoWidth = isDesktop() ? -1 : $(window).width();
+    const videoPlayer = new MediaElementPlayer('localVideo', {
+      videoWidth: videoWidth,
+      iconSprite: '/img/icons/mejs-controls.svg',
+      defaultSpeed: 0.75,
+      speeds: ['0.50', '0.75', '1.00', '0.75'],
+      features: ['playpause', 'speed', 'current', 'progress', 'duration', 'loop'],
+      success: function (mediaElement, originalNode, instance) {
+        addListeners(mediaElement)
+      }
+    })
+
+    window.audioPlayer = audioPlayer
+    window.videoPlayer = videoPlayer
+  } catch (e) {
+    console.error(e)
+    window.audioPlayer = $('#localAudio')[0]
+    window.videoPlayer = $('#localVideo')[0]
+  }
+  for (const player of [window.audioPlayer, window.videoPlayer]) {
+    if (player?.setPlayerSize) hidePlayer(player)
+  }
+})
+
+_onPageReady('search and popovers', () => {
   // Click on a subtitle-word `.link` opens a small option popover with
   // "Search here" (populates the search box) and "Search on wiki" (opens
   // the Wiktionary URL). Result header shortcuts are regular anchors.
@@ -4675,6 +4729,8 @@ $('document').ready(e => {
     $searchOptionsButton.trigger('focus')
   })
 
+})
+_onPageReady('player buttons and settings', () => {
   $('#rewindBtn').click(rewind)
   $('#hideMediaRelatedContainer').click(hideMediaRelatedContainer)
   $('#hidePlayer').click(() => {
@@ -4905,6 +4961,8 @@ $('document').ready(e => {
     if (on && window.searchText) librarySearch(_librarySearchTerm())
   })
 
+})
+_onPageReady('languages', () => {
   const $learningLanguage = $('#vocabularyLearningLanguage')
   $learningLanguage.append(Object.values(LANGUAGES).filter(item => item.capabilities.study)
     .map(item => new Option(_vocabularyLanguageName(item.code), item.name)))
@@ -4996,36 +5054,8 @@ $('document').ready(e => {
     if (window.searchText) fetchSRTs(window.searchText)
   })
 
-  try {
-    const audioPlayer = new MediaElementPlayer('localAudio', {
-      iconSprite: '/img/icons/mejs-controls.svg',
-      defaultSpeed: 0.75,
-      speeds: ['0.50', '0.75', '1.00', '0.75'],
-      features: ['playpause', 'speed', 'current', 'progress', 'duration', 'loop'],
-      success: function (mediaElement, originalNode, instance) {
-        addListeners(mediaElement)
-      }
-    })
-    const videoWidth = isDesktop() ? -1 : $(window).width();
-    const videoPlayer = new MediaElementPlayer('localVideo', {
-      videoWidth: videoWidth,
-      iconSprite: '/img/icons/mejs-controls.svg',
-      defaultSpeed: 0.75,
-      speeds: ['0.50', '0.75', '1.00', '0.75'],
-      features: ['playpause', 'speed', 'current', 'progress', 'duration', 'loop'],
-      success: function (mediaElement, originalNode, instance) {
-        addListeners(mediaElement)
-      }
-    })
-
-    window.audioPlayer = audioPlayer
-    window.videoPlayer = videoPlayer
-  } catch (e) {
-    console.error(e)
-    window.audioPlayer = $('#localAudio')[0]
-    window.videoPlayer = $('#localVideo')[0]
-  }
-
+})
+_onPageReady('search box and view toggles', () => {
   const $searchText = $searchText1;
   $searchText.on(`focus`, () => {
     if ($("#toggleClearTextOnClickCheckbox").is(":checked")) {
@@ -5588,7 +5618,7 @@ function fixSectionBox() {
   })
 }
 
-$(document).ready(function () {
+_onPageReady('dialogs and pickers', () => {
   fixSectionBox()
   try { _initPracticeLogFrontBanner() } catch (_) {}
   // Globally pin every jQuery UI dialog to the top of the viewport with
@@ -5716,9 +5746,7 @@ $(document).ready(function () {
     $('#vocabInsertPosition input').not(this).prop('checked', false)
     _syncVocabInsertText(this.value)
   })
-  audioPlayer && hidePlayer(audioPlayer)
-  videoPlayer && hidePlayer(videoPlayer)
-});
+})
 
 // { link: category } from srts/categorisation.txt, own file first, the other
 // user's under it. Own file: one plain request (tries: 1, default cache), as
@@ -9476,7 +9504,7 @@ function _appendVocabularyMatch($target, match, rows, allWords) {
     }
   }
   if (_dsHasSelf() && !window._vocabularyReadOnly?.has(match.line)) {
-    $('<button type="button" class="lang-tool-btn vocab-hint-edit">Edit vocabulary</button>')
+    $('<button type="button" class="lang-tool-btn vocab-hint-edit">Edit Vocabulary Hints</button>')
       .on('click', () => _editVocabularyMatch(match).catch(error => alert(error.message))).appendTo($content)
   }
   $target.append($item)
@@ -19268,12 +19296,14 @@ function openRecordingReviewDialog() {
 
   // Inspect the entire playlist, including entries beyond the current page.
   // A manual card with a face recording (or legacy audio in mediaUrl) can
-  // already play in the deck's native audio element. Enable Player for it,
-  // while keeping text-only / reference-link-only manual playlists in Practice.
+  // already play in the deck's native audio element, and a text-only card can
+  // be spoken when "Speak cards without saved audio" is on. Enable Player for
+  // those, while keeping other text-only / reference-link-only manual
+  // playlists in Practice.
   const hasPlayerItems = Object.values(items).some(words => Object.values(words || {}).some(arr =>
     Array.isArray(arr) && arr.some(it => it && (
       !_isManualItem(it) || spotifyClips(it).length > 0 ||
-      _cardHasAudio(it) || _isAudioMediaUrl(it.mediaUrl)
+      _cardHasAudio(it) || _isAudioMediaUrl(it.mediaUrl) || _canSpeakSilentCard(it)
     ))))
   const opts = {
     title: 'Playlists',

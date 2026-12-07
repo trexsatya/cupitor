@@ -161,6 +161,7 @@ jobs:
           SCREENSHOT_DIR: test-results/dialog-browser-results
         run: |
           node tests/browser/practice-timeout.cjs
+          node tests/browser/startup-steps.cjs
           node --test tests/browser/subtitle-video-height.cjs public/page-scripts/*.browser.cjs
 
       - name: Test search, scrolling and dialogs on desktop and mobile
