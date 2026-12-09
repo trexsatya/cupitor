@@ -75,7 +75,8 @@
 .wm-toolbar select {
   max-width: 210px;
 }
-.wm-main-toolbar > select {
+.wm-main-toolbar > select,
+.wm-main-toolbar > .select2-container {
   box-sizing: border-box;
   flex: 0 0 210px;
   width: 210px;
@@ -392,7 +393,8 @@
     gap: 6px;
     align-items: center;
   }
-  .wm-main-toolbar > select {
+  .wm-main-toolbar > select,
+  .wm-main-toolbar > .select2-container {
     flex: 0 0 210px;
     width: 210px;
     max-width: min(210px, 48vw);

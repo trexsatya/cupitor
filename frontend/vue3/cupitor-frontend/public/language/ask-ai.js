@@ -3,6 +3,8 @@
 // writes, so the result fits the app the first time. What the AI makes comes
 // back through the same dialog, as a file or a pasted reply.
 
+import { makeSearchable } from './searchable-select.js'
+
 export const GUIDE_PATH = 'language/skills/cupitor-language-content/SKILL.md'
 export const GUIDE_FILE_NAME = 'Cupitor AI guide.md'
 // The guide must be reachable by the AI, so a page served from this computer
@@ -289,6 +291,8 @@ export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loa
   } else {
     dialog.append(header, ...newParts, actions)
   }
+  // Playlist folders: as many as the learner made.
+  if (destination) makeSearchable(destinationSelect)
   document.body.append(dialog)
   dialog.showModal()
   return dialog

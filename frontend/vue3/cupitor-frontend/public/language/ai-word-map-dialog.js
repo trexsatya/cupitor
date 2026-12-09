@@ -8,6 +8,7 @@ import { exportWordMap, otherMapMessage, readWordMapAnswer, wordMapMessage } fro
 import { DEFAULT_NEW_WORDS, JOBS, MAP_PART_SIZE, NEW_WORD_LIMITS, findMapExport, mapCategories, mapMaterial, materialItems, progressScope,
   readMapProgress, recordMapExport, restartMap, writeMapProgress } from './ai-word-map-parts.js'
 import { applyWordMapChanges, reviewWordMap, settleTicks } from './ai-word-map-review.js'
+import { makeSearchable } from './searchable-select.js'
 
 const DIALOG_ID = 'aiWordMapDialog'
 const PREFIX = 'ai-word-map'
@@ -428,6 +429,8 @@ export function openAiWordMapDialog(app) {
 
   redraw()
   openStep(1)
+  // Vocabulary categories: as many as the learner made.
+  makeSearchable(categorySelect)
   document.body.append(dialog)
   dialog.showModal()
   if (compute().plan?.current?.handedOut) openStep(2)

@@ -24,6 +24,7 @@ import {
   appBridgeAvailable, installAckListener, requestAppSignIn, requestAppSignOut, requestAppStatus,
 } from './account-bridge.js'
 import { ownerName } from './owner-label.js'
+import { makeSearchable } from './searchable-select.js'
 
 export const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo&description=Cupitor'
 export const SETUP_REPO_MSG = 'Set up your repo to save changes.'
@@ -498,6 +499,8 @@ export function renderAccountPanel() {
     const changed = otherSelectionChanged(draft, savedLogin, vm.otherData)
     $other.append($('<p></p>').append(btn('acctApplyOther', 'Apply library selection', vm.busy || !changed)))
     $root.append($other)
+    // Users with a public repo: as many as there are.
+    makeSearchable($sel[0], { width: 'min(100%, 24em)' })
   }
   if (vm.showSignOut) $root.append($('<p></p>').append(btn('acctSignOut', 'Sign out', vm.busy)))
   $d.empty().append($root)

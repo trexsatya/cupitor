@@ -8,6 +8,7 @@ import { DEFAULT_PART_SIZE, PART_SIZES, findPartExport, hintCategories, hintWord
 import { answerControls, button, element, field, handOverControls, option, plural, reviewGroups, stepsWindow } from './ai-steps.js'
 import { canonicalHintLanguage } from './vocabulary-hints.js'
 import { stripBracketHints, stripExpansionMarkers } from './vocab-search.js'
+import { makeSearchable } from './searchable-select.js'
 
 const DIALOG_ID = 'aiHintsDialog'
 const PREFIX = 'ai-hints'
@@ -485,6 +486,9 @@ export function openAiHintsDialog(app) {
 
   fillPickers()
   openStep(1)
+  // Languages and vocabulary categories grow with the learner's data.
+  makeSearchable(languageSelect)
+  makeSearchable(categorySelect)
   document.body.append(dialog)
   dialog.showModal()
   loadLanguage().then(() => { if (ready && compute().sp.parts.length) openStep(2) })
