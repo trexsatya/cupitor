@@ -14,6 +14,12 @@ await mkdir(output, {recursive: true});
 const app = await readFile(new URL('../../public/language/language.js', import.meta.url), 'utf8');
 const ast = parse(app, {sourceType: 'module'});
 const scrolling = await readFile('language/dialog-scrolling.js', 'utf8');
+// The notification dialog makes its growing lists searchable.
+// Its own scope: built files are minified, and their short names must not
+// meet the other injected scripts'.
+const searchable = 'window.makeSearchable = (() => {' +
+  (await readFile('language/searchable-select.js', 'utf8')).replace(/\bexport\s+(?=(?:function|const)\b)/g, '') +
+  '\nreturn makeSearchable })();';
 const extract = name => {
   const node = ast.program.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === name);
   assert.ok(node, name);
@@ -41,6 +47,7 @@ try {
     await page.addStyleTag({path: 'vendor/select2.min.css'});
     await page.addScriptTag({content: scrolling.replace('export function ', 'function ') +
       '\ninstallDialogScrolling(jQuery);'});
+    await page.addScriptTag({content: searchable});
     // The real notification dialog/list renderer; substitute only the native
     // app bridge and data providers, never layout or scrolling.
     const providers = [
