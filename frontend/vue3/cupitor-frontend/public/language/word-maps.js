@@ -116,6 +116,8 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     syncing = false,
     minimized = false
   let searchFocus = null, searchNodes = new Set()
+  // The map point at the middle of the view, kept across fullscreen changes.
+  let viewCenter = null, viewCenterHeld = false, layoutToken = 0
   let lastDetailsKey = ''
   let formDefaults = ''
   const editing = () => mode === 'edit'
@@ -160,6 +162,15 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
   fullscreenButton.title = 'Enter fullscreen'
   iconButton(close, 'M6 6l12 12M6 18L18 6')
   close.classList.add('wm-close')
+  // Parks the map behind the restore pill; unsaved changes, zoom and
+  // fullscreen come back with it.
+  const minimizeButton = iconButton(button('Minimize', () => {
+    // A word being typed is applied first; invalid text keeps the map open
+    // with its message showing.
+    if (finishInline(true)) minimizeMap()
+  }), 'M6 12h12')
+  minimizeButton.classList.add('wm-minimize')
+  minimizeButton.title = 'Minimize — the corner button brings it back'
   header.append(title)
   const syncButton = button('Sync', () => runSync(false))
   syncButton.className = 'wm-sync'
@@ -329,7 +340,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
   zoomIn.setAttribute('aria-label', 'Zoom in'); zoomIn.title = 'Zoom in'
   zoomControls.append(fitButton, zoomOut, zoomLevel, zoomIn, fullscreenButton)
   const canvasActions = el('div', null, 'wm-canvas-actions')
-  canvasActions.append(detailsButton, zoomControls, close)
+  canvasActions.append(detailsButton, zoomControls, minimizeButton, close)
   toolbar.append(
     picker,
     name,
@@ -629,42 +640,66 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
       return
     }
 
-    // Fullscreen changes layout asynchronously; wait until the modal's final
-    // dimensions are available before restoring scale and scroll position.
-    // jsdom and older hosts need a timeout fallback for requestAnimationFrame.
-    const frame = typeof window.requestAnimationFrame === 'function'
-      ? callback => window.requestAnimationFrame(callback)
-      : callback => setTimeout(callback, 0)
     const savedViewport = parkedViewport
-    frame(() => frame(() => {
+    afterLayout(() => {
       if (savedViewport && dialog.open && !minimized) {
         zoom = savedViewport.zoom
         scale(0)
         viewport.scrollTo(savedViewport.left, savedViewport.top)
       }
       setTimeout(() => { restoringViewport = false }, 150)
-    }))
+    })
   }
+  // Fullscreen changes layout asynchronously; wait until the modal's final
+  // dimensions are available. jsdom and older hosts need a timeout fallback
+  // for requestAnimationFrame.
+  function afterLayout(callback) {
+    const frame = typeof window.requestAnimationFrame === 'function'
+      ? cb => window.requestAnimationFrame(cb)
+      : cb => setTimeout(cb, 0)
+    frame(() => frame(callback))
+  }
+  // Switching between normal and fullscreen keeps the zoom and the map point
+  // at the middle of the view. The point is tracked as the user scrolls and
+  // zooms, because when the system leaves fullscreen (Escape) the layout has
+  // already shrunk by the time the page hears about it.
+  function rememberViewCenter() {
+    if (viewCenterHeld || !viewport.clientWidth || !viewport.clientHeight) return
+    viewCenter = {
+      x: (viewport.scrollLeft + viewport.clientWidth / 2) / zoom,
+      y: (viewport.scrollTop + viewport.clientHeight / 2) / zoom,
+    }
+  }
+  viewport.addEventListener('scroll', rememberViewCenter)
   let nativeFullscreen = false, restoreFullscreen = false
   function setExpanded(on) {
     if (on) { setLibrary(false); setMore(false) }
+    // A growing view can clamp its scroll and fire scroll events that do not
+    // come from the user; hold the remembered point until the view settles.
+    viewCenterHeld = true
+    const token = ++layoutToken
     dialog.classList.toggle('wm-fullscreen', on)
     fullscreenIcon.setAttribute('d', on ? 'M3 8h5V3m8 0v5h5M8 21v-5H3m18 0h-5v5' : 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5')
     fullscreenButton.setAttribute('aria-pressed', String(on))
     fullscreenButton.setAttribute('aria-label', on ? 'Exit fullscreen' : 'Enter fullscreen')
     fullscreenButton.title = on ? 'Exit fullscreen' : 'Enter fullscreen'
-    setTimeout(() => {
-      if (!dialog.open) return
-      if (restoringViewport || minimized) return
-      if (searchFocus) centerSearchMatch()
-      else fitMap()
-    }, 0)
+    afterLayout(() => {
+      if (token !== layoutToken) return
+      viewCenterHeld = false
+      if (!dialog.open || restoringViewport || minimized) return
+      if (viewCenter && viewport.clientWidth && viewport.clientHeight) {
+        viewport.scrollTo(Math.max(0, viewCenter.x * zoom - viewport.clientWidth / 2),
+          Math.max(0, viewCenter.y * zoom - viewport.clientHeight / 2))
+      }
+    })
   }
   function leaveFullscreen() {
     setExpanded(false)
     if (document.fullscreenElement === dialog) document.exitFullscreen?.()?.catch?.(() => {})
   }
   function toggleFullscreen() {
+    // The view still has its old size here, so this is the exact point.
+    rememberViewCenter()
     if (dialog.classList.contains('wm-fullscreen')) return leaveFullscreen()
     return enterFullscreen()
   }
@@ -943,6 +978,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     canvas.style.height = 1600 * zoom + 'px'
     zoomLevel.textContent = Math.round(zoom * 100) + '%'
     if (delta) viewport.scrollTo(Math.max(0, center.x * zoom - viewport.clientWidth / 2), Math.max(0, center.y * zoom - viewport.clientHeight / 2))
+    rememberViewCenter()
   }
   function importText(text) {
     if (text.length > 2000000) throw Error('Please select a JSON file smaller than 2 MB.')
