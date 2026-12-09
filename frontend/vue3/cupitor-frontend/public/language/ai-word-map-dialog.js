@@ -100,9 +100,11 @@ export function openAiWordMapDialog(app) {
   more.append(element('summary', 'More options'), restartButton)
   steps[0].body.append(jobList, noCategories, splitLine, field('Anything else?', requestInput), more)
   function $grow() { return jobList.querySelector('.ai-word-map-grow') }
+  const requestText = () => requestInput.value.trim()
 
   // Step 2
-  const tickOne = element('p', 'Tick at least one thing for the AI to do.', 'ai-word-map-note ai-word-map-tick-one')
+  const tickOne = element('p', 'Tick at least one thing for the AI to do, or say what you want under "Anything else?".',
+    'ai-word-map-note ai-word-map-tick-one')
   const doneNote = element('p', '', 'ai-word-map-note ai-word-map-done')
   const untickGrow = element('p', 'To have the AI work on the map without new words, untick "Grow it with words from" in step 1.',
     'ai-word-map-note ai-word-map-untick-grow')
@@ -163,16 +165,18 @@ export function openAiWordMapDialog(app) {
         ? `The AI gets ${category}'s ${plural(material.length, 'word', 'words')} in ${plural(plan.total, 'part', 'parts')} of up to ${MAP_PART_SIZE}.`
         : `Every word in ${category} is already in this map.`
     }
-    steps[0].summary.textContent = [growing() ? `Grow from ${category}` : '', ...jobs.filter(job => job !== 'grow').map(job => JOB_SHORT[job])]
-      .filter(Boolean).join(' · ')
+    steps[0].summary.textContent = [growing() ? `Grow from ${category}` : '', ...jobs.filter(job => job !== 'grow').map(job => JOB_SHORT[job]),
+      requestText() ? 'Your request' : ''].filter(Boolean).join(' · ')
   }
 
   function drawStep2() {
     const { material, sp, plan } = compute()
     const current = plan?.current || null
-    tickOne.hidden = jobs.length > 0
+    // A ticked job or the learner's own request is something to do.
+    const anything = jobs.length > 0 || !!requestText()
+    tickOne.hidden = anything
     doneNote.hidden = againButton.hidden = untickGrow.hidden = true
-    let canHandOver = jobs.length > 0
+    let canHandOver = anything
     if (growing() && !current) {
       canHandOver = false
       const handedOut = new Set(sp.parts.flatMap(part => part.keys)).size
@@ -220,6 +224,7 @@ export function openAiWordMapDialog(app) {
   }
   categorySelect.addEventListener('change', () => { category = categorySelect.value; stepOneChanged() })
   limitSelect.addEventListener('change', () => { maxNewWords = Number(limitSelect.value) || DEFAULT_NEW_WORDS; stepOneChanged() })
+  requestInput.addEventListener('input', redraw)
   restartButton.addEventListener('click', () => {
     if (!window.confirm(`Start "${mapName}" from the beginning? Changes you applied stay.`)) return
     data = restartMap(data, mapId)
@@ -228,7 +233,7 @@ export function openAiWordMapDialog(app) {
 
   // Step 2. Every hand-over is a fresh download of the map as it is now.
   async function handOver(copied) {
-    if (!jobs.length) return
+    if (!jobs.length && !requestText()) return
     const { map, material, key, sp, plan } = compute()
     let part = 0
     let parts = 0
@@ -261,7 +266,7 @@ export function openAiWordMapDialog(app) {
     }
     if (growing()) data.scopes[key] = openPart(sp, plan.current)
     data = recordMapExport(data, { exportId: file.exportId, mapId, mapName, category: growing() ? category : '', part, jobs: [...jobs], maxNewWords,
-      items: file.items })
+      request: !!requestText(), items: file.items })
     writeData()
     handedOver = true
     // Step 2 stays open: its message and copy box are still needed.
@@ -318,17 +323,19 @@ export function openAiWordMapDialog(app) {
       let wanted
       if (found) {
         const { entry } = found
-        wanted = { jobs: entry.jobs, maxNewWords: entry.maxNewWords, category: entry.category, material: found.part ? materialItems(found.part.keys) : null }
+        wanted = { jobs: entry.jobs, maxNewWords: entry.maxNewWords, category: entry.category, material: found.part ? materialItems(found.part.keys) : null,
+          request: !!entry.request }
       } else {
         const { scope } = answer
         const known = Array.isArray(scope.jobs) ? JOBS.filter(job => scope.jobs.includes(job)) : []
         const named = typeof scope.category === 'string' ? scope.category : ''
         const lines = named ? app.vocabulary()[named] : null
         wanted = { jobs: known.length ? known : [...JOBS], maxNewWords: Number.isFinite(scope.maxNewWords) && scope.maxNewWords > 0 ? scope.maxNewWords : DEFAULT_NEW_WORDS,
-          category: named, material: Array.isArray(lines) ? materialItems(lines) : null }
+          category: named, material: Array.isArray(lines) ? materialItems(lines) : null,
+          request: typeof scope.request === 'string' && !!scope.request.trim() }
       }
       rows = reviewWordMap({ answer, map, snapshot: found ? found.snapshot : null, exportId: answer.exportId, jobs: wanted.jobs,
-        maxNewWords: wanted.maxNewWords, material: wanted.material, categoryName: wanted.category })
+        maxNewWords: wanted.maxNewWords, material: wanted.material, categoryName: wanted.category, request: wanted.request })
     } catch (error) {
       setStatus(error.message || "Could not read the AI's answer.")
       return
