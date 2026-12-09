@@ -34,6 +34,10 @@
     return null;
   }
   function currentVideoId() {
+    // A result page's address is /search/<query>/<video id>/<page>. Filmot's
+    // player keeps an id-less embed address and loads the video by script.
+    var pm = location.pathname.match(/^\/search\/[^/]+\/([A-Za-z0-9_-]{11})(?:\/|$)/);
+    if (pm) return pm[1];
     var ifr = document.getElementById('player');
     if (ifr && ifr.src) {
       var m = ifr.src.match(/youtube\.com\/embed\/([A-Za-z0-9_-]{6,})/);
@@ -211,11 +215,15 @@
     // (an iframe) in #playerTop, which uses Bootstrap's
     // embed-responsive-16by9 — that gives the iframe `position:absolute`
     // inside its parent, so inserting a sibling there makes the bar
-    // invisible. We anchor on #playerTop instead (or fall back to
-    // #playerparrent's first child) and insert in the normal flow.
+    // invisible. #playerTop in turn shares a Bootstrap row with the
+    // subtitle column; a bar inside that row becomes a third column on wide
+    // windows and pushes the subtitles out of sight. So the bar goes above
+    // the row (or above #playerTop when it has no row), in the normal flow.
     var playerEl = document.getElementById('player');
     if (playerEl) {
-      var anchor = document.getElementById('playerTop') || playerEl.parentNode;
+      var playerBox = document.getElementById('playerTop') || playerEl.parentNode;
+      var playerRow = playerBox && playerBox.parentNode;
+      var anchor = playerRow && playerRow.classList && playerRow.classList.contains('row') ? playerRow : playerBox;
       var anchorParent = anchor && anchor.parentNode;
       var prev = anchor && anchor.previousElementSibling;
       var pBar = (prev && prev.classList && prev.classList.contains('__cup_player_bar')) ? prev : null;

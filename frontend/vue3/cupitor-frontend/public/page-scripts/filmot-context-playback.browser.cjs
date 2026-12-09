@@ -6,390 +6,291 @@ const {chromium} = require('playwright');
 
 const script = readFileSync(path.join(__dirname, 'filmot-context-playback.js'), 'utf8');
 const captureScript = readFileSync(path.join(__dirname, 'filmot-capture.js'), 'utf8');
-const firstId = 'abcdefghijk', secondId = 'lmnopqrstuv';
-const firstLines = [
-  {i: 0, ts: 1, t: 'Introduction'}, {i: 1, ts: 4, t: 'Before the match'},
-  {i: 2, ts: 10, t: 'hello first'}, {i: 3, ts: 15, t: 'After the match'},
-  {i: 4, ts: 21, t: 'Next topic'},
+
+// A Filmot result page as Filmot serves it: every result is its own page at
+// /search/<query>/<video id>/1; Next and the skip countdown open the next
+// result's page; the player frame's address has no video id; Filmot's player
+// wrapper reports ready when YouTube answers, which can be before Filmot has
+// opened the page's video (a seek sent then is lost); it reports a requested
+// seek as the time at once and corrects it when YouTube next reports;
+// "Open on youtube" carries that moment as t=<seconds>s; subtitle rows are
+// <div id="sN"><a href="javascript:jtt(N,ts)">.
+const ids = {A: 'aaaaaaaaaaa', H: 'hhhhhhhhhhh', B: 'bbbbbbbbbbb', C: 'ccccccccccc'};
+const order = ['A', 'H', 'B', 'C'];
+const defaultLines = [
+  [0, 'Introduction'], [4, 'Before the match'], [10, 'hello first'], [15, 'After the match'], [21, 'Next topic'],
 ];
-const secondLines = [
-  {i: 0, ts: 1, t: 'Second introduction'}, {i: 1, ts: 8, t: 'hello second'},
-  {i: 2, ts: 12, t: 'Second context'}, {i: 3, ts: 25, t: 'Second ending'},
-];
-function html({api = true, lines = firstLines, second = secondLines, start = 10, delay = 300, asyncAdvance = false} = {}) {
-  return `<!doctype html>
-    <div id="vcard_${firstId}" class="vcard0"><a id="vlink0"><img id="thumb0"><span>First video</span></a></div>
-    <div id="vcard_blocked0000" class="vcard1 d-none" style="display:none">Blacklisted</div>
-    <div id="vcard_${secondId}" class="vcard2"><a id="vlink2"><img id="thumb2"><span>Second video</span></a></div>
-    <div id="divVideoDetails"><div class="col-6">First video</div></div>
-    <iframe id="player" src="https://www.youtube.com/embed/${firstId}?enablejsapi=1&start=${start}"></iframe>
-    <div id="subtitlesIn"></div>
-    <button id="subtitle" onclick="jtt(2, 10)">Play subtitle</button>
-    <button id="nextVideoButton" onclick="playNextVideo(selectedId === '${firstId}' ? 0 : 2, 1)">Next</button>
+const resultUrl = key => `https://filmot.com/search/hello/${ids[key]}/1?hideDeleted=1&`;
+function html(key, {lines = defaultLines, moment = 10, openAt = moment, readyDelay = 50, openDelay = readyDelay, dropSeeks = 0,
+  noPlayer = false, hidden = ['H']} = {}) {
+  const id = ids[key];
+  const cards = order.map((k, i) => `<div id="vcard_${ids[k]}" class="vcard${i} border list-group-item${hidden.includes(k) ? ' d-none' : ''}">
+    <a rel="nofollow" id="vlink${i}" class="vlink${i}" href="${resultUrl(k)}"><img id="thumb${i}"><br>${k} video</a></div>`).join('');
+  const rows = lines.map(([ts, text], i) =>
+    `<div id="s${i + 1}"><a href="javascript:jtt(${i + 1},${ts});">▶&nbsp;</a> ${text}</div>`).join('');
+  const idx = order.indexOf(key);
+  return `<!doctype html><meta charset="utf-8">
+    <div id="linktoyoutube"><a class="js-current-youtube-link" href="https://www.youtube.com/watch?v=${id}&amp;t=${Math.floor(moment)}s">Open</a></div>
+    <a id="nextVideoButton" onclick="return playNextVideo(${idx},1);" href="#">Next Clip</a>
+    <div class="row mx-1 order-1"><div id="playerTop" class="col-lg-8">
+      <iframe id="player" src="https://www.youtube.com/embed/?enablejsapi=1&amp;playsinline=1"></iframe></div>
+      <div class="col-lg-4" id="subtitlesOut"><div id="subtitlesIn" class="scroll-subtitles">${rows}</div></div></div>
+    <div id="videoresults">${cards}</div>
     <script>
-      window.messages = []; window.calls = []; window.selectedId = '${firstId}';
-      window.currentTime = ${start}; window.playerState = 2;
-      const videos = {
-        '${firstId}': ${JSON.stringify(lines)}, '${secondId}': ${JSON.stringify(second)}
-      };
-      window.FilmotBridge = {postMessage: value => window.messages.push(JSON.parse(value))};
+      window.calls = []; window.currentVideoID = '';
+      window.FilmotBridge = {postMessage: value => window.__bridge(value)};
+      window.alert = () => {};
       window.stopDownTimer = () => {};
-      window.renderCaptions = id => {
-        const cues = videos[id];
-        document.getElementById('subtitlesIn').innerHTML = cues.map(line =>
-          '<div id="s' + line.i + '" data-start="' + line.ts + '">' + line.t + '</div>').join('');
-        window.captureData = {videoId: id, query: 'hello', lines: cues,
-          matchIdx: cues.findIndex(line => line.t.includes('hello')), matchReason: 'exact'};
-      };
-      window.renderCaptions(selectedId);
-      window.playNextVideo = (index, step) => {
-        if (${asyncAdvance} && !window.advanceReady) {
-          window.advanceReady = true;
-          setTimeout(() => window.playNextVideo(index, step), 80);
-          return;
+      window.jtt = (idx, time) => { window.calls.push(['manual-seek', time]); };
+      window.playNextVideo = function playNextVideo(idx, step) {
+        for (var i = idx + step; i >= 0; i += step) {
+          var card = document.querySelector('.vcard' + i);
+          if (!card) return false;
+          if (!card.classList.contains('d-none')) { location.href = document.querySelector('.vlink' + i).href; return false; }
         }
-        window.advanceReady = false;
-        const id = index + step === 0 ? '${firstId}' : '${secondId}';
-        window.calls.push(['select', id]); window.selectedId = id;
-        document.getElementById('player').src = 'https://www.youtube.com/embed/' + id + '?enablejsapi=1&start=' + (id === '${firstId}' ? ${start} : 8);
-        setTimeout(() => window.renderCaptions(id), ${delay});
+        return false;
       };
-      window.jtt = (_, time) => { window.currentTime = time; window.calls.push(['manual-seek', time]); };
-      ${api ? `window.player = {
-        getVideoData: () => ({video_id: window.selectedId}),
-        loadVideoById: bounds => { window.currentTime = bounds.startSeconds; window.playerState = 1;
-          window.calls.push(['bounded-load', window.selectedId, bounds.startSeconds, bounds.endSeconds]);
-          window.calls.push(['play', window.selectedId]); },
-        seekTo: time => { window.currentTime = time; window.calls.push(['seek', window.selectedId, time]); },
-        playVideo: () => { window.playerState = 1; window.calls.push(['play', window.selectedId]); },
-        pauseVideo: () => { window.playerState = 2; window.calls.push(['pause', window.selectedId]); },
-        getCurrentTime: () => window.currentTime,
-        getPlayerState: () => window.playerState
-      };` : ''}
+      window.nextVideo = () => window.playNextVideo(${idx}, 1);
+      // Filmot's player wrapper. \`real\` is where YouTube is (tests move it);
+      // \`time\` is what the wrapper reports: a requested seek at once, then
+      // YouTube's time every 300 ms. Seeks before the video opens are lost.
+      window.player = ${noPlayer ? 'undefined' : `{
+        apiReady: false, pendingVideoId: '', opened: false, real: 0, time: 0, state: -1, lastTimeSyncMs: 0, drop: ${dropSeeks},
+        seekTo(t) {
+          window.calls.push(['seek', '${id}', t]);
+          this.time = t; this.lastTimeSyncMs = Date.now();
+          if (this.opened && this.drop-- <= 0) this.real = t;
+        },
+        playVideo() { this.state = 1; window.calls.push(['play', '${id}']); },
+        pauseVideo() { this.state = 2; window.calls.push(['pause', '${id}']); },
+        getCurrentTime() { return this.time; },
+        getPlayerState() { return this.state; },
+      }`};
+      if (window.player) {
+        setInterval(() => { window.player.time = window.player.real; window.player.lastTimeSyncMs = Date.now(); }, 300);
+        setTimeout(() => { window.player.apiReady = true; }, ${readyDelay});
+        setTimeout(() => {
+          // Filmot's onPlayerReady: open the clip at its own matched moment.
+          Object.assign(window.player, {opened: true, real: ${openAt}, state: 1});
+          window.currentVideoID = '${id}';
+        }, ${openDelay});
+      }
     </script>`;
 }
-const iframeHtml = `<!doctype html><script>
-  window.commands = []; window.mediaTime = 0;
-  window.send = info => parent.postMessage(JSON.stringify({event: 'infoDelivery', info}), 'https://filmot.com');
-  window.addEventListener('message', event => {
-    const data = JSON.parse(event.data);
-    if (data.event !== 'command') return;
-    window.commands.push(data);
-    if (data.func === 'seekTo') { window.mediaTime = data.args[0]; window.send({currentTime: mediaTime}); }
-    if (data.func === 'playVideo') window.send({currentTime: mediaTime, playerState: 1});
-    if (data.func === 'loadVideoById') { window.mediaTime = data.args[0].startSeconds; window.send({currentTime: mediaTime, playerState: 1}); }
-  });
-</script>`;
-// Real media-clock coverage: generate a small silent WAV without a fixture
-// download or ffmpeg dependency. Its cross-origin player uses the same API
-// command/event transport, while HTMLMediaElement advances time by itself.
-const silentWav = Buffer.alloc(44 + 8000 * 30 * 2);
-silentWav.write('RIFF', 0); silentWav.writeUInt32LE(silentWav.length - 8, 4);
-silentWav.write('WAVEfmt ', 8); silentWav.writeUInt32LE(16, 16);
-silentWav.writeUInt16LE(1, 20); silentWav.writeUInt16LE(1, 22);
-silentWav.writeUInt32LE(8000, 24); silentWav.writeUInt32LE(16000, 28);
-silentWav.writeUInt16LE(2, 32); silentWav.writeUInt16LE(16, 34);
-silentWav.write('data', 36); silentWav.writeUInt32LE(silentWav.length - 44, 40);
-const mediaIframeHtml = `<!doctype html><audio id="media" muted preload="auto" src="/context-test.wav"></audio><script>
-  const media = document.getElementById('media');
-  media.muted = true;
-  let end = null, loading = 0;
-  function post(event, info) { parent.postMessage(JSON.stringify({event, info}), 'https://filmot.com'); }
-  window.addEventListener('message', async event => {
-    let data; try { data = JSON.parse(event.data); } catch (_) { return; }
-    if (data.event !== 'command') return;
-    if (data.func === 'pauseVideo') media.pause();
-    if (data.func !== 'loadVideoById') return;
-    const request = ++loading, bounds = data.args[0];
-    if (!media.readyState) await new Promise(resolve => media.addEventListener('loadedmetadata', resolve, {once:true}));
-    if (request !== loading) return;
-    end = bounds.endSeconds;
-    media.currentTime = bounds.startSeconds;
-    media.playbackRate = 16;
-    await media.play();
-    post('infoDelivery', {currentTime: media.currentTime, playerState: 1});
-  });
-  setInterval(() => {
-    if (media.paused) return;
-    if (end !== null && media.currentTime >= end) {
-      const actualTime = media.currentTime;
-      media.pause(); end = null;
-      post('mediaEnded', {id: location.pathname.split('/').pop(), actualTime});
-      // Reproduce the terminal event with a reset clock, without manually
-      // advancing any timestamp in the parent test.
-      post('infoDelivery', {currentTime: 0, playerState: 0});
-      post('onStateChange', 0);
-    } else post('infoDelivery', {currentTime: media.currentTime, playerState: 1});
-  }, 30);
-</script>`;
+
 let browser;
 before(async () => {
   browser = await chromium.launch({
     executablePath: process.env.CUPITOR_CHROME_PATH || process.env.CHROME_BIN || '/usr/bin/google-chrome',
-    // Match the Android WebView's setMediaPlaybackRequiresUserGesture(false).
-    headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
+    headless: true, args: ['--no-sandbox'],
   });
 });
 after(async () => { await browser?.close(); });
-async function fixture(options, run) {
+
+async function fixture(pages, run) {
   const page = await browser.newPage();
+  const messages = [];
   try {
-    await page.route('**/*', route => route.fulfill({contentType: 'text/html',
-      body: new URL(route.request().url()).hostname === 'www.youtube.com' ? iframeHtml : html(options)}));
-    await page.goto('https://filmot.com/search/hello/1');
-    await run(page);
+    await page.exposeFunction('__bridge', value => messages.push(JSON.parse(value)));
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      const key = Object.keys(ids).find(k => url.pathname === `/search/hello/${ids[k]}/1`);
+      if (url.hostname === 'filmot.com' && key) return route.fulfill({contentType: 'text/html', body: html(key, pages[key] || {})});
+      if (url.hostname === 'filmot.com' && url.pathname === '/search/hello/1') return route.fulfill({contentType: 'text/html', body: '<p>Grid</p><script>window.FilmotBridge = {postMessage: value => window.__bridge(value)};</script>'});
+      return route.fulfill({contentType: 'text/html', body: ''});
+    });
+    await run(page, messages);
   } finally { await page.close(); }
 }
-async function start(page, before = 1, after = 1, session = 1, extra = {}) {
-  return JSON.parse(await page.evaluate(`(function() {
-    var options = ${JSON.stringify({before, after, session, ...extra})};
+function startJs(options) {
+  return `(function() {
+    var options = ${JSON.stringify({session: 1, before: 1, after: 1, unit: 'lines', secondsBefore: 3, secondsAfter: 6, ...options})};
     function readCapture() { return ${captureScript} }
     return ${script}
-  })()`));
+  })()`;
 }
-const waitForPlay = (page, id) => page.waitForFunction(id => window.calls.some(c => c[0] === 'play' && c[1] === id), id);
-const reports = page => page.evaluate(() => window.messages.filter(m => m.action === 'contextPlayback'));
+const start = (page, options = {}) => page.evaluate(startJs(options)).then(JSON.parse);
+const waitFor = async (messages, predicate, timeout = 5000) => {
+  const until = Date.now() + timeout;
+  while (Date.now() < until) {
+    const found = messages.find(predicate);
+    if (found) return found;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error('No matching message; got ' + JSON.stringify(messages.map(m => m.state + ' ' + m.message)));
+};
+const calls = page => page.evaluate(() => window.calls);
+const videoOf = page => new URL(page.url()).pathname.split('/')[3];
 
-test('plays timestamp-bounded context in sequence, waits for fresh captions, and skips hidden channels', () => fixture({delay: 600}, async page => {
-  assert.equal((await start(page)).started, true);
-  await waitForPlay(page, firstId);
-  assert.deepEqual((await reports(page)).filter(m => m.state === 'playing').map(m => [m.start, m.end]), [[4, 21]]);
-  await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => window.selectedId), firstId, 'wall time cannot finish a paused/stalled clip');
-  await page.evaluate(() => { window.currentTime = 20.99; });
-  await page.waitForTimeout(150);
-  assert.equal(await page.evaluate(() => window.selectedId), firstId);
-  await page.evaluate(() => {
-    window.currentTime = 21;
-    window.playNextVideo(0, 1); // Filmot also tries to advance when a video ends.
-  });
-  await page.waitForFunction(id => window.selectedId === id, secondId);
-  await page.waitForTimeout(200);
-  assert.equal(await page.evaluate(id => window.calls.some(c => c[0] === 'play' && c[1] === id), secondId), false);
-  await waitForPlay(page, secondId);
-  assert.deepEqual((await reports(page)).filter(m => m.state === 'playing').map(m => [m.start, m.end]), [[4, 21], [1, 25]]);
-  assert.deepEqual(await page.evaluate(() => window.calls.filter(c => c[0] === 'bounded-load')),
-    [['bounded-load', firstId, 4, 21], ['bounded-load', secondId, 1, 25]]);
-  await page.waitForTimeout(160); // Observe the seek before reaching its end.
-  await page.evaluate(() => { window.currentTime = 25; });
-  await page.waitForFunction(() => window.messages.some(m => m.state === 'done'));
-  assert.equal(await page.evaluate(() => window.playerState), 2);
-  assert.deepEqual(await page.evaluate(() => window.calls.filter(c => c[0] === 'select')), [['select', secondId]]);
+test('given a run, when each clip reaches its end, then the next visible result opens and the run finishes after the last', () => fixture({}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
+  let played = 0;
+  const visited = [];
+  for (let run = 0; run < 5; run++) {
+    visited.push(videoOf(page));
+    const reply = await start(page, {played});
+    assert.equal(reply.started, true);
+    const playing = await waitFor(messages, m => m.state === 'playing' && m.index === reply.index);
+    assert.deepEqual([playing.start, playing.end], [4, 21], 'one caption line either side of the match');
+    assert.deepEqual((await calls(page)).filter(c => c[0] === 'seek').at(-1), ['seek', videoOf(page), 4]);
+    await page.waitForTimeout(200);
+    assert.equal(messages.filter(m => m.index === reply.index && m.state !== 'loading' && m.state !== 'playing').length, 0,
+      'wall time cannot finish a clip whose playhead has not reached its end');
+    await page.evaluate(() => { window.player.real = 21; });
+    const outcome = await waitFor(messages, m => m.index === reply.index && ['advancing', 'done', 'error'].includes(m.state));
+    if (outcome.state !== 'advancing') {
+      assert.equal(outcome.state, 'done');
+      assert.equal(outcome.played, 3);
+      break;
+    }
+    // The script leaves opening the next page to the host, as the app does.
+    assert.equal(videoOf(page), ids[['A', 'B', 'C'][run]], 'the script itself does not navigate');
+    assert.equal((await calls(page)).at(-1)[0], 'pause', 'the finished clip is paused');
+    played = outcome.played;
+    await page.goto(outcome.next);
+  }
+  assert.deepEqual(visited, [ids.A, ids.B, ids.C], 'hidden results are skipped');
 }));
 
-test('zero context plays only the match, and Stop prevents automatic advancement', () => fixture({}, async page => {
-  await start(page, 0, 0);
-  await waitForPlay(page, firstId);
-  assert.deepEqual((await reports(page)).find(m => m.state === 'playing').start, 10);
-  assert.deepEqual((await reports(page)).find(m => m.state === 'playing').end, 15);
+test('given a clip is playing, when Filmot\'s countdown or Next fires, then the page stays; Stop restores them', () => fixture({}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
+  await start(page);
+  await waitFor(messages, m => m.state === 'playing');
+  await page.evaluate(() => { window.nextVideo(); window.playNextVideo(0, 1); });
+  await page.waitForTimeout(300);
+  assert.equal(videoOf(page), ids.A);
   await page.evaluate(() => window.__cupitorFilmotContextPlayback.stop());
-  await page.evaluate(() => { window.currentTime = 99; });
-  await page.waitForTimeout(300);
-  assert.equal(await page.evaluate(() => window.selectedId), firstId);
-  assert.equal(await page.evaluate(() => window.playerState), 2);
-  assert.equal((await reports(page)).at(-1).state, 'stopped');
-  await page.evaluate(() => window.playNextVideo(0, 1));
-  assert.equal(await page.evaluate(() => window.selectedId), secondId, 'Stop restores normal Filmot navigation');
+  const stopped = await waitFor(messages, m => m.state === 'stopped');
+  assert.equal(stopped.message, '');
+  assert.equal((await calls(page)).at(-1)[0], 'pause', 'Stop pauses the clip');
+  await Promise.all([page.waitForURL(resultUrl('B')), page.evaluate(() => window.nextVideo())]);
+  assert.equal(videoOf(page), ids.B, 'Filmot navigation works again after Stop');
 }));
 
-test('advances after an ended event even when YouTube resets its reported time', () => fixture({}, async page => {
+test('given a run, when you choose another result yourself, then the run ends without advancing', () => fixture({}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await waitForPlay(page, firstId);
-  await page.waitForTimeout(160);
-  await page.evaluate(() => { window.currentTime = 0; window.playerState = 0; });
-  await page.waitForFunction(id => window.calls.some(c => c[0] === 'play' && c[1] === id), secondId, {timeout: 2000});
+  await waitFor(messages, m => m.state === 'playing');
+  await Promise.all([page.waitForURL(resultUrl('C')), page.click('#vlink3')]);
+  await waitFor(messages, m => m.state === 'stopped');
+  assert.equal(messages.some(m => m.state === 'advancing'), false);
 }));
 
-test('allows Filmot to finish an asynchronous next-video transition', () => fixture({asyncAdvance: true}, async page => {
+test('given Filmot\'s player is still loading, when a run starts, then it seeks only once the player is ready', () => fixture({A: {readyDelay: 600}}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await waitForPlay(page, firstId);
-  await page.waitForTimeout(160);
-  await page.evaluate(() => { window.currentTime = 21; });
-  await page.waitForFunction(id => window.calls.some(c => c[0] === 'play' && c[1] === id), secondId, {timeout: 2000});
+  await page.waitForTimeout(400);
+  assert.deepEqual((await calls(page)).filter(c => c[0] === 'seek'), [], 'no seek before the player is ready');
+  await waitFor(messages, m => m.state === 'playing');
+  assert.deepEqual((await calls(page)).filter(c => c[0] === 'seek'), [['seek', ids.A, 4]]);
 }));
 
-test('recovers when Filmot\'s next button leaves the previous video selected', () => fixture({}, async page => {
-  await page.evaluate(() => { document.getElementById('nextVideoButton').onclick = () => {}; });
+test('given the player is ready before Filmot opens the video, then the jump waits for the video', () => fixture({A: {readyDelay: 50, openDelay: 800}}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await waitForPlay(page, firstId);
-  await page.waitForTimeout(160);
-  await page.evaluate(() => { window.currentTime = 21; });
-  await page.waitForFunction(id => window.calls.some(c => c[0] === 'play' && c[1] === id), secondId, {timeout: 3000});
+  await page.waitForTimeout(500);
+  assert.deepEqual((await calls(page)).filter(c => c[0] === 'seek'), [], 'no jump the opening video would lose');
+  await waitFor(messages, m => m.state === 'playing');
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.player.real), 4, 'YouTube is at the clip start');
 }));
 
-test('advances when a short bounded clip starts and ends between polling ticks', () => fixture({}, async page => {
-  await page.evaluate(() => {
-    window.stateListeners = new Set();
-    window.player.addEventListener = (name, callback) => {
-      if (typeof callback !== 'string') throw new TypeError('The YouTube API requires a global callback name');
-      if (name === 'onStateChange') window.stateListeners.add(callback);
-    };
-    window.player.removeEventListener = (_, callback) => window.stateListeners.delete(callback);
-    const load = window.player.loadVideoById;
-    window.player.loadVideoById = bounds => {
-      load(bounds);
-      window.stateListeners.forEach(callback => window[callback]({data: 1}));
-      window.currentTime = 0; window.playerState = 0;
-      window.stateListeners.forEach(callback => window[callback]({data: 0}));
-    };
-  });
+test('given a jump is lost, when YouTube still reports the old time, then the jump is sent again and the clip is not finished early', () => fixture({A: {dropSeeks: 1, openAt: 0}}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await page.waitForFunction(() => window.messages.some(m => m.state === 'done'), null, {timeout: 2500});
-  assert.equal(await page.evaluate(() => window.stateListeners.size), 0, 'the final player listener is removed');
-  assert.equal(await page.evaluate(() => Object.keys(window).filter(key => key.startsWith('__cupitorFilmotContextState_')).length), 0);
+  await waitFor(messages, m => m.state === 'playing');
+  await page.waitForFunction(() => window.calls.filter(c => c[0] === 'seek').length === 2, null, {timeout: 3000});
+  assert.equal(await page.evaluate(() => window.player.real), 4);
+  assert.equal(messages.some(m => m.state === 'advancing'), false);
+  await page.evaluate(() => { window.player.real = 21; });
+  assert.equal((await waitFor(messages, m => m.state === 'advancing')).played, 1);
 }));
 
-test('accepts newly loaded but identical captions in another video', () => fixture({second: firstLines}, async page => {
+test('given Filmot shows no player for a result, then that result is skipped', () => fixture({A: {noPlayer: true}}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await waitForPlay(page, firstId);
-  await page.waitForTimeout(160);
-  await page.evaluate(() => { window.currentTime = 21; });
-  await waitForPlay(page, secondId);
-  const second = (await reports(page)).filter(m => m.state === 'playing').at(-1);
-  assert.deepEqual([second.start, second.end], [4, 21]);
+  const advancing = await waitFor(messages, m => m.state === 'advancing', 18000);
+  assert.equal(advancing.next, resultUrl('B'));
+  assert.equal(advancing.played, 0);
 }));
 
-test('waits for a delayed seek instead of treating the old playhead as the clip end', () => fixture({}, async page => {
-  await page.evaluate(() => {
-    delete window.player.loadVideoById;
-    window.currentTime = 100;
-    window.player.seekTo = time => {
-      window.calls.push(['seek', window.selectedId, time]);
-      setTimeout(() => { window.currentTime = time; }, 350);
-    };
-  });
+test('given seconds, when a result loads, then it plays the seconds around the matched caption line', () => fixture({A: {lines: [[0, 'Intro'], [10.5, 'hello there'], [20, 'Bye']]}}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
+  await start(page, {unit: 'seconds', secondsBefore: 2, secondsAfter: 3});
+  const playing = await waitFor(messages, m => m.state === 'playing');
+  assert.deepEqual([playing.start, playing.end], [8.5, 13.5]);
+  assert.match(playing.message, /2s before and 3s after/);
+}));
+
+test('given a video says the word twice, then the occurrence nearest Filmot\'s moment plays', () => fixture({A: {moment: 50, lines: [
+  [0, 'Intro'], [5, 'hello early'], [9, 'Middle'], [50, 'hello late'], [55, 'After'], [60, 'End'],
+]}}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await waitForPlay(page, firstId);
-  await page.waitForTimeout(200);
-  assert.equal(await page.evaluate(() => window.selectedId), firstId);
-  await page.waitForFunction(() => window.currentTime === 4);
-  assert.equal(await page.evaluate(() => window.selectedId), firstId);
+  const playing = await waitFor(messages, m => m.state === 'playing');
+  assert.deepEqual([playing.start, playing.end], [9, 60]);
 }));
 
-test('accepts a preceding YouTube keyframe without repeatedly seeking', () => fixture({}, async page => {
-  await page.evaluate(() => {
-    delete window.player.loadVideoById;
-    window.player.seekTo = time => {
-      window.currentTime = time - 2;
-      window.calls.push(['seek', window.selectedId, time]);
-    };
-  });
+test('given the match is the last caption line, then the clip gets a 3 second tail', () => fixture({A: {moment: 21, lines: [
+  [0, 'Intro'], [4, 'Before'], [21, 'hello at the end'],
+]}}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await waitForPlay(page, firstId);
-  await page.waitForTimeout(800);
-  assert.equal(await page.evaluate(() => window.calls.filter(c => c[0] === 'seek').length), 1);
+  const playing = await waitFor(messages, m => m.state === 'playing');
+  assert.deepEqual([playing.start, playing.end], [4, 24]);
 }));
 
-test('does not reintroduce a blocked video when every result is hidden', () => fixture({}, async page => {
-  await page.evaluate(() => document.querySelectorAll('[id^="vcard_"]').forEach(card => card.classList.add('d-none')));
-  assert.equal((await start(page)).started, false);
-  assert.equal((await reports(page)).at(-1).state, 'error');
-  assert.equal(await page.evaluate(() => window.calls.some(c => c[0] === 'play')), false);
-  assert.equal(await page.evaluate(() => window.playerState), 2);
-}));
-
-test('given seconds are chosen, when a result loads, then it plays seconds around Filmot\'s timestamp without waiting for captions', () => fixture({lines: []}, async page => {
-  await start(page, 1, 1, 1, {unit: 'seconds', secondsBefore: 2, secondsAfter: 4});
-  await waitForPlay(page, firstId);
-  const playing = (await reports(page)).find(m => m.state === 'playing');
-  assert.deepEqual([playing.start, playing.end], [8, 14]);
-  assert.match(playing.message, /2s before and 4s after/);
-}));
-
-test('given no captions at all, when lines are chosen, then seconds are used after a short wait', () => fixture({lines: []}, async page => {
+test('given lines but no captions, then seconds around Filmot\'s moment are used after a short wait', () => fixture({A: {lines: []}}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await page.waitForFunction(id => window.calls.some(c => c[0] === 'play' && c[1] === id), firstId, {timeout: 9000});
-  const playing = (await reports(page)).find(m => m.state === 'playing');
+  const playing = await waitFor(messages, m => m.state === 'playing', 9000);
   assert.deepEqual([playing.start, playing.end], [7, 16]);
 }));
 
-test('clamps context at transcript edges and gives the last cue its capture tail', () => fixture({}, async page => {
-  await start(page, 15, 15);
-  await waitForPlay(page, firstId);
-  const playing = (await reports(page)).find(m => m.state === 'playing');
-  assert.deepEqual([playing.start, playing.end], [1, 24]);
-}));
-
-test('uses the selected occurrence when a video contains multiple matches', () => fixture({start: 50, lines: [
-  ...firstLines.slice(0, 3), {i: 3, ts: 40, t: 'Later context'},
-  {i: 4, ts: 50, t: 'hello again'}, {i: 5, ts: 60, t: 'After later match'},
-  {i: 6, ts: 70, t: 'Next subject'},
-]}, async page => {
+test('given YouTube reports the video ended, then the run moves on', () => fixture({}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await waitForPlay(page, firstId);
-  const playing = (await reports(page)).find(m => m.state === 'playing');
-  assert.deepEqual([playing.start, playing.end], [40, 70]);
-}));
-
-test('manual subtitle clicks stop the sequence and keep the requested manual seek', () => fixture({}, async page => {
-  await start(page);
-  await waitForPlay(page, firstId);
-  await page.locator('#subtitle').click();
-  assert.equal(await page.evaluate(() => window.currentTime), 10);
-  await page.evaluate(() => { window.currentTime = 100; });
+  await waitFor(messages, m => m.state === 'playing');
   await page.waitForTimeout(200);
-  assert.equal(await page.evaluate(() => window.selectedId), firstId);
-  assert.equal((await reports(page)).at(-1).state, 'stopped');
+  await page.evaluate(() => { window.player.state = 0; window.player.real = 0; });
+  const advancing = await waitFor(messages, m => m.state === 'advancing');
+  assert.equal(advancing.next, resultUrl('B'));
 }));
 
-test('replacement sessions cancel old timers and cannot advance twice', () => fixture({}, async page => {
+test('given a short clip starts and ends between checks, then the run still moves on', () => fixture({}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await waitForPlay(page, firstId);
-  await page.evaluate(() => { window.calls = []; });
-  await start(page, 0, 0, 2);
-  await waitForPlay(page, firstId);
-  await page.waitForTimeout(160);
-  await page.evaluate(() => { window.currentTime = 15; });
-  await waitForPlay(page, secondId);
-  assert.deepEqual(await page.evaluate(() => window.calls.filter(c => c[0] === 'select')), [['select', secondId]]);
+  await waitFor(messages, m => m.state === 'playing');
+  await page.evaluate(() => { window.player.real = 21.5; });
+  const advancing = await waitFor(messages, m => m.state === 'advancing', 1000);
+  assert.equal(advancing.played, 1);
+  assert.equal((await calls(page)).filter(c => c[0] === 'seek').length, 1, 'no seek back to the start');
 }));
 
-test('controls a real cross-origin embed through timestamp messages and rejects unrelated messages', () => fixture({api: false}, async page => {
+test('given a second start, then the first run is replaced and advances only once', () => fixture({}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
+  await start(page, {session: 1});
+  await start(page, {session: 2});
+  await waitFor(messages, m => m.state === 'playing' && m.session === 2);
+  await page.evaluate(() => { window.player.real = 21; });
+  await waitFor(messages, m => m.state === 'advancing');
+  await page.waitForTimeout(300);
+  assert.deepEqual(messages.filter(m => m.state === 'advancing').map(m => m.session), [2]);
+  assert.deepEqual(messages.filter(m => m.session === 1).map(m => m.state), ['loading', 'stopped']);
+}));
+
+test('given every other result is hidden, then the run finishes after the current one', () => fixture({A: {hidden: ['H', 'B', 'C']}}, async (page, messages) => {
+  await page.goto(resultUrl('A'));
   await start(page);
-  await page.waitForFunction(() => window.messages.some(m => m.state === 'playing'));
-  const frame = page.frames().find(f => f.url().includes('youtube.com/embed/'));
-  await frame.waitForFunction(() => window.commands.some(c => c.func === 'loadVideoById'));
-  assert.equal(await frame.evaluate(() => window.mediaTime), 4);
-  assert.equal(await frame.evaluate(() => window.commands.find(c => c.func === 'loadVideoById').args[0].endSeconds), 21);
-  assert.equal(new URL(frame.url()).searchParams.get('end'), '21');
-  await page.evaluate(() => window.postMessage(JSON.stringify({event: 'infoDelivery', info: {currentTime: 500, playerState: 0}}), '*'));
-  await page.waitForTimeout(250);
-  assert.equal(await page.evaluate(() => window.selectedId), firstId);
-  await frame.evaluate(() => window.send({currentTime: 21, playerState: 1}));
-  await page.waitForFunction(id => window.selectedId === id, secondId);
+  await waitFor(messages, m => m.state === 'playing');
+  await page.evaluate(() => { window.player.real = 21; });
+  const done = await waitFor(messages, m => m.state === 'done');
+  assert.equal(done.played, 1);
 }));
 
-test('automatically plays two real media clips to completion through the iframe bridge', async () => {
-  const page = await browser.newPage();
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  try {
-    await page.route('**/*', route => {
-      const url = new URL(route.request().url());
-      if (url.pathname === '/context-test.wav') return route.fulfill({contentType:'audio/wav', body:silentWav});
-      return route.fulfill({contentType:'text/html', body:url.hostname === 'www.youtube.com'
-        ? mediaIframeHtml : html({api:false, asyncAdvance:true})});
-    });
-    await page.goto('https://filmot.com/search/hello/1');
-    await page.evaluate(() => {
-      window.mediaClips = [];
-      window.addEventListener('message', event => {
-        let data; try { data = JSON.parse(event.data); } catch (_) { return; }
-        if (data.event === 'mediaEnded') window.mediaClips.push(data.info);
-      });
-    });
-    await start(page);
-    try { await page.waitForFunction(() => window.messages.some(m => m.state === 'done'), null, {timeout:15000}); }
-    catch (error) {
-      console.error(await page.evaluate(() => ({messages:window.messages, calls:window.calls, mediaClips:window.mediaClips})), errors,
-        await Promise.all(page.frames().map(async frame => ({url:frame.url(), media:await frame.evaluate(() => {
-          const media = document.querySelector('audio');
-          return media ? {time:media.currentTime,duration:media.duration,ready:media.readyState,paused:media.paused,error:media.error?.message} : null;
-        }).catch(() => null)}))));
-      throw error;
-    }
-    const clips = await page.evaluate(() => window.mediaClips);
-    assert.deepEqual(clips.map(clip => clip.id), [firstId, secondId]);
-    assert(clips[0].actualTime >= 21 && clips[1].actualTime >= 25);
-  } finally { await page.close(); }
-});
+test('given a page without a video, then it says to open one', () => fixture({}, async (page, messages) => {
+  await page.goto('https://filmot.com/search/hello/1');
+  const reply = await start(page);
+  assert.equal(reply.started, false);
+  assert.match((await waitFor(messages, m => m.state === 'error')).message, /Open a Filmot video/);
+}));

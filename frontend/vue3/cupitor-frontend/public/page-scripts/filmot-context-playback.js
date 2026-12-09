@@ -1,374 +1,244 @@
 (function() {
-  // The host supplies session/context options and the shared caption reader
-  // in the enclosing scope. Keep page/player behavior here so Filmot changes
-  // can be handled without rebuilding the native app.
+  // The host supplies `options` (session, before/after lines, unit, seconds
+  // before/after, played so far) and the shared caption reader `readCapture`
+  // in the enclosing scope.
+  //
+  // Filmot opens every result as its own page, so one run spans several page
+  // loads. This script plays the clip on the current page only. When the clip
+  // ends it reports 'advancing' with the next result's address and stops; the
+  // host opens that address and runs this script again there, passing on how
+  // many clips have played.
   if (window.__cupitorFilmotContextPlayback) window.__cupitorFilmotContextPlayback.stop();
-  var active = true, timer = null, frame = null, frameOrigin = null, messageWindow = null;
-  var videoId = '', range = null, observedTime = null, observedState = null;
-  var position = -1, played = 0, lastSignature = '', stableSignature = '', lastCaptionNode = null;
-  var loadingSince = 0, seekSince = 0, lastSeekAt = 0, seekConfirmed = false;
-  var phase = 'loading', playbackStarted = false, playbackEnded = false;
-  var listenedPlayer = null, navigationRetried = false;
-  var listenerOwner = null, listenerName = '__cupitorFilmotContextState_' + options.session;
-  var internalClick = false;
+  var active = true, timer = null, range = null, phase = 'loading';
+  var startedAt = Date.now(), seekAt = 0, seeks = 0, inRange = false;
+  var played = Number(options.played) || 0;
+  var ID = /^[A-Za-z0-9_-]{11}$/;
+
+  // Filmot's own "skip to next video" countdown and Next button would open a
+  // page this run did not choose. While the run is active they do nothing.
   var originalAdvance = typeof window.playNextVideo === 'function' ? window.playNextVideo : null;
   function controlledAdvance() {
-    // Filmot's own end/countdown callbacks must not race the context clip.
-    // A real user click stops this session before the normal handler runs.
-    if (!active || internalClick || phase === 'loading') return originalAdvance.apply(this, arguments);
+    if (!active && originalAdvance) return originalAdvance.apply(this, arguments);
+    return false;
   }
   if (originalAdvance) window.playNextVideo = controlledAdvance;
-  function report(state, message) {
-    try { FilmotBridge.postMessage(JSON.stringify({
+
+  function report(state, message, extra) {
+    var payload = {
       action: 'contextPlayback', session: options.session, state: state,
       message: message || '', index: position + 1, total: results.length,
-      start: range && range.start, end: range && range.end
-    })); } catch (_) {}
+      start: range && range.start, end: range && range.end, played: played
+    };
+    for (var key in extra || {}) payload[key] = extra[key];
+    try { FilmotBridge.postMessage(JSON.stringify(payload)); } catch (_) {}
   }
-  function playerDocument() {
-    var docs = [document];
-    for (var i = 0; i < docs.length; i++) {
-      if (docs[i].querySelector('iframe#player')) return docs[i];
-      var frames = docs[i].querySelectorAll('iframe, frame');
-      for (var j = 0; j < frames.length; j++) {
-        try {
-          var doc = frames[j].contentDocument;
-          if (doc && /(^|\.)filmot\.(com|org)$/.test(doc.location.hostname) && docs.indexOf(doc) < 0) docs.push(doc);
-        } catch (_) {}
-      }
-    }
-    return document;
+  function visible(card) {
+    return !card.hidden && !card.classList.contains('d-none') && getComputedStyle(card).display !== 'none';
   }
-  function identity() {
-    var el = playerDocument().querySelector('iframe#player');
+  // A result page's address is /search/<query>/<video id>/<page>.
+  function pageVideoId() {
+    var m = location.pathname.match(/^\/search\/[^/]+\/([A-Za-z0-9_-]{11})(?:\/|$)/);
+    if (m) return m[1];
+    if (typeof window.currentVideoID === 'string' && ID.test(window.currentVideoID)) return window.currentVideoID;
+    var link = document.querySelector('.js-current-youtube-link');
+    var v = link && link.href.match(/[?&]v=([A-Za-z0-9_-]{11})/);
+    return v ? v[1] : null;
+  }
+  // Filmot's "Open on youtube" link carries the matched moment (t=1517s).
+  // Read it before this script moves the player, which may update the link.
+  function filmotMatchTime() {
+    var link = document.querySelector('.js-current-youtube-link');
+    if (!link) return null;
     try {
-      var url = new URL(el.src, location.href);
-      if (!/(^|\.)youtube(?:-nocookie)?\.com$/.test(url.hostname)) return null;
-      var match = url.pathname.match(/^\/embed\/([A-Za-z0-9_-]+)$/);
-      return match ? {frame: el, id: match[1], url: url} : null;
+      var t = new URL(link.href, location.href).searchParams.get('t');
+      var seconds = t === null ? NaN : parseFloat(t);
+      return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
     } catch (_) { return null; }
   }
-  function apiPlayer() {
-    try {
-      var p = playerDocument().defaultView.player;
-      if (!p || typeof p.seekTo !== 'function') return null;
-      if (typeof p.getVideoData === 'function' && p.getVideoData().video_id !== videoId) return null;
-      return p;
-    } catch (_) { return null; }
+  function player() {
+    var p = window.player;
+    return p && typeof p.seekTo === 'function' && typeof p.getCurrentTime === 'function' ? p : null;
   }
-  function command(name, args) {
-    try {
-      var p = apiPlayer();
-      if (p && typeof p[name] === 'function') { p[name].apply(p, args || []); return; }
-      if (frame && frame.contentWindow && frameOrigin) frame.contentWindow.postMessage(
-        JSON.stringify({event: 'command', func: name, args: args || []}), frameOrigin);
-    } catch (_) {}
+  // Filmot's player wrapper reports ready as soon as the YouTube frame
+  // answers, which can be before Filmot has opened this page's video; a seek
+  // sent then is lost. Filmot names the video it opened in currentVideoID.
+  function playerReady(p) {
+    if (!p || p.apiReady === false || p.pendingVideoId) return false;
+    var opened = window.currentVideoID;
+    return typeof opened !== 'string' || opened === videoId || Date.now() - startedAt > 8000;
   }
-  function stop(state, message, pause) {
-    if (!active) return;
-    active = false;
-    clearTimeout(timer);
-    detachPlayerState();
-    if (window.playNextVideo === controlledAdvance) window.playNextVideo = originalAdvance;
-    var current = identity();
-    if (pause !== false && current && current.id === videoId && current.frame === frame) command('pauseVideo');
-    window.removeEventListener('message', onMessage);
-    if (messageWindow && messageWindow !== window) messageWindow.removeEventListener('message', onMessage);
-    window.removeEventListener('beforeunload', onUnload);
-    document.removeEventListener('click', onManualClick, true);
-    ['mouseover', 'mouseenter', 'pointerover', 'pointerenter'].forEach(function(type) {
-      window.removeEventListener(type, blockHover, true);
-    });
-    report(state || 'stopped', message);
+  // The wrapper also reports a requested seek as the time at once. Only a
+  // time YouTube has reported since the last seek (the wrapper notes when it
+  // last heard one) shows where the video really is.
+  function heardSince(p, since) {
+    return typeof p.lastTimeSyncMs !== 'number' || p.lastTimeSyncMs > since + 50;
   }
-  function onUnload() { stop('stopped', '', false); }
-  function onManualClick(event) {
-    if (event.isTrusted && !internalClick && event.target.closest && event.target.closest(
-      '[id^="vcard_"], #nextVideoButton, #prevVideoButton, a[href*="jtt"], [onclick*="jtt"]')) {
-      stop('stopped', '', false);
-    }
-  }
-  function blockHover(event) {
-    if (event.target.closest && event.target.closest('[id^="vcard_"]')) event.stopImmediatePropagation();
-  }
-  function onMessage(event) {
-    if (!active || !frame || event.source !== frame.contentWindow || event.origin !== frameOrigin) return;
-    var data = event.data;
-    try { if (typeof data === 'string') data = JSON.parse(data); } catch (_) { return; }
-    if (!data || typeof data !== 'object') return;
-    if (data.event === 'infoDelivery' && data.info) {
-      if (Number.isFinite(data.info.currentTime)) observedTime = data.info.currentTime;
-      recordPlayerState(data.info.playerState);
-    }
-    if (data.event === 'onStateChange') recordPlayerState(data.info);
-  }
-  function recordPlayerState(state) {
-    if (!Number.isFinite(state)) return;
-    observedState = state;
-    if (phase !== 'playing' || !lastSeekAt) return;
-    if (state === 1) playbackStarted = true;
-    // Ended is terminal even if the last time sample is missing or YouTube
-    // resets it to zero. A prior playing event filters stale load-time ends.
-    if (state === 0 && playbackStarted) playbackEnded = true;
-  }
-  function onPlayerState(event) {
-    if (!active || phase !== 'playing') return;
-    var current = identity();
-    if (!current || current.frame !== frame || current.id !== videoId) return;
-    recordPlayerState(typeof event === 'number' ? event : event && event.data);
-  }
-  function detachPlayerState() {
-    var previous = listenedPlayer;
-    listenedPlayer = null;
-    try { if (previous && typeof previous.removeEventListener === 'function') previous.removeEventListener('onStateChange', listenerName); } catch (_) {}
-    try { if (listenerOwner && listenerOwner[listenerName] === onPlayerState) delete listenerOwner[listenerName]; } catch (_) {}
-    listenerOwner = null;
-  }
-  function listenToPlayer(p) {
-    if (!p || p === listenedPlayer || typeof p.addEventListener !== 'function') return;
-    detachPlayerState();
-    // The documented IFrame API accepts a global function name here, not
-    // the callback form used by DOM EventTarget.addEventListener.
-    try {
-      listenerOwner = playerDocument().defaultView;
-      listenerOwner[listenerName] = onPlayerState;
-      p.addEventListener('onStateChange', listenerName);
-      listenedPlayer = p;
-    } catch (_) { detachPlayerState(); }
-  }
-  function schedule(fn) { if (active) timer = setTimeout(fn, 120); }
-  function visible(card) { return !card.hidden && !card.classList.contains('d-none') && getComputedStyle(card).display !== 'none'; }
-  var cards = document.querySelectorAll('[id^="vcard_"]');
-  var results = Array.prototype.filter.call(cards, visible).map(function(card) {
-    var index = card.className.match(/(?:^|\s)vcard(\d+)(?:\s|$)/);
-    return {id: card.id.slice(6), card: card, index: index ? Number(index[1]) : null};
-  });
-  var initial = identity();
-  if (initial) { videoId = initial.id; frame = initial.frame; frameOrigin = initial.url.origin; }
-  if (!cards.length && initial) results = [{id: initial.id, card: null, index: null}];
-  var initialIndex = initial ? results.findIndex(function(result) { return result.id === initial.id; }) : -1;
-  if (initialIndex > 0) results = results.slice(initialIndex);
-  window.__cupitorFilmotContextPlayback = {stop: function() { stop('stopped'); }};
-  window.addEventListener('message', onMessage);
-  window.addEventListener('beforeunload', onUnload);
-  document.addEventListener('click', onManualClick, true);
-  ['mouseover', 'mouseenter', 'pointerover', 'pointerenter'].forEach(function(type) {
-    window.addEventListener(type, blockHover, true);
-  });
   function snapshot() {
     try {
       var value = readCapture();
       return typeof value === 'string' ? JSON.parse(value) : value;
     } catch (_) { return null; }
   }
-  function signature(data) { return JSON.stringify(data && data.lines); }
-  function captionNode() {
-    var panel = playerDocument().querySelector('#subtitlesIn, .scroll-subtitles') ||
-      document.querySelector('#subtitlesIn, .scroll-subtitles');
-    return panel && panel.firstElementChild;
+  function stopCountdown() {
+    try { if (typeof window.stopDownTimer === 'function') window.stopDownTimer(); } catch (_) {}
   }
-  function contextRange(data, current) {
-    var lines = data.lines;
-    if (!Array.isArray(lines) || !lines.length) return null;
+
+  var results = Array.prototype.filter.call(document.querySelectorAll('[id^="vcard_"]'), visible).map(function(card) {
+    return {id: card.id.slice(6), card: card, link: card.querySelector('a[href*="/search/"]')};
+  });
+  var videoId = pageVideoId();
+  var position = results.findIndex(function(result) { return result.id === videoId; });
+  var hint = filmotMatchTime();
+
+  // The match in the caption lines: the line containing the query nearest
+  // Filmot's matched moment, since a video can contain the word several times.
+  function matchIndex(data) {
+    var lines = data && data.lines;
+    if (!Array.isArray(lines) || !lines.length) return -1;
     var match = data.matchIdx;
     if (!Number.isInteger(match) || match < 0 || match >= lines.length ||
-        data.matchReason === 'firstNonEmpty' || data.matchReason === 'no-query') return null;
-    // A video can contain the word several times. Prefer the match nearest
-    // the timestamp Filmot selected, rather than always replaying its first hit.
-    var hint = Number(current.url.searchParams.get('start'));
+        data.matchReason === 'firstNonEmpty' || data.matchReason === 'no-query') match = -1;
     var query = (data.query || '').toLocaleLowerCase();
-    if (current.url.searchParams.has('start') && Number.isFinite(hint) && query) {
-      var bestDistance = Infinity;
+    if (hint !== null && query) {
+      var best = Infinity;
       lines.forEach(function(line, index) {
         if ((line.t || '').toLocaleLowerCase().indexOf(query) < 0) return;
-        var distance = Math.abs(line.ts - hint);
-        if (distance < bestDistance) { bestDistance = distance; match = index; }
+        var distance = Math.abs(Number(line.ts) - hint);
+        if (distance < best) { best = distance; match = index; }
       });
     }
+    return match;
+  }
+  function contextRange(data) {
+    var lines = data.lines, match = matchIndex(data);
+    if (match < 0) return null;
     var first = Math.max(0, match - options.before);
     var last = Math.min(lines.length - 1, match + options.after);
     var start = Number(lines[first].ts);
-    // The following cue marks the end of the final included line. This is
-    // the same 3-second final-cue fallback used by subtitle capture.
+    // The following cue marks the end of the final included line; the last
+    // line gets 3 seconds, as in subtitle capture.
     var end = last + 1 < lines.length ? Number(lines[last + 1].ts) : Number(lines[last].ts) + 3;
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) return null;
     return {start: start, end: end};
   }
-  // Seconds around the matched moment: used when the user picks seconds, and
-  // whenever the caption lines can't give a range (no captions, no match, or
-  // Filmot's caption panel changed).
   var secondsBefore = Number.isFinite(options.secondsBefore) ? Math.max(0, options.secondsBefore) : 3;
   var secondsAfter = Number.isFinite(options.secondsAfter) ? Math.max(1, options.secondsAfter) : 6;
-  function matchTime(data, current) {
-    var hint = Number(current.url.searchParams.get('start'));
-    if (current.url.searchParams.has('start') && Number.isFinite(hint) && hint >= 0) return hint;
-    if (data && Array.isArray(data.lines) && Number.isInteger(data.matchIdx) && data.lines[data.matchIdx] &&
-        data.matchReason !== 'firstNonEmpty' && data.matchReason !== 'no-query') {
-      var ts = Number(data.lines[data.matchIdx].ts);
-      if (Number.isFinite(ts) && ts >= 0) return ts;
-    }
-    return null;
-  }
-  function secondsRange(data, current) {
-    var time = matchTime(data, current);
-    if (time === null) return null;
+  // Seconds around the match: when the user picks seconds, and whenever the
+  // caption lines can't give a range.
+  function secondsRange(data) {
+    var match = matchIndex(data), time = null;
+    if (match >= 0) time = Number(data.lines[match].ts);
+    // Filmot's link is whole seconds; a caption line within it is more exact.
+    if (!Number.isFinite(time) || (hint !== null && Math.abs(time - hint) > 2)) time = hint;
+    if (time === null || !Number.isFinite(time)) return null;
     return {start: Math.max(0, time - secondsBefore), end: time + secondsAfter, seconds: true};
   }
-  function selectResult(result, direct) {
-    internalClick = true;
-    try {
-      // Filmot's button owns the current result index and skip rules. Prefer
-      // its actual handler to reconstructing those arguments ourselves.
-      var next = playerDocument().getElementById('nextVideoButton') || document.getElementById('nextVideoButton');
-      if (!direct && position > 0 && next && !next.disabled && !next.classList.contains('d-none')) { next.click(); return true; }
-      if (result.index !== null && typeof window.playNextVideo === 'function') {
-        window.playNextVideo(result.index - 1, 1);
-        return true;
-      }
-      if (position > 0 && next && !next.classList.contains('d-none')) { next.click(); return true; }
-      var thumb = result.card && result.card.querySelector('img[id^="thumb"], [id^="vlink"] img');
-      if (thumb) { thumb.click(); return true; }
-    } catch (_) {} finally { internalClick = false; }
-    return false;
+
+  function finish() {
+    active = false;
+    clearTimeout(timer);
+    if (window.playNextVideo === controlledAdvance) window.playNextVideo = originalAdvance;
+    window.removeEventListener('beforeunload', onUnload);
+    document.removeEventListener('click', onManualClick, true);
   }
-  function next() {
+  function stop(state, message, pause) {
     if (!active) return;
-    phase = 'loading';
-    detachPlayerState();
-    playbackStarted = playbackEnded = false;
-    navigationRetried = false;
-    command('pauseVideo');
-    var old = snapshot();
-    lastSignature = signature(old);
-    lastCaptionNode = captionNode();
-    position++;
-    while (position < results.length && results[position].card && !visible(results[position].card)) position++;
-    if (position >= results.length) {
-      stop(played ? 'done' : 'error', played ? 'Finished playing Filmot results with context.' : 'No playable matches with timed context were found.');
+    finish();
+    var p = player();
+    if (pause !== false && p && phase === 'playing') { try { p.pauseVideo(); } catch (_) {} }
+    report(state || 'stopped', message);
+  }
+  function onUnload() { stop('stopped', '', false); }
+  // Choosing another result or pressing Next yourself ends the run.
+  function onManualClick(event) {
+    if (event.isTrusted && event.target.closest && event.target.closest(
+      '[id^="vcard_"], #nextVideoButton, #prevVideoButton, #skipnow, a[href*="jtt"]')) {
+      stop('stopped', '', false);
+    }
+  }
+  function schedule(fn) { if (active) timer = setTimeout(fn, 120); }
+
+  function advance() {
+    var next = null, nextIndex = -1;
+    for (var i = position + 1; i < results.length; i++) {
+      if (visible(results[i].card) && results[i].link) { next = results[i]; nextIndex = i; break; }
+    }
+    if (!next) {
+      stop(played ? 'done' : 'error', played ? 'Finished playing Filmot results with context.'
+        : 'No playable matches with timed context were found.');
       return;
     }
-    range = null;
-    observedTime = observedState = null;
-    stableSignature = '';
-    loadingSince = Date.now();
-    var current = identity();
-    var alreadySelected = current && current.id === results[position].id;
-    if (alreadySelected) lastSignature = '';
-    else if (!selectResult(results[position])) { stop('error', 'Select a Filmot video, then try Play with context again.'); return; }
-    report('loading', 'Loading result ' + (position + 1) + ' of ' + results.length + '…');
-    schedule(waitForCaptions);
+    // The host opens the page, so it knows the page change is this run's.
+    finish();
+    report('advancing', 'Loading result ' + (nextIndex + 1) + ' of ' + results.length + '…', {next: next.link.href});
   }
-  function waitForCaptions() {
+  function waitForClip() {
     if (!active) return;
-    var current = identity();
-    if (current && current.id === results[position].id) {
-      videoId = current.id; frame = current.frame; frameOrigin = current.url.origin;
-      var owner = frame.ownerDocument.defaultView;
-      if (messageWindow !== owner) {
-        if (messageWindow && messageWindow !== window) messageWindow.removeEventListener('message', onMessage);
-        messageWindow = owner;
-        if (owner !== window) owner.addEventListener('message', onMessage);
-      }
-      command('pauseVideo');
-      if (options.unit === 'seconds' && (range = secondsRange(null, current))) { begin(current); return; }
-      var data = snapshot();
-      var key = signature(data);
-      // The iframe often changes before the previous video's captions are
-      // replaced. Require fresh, stable rows belonging to the selected video.
-      var fresh = key !== lastSignature || (captionNode() && captionNode() !== lastCaptionNode);
-      if (data && data.videoId === videoId && data.lines && data.lines.length && fresh) {
-        if (key === stableSignature) {
-          range = options.unit === 'seconds' ? secondsRange(data, current)
-            : (contextRange(data, current) || secondsRange(data, current));
-          if (!range) { next(); return; }
-          begin(current);
-          return;
-        }
-        stableSignature = key;
-      }
+    stopCountdown();
+    var data = snapshot();
+    var lines = data && data.videoId === videoId && Array.isArray(data.lines) && data.lines.length ? data : null;
+    if (!range) {
+      range = options.unit === 'seconds' ? secondsRange(lines) : (lines && contextRange(lines));
+      // Lines asked for but none matched: play seconds around Filmot's moment.
+      if (!range && (lines || Date.now() - startedAt > 6000)) range = secondsRange(lines);
     }
-    if ((!current || current.id !== results[position].id) && !navigationRetried && Date.now() - loadingSince > 1000) {
-      navigationRetried = true;
-      selectResult(results[position], true);
+    if (!range && Date.now() - startedAt > 6000) { advance(); return; }
+    var p = player();
+    if (!range || !playerReady(p)) {
+      // Filmot sometimes shows no player for a result; skip it.
+      if (Date.now() - startedAt > 15000) { advance(); return; }
+      schedule(waitForClip);
+      return;
     }
-    // Without usable captions, fall back to seconds around Filmot's own
-    // timestamp instead of skipping the result.
-    var fallback = current && current.id === results[position].id ? secondsRange(null, current) : null;
-    if (Date.now() - loadingSince > (fallback ? 6000 : 15000)) {
-      if (fallback) { range = fallback; begin(current); return; }
-      next(); return;
-    }
-    schedule(waitForCaptions);
-  }
-  function begin(current) {
-    var p = apiPlayer();
-    if (!p) {
-      // Enable the standard YouTube command/event channel when Filmot
-      // hasn't exposed a YT.Player object. The embed also has a native
-      // end bound while the command/event channel initializes.
-      current.url.searchParams.set('enablejsapi', '1');
-      current.url.searchParams.set('autoplay', '1');
-      current.url.searchParams.set('start', String(Math.floor(range.start)));
-      current.url.searchParams.set('end', String(Math.ceil(range.end)));
-      if (frame.src !== current.url.href) frame.src = current.url.href;
-    }
-    observedTime = observedState = null;
-    seekConfirmed = false; seekSince = Date.now(); lastSeekAt = 0;
+    seekToClip(p);
     phase = 'playing';
-    listenToPlayer(p);
     report('playing', 'Playing result ' + (position + 1) + ' of ' + results.length +
       (range.seconds ? ' with ' + secondsBefore + 's before and ' + secondsAfter + 's after' : ' with context'));
     schedule(playTick);
   }
+  function seekToClip(p) {
+    p.seekTo(range.start, true);
+    p.playVideo();
+    seekAt = Date.now();
+    seeks++;
+  }
   function playTick() {
     if (!active) return;
-    if (results[position].card && !visible(results[position].card)) { next(); return; }
-    var current = identity();
-    if (!current || current.id !== videoId || current.frame !== frame) { stop('stopped', '', false); return; }
-    try { if (typeof window.stopDownTimer === 'function') window.stopDownTimer(); } catch (_) {}
-    var p = apiPlayer(), time = observedTime, state = observedState;
-    listenToPlayer(p);
-    try {
-      if (p && typeof p.getCurrentTime === 'function') time = p.getCurrentTime();
-      if (p && typeof p.getPlayerState === 'function') state = p.getPlayerState();
-    } catch (_) {}
-    recordPlayerState(state);
-    if (playbackEnded) { played++; next(); return; }
-    if (!seekConfirmed) {
-      // YouTube may land on the preceding keyframe (about two seconds
-      // early). Repeatedly seeking that legitimate position would never let
-      // playback settle. Still reject an old playhead beyond this clip.
-      if (lastSeekAt && Number.isFinite(time) && time >= Math.max(0, range.start - 2.5) && time <= Math.min(range.end, range.start + 2)) {
-        seekConfirmed = true;
-      } else {
-        if (Date.now() - seekSince > 20000) { stop('error', 'Video did not start at the context timestamp. Tap Play in the video and try again.'); return; }
-        // A ready YT.Player accepts the request once. Reloading it while it
-        // buffers can keep resetting startup on a slow connection. Only
-        // retry an iframe transport that has not delivered any time sample.
-        if (!lastSeekAt || (!p && observedTime === null && Date.now() - lastSeekAt > 1500)) {
-          lastSeekAt = Date.now();
-          if (!p && frame.contentWindow) {
-            frame.contentWindow.postMessage(JSON.stringify({event: 'listening', id: 'cupitor-context', channel: 'widget'}), frameOrigin);
-            command('addEventListener', ['onStateChange']);
-          }
-          if (!p || typeof p.loadVideoById === 'function') {
-            // The official object form preserves a fractional end boundary
-            // inside YouTube itself, even if polling is throttled/minimized.
-            command('loadVideoById', [{videoId: videoId, startSeconds: range.start, endSeconds: range.end}]);
-          } else {
-            command('seekTo', [range.start, true]);
-            command('playVideo');
-          }
-        }
-        schedule(playTick); return;
-      }
-    }
-    if (Number.isFinite(time) && (time >= range.end || (state === 0 && time >= range.start))) {
+    stopCountdown();
+    var p = player();
+    if (!p) { schedule(playTick); return; }
+    var time = p.getCurrentTime();
+    var state = typeof p.getPlayerState === 'function' ? p.getPlayerState() : null;
+    var heard = heardSince(p, seekAt);
+    if (heard && Number.isFinite(time) && time >= range.start - 2.5 && time < range.end) inRange = true;
+    // Just past the end counts as finished even if no check landed inside the
+    // clip (a short clip between checks). Far past it is the player resuming
+    // somewhere else, handled below.
+    if (heard && Number.isFinite(time) && time >= range.end && (inRange || time < range.end + 3)) {
+      try { p.pauseVideo(); } catch (_) {}
       played++;
-      next(); return;
+      advance();
+      return;
+    }
+    if (inRange && state === 0) { played++; advance(); return; }
+    // Until YouTube shows the clip under way, the seek was lost (sent while
+    // the video was still opening) or something moved the player elsewhere:
+    // seek again, at most every 1.5 seconds; give up on this result after 10.
+    if (!inRange && Date.now() - seekAt > 1500) {
+      if (seeks >= 10) { advance(); return; }
+      seekToClip(p);
     }
     schedule(playTick);
   }
-  next();
-  return JSON.stringify({started: active});
+
+  window.__cupitorFilmotContextPlayback = {stop: function() { stop('stopped'); }};
+  window.addEventListener('beforeunload', onUnload);
+  document.addEventListener('click', onManualClick, true);
+  if (!videoId) {
+    stop('error', 'Open a Filmot video, then try Play with context again.');
+    return JSON.stringify({started: false});
+  }
+  report('loading', 'Loading result ' + (position + 1) + ' of ' + results.length + '…');
+  schedule(waitForClip);
+  return JSON.stringify({started: true, videoId: videoId, index: position + 1, total: results.length});
 })();
