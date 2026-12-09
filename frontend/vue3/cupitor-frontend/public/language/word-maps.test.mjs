@@ -849,3 +849,124 @@ test('Edit with AI applies to a saved map in Read mode as one undo step, and sav
   click('Save map')
   assert.equal(saved().nodes.length, 2)
 })
+
+// A viewport with a size and a scroll position jsdom does not lay out itself.
+function sizedViewport(width, height) {
+  const viewport = document.querySelector('.wm-viewport')
+  const size = { width, height }
+  Object.defineProperty(viewport, 'clientWidth', { get: () => size.width })
+  Object.defineProperty(viewport, 'clientHeight', { get: () => size.height })
+  Object.defineProperty(viewport, 'scrollLeft', { value: 0, writable: true })
+  Object.defineProperty(viewport, 'scrollTop', { value: 0, writable: true })
+  viewport.scrollTo = (x, y) => { viewport.scrollLeft = x; viewport.scrollTop = y }
+  const scrollBy = (x, y) => {
+    viewport.scrollTo(x, y)
+    viewport.dispatchEvent(new window.Event('scroll'))
+  }
+  return { viewport, size, scrollBy }
+}
+const settle = () => new Promise(resolve => setTimeout(resolve, 30))
+const zoomShown = () => document.querySelector('[aria-label="Zoom level"]').textContent
+const scrolled = viewport => [Math.round(viewport.scrollLeft), Math.round(viewport.scrollTop)]
+const twoWordMap = {
+  version: 1, id: 'm', name: 'Map', edges: [],
+  nodes: [{ id: 'a', word: 'Ett', x: 300, y: 200 }, { id: 'b', word: 'Två', x: 1800, y: 1200 }],
+}
+
+test('switching fullscreen keeps the zoom and the point in the middle of the view', async () => {
+  setup()
+  localStorage.setItem('maps', JSON.stringify([twoWordMap]))
+  openWordMaps({ storageKey: 'maps', onLookup() {} })
+  const { viewport, size, scrollBy } = sizedViewport(800, 500)
+  click('+'); click('+') // opens at 55%
+  assert.equal(zoomShown(), '95%')
+  scrollBy(1000, 600)
+
+  document.querySelector('[aria-label="Enter fullscreen"]').click()
+  size.width = 1200; size.height = 800
+  await settle()
+  assert.equal(zoomShown(), '95%')
+  assert.deepEqual(scrolled(viewport), [800, 450], 'same middle point in the bigger view')
+
+  document.querySelector('[aria-label="Exit fullscreen"]').click()
+  size.width = 800; size.height = 500
+  await settle()
+  assert.equal(zoomShown(), '95%')
+  assert.deepEqual(scrolled(viewport), [1000, 600])
+})
+
+test('leaving native fullscreen with the system Escape keeps the zoom and middle point', async () => {
+  setup()
+  let active = null
+  Object.defineProperty(document, 'fullscreenElement', { get: () => active, configurable: true })
+  window.HTMLElement.prototype.requestFullscreen = async function () {
+    active = this
+    this.dispatchEvent(new window.Event('fullscreenchange', { bubbles: true }))
+  }
+  document.exitFullscreen = async () => {
+    const previous = active
+    active = null
+    previous?.dispatchEvent(new window.Event('fullscreenchange', { bubbles: true }))
+  }
+  localStorage.setItem('maps', JSON.stringify([twoWordMap]))
+  openWordMaps({ storageKey: 'maps', onLookup() {} })
+  const dialog = document.querySelector('#wordMapsDialog')
+  const { viewport, size, scrollBy } = sizedViewport(800, 500)
+  click('−') // opens at 55%
+  assert.equal(zoomShown(), '35%')
+  document.querySelector('[aria-label="Enter fullscreen"]').click()
+  size.width = 1200; size.height = 800
+  await settle()
+  assert.equal(active, dialog)
+  scrollBy(400, 300)
+
+  // The system has already shrunk the view when the page hears about it.
+  size.width = 800; size.height = 500
+  await document.exitFullscreen()
+  await settle()
+  assert.equal(dialog.classList.contains('wm-fullscreen'), false)
+  assert.equal(zoomShown(), '35%')
+  assert.deepEqual(scrolled(viewport), [600, 450])
+})
+
+test('Minimize parks the map with its unsaved word, zoom and fullscreen', async () => {
+  setup()
+  openWordMaps({ storageKey: 'maps', onLookup() {} })
+  const dialog = document.querySelector('#wordMapsDialog')
+  const minimize = document.querySelector('[aria-label="Minimize"]')
+  assert.ok(minimize, 'Minimize sits in the canvas controls')
+  assert.equal(minimize.nextElementSibling.getAttribute('aria-label'), 'Close')
+  click('+')
+  const width = dialog.querySelector('.wm-viewport svg').style.width
+  document.querySelector('[aria-label="Enter fullscreen"]').click()
+  await Promise.resolve()
+  click('+ Word')
+  document.querySelector('foreignObject textarea').value = 'Lodrät' // still typing
+
+  minimize.click()
+  assert.equal(dialog.open, false)
+  const restore = document.querySelector('#wordMapsRestore')
+  assert.equal(restore.textContent, '↗ Word map: ' + document.querySelector('[aria-label="Map name"]').value)
+
+  restore.click()
+  await settle()
+  assert.equal(dialog.open, true)
+  assert.ok(dialog.classList.contains('wm-fullscreen'))
+  assert.equal(dialog.querySelector('.wm-viewport svg').style.width, width)
+  assert.match(dialog.querySelector('[data-node]').textContent, /Lodrät/)
+  assert.equal(document.querySelector('#wordMapsRestore'), null)
+  click('Save map')
+  assert.equal(saved().nodes[0].word, 'Lodrät')
+})
+
+test('Minimize keeps the map open while the word being typed is too long', () => {
+  setup()
+  openWordMaps({ storageKey: 'maps', onLookup() {} })
+  const dialog = document.querySelector('#wordMapsDialog')
+  click('+ Word')
+  document.querySelector('foreignObject textarea').value = 'x'.repeat(501)
+  document.querySelector('[aria-label="Minimize"]').click()
+  assert.equal(dialog.open, true)
+  assert.equal(document.querySelector('#wordMapsRestore'), null)
+  assert.match(dialog.querySelector('.wm-status').textContent, /at most 500 characters/)
+})
