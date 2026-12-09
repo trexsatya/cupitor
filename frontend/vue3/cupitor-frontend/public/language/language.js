@@ -281,6 +281,7 @@ import { checkedHintRecord } from './ai-vocabulary-hint-check.js';
 import { readUpdateProgress, writeUpdateProgress } from './ai-vocabulary-parts.js';
 import { languageList } from './ai-vocabulary-review.js';
 import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH, ASK_AI_KINDS as _ASK_AI_KINDS } from './ask-ai.js';
+import { renderAboutApp as _renderAboutApp, APP_GUIDE_PATH as _APP_GUIDE_PATH } from './about-app.js';
 import { readAiVocabulary as _readAiVocabulary } from './ai-vocabulary-import.js';
 import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
 import { appFileSaver as _appFileSaver } from './app-file-save.js';
@@ -4714,6 +4715,18 @@ _onPageReady('search and popovers', () => {
   })
   wireMobileSearch()
   _renderKeyboardShortcuts($('#searchHelpShortcuts'))
+  _renderAboutApp(document.getElementById('searchHelpAbout'), {
+    pageUrl: window.location.href,
+    inApp: _inCupitorApp,
+    loadVideoUrl: async () => (await fetchAppConfig()).introVideoUrl,
+    copyText: _copyForAi,
+    fileSaver: () => _fileSaver('text/markdown'),
+    loadGuide: async () => {
+      const response = await fetch(new URL(_APP_GUIDE_PATH, window.location.href))
+      if (!response.ok) throw new Error(`Guide request failed (${response.status})`)
+      return response.text()
+    },
+  })
 
   $('#showEditVocabulary').on('change', function () {
     window._appSettings.showEditVocabulary = this.checked

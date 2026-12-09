@@ -1592,9 +1592,19 @@ describe('user stats and shared settings', () => {
   })
 
   test('given config.json, then the sync reminder days are read, with a default when missing or odd', () => {
-    expect(parseAppConfig('{"syncReminderDays": 14}')).toEqual({ syncReminderDays: 14 })
+    expect(parseAppConfig('{"syncReminderDays": 14}').syncReminderDays).toBe(14)
     for (const text of [null, '{}', '{"syncReminderDays": 0}', '{"syncReminderDays": "5"}', 'not json']) {
-      expect(parseAppConfig(text)).toEqual({ syncReminderDays: DEFAULT_SYNC_REMINDER_DAYS })
+      expect(parseAppConfig(text).syncReminderDays).toBe(DEFAULT_SYNC_REMINDER_DAYS)
+    }
+  })
+
+  test('given config.json, then the intro video is an https link or empty', () => {
+    expect(parseAppConfig('{"introVideoUrl": " https://youtu.be/abc "}')).toEqual({
+      syncReminderDays: DEFAULT_SYNC_REMINDER_DAYS, introVideoUrl: 'https://youtu.be/abc',
+    })
+    for (const text of [null, '{}', '{"introVideoUrl": "http://youtu.be/abc"}',
+      '{"introVideoUrl": "javascript:alert(1)"}', '{"introVideoUrl": 5}', '{"introVideoUrl": "not a url"}']) {
+      expect(parseAppConfig(text).introVideoUrl).toBe('')
     }
   })
 })

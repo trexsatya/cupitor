@@ -143,6 +143,24 @@ body:has(.search-sheet[open]) { overflow: hidden; }
     background: #fff;
 }
 .search-sheet-group:last-child { margin-bottom: 0; }
+/* "Tell me about this app" (about-app.js), at the top of Cupitor help. */
+.about-app {
+    margin-bottom: 1rem;
+    padding: 12px;
+    border: 1px solid var(--search-divider);
+    border-radius: 12px;
+    background: #fff;
+}
+.about-app h3 { color: var(--search-ink); }
+.about-app p { margin-bottom: 10px; }
+.about-app-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.about-app-actions > a.lang-tool-btn,
+.about-app-actions > button { min-height: 40px; display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; }
+.about-app-actions > [hidden], .about-app-ai[hidden], .about-app-prompt[hidden] { display: none; }
+.about-app-ai { border-top: 1px solid var(--search-divider); padding-top: 10px; }
+.about-app-prompt { box-sizing: border-box; width: 100%; min-height: 8em; margin-bottom: 10px; font: inherit; font-size: .85rem; }
+.about-app-note, .about-app-status { font-size: .85rem; color: var(--search-muted); }
+.about-app-status:empty { display: none; }
 .search-sheet-group > button {
     display: flex;
     align-items: center;
