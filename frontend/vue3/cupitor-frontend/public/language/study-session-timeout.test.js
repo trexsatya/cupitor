@@ -1,4 +1,42 @@
-import { createStudySessionTimeout, studyTimeoutMinutes } from './study-session-timeout.js'
+import { createStudySessionTimeout, studyTimeoutMinutes, sessionTimeLeftLabel } from './study-session-timeout.js'
+
+describe('time left in the session', () => {
+  test('given a 2-minute session, when 30s pass with activity, then 1:30 is left and counting', () => {
+    const timeout = createStudySessionTimeout(() => {}, { idleAfterMs: 60000 })
+    timeout.start(2)
+    jest.advanceTimersByTime(30000)
+    timeout.activity()
+    expect(timeout.status()).toEqual({ remainingMs: 90000, counting: true })
+    expect(sessionTimeLeftLabel(timeout.status())).toBe('Session time left: 1:30')
+  })
+
+  test('given no activity for over the idle limit, then the time left stops going down', () => {
+    const timeout = createStudySessionTimeout(() => {}, { idleAfterMs: 60000 })
+    timeout.start(5)
+    jest.advanceTimersByTime(3 * 60000)
+    expect(timeout.status()).toEqual({ remainingMs: 4 * 60000, counting: false })
+    expect(sessionTimeLeftLabel(timeout.status())).toBe('Session time left: 4:00 (paused until you tap or type)')
+  })
+
+  test('given a recording in progress, then its time counts beyond the idle limit', () => {
+    let busy = true
+    const timeout = createStudySessionTimeout(() => {}, { idleAfterMs: 60000, busy: () => busy })
+    timeout.start(5)
+    jest.advanceTimersByTime(90000)
+    expect(timeout.status()).toEqual({ remainingMs: 210000, counting: true })
+  })
+
+  test('off, not started and expired sessions say so', () => {
+    const timeout = createStudySessionTimeout(() => {})
+    expect(timeout.status()).toBe(null)
+    expect(sessionTimeLeftLabel(null)).toBe('Session timeout is off')
+    timeout.start(1)
+    jest.advanceTimersByTime(60000)
+    expect(timeout.status()).toEqual({ expired: true })
+    expect(sessionTimeLeftLabel(timeout.status())).toBe('Session timed out')
+    expect(sessionTimeLeftLabel({ remainingMs: 3723000, counting: true })).toBe('Session time left: 1:02:03')
+  })
+})
 
 beforeEach(() => jest.useFakeTimers())
 afterEach(() => jest.useRealTimers())

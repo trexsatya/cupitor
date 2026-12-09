@@ -59,7 +59,7 @@ import { cardCanUseTts, cardTtsText, ttsFaceSequence, speakTts } from './card-tt
 import { createPracticeVideoCues } from './practice-video.js';
 import { createRecordingVideoAttempt, confirmRecordingSeek, getYoutubeVideoId, isYoutubeAdPlaying, VIDEO_RECOVERY_MS, VIDEO_STALL_RETRY_MS, VIDEO_AD_WAIT_MS } from './recording-video.js';
 import { createAppLifecycleClock } from './app-lifecycle.js';
-import { DEFAULT_STUDY_TIMEOUT_MINUTES, createStudySessionTimeout, studyTimeoutMinutes } from './study-session-timeout.js';
+import { DEFAULT_STUDY_TIMEOUT_MINUTES, createStudySessionTimeout, studyTimeoutMinutes, sessionTimeLeftLabel } from './study-session-timeout.js';
 import { createStudyTimeoutPrompt } from './study-timeout-prompt.js';
 import { installStudyDivider } from './study-divider.js';
 import { installStudyChrome } from './study-chrome.js';
@@ -403,6 +403,7 @@ import {
   TAKE_SAME_SPOT as _TAKE_SAME_SPOT,
   takesDuration as _takesDuration,
   takeOffsetLabel as _takeOffsetLabel,
+  lastTakeMark as _pracRecLastMark,
 } from './practice-rec.js';
 import {
   nextRandomPlaylistName as _nextRandomPlaylistName,
@@ -23347,6 +23348,7 @@ function openPracticeMode(opts) {
       <div class="practice-info-panel" style="display:none;">
         <div class="practice-info-head"></div>
         <div class="practice-info-meta"></div>
+        <div class="practice-info-timeout" role="timer" aria-live="off"></div>
       </div>
       <div class="practice-settings-panel" style="display:none;">
         <button type="button" class="keyboard-shortcuts-btn">Keyboard shortcuts</button>
@@ -23439,6 +23441,7 @@ function openPracticeMode(opts) {
     $p.on('click', '.prec-keep', _pracRecKeep)
     $p.on('click', '.prec-drop', _pracRecDiscard)
     $p.on('click', '.prec-take', _pracRecGoToTake)
+    $p.on('click', '.prec-continue', _pracRecContinue)
     $p.on('touchstart mousedown', '.prec-take', _pracRecHoldStart)
     $p.on('touchmove', '.prec-take', _pracRecHoldMove)
     $p.on('touchend touchcancel mouseup mouseleave', '.prec-take', _pracRecHoldEnd)
@@ -24029,8 +24032,23 @@ function _togglePracticeInfoPanel() {
     $p.find('.practice-settings-panel').hide()
     $p.find('.practice-settings').attr('aria-expanded', 'false').removeClass('active')
     _updatePracticeInfo()
+    _watchPracticeSessionTimeLeft()
   }
   _syncPracticePanelOpen()
+}
+
+// The session's time left, shown in the info panel and ticking while it is
+// open. The ticker stops itself once the panel is hidden, however it closed.
+let _practiceTimeLeftTimer = null
+function _watchPracticeSessionTimeLeft() {
+  const show = () => {
+    const $el = $('#practiceMode .practice-info-panel:visible .practice-info-timeout')
+    if (!$el.length) { clearInterval(_practiceTimeLeftTimer); _practiceTimeLeftTimer = null; return }
+    $el.text(sessionTimeLeftLabel(_practiceSessionTimeout.status()))
+  }
+  clearInterval(_practiceTimeLeftTimer)
+  _practiceTimeLeftTimer = setInterval(show, 1000)
+  show()
 }
 function _togglePracticeSettingsPanel() {
   const $p = $('#practiceMode')
@@ -24206,13 +24224,16 @@ function _watchPracticeClipEnd(stop, token, { videoId, start, recover } = {}) {
   }, 50)
 }
 
-async function playPracticeClip(range = null, { retryStall = true, forceLoad = false, padded = false } = {}) {
+// `from` is a line of the card ({ start, stop }): the listen starts there and
+// carries on to the end of the card's clip.
+async function playPracticeClip(range = null, { retryStall = true, forceLoad = false, padded = false, from = null } = {}) {
   const idx = window._practiceIdx
   const it = window._practiceCards && window._practiceCards[idx]
   if (!it) return
   if (_practiceSessionTimeout.ensure(window._appSettings.studySessionTimeoutMinutes) === false) return
   if (_pracRec?.loop && _pracRec.key === _pracRecKey(it)) {
-    _pracRecLoopSeek(_pracRec, range ? { start: padPracticeClip(range, _practicePadding()).start } : undefined)
+    const seekTo = from || range
+    _pracRecLoopSeek(_pracRec, seekTo ? { start: padPracticeClip(seekTo, _practicePadding()).start } : undefined)
     return
   }
   // The visible Play button uses this entry point. Dispatch before creating
@@ -24228,14 +24249,17 @@ async function playPracticeClip(range = null, { retryStall = true, forceLoad = f
   const attempt = createRecordingVideoAttempt({ videoId: it.id, isCurrent, now: _playerLifecycle.now })
   _practiceSeekAttempt = attempt
   try {
-    const bounds = range || await attempt.wait(_practiceClipRange(
+    const clip = range || await attempt.wait(_practiceClipRange(
       it, window._practiceCtxBefore || 0, window._practiceCtxAfter || 0))
-    const { start, stop } = padded ? bounds : padPracticeClip(bounds, _practicePadding())
+    const bounds = padded ? clip : padPracticeClip(clip, _practicePadding())
+    const line = from && padPracticeClip(from, _practicePadding())
+    const start = line ? line.start : bounds.start
+    const stop = line ? Math.max(bounds.stop, line.stop) : bounds.stop
     if (!isCurrent()) return
     // Speaking over runs on the same clip: its first rewind lands here, and
     // the pass after a take stops where the card's lines end.
     if (_pracRec && _pracRec.key === _pracRecKey(it)) {
-      _pracRec.clipStart = start
+      _pracRec.clipStart = bounds.start
       _pracRec.clipStop = stop
     }
     // A take spoken after the card's lines still has to be reached.
@@ -24257,6 +24281,7 @@ async function playPracticeClip(range = null, { retryStall = true, forceLoad = f
     if (_pracRec) {
       const prs = _pracRec
       prs.awaiting = null
+      prs.passedMark = null
       prs.token++
       if (prs.audio) { try { prs.audio.pause() } catch (_) {} prs.audio = null }
       if (prs.phase === 'playback') prs.phase = 'idle'
@@ -24370,6 +24395,8 @@ function _pracRecBegin(it) {
     // The mark the pass after a recording is aimed at, while such a pass is
     // running. Null the rest of the time, when every mark sounds.
     awaiting: null,
+    // The mark a "play on" listen started from: that take is already done.
+    passedMark: null,
     startedMs: 0,
     token: 0,
     timer: null,
@@ -24515,6 +24542,17 @@ function _renderPracticeRecBar(note) {
             _takeOffsetLabel(tk, st.clipStart) + ') and play it')
       )
     })
+    // Last on the row: play on from where the last take left the video.
+    const mark = _pracRecLastMark(st.takes)
+    // Before the clip has been measured its end is unknown (null), not zero.
+    const nothingLeft = st.clipStop != null && Number.isFinite(Number(st.clipStop)) && mark >= Number(st.clipStop) - 0.3
+    $takes.append(
+      $('<button type="button" class="prec-btn prec-continue">▶</button>')
+        .attr('aria-label', 'Continue from the last take')
+        .prop('disabled', rec || starting || busy || nothingLeft)
+        .attr('title', nothingLeft ? 'The last take is at the end of the clip'
+          : 'Play on from where take ' + n + ' finished (' + _takeOffsetLabel({ t1: mark }, st.clipStart) + ')')
+    )
     $bar.append($takes)
   }
   $bar.show()
@@ -24627,6 +24665,36 @@ function _pracRecGoToTake(e) {
   if (!isFinite(t1)) return
   _pracRecTakeOverPlayhead()
   _pracRecReplay(t1)
+}
+
+// Play on from the mark of the last take, where the video stood still while
+// it was recorded, so the rest of the clip can be spoken over without
+// hearing again what is already done.
+function _pracRecContinue() {
+  const st = _pracRec
+  if (!st || st.loop || st.phase !== 'idle') return
+  const mark = _pracRecLastMark(st.takes)
+  if (mark == null) return
+  if (_practiceSessionTimeout.ensure(window._appSettings.studySessionTimeoutMinutes) === false) return
+  const token = ++st.token
+  const isCurrent = () => window._practiceActive && !window._practiceMinimized && _pracRec === st && token === st.token
+  st.awaiting = null
+  _pracRecTakeOverPlayhead()
+  ;(async () => {
+    await _pracRecRefreshClip(st)
+    if (!isCurrent()) return
+    const spotify = spotifyClips(st.item).length > 0
+    if (spotify) {
+      if (!spotifyPlayer.seekPractice(st.item, mark)) return
+    } else {
+      try { await seekToYoutubeTime(mark, { isCurrent }) } catch (_) {}
+    }
+    if (!isCurrent()) return
+    st.passedMark = mark
+    st.watchPos = spotify ? mark : _pracRecNow()
+    _pracRecPlayVideo()
+    _pracRecWatch()
+  })()
 }
 
 function _pracRecToggle() {
@@ -25000,7 +25068,13 @@ function _pracRecWatch() {
     // Going somewhere ends the pass that followed a recording, and every mark
     // is live again — which is what makes a rewind play the takes back.
     if (Math.abs(ct - prev) > _TAKE_MAX_STEP) st.awaiting = null
-    const due = _practiceSpeakOverShown() && _takeDueForPass(st.takes, prev, ct, st.awaiting)
+    let due = _practiceSpeakOverShown() && _takeDueForPass(st.takes, prev, ct, st.awaiting)
+    // A listen that plays on from a take's mark has that take behind it,
+    // even when the seek lands a hair before the mark.
+    if (st.passedMark != null) {
+      if (due && Math.abs(Number(due.t1) - st.passedMark) <= _TAKE_SAME_SPOT) due = null
+      if (prev > st.passedMark + _TAKE_SAME_SPOT || ct < st.passedMark - _TAKE_SAME_SPOT) st.passedMark = null
+    }
     if (due) {
       st.awaiting = null
       _pracRecPauseVideo()
@@ -25035,6 +25109,7 @@ function _pracRecReplay(t1) {
   const token = ++st.token
   const isCurrent = () => window._practiceActive && !window._practiceMinimized && _pracRec === st && token === st.token
   st.awaiting = null
+  st.passedMark = null
   _pracRecTakeOverPlayhead()
   ;(async () => {
     // The card's lines as they are now — the context may have changed since
@@ -25161,8 +25236,8 @@ function _practiceRenderLines($container, rows, langKey, highlightWord) {
       $text.text(text || '(empty)')
     }
     const timestamp = subtitleTimestampButton(r, range => {
-      if (window._practiceActive && window._practiceCards?.[window._practiceIdx] === practiceItem) playPracticeClip(range)
-    })
+      if (window._practiceActive && window._practiceCards?.[window._practiceIdx] === practiceItem) playPracticeClip(null, { from: range })
+    }, 'Play from this line to the end of the clip')
     if (timestamp) $row.append(timestamp)
     $row.append($text)
     if (!readOnly) $row.append($(`<button type="button" class="practice-line-edit" title="Edit this line" data-lang="${langKey === 'source' ? 'src' : 'en'}" data-line-index="${r.lineIndex}">✎</button>`))
@@ -25645,7 +25720,7 @@ function _togglePracticePlayback() {
     const media = spotifyPlayer.media
     const restarting = !media || media.ended || !Number.isFinite(media.currentTime)
     if (st) {
-      st.awaiting = null; st.token++
+      st.awaiting = null; st.passedMark = null; st.token++
       st.watchPos = restarting ? spotifyClips(it, _practicePadding())[0].start - 0.001 : null
       if (st.audio) { try { st.audio.pause() } catch (_) {} st.audio = null }
       if (st.phase === 'playback') st.phase = 'idle'

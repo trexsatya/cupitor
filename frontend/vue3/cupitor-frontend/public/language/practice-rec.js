@@ -140,6 +140,18 @@ export function takeDueForPass(takes, prev, now, awaiting) {
   return due === target ? due : null;
 }
 
+// The latest mark among the takes: where the last stretch spoken over began,
+// which is where the video stood still while it was recorded. Null without
+// any takes.
+export function lastTakeMark(takes) {
+  let last = null;
+  for (const tk of takes || []) {
+    const s = at(tk);
+    if (s != null && (last == null || s > last)) last = s;
+  }
+  return last;
+}
+
 // Total seconds recorded across the takes, for the "3 takes · 12s" line.
 export function takesDuration(takes) {
   return (takes || []).reduce((n, tk) => {
