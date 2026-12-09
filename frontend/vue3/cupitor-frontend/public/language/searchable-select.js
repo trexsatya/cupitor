@@ -30,6 +30,15 @@ function jquery() {
   return $ && $.fn && typeof $.fn.select2 === 'function' ? $ : null
 }
 
+// Tells select2 alone that the value changed. jQuery would also run the
+// select's own onchange (and its parents', on the way up); code that sets the
+// value did not choose anything, and an onchange that sets it back would loop.
+function refreshBox($, select) {
+  const { onchange } = select
+  select.onchange = null
+  try { $(select).triggerHandler('change.select2') } finally { select.onchange = onchange }
+}
+
 // select2 shows the chosen option only when told; code that sets the value
 // doesn't tell it. Refresh a searchable select on every way its value is set:
 // the .value and .selectedIndex setters (patched once, for searchable selects
@@ -45,7 +54,8 @@ function refreshOnValueChange($) {
       get() { return native.get.call(this) },
       set(value) {
         native.set.call(this, value)
-        if (this[ENHANCED]) jquery()?.(this).trigger('change.select2')
+        const jq = this[ENHANCED] && jquery()
+        if (jq) refreshBox(jq, this)
       },
     })
   }
@@ -53,7 +63,7 @@ function refreshOnValueChange($) {
   const set = $.valHooks.select.set
   $.valHooks.select.set = function (elem, value) {
     const result = set.call(this, elem, value)
-    if (elem[ENHANCED]) $(elem).trigger('change.select2')
+    if (elem[ENHANCED]) refreshBox($, elem)
     return result
   }
 }

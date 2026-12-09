@@ -344,6 +344,10 @@ async function checkPracticeControls(browser) {
       assert.equal((await state()).state, 1, 'padding is not shortened by predicting the next playhead sample')
       await page.evaluate(() => { window.__yt.time = 4.5 })
       await page.waitForFunction(() => window.__yt.state === 2)
+      // The clip ran long enough for the controls to hide; a tap brings them back.
+      if (await page.evaluate(() => document.body.classList.contains('study-controls-hidden'))) {
+        if (mobile) await page.touchscreen.tap(2, 52); else await page.mouse.click(2, 52)
+      }
       await page.getByRole('button', { name: 'Playback controls', exact: true }).click()
       assert.equal(await before.inputValue(), '2.5')
       assert.equal(await after.inputValue(), '1.5')

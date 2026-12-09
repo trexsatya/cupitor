@@ -108,7 +108,7 @@ async function checkHeader(page, mobile) {
       .every(height => height >= 44))
     await options.click()
     assert.equal(await filters.locator('#mobileSearchSources').isVisible(), false)
-    assert.equal(await filters.getByRole('combobox', { name: 'I know well' }).isVisible(), true)
+    assert.equal(await filters.locator('#vocabularyLookupLanguage + .select2-container').isVisible(), true)
     await page.keyboard.press('Escape')
     assert.equal(await options.getAttribute('aria-expanded'), 'false')
     const selectClips = page.getByRole('button', { name: 'Select clips for a playlist' })

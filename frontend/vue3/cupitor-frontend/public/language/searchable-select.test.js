@@ -101,6 +101,25 @@ test('given code sets the value, then the box shows it, without a change event',
   expect(heard).toEqual([])
 })
 
+test('given an onchange that sets the value back, when code sets the value, then onchange does not run and nothing loops', () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const select = selectWith(['Food', 'Verbs', 'Travel'], host)
+  makeSearchable(select)
+  const calls = { select: 0, host: 0 }
+  // The word map picker does this when it cannot switch maps.
+  select.onchange = () => { calls.select++; select.value = 'Food' }
+  host.onchange = () => { calls.host++ }
+  select.value = 'Travel'
+  window.jQuery(select).val('Verbs')
+  expect(calls).toEqual({ select: 0, host: 0 })
+  expect(shown(select)).toBe('Verbs')
+  // A choice in the list still reaches it, once.
+  choose(select, 'Travel')
+  expect(calls.select).toBe(1)
+  expect(shown(select)).toBe('Food')
+})
+
 test('given many searchable selects, then setting a value still refreshes each once', () => {
   const selects = [selectWith(['a', 'b']), selectWith(['c', 'd']), selectWith(['e', 'f'])]
   selects.forEach(select => makeSearchable(select))
