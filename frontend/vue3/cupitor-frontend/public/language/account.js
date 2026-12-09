@@ -157,14 +157,21 @@ export async function fetchUserStats({ fetchFn = (typeof fetch !== 'undefined' ?
   try { const stats = parseUserStats(got.text); got.save(); return stats } catch (_) { return null }
 }
 
-// config.json text → { syncReminderDays }; anything missing or invalid uses
-// its default.
+// An https link, or '' for anything else.
+function httpsUrl(value) {
+  if (typeof value !== 'string') return ''
+  try { return new URL(value.trim()).protocol === 'https:' ? value.trim() : '' } catch (_) { return '' }
+}
+
+// config.json text → { syncReminderDays, introVideoUrl }; anything missing or
+// invalid uses its default. introVideoUrl ('' when unset) is the video behind
+// "Tell me about this app" → "Watch a video".
 export function parseAppConfig(text) {
   let v = null
   try { v = JSON.parse(text) } catch (_) {}
   const days = v && Number.isInteger(v.syncReminderDays) && v.syncReminderDays >= 1 && v.syncReminderDays <= 365
     ? v.syncReminderDays : DEFAULT_SYNC_REMINDER_DAYS
-  return { syncReminderDays: days }
+  return { syncReminderDays: days, introVideoUrl: httpsUrl(v && v.introVideoUrl) }
 }
 
 // Shared settings; defaults when they cannot be read. Never throws.
