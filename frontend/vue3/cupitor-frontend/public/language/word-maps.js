@@ -56,6 +56,7 @@ const EDIT_HINT =
 const READ_HINT =
   'Read mode: select a word or connection to see its details. Double-click a word to search subtitles. Switch to edit mode to change the map.'
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+const EYE_ICON = 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'
 const isApplyTextShortcut = e => e.key === 'Enter' && !e.isComposing &&
   !e.altKey && !e.shiftKey && (e.ctrlKey || e.metaKey)
 // For webviews that cannot download or pick files (for example Flutter on macOS).
@@ -241,8 +242,9 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     inspector = el('aside', null, 'wm-inspector')
   inspector.setAttribute('aria-label', 'Word or connection details')
   inspector.id = 'wordMapDetails'
-  const detailsButton = button('Details', () => setInspector(!inspector.classList.contains('wm-inspector-open')))
+  const detailsButton = button('Show details', () => setInspector(!inspector.classList.contains('wm-inspector-open')))
   detailsButton.className = 'wm-details-toggle'
+  iconButton(detailsButton, EYE_ICON)
   detailsButton.setAttribute('aria-controls', inspector.id)
   detailsButton.setAttribute('aria-expanded', 'false')
   const canvas = svgEl('svg', {
@@ -522,7 +524,9 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
   }
   function setInspector(open) {
     inspector.classList.toggle('wm-inspector-open', open)
-    detailsButton.textContent = open ? 'Hide details' : 'Details'
+    // An eye shows them; crossed out, it hides them.
+    detailsButton.textContent = open ? 'Hide details' : 'Show details'
+    iconButton(detailsButton, open ? EYE_ICON + 'M3 3l18 18' : EYE_ICON)
     detailsButton.setAttribute('aria-expanded', String(open))
   }
   picker.onchange = () => {
