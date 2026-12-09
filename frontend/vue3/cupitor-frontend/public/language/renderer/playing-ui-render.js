@@ -1,6 +1,6 @@
 import { fromSeconds } from '../time-format.js'
 
-export function subtitleTimestampButton({ start, stop }, onSeek) {
+export function subtitleTimestampButton({ start, stop }, onSeek, title = 'Play this subtitle line') {
   if (!onSeek || !Number.isFinite(start) || !Number.isFinite(stop) || start < 0 || stop <= start) return null
   const label = time => {
     const ms = Math.round(time * 1000)
@@ -11,7 +11,7 @@ export function subtitleTimestampButton({ start, stop }, onSeek) {
   button.type = 'button'
   button.className = 'study-srt-timestamp'
   button.textContent = '[' + label(start) + '-' + label(stop) + ']'
-  button.title = 'Play this subtitle line'
+  button.title = title
   button.addEventListener('click', event => {
     event.stopPropagation()
     onSeek({ start, stop })

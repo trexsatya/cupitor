@@ -6,6 +6,18 @@ export function studyTimeoutMinutes(value) {
     ? minutes : DEFAULT_STUDY_TIMEOUT_MINUTES
 }
 
+// The words for a session's status() as shown to the user.
+export function sessionTimeLeftLabel(status) {
+  if (!status) return 'Session timeout is off'
+  if (status.expired) return 'Session timed out'
+  const total = Math.ceil(status.remainingMs / 1000)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor(total / 60) % 60
+  const s = String(total % 60).padStart(2, '0')
+  const time = h ? h + ':' + String(m).padStart(2, '0') + ':' + s : m + ':' + s
+  return 'Session time left: ' + time + (status.counting ? '' : ' (paused until you tap or type)')
+}
+
 // idleAfterMs: with it, only active time counts. Each activity() keeps the
 // session active for up to idleAfterMs; any longer gap without activity is
 // idle and does not count. busy() counts as activity while it is true (such
@@ -77,6 +89,18 @@ export function createStudySessionTimeout(onExpire, { canStart = () => true, idl
     cancel,
     check,
     activity,
+    // Time left, and whether it is going down right now (it is not while
+    // idle). Null while no session is running, such as when the timeout is off.
+    status(now = Date.now()) {
+      if (expired) return { expired: true }
+      if (budget == null) return null
+      const recording = !!idleAfterMs && busy()
+      const since = recording ? Math.max(0, now - lastActivity) : counted(now)
+      return {
+        remainingMs: Math.max(0, budget - used - since),
+        counting: !idleAfterMs || recording || now - lastActivity < idleAfterMs,
+      }
+    },
     get expired() { return expired },
     get blocked() { return !canStart() },
     ensure(value) {

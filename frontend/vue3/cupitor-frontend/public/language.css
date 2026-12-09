@@ -3505,6 +3505,7 @@ body.practice-mode #mediaContainer #youtubePlayer iframe {
 }
 #practiceMode .practice-info-head { font-weight: bold; margin-bottom: 4px; }
 #practiceMode .practice-info-meta { color: #ccc; font-family: monospace; word-break: break-all; }
+#practiceMode .practice-info-timeout { margin-top: 6px; color: #ffd180; font-variant-numeric: tabular-nums; }
 #practiceMode.minimized .practice-info-panel,
 #practiceMode.minimized .practice-settings-panel { display: none !important; }
 /* Shadowing bar — Rec / Keep / discard for takes spoken over a clip. Sits
@@ -3628,6 +3629,20 @@ body.practice-mode #mediaContainer #youtubePlayer iframe {
 #practiceMode .prec-btn.prec-take.unkept {
     border-color: rgba(255, 82, 82, 0.5);
     color: #ffb3b3;
+}
+/* Plays on from the last take: round like the takes, dotted to set it apart. */
+#practiceMode .prec-btn.prec-continue {
+    width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px dotted rgba(255, 255, 255, 0.6);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    line-height: 1;
 }
 /* Keep and discard share the right-hand column, ending at the bar's edge. */
 #practiceMode .prec-side {
