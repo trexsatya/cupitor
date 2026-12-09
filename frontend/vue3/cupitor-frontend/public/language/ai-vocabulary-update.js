@@ -14,6 +14,7 @@ import { addWaiting, DEFAULT_PART_SIZE, findUpdateExport, HINT_PART_SIZE, JOBS, 
 import { reviewVocabularyUpdate } from './ai-vocabulary-review.js'
 import { vocabularyEntries } from './vocabulary-entries.js'
 import { vocabularyLineParts } from './vocabulary-hints.js'
+import { makeSearchable } from './searchable-select.js'
 
 const PREFIX = 'ai-vocabulary-update'
 // [group, title, hint, starts open]
@@ -117,6 +118,9 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
   const hintSplit = element('p', '', `${PREFIX}-hint-split`)
   const hintsBox = element('div', '', `${PREFIX}-hints`)
   hintsBox.append(field('Lines from', hintCategorySelect), hintList, element('p', 'Languages', `${PREFIX}-languages-title`), languageList, hintSplit)
+  // Vocabulary categories: as many as the learner made.
+  makeSearchable(categorySelect, { parent: dialog })
+  makeSearchable(hintCategorySelect, { parent: dialog })
   steps[0].body.append(kinds, linesBox, hintsBox)
 
   // Step 2

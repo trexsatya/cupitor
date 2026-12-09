@@ -20,7 +20,7 @@ export function wordMapInstructions({ language, scope, exportId }) {
   const header = JSON.stringify({ cupitor: 'word-map', version: 1, language, scope, exportId })
   return [
     'This is a word map from the Cupitor language app. Change it as the learner asks in "scope", following these rules.',
-    '"scope.jobs" says what the learner asked for: "grow" adds words from "material", "fix" fixes words, notes and connections, "images" adds image links and lookups, and "tidy" moves words and changes shapes and colours. Change nothing else, unless "scope.request" asks for it.',
+    '"scope.jobs" says what the learner asked for: "grow" adds words from "material", "fix" fixes words, notes and connections, "images" adds image links and lookups, and "tidy" moves words and changes shapes and colours. Change nothing else, unless "scope.request" asks for it. If "scope.jobs" is empty, do only what "scope.request" asks.',
     'Each "material" line is "(English hint)|form|form|". When growing, add at most "scope.maxNewWords" words, only from "material" lines that fit the map\'s topic, and connect each new word to at least one word. A new word\'s "word" is the line\'s first form, its "note" the English hint, and its "lookup" the line\'s forms joined with |.',
     `Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: ${header.slice(0, -1)},"nodes":[…],"edges":[…]}`,
     'List only changes. Words and connections you leave out stay as they are.',

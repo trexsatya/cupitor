@@ -89,7 +89,29 @@ test('with nothing ticked there is nothing to hand over', async () => {
   await click($('.ai-word-map-step-head', step(2)))
   expect(visible(buttonNamed('Download for AI'))).toBe(false)
   expect(visible($('.ai-word-map-tick-one'))).toBe(true)
-  expect($('.ai-word-map-tick-one').textContent).toBe('Tick at least one thing for the AI to do.')
+  expect($('.ai-word-map-tick-one').textContent).toBe('Tick at least one thing for the AI to do, or say what you want under "Anything else?".')
+})
+
+test('given nothing ticked, when you write what you want under Anything else, then it can be handed over and its answer applied', async () => {
+  const { app } = await open()
+  await setJob('grow', false)
+  await setJob('fix', false)
+  const request = $('input.ai-word-map-request')
+  request.value = 'add the opposite of each verb'
+  request.dispatchEvent(new Event('input', { bubbles: true }))
+  await flush()
+  await click($('.ai-word-map-step-head', step(2)))
+  expect(visible($('.ai-word-map-tick-one'))).toBe(false)
+  await click(buttonNamed('Download for AI'))
+  const file = lastFile(app)
+  expect(file.env.scope).toEqual({ map: 'Cooking', jobs: [], request: 'add the opposite of each verb' })
+  expect(file.env.instructions.join(' ')).toContain('If "scope.jobs" is empty, do only what "scope.request" asks.')
+  await paste(answerFor(file.env, { nodes: [{ id: 'new1', word: 'vila', x: 600, y: 400 }, { id: 'n1', note: 'to cook' }],
+    edges: [{ from: 'new1', to: 'n1', relation: 'opposite of' }] }))
+  expect($$('.ai-steps-group').map(node => node.dataset.group)).not.toContain('check')
+  await click($('.ai-word-map-apply'))
+  expect(app.apply).toHaveBeenCalled()
+  expect(app.map().nodes.map(item => item.word)).toEqual(['laga mat', 'vila'])
 })
 
 test('a part is downloaded with its lines, stays the same until applied, and Skip moves on', async () => {

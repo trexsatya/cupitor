@@ -4,6 +4,7 @@ import { folderPath, folderPaths, inFolder } from './playlist-folders.js'
 import { findWordMaps } from './word-map-search.js'
 import { parseWordMaps } from './word-maps-sync.js'
 import { findJsonObjects } from './ai-exchange.js'
+import { makeSearchable } from './searchable-select.js'
 import {
   emptyMap,
   readMap,
@@ -435,6 +436,8 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
   top.append(header, toolbar)
   dialog.append(top, layout, draftActions, canvasActions, footer, file)
   document.body.append(dialog)
+  // The learner's maps: as many as they made.
+  makeSearchable(picker, { width: '210px' })
   dialog.addEventListener('click', e => {
     if (moreButton.contains(e.target)) return
     if (!moreActions.contains(e.target) || e.target.closest('button')) setMore(false)

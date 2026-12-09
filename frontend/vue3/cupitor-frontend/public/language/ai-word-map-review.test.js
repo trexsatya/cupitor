@@ -114,6 +114,19 @@ test('changes no ticked job covers need a look', () => {
   expect(reasons(rows).slice(1)).toEqual([UNASKED, UNASKED, UNASKED])
 })
 
+test('given the learner wrote their own request, then changes no ticked job covers go through, since the request may ask for them', () => {
+  const answer = { nodes: [{ id: 'new1', word: 'pizza' }, { id: 'n2', note: 'x', images: ['https://example.com/a.png'], shape: 'ellipse' }, { id: 'n3', remove: true }],
+    edges: [{ id: 'e2', remove: true }, { from: 'n2', to: 'n1', relation: 'opposite of' }, { id: 'e1', label: 'fry' }] }
+  const rows = review(answer, { jobs: [], request: true, material: null })
+  expect(rows.filter(row => row.group === 'check')).toEqual([])
+  expect(rows.every(row => row.ticked)).toBe(true)
+  expect(rows.find(row => row.op === 'add' && row.kind === 'node')).toMatchObject({ group: 'newWords', word: 'pizza' })
+  // Without the request, the same answer needs a look.
+  expect(reasons(review(answer, { jobs: [], material: null })).filter(Boolean).length).toBeGreaterThan(0)
+  // Growing keeps its own limits on new words.
+  expect(review({ nodes: [{ id: 'b', word: 'pizza' }] }, { request: true })[0]).toMatchObject({ group: 'check', reason: "This word isn't from Food." })
+})
+
 test('new words are held back when not asked for, already there, not from the category, or past the limit', () => {
   const rows = review({ nodes: [{ id: 'a', word: 'baka' }, { id: 'b', word: 'pizza' }, { id: 'c', word: 'Steka' }, { id: 'd', word: 'grilla' },
     { id: 'e', word: 'rosta', lookup: 'rosta|rostade' }] })

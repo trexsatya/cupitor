@@ -9,6 +9,7 @@
 //   apply(scope, entries) → status message, describe?(value) → text }
 
 import { JSON_FILES, MAX_FILE_BYTES, readFileText } from './ask-ai.js'
+import { makeSearchable } from './searchable-select.js'
 
 const SNAPSHOT_NOTICE = 'Compared with what is in the app now. Check changed items: edits made after downloading or copying could be undone.'
 const SECTIONS = [
@@ -87,6 +88,8 @@ export function buildAiExchange({ container, dialog, providers, type, scope, cop
   scopeField.append(scopeName, scopeSelect)
   const pickers = element('div', '', 'ai-exchange-pickers')
   pickers.append(contentField, scopeField)
+  // Playlists and the like: as many as the learner has.
+  makeSearchable(scopeSelect, { parent: dialog })
 
   const downloadButton = button('Download for AI', 'ai-exchange-download')
   downloadButton.hidden = !canSave

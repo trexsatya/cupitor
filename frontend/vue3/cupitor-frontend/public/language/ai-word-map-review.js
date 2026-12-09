@@ -62,7 +62,7 @@ const httpsOnly = list => list === null || (Array.isArray(list) && list.every(it
 
 // The fields the AI gave, sorted: fine ones, and the rest by reason. A field
 // the AI left alone, or that the map already has, is dropped.
-function sortFields({ kind, given, now, exported, hasCopy, jobs, shape }) {
+function sortFields({ kind, given, now, exported, hasCopy, allowed, shape }) {
   const fine = {}
   const held = new Map()
   for (const [field, value] of Object.entries(given)) {
@@ -70,7 +70,7 @@ function sortFields({ kind, given, now, exported, hasCopy, jobs, shape }) {
     if (same(kind, field, value, now[field], shape)) continue
     const reason = exported && !same(kind, field, exported[field], now[field], shape) ? CLASH
       : !hasCopy || !exported ? NO_COPY
-        : !jobs.includes(JOB_OF[kind][field]) ? UNASKED : ''
+        : !allowed(JOB_OF[kind][field]) ? UNASKED : ''
     if (!reason) fine[field] = value
     else {
       if (!held.has(reason)) held.set(reason, {})
@@ -82,11 +82,15 @@ function sortFields({ kind, given, now, exported, hasCopy, jobs, shape }) {
 
 const pick = (object, fields) => Object.fromEntries(fields.map(field => [field, object[field]]))
 
-export function reviewWordMap({ answer, map, snapshot, exportId, jobs, maxNewWords, material, categoryName }) {
+// With [request], the learner wrote what they want in their own words, so a
+// change no ticked job covers may still be what they asked for: it is not
+// held back as unasked. Growing keeps its own rules for new words.
+export function reviewWordMap({ answer, map, snapshot, exportId, jobs, maxNewWords, material, categoryName, request = false }) {
   const rows = []
   let serial = 0
   const add = row => { rows.push({ key: `${row.kind}${row.op}${serial++}`, ...row }) }
   const has = job => jobs.includes(job)
+  const allowed = job => has(job) || !!request
   const nodes = new Map(map.nodes.map(item => [String(item.id), item]))
   const edges = new Map(map.edges.map(item => [String(item.id), item]))
   const exportedNode = id => snapshot?.get(`node:${id}`)
@@ -123,7 +127,7 @@ export function reviewWordMap({ answer, map, snapshot, exportId, jobs, maxNewWor
       if (now) {
         const exported = exportedNode(id)
         const reason = exported && !NODE_FIELDS.every(field => same('node', field, exported[field], now[field], now.shape)) ? CLASH
-          : !hasCopy || !exported ? NO_COPY : !has('fix') ? UNASKED : ''
+          : !hasCopy || !exported ? NO_COPY : !allowed('fix') ? UNASKED : ''
         const connections = map.edges.filter(item => item.from === now.id || item.to === now.id).length
         add({ group: reason ? 'check' : 'removedWords', kind: 'node', op: 'remove', ticked: !reason, target: id, word: now.word, connections,
           ...(reason ? { reason } : {}) })
@@ -160,7 +164,7 @@ export function reviewWordMap({ answer, map, snapshot, exportId, jobs, maxNewWor
       delete given.y
       const shape = 'shape' in given ? normalizeField('node', 'shape', given.shape) : now.shape
       const base = { kind: 'node', op: 'change', target: id, word: now.word }
-      const sorted = sortFields({ kind: 'node', given, now, exported: exportedNode(id), hasCopy, jobs, shape })
+      const sorted = sortFields({ kind: 'node', given, now, exported: exportedNode(id), hasCopy, allowed, shape })
       if (Object.keys(sorted.fine).length) {
         add({ ...base, group: 'changedWords', ticked: true, fields: sorted.fine, before: pick(now, Object.keys(sorted.fine)) })
       }
@@ -168,7 +172,7 @@ export function reviewWordMap({ answer, map, snapshot, exportId, jobs, maxNewWor
         add({ ...base, group: 'check', ticked: false, reason, fields, before: pick(now, Object.keys(fields)) })
       }
       if (Object.keys(position).length) {
-        const where = sortFields({ kind: 'node', given: position, now, exported: exportedNode(id), hasCopy, jobs, shape })
+        const where = sortFields({ kind: 'node', given: position, now, exported: exportedNode(id), hasCopy, allowed, shape })
         const move = { id, x: position.x ?? now.x, y: position.y ?? now.y }
         if (where.held.some(([reason]) => reason === CLASH)) moves.kept++
         else if (where.held.length) {
@@ -205,10 +209,10 @@ export function reviewWordMap({ answer, map, snapshot, exportId, jobs, maxNewWor
     }
     const line = material ? materialMatch(material, { word: given.word, lookup: text(given.lookup) }) : null
     if (line && !text(given.lookup)) given.lookup = line.forms.join('|')
-    const reason = !has('grow') ? UNASKED
+    const reason = !allowed('grow') ? UNASKED
       : mapTexts.has(readableForm(given.word).toLowerCase()) ? 'The map already has this word.'
         : material && !line ? `This word isn't from ${categoryName}.`
-          : maxNewWords && ++counted > maxNewWords ? `More than the ${maxNewWords} new words you asked for.` : ''
+          : has('grow') && maxNewWords && ++counted > maxNewWords ? `More than the ${maxNewWords} new words you asked for.` : ''
     const row = { group: reason ? 'check' : 'newWords', kind: 'node', op: 'add', ticked: !reason, target: id, word: given.word, fields: given,
       ...(reason ? { reason } : {}) }
     add(row)
@@ -241,7 +245,7 @@ export function reviewWordMap({ answer, map, snapshot, exportId, jobs, maxNewWor
       if (now) {
         const exported = exportedEdge(id)
         const reason = exported && !EDGE_FIELDS.every(field => same('edge', field, exported[field], now[field])) ? CLASH
-          : !hasCopy || !exported ? NO_COPY : !has('fix') ? UNASKED : ''
+          : !hasCopy || !exported ? NO_COPY : !allowed('fix') ? UNASKED : ''
         add({ group: reason ? 'check' : 'removedLinks', kind: 'edge', op: 'remove', ticked: !reason, target: id, from: now.from, to: now.to,
           ends: [endText(now.from), endText(now.to)], before: now, ...(reason ? { reason } : {}) })
       } else if (!(id !== null && exportedEdge(id))) unusable('There is no connection with this id to remove.', 'remove')
@@ -256,7 +260,7 @@ export function reviewWordMap({ answer, map, snapshot, exportId, jobs, maxNewWor
         continue
       }
       const base = { kind: 'edge', op: 'change', target: id, from: now.from, to: now.to, ends }
-      const sorted = sortFields({ kind: 'edge', given, now, exported: exportedEdge(id), hasCopy, jobs })
+      const sorted = sortFields({ kind: 'edge', given, now, exported: exportedEdge(id), hasCopy, allowed })
       if (Object.keys(sorted.fine).length) {
         add({ ...base, group: 'changedLinks', ticked: true, fields: sorted.fine, before: pick(now, Object.keys(sorted.fine)) })
       }
@@ -285,7 +289,7 @@ export function reviewWordMap({ answer, map, snapshot, exportId, jobs, maxNewWor
     }
     const needs = [from.row, to.row].filter(Boolean).map(row => row.key)
     const existing = [from, to].filter(end => !end.row).map(end => end.id)
-    const reason = needs.length || has('fix') ? '' : UNASKED
+    const reason = needs.length || allowed('fix') ? '' : UNASKED
     add({ group: reason ? 'check' : 'newLinks', kind: 'edge', op: 'add', ticked: !reason, from: from.id, to: to.id, ends, fields: given, needs, existing,
       ...(reason ? { reason } : {}) })
   }

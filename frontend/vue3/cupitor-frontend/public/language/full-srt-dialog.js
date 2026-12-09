@@ -1,5 +1,7 @@
 // Display the original file, including cue numbers and timestamps. Search
 // excerpts and result limits must never determine the contents of this view.
+import { makeSearchable } from './searchable-select.js'
+
 export function createFullSrtDialog($, { win = window, loadSubtitle, getLanguage }) {
   let $dialog;
   let request = 0;
@@ -41,6 +43,8 @@ export function createFullSrtDialog($, { win = window, loadSubtitle, getLanguage
       // newer link's subtitles in the shared dialog.
       close() { request++; },
     });
+    // The video's subtitle tracks: as many as it has.
+    makeSearchable($dialog.find('.full-srt-language')[0], { width: '18em' });
     return $dialog;
   }
 

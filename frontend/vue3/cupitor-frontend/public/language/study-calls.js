@@ -1,4 +1,5 @@
 import { speechLocale } from './language-config.js'
+import { makeSearchable } from './searchable-select.js'
 // CallBridge follows NotifBridge: JSON requests with request_id, an ack per
 // request, and durable snapshots pushed on page load and app resume.
 export function createCallClient(win, timeoutMs = 15000) {
@@ -938,6 +939,10 @@ export function installStudyCalls(win, $) {
       $dialog.find('[data-call-question]').val([item.title, item.body].filter(Boolean).join('\n'))
     })
     renderSources(); renderHistory(); renderImported()
+    // The device's voices and their languages, and the reminders' items: as
+    // many as there are.
+    for (const selector of ['[data-call-preview-language]', '[data-call-default-voice]', '[data-call-language]', '[data-call-voice-name]',
+      '[data-call-source]']) makeSearchable($dialog.find(selector)[0])
     refresh().catch(e => reportError(e))
   }
 

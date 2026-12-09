@@ -2,6 +2,7 @@ import {
   adoptVocabularyEntryIds, vocabularyEntries, restoreVocabularyEntryIds, spliceVocabularyEntries,
 } from './vocabulary-entries.js'
 import { vocabularyCommitFiles } from './vocabulary-save.js'
+import { makeSearchable } from './searchable-select.js'
 import { acknowledgeVocabularyEdits, applyVocabularyEdits, parseVocabularyEdits, stageVocabularyEdits,
   vocabularyEditCount, vocabularyEditsPatch } from './vocabulary-edit-batch.js'
 import { createVocabularyCatalogReader, catalogHash, VOCABULARY_STORAGE_INDEX } from './vocabulary-catalog-storage.js'
@@ -1257,6 +1258,8 @@ function _populateRareWordsCategoryFilter(found) {
 }
 // Re-render the list when the category filter changes.
 $(function () {
+  // Vocabulary categories: as many as the learner made.
+  makeSearchable(document.getElementById('rareWordsCategory'), { width: '16em' })
   $(document).on('change', '#rareWordsCategory', function () {
     window._rareWordsPage = 0
     _renderRareWordsPage()
@@ -4449,6 +4452,8 @@ function fixMobileView() {
   $('#mediaControls').css({position: 'fixed', bottom: 0, right: 0, width: '100%', zIndex: 1000})
   $starredLines.hide()
   const $starredLinesSelect = $('#starredLinesSelect');
+  // The starred lines of the current media: as many as the learner starred.
+  makeSearchable($starredLinesSelect[0], { width: '6em' })
   if ($starredLinesSelect.find("option").length > 0) {
     $starredLinesSelect.show()
   }
@@ -5001,6 +5006,9 @@ _onPageReady('player buttons and settings', () => {
 })
 _onPageReady('languages', () => {
   const $learningLanguage = $('#vocabularyLearningLanguage')
+  // The language catalog: languages are added over time.
+  makeSearchable($learningLanguage[0], { width: '14em' })
+  makeSearchable(document.getElementById('vocabularyLookupLanguage'), { width: '14em' })
   $learningLanguage.append(Object.values(LANGUAGES).filter(item => item.capabilities.study)
     .map(item => new Option(_vocabularyLanguageName(item.code), item.name)))
     .val(getLangFromUrl().definition?.name || '')
@@ -14805,6 +14813,8 @@ function _cardPlacement($host, { initial, getName, onValidity = () => {}, destin
     $select = $('<select aria-label="Playlist / recorded search"></select>').appendTo($label)
     names.forEach(name => $('<option></option>').val(name).text(name).appendTo($select))
     $select.val(names.includes(initial) ? initial : _preferredCardPlaylist(names, initial))
+    // Writable playlists: as many as the learner has.
+    makeSearchable($select[0], { parent: $host.closest('.ui-dialog-content')[0] || $host[0] })
     getName = () => String($select.val() || '')
   }
   const $label = $('<label class="card-placement-index">Insert at index <span>(optional)</span></label>').appendTo($box)
@@ -15338,6 +15348,9 @@ function _openCaptionCaptureDialog({ cap, lines, fromHost }) {
   }
   $d.find('#capCapPlaylist').on('change', renderItems)
   $d.find('#capCapItem').on('change', renderMergeHint)
+  // Playlists, and the cards in the chosen one: as many as there are.
+  makeSearchable($d.find('#capCapPlaylist')[0], { parent: $d[0] })
+  makeSearchable($d.find('#capCapItem')[0], { parent: $d[0] })
   renderItems()
   // In front of anything already open — the playlist a previous capture was
   // filed in is kept open on purpose (_keepFiledPlaylistOpen). Every dialog
@@ -17357,6 +17370,8 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
   $d.find('#meeTarget').val(existing ? existing.target || '' : '')
   const $sourceTts = $d.find('#meeSourceTtsLocale').val(sourceLocale)
   const $targetTts = $d.find('#meeTargetTtsLocale').val(targetLocale)
+  // The language catalog and the learner's music tracks: lists that grow.
+  for (const id of ['#meeSourceTtsLocale', '#meeTargetTtsLocale', '#meeMusic']) makeSearchable($d.find(id)[0], { parent: $d[0] })
   const frontIsSource = window._practiceFrontIsSource !== false
   $d.find('#meeSourcePreview').attr('data-practice-face', frontIsSource ? 'front' : 'back')
   $d.find('#meeTargetPreview').attr('data-practice-face', frontIsSource ? 'back' : 'front')
@@ -18364,6 +18379,10 @@ function _notifRenderEnabled() {
     </div>`
   })
   $wrap.html(html)
+  // Each row's schedule and intro: the learner's schedules.
+  const host = $wrap.closest('.ui-dialog-content')[0]
+  $wrap.find('.notif-sched, .notif-intro').each((_, select) =>
+    makeSearchable(select, { parent: host, width: select.classList.contains('notif-sched') ? '140px' : '120px' }))
 }
 
 // Show the native arming plan; never estimate future dates in the browser.
@@ -18550,6 +18569,8 @@ function _openNotifDialog() {
   })
   $d.closest('.ui-dialog').find('.ui-dialog-titlebar-close').empty().text('×').attr('aria-label', 'Close study reminders')
   try { $pl.select2({ width: '100%', dropdownParent: $d, minimumResultsForSearch: 8 }) } catch (_) {}
+  // The learner's schedules: as many as they made.
+  for (const id of ['#notifSchedule', '#notifIntroSchedule']) makeSearchable($d.find(id)[0], { parent: $d[0] })
   _notifBootCapabilities().finally(() => $(window).trigger('resize'))
 }
 window._openNotifDialog = _openNotifDialog
@@ -18802,6 +18823,8 @@ function _openPlaylistFolderEditor(from = null, parent = '') {
   const $name = $('<input type="text" aria-label="Folder name" autocomplete="off">').val(from ? from.split('/').at(-1) : '')
   const $parent = _folderSelect(from ? from.split('/').slice(0,-1).join('/') : parent)
   $dialog.append($('<label>').text('Folder name').append($name),$('<label>').text('Parent folder').append($parent))
+  // Playlist folders: as many as the learner made.
+  makeSearchable($parent[0], { parent: $dialog[0] })
   const $error = $('<p class="pl-form-error" role="alert">').appendTo($dialog)
   const save = () => {
     try {
@@ -18825,6 +18848,7 @@ function _openPlaylistMove(name) {
   const $dialog=$('<div class="pl-folder-editor">').appendTo('body')
   const $folder=_folderSelect(folderPath(playlist.folder)).attr('aria-label','Destination folder')
   $dialog.append($('<p>').text('Move “'+name+'” into a folder.'),$('<label>').text('Destination folder').append($folder))
+  makeSearchable($folder[0], { parent: $dialog[0] })
   $dialog.dialog({title:'Move playlist',modal:true,width:Math.min(440,innerWidth-24),buttons:{
     Move:()=>{
       const target=String($folder.val() || '')
@@ -21242,6 +21266,8 @@ function _openMusicPanel() {
   _refreshLocalMusic()
 
   $d.off('.mp')
+  // The learner's music tracks: as many as they saved.
+  for (const id of ['#mpTrack', '#mpListTrack']) makeSearchable($d.find(id)[0], { parent: $d[0] })
   $d.on('change.mp', '#mpScope', function () {
     _musicPanelKind = $(this).val() === 'video' ? 'video' : 'manual'
     _renderMusicPanel()
