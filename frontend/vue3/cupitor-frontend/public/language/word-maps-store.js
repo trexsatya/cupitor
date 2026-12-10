@@ -72,9 +72,13 @@ function cleanupParts(previous, activePaths, now) {
 // the index at the exact commit head re-runs conflict resolution after races.
 export function wordMapFileStore({ readFile, commitFiles, now = Date.now, maxAttempts = 5 }) {
   return {
+    // null when GitHub has no word maps file yet.
     async readFile() {
       for (let attempt = 0; attempt < 2; attempt++) {
-        try { return encoded(await readWordMaps(await readFile('word-maps.json'), readFile)) }
+        try {
+          const root = await readFile('word-maps.json')
+          return root == null ? null : encoded(await readWordMaps(root, readFile))
+        }
         catch (e) { if (e.code !== 'word-maps-part-missing' || attempt) throw e }
       }
     },

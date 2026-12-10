@@ -41,3 +41,16 @@ test('given the oldest change is 10 days old, then the reminder is due unless sn
   expect(syncReminderText({ kinds: ['vocabulary', 'wordMaps', 'captures'], ageDays: 12 }))
     .toMatch("for 12 days: vocabulary, word maps and captured subtitles.")
 })
+
+test('given a listener, when a kind starts or stops waiting, then it is told once per change', () => {
+  const tracker = createUnsentTracker({ storage: memoryStorage(), key: 'k', now: () => 1 })
+  const listener = jest.fn()
+  const stop = tracker.onChange(listener)
+  tracker.update('vocabulary', true)
+  tracker.update('vocabulary', true)
+  tracker.update('vocabulary', false)
+  expect(listener).toHaveBeenCalledTimes(2)
+  stop()
+  tracker.update('vocabulary', true)
+  expect(listener).toHaveBeenCalledTimes(2)
+})

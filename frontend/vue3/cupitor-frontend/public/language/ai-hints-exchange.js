@@ -173,5 +173,5 @@ export function hintsPatch(hintLanguage, entries) {
 }
 
 export function saveMessage(languageName, count) {
-  return `Saved ${languageName} hints for ${plural(count, 'word', 'words')} on this device. Press Sync vocabulary to send them to GitHub.`
+  return `Saved ${languageName} hints for ${plural(count, 'word', 'words')} on this device. Press Sync to send them to GitHub.`
 }

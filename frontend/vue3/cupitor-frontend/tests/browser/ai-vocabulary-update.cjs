@@ -3,7 +3,7 @@
 // go to the AI as a file with a related line from Life; its answer brings a
 // fixed form, a merge inside the category, a merge across categories (left
 // unticked), a split, a move and a new English hint. Saving keeps the lines
-// for Sync vocabulary; the reworded line's hints in four languages (more
+// for Sync; the reworded line's hints in four languages (more
 // than the app keeps loaded at once) are then checked with AI, a later
 // forms-only change keeps them, and all of it survives a reload.
 const {chromium}=require('playwright')
@@ -19,7 +19,7 @@ const VOCABULARY='#Sleep\n(sleep)|sova|sover|\n(wake up)|vakna|\n(wake)|vakna|va
 const HINT_TABLES={'languages.txt':'th\nfr\nde\nes','th.txt':'sleep = นอน | non\nnight = กลางคืน | klaang khuen\n',
  'fr.txt':'night = nuit\n','de.txt':'night = Nacht\n','es.txt':'night = noche\n'}
 const NIGHT={th:['กลางคืน','klaang khuen'],fr:['nuit'],de:['Nacht'],es:['noche']}
-const SAVED='Saved 5 changes on this device. Press Sync vocabulary to send them to GitHub. 1 line got a new English hint, so their hints in other languages need checking.'
+const SAVED='Saved 5 changes on this device. Press Sync to send them to GitHub. 1 line got a new English hint, so their hints in other languages need checking.'
 
 async function verify(browser,width){
  const mobile=width<700,page=await browser.newPage({viewport:{width,height:900},isMobile:mobile,hasTouch:mobile,acceptDownloads:true})
@@ -132,12 +132,12 @@ async function verify(browser,width){
   await fits()
   await shot('step-4')
 
-  // 4. Saving keeps the ticked changes for Sync vocabulary.
+  // 4. Saving keeps the ticked changes for Sync.
   await saveWith('Save 5 changes',SAVED)
   assert.deepEqual(await sleep(),['(sleep)|sova|sover|sov|sovit|','(wake up)|vakna|vaknar|vaknade|','(kind)|snäll|','(type)|sort|','(doze)|slumra|','(night time)|natt|natten|'])
   assert.deepEqual(await page.evaluate(()=>[window.vocabulary.Food,window.vocabulary.Life,window._vocabHasPendingChanges]),
    [['(cook)|laga mat|','(fry)|steka|'],['(nap)|slumra|','(eat)|äta|'],true])
-  assert.match(await page.locator('#syncVocabularyBtn').innerText(),/^Sync vocabulary \([1-9]\d*\)$/)
+  assert.match(await page.locator('#syncCenterBtn').innerText(),/^Sync \([1-9]\d*\)$/)
   await shot('saved')
 
   // 5. The reworded line's hints are checked with AI in every language.
@@ -151,7 +151,7 @@ async function verify(browser,width){
    checks:[{id:hintFile.json.lines[0].id,hints:{...NIGHT,th:['กลางคืน','klaang khuen','yaam kham']}}]})
   await step(4).locator('[data-group="changed"]').waitFor()
   await shot('hint-check')
-  await saveWith('Save 4 hints','Checked hints for 1 line on this device. Press Sync vocabulary to send them to GitHub.')
+  await saveWith('Save 4 hints','Checked hints for 1 line on this device. Press Sync to send them to GitHub.')
   assert.equal(await upd.locator('.ai-vocabulary-update-kinds').isVisible(),false)
 
   // 6. A later change that only adds forms keeps the line's own hints.
@@ -161,7 +161,7 @@ async function verify(browser,width){
   const again=await download()
   await checkAnswer({cupitor:'vocabulary',version:1,language:'swedish',scope:again.json.scope,exportId:again.json.exportId,
    changes:[{id:again.json.lines.find(l=>l.line==='(night time)|natt|natten|').id,line:'(night time)|natt|natten|nätter|'}]})
-  await saveWith('Save 1 change','Saved 1 change on this device. Press Sync vocabulary to send them to GitHub.')
+  await saveWith('Save 1 change','Saved 1 change on this device. Press Sync to send them to GitHub.')
   await closeAll()
   await findsByThai('yaam kham','natt')
   await findsByThai('non','sova')
@@ -180,7 +180,7 @@ async function verify(browser,width){
   await shot('reopened')
 
   assert.deepEqual(errors,[])
-  console.log(width+'px: Update in Ask AI to write vocabulary saved line changes for Sync vocabulary, checked the reworded line\'s hints and kept them across a reload passed')
+  console.log(width+'px: Update in Ask AI to write vocabulary saved line changes for Sync, checked the reworded line\'s hints and kept them across a reload passed')
  }finally{await page.close()}
 }
 ;(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});try{for(const width of [1280,390])await verify(browser,width)}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

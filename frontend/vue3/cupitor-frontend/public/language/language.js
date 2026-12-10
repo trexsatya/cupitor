@@ -104,6 +104,7 @@ import {
   updatePracticeGoal,
   updatePracticeProgress,
   mergePracticeLog as _mergePracticeLog,
+  practiceLogBehind,
 } from './practice-log.js';
 import {
   SIMILARITY_VOWELS,
@@ -470,7 +471,10 @@ import {
 import { filterLogs, formatLogsAsText } from './renderer/log-viewer-vm.js';
 import { runStartupStep, createStartupFailureReport, startupFailureMessage } from './startup-steps.js';
 import { installPrivateRepoReads } from './private-repo-reads.js';
-import { unsentChanges, syncReminderDue, syncReminderText, SNOOZE_MS, UNSENT_KINDS } from './sync-reminder.js';
+import { unsentChanges, syncReminderDue, syncReminderText, SNOOZE_MS } from './sync-reminder.js';
+import { syncButtonLabel, countText, diffKeyed, changeSummary, namesText } from './sync-center.js';
+import { openSyncCenterDialog } from './sync-center-dialog.js';
+import { githubWordMapSync } from './word-maps-github.js';
 import { fetchAppConfig } from './account.js';
 import { currentSources as _privateReadSources } from './data-source.js';
 import { renderLogViewerBody } from './renderer/log-viewer-render.js';
@@ -2201,6 +2205,7 @@ async function _commitVocabularyBatch() {
       : finalText
     _setVocabularyLayers(_dsMergeVocabularyLayers(nextText, window._vocabularyOtherText))
     window._vocabularyBaselineText = finalText
+    window._vocabularyRemoteText = finalText
     _vocabularyHintEdits = acknowledgeVocabularyEdits(_vocabularyHintEdits, _vocabSyncSnapshot)
     if (concurrent) _savePendingVocab()
     else _clearPendingVocab()
@@ -2213,19 +2218,54 @@ async function _commitVocabularyBatch() {
   }
 }
 
-// Drops every vocabulary and hint change waiting on this device, then loads
-// the page again so it shows the repository's version.
-async function discardVocabularyChanges() {
-  if (_vocabSyncPromise || !window._vocabHasPendingChanges) return
-  const count = vocabularyEditCount(_vocabularyHintEdits)
+// Number of vocabulary and hint changes waiting on this device.
+function _vocabPendingTotal() {
+  return vocabularyEditCount(_vocabularyHintEdits)
     + Math.max(0, parseInt(window._vocabPendingCount, 10) || 0)
     + Math.max(0, parseInt(window._vocabPendingDeleteCount, 10) || 0)
-  const what = count ? `${count} vocabulary and hint change${count === 1 ? '' : 's'}` : 'your vocabulary and hint changes'
-  if (!confirm(`Discard ${what} waiting on this device? The saved version from GitHub is loaded again. This can't be undone.`)) return
+}
+
+// Drops every vocabulary and hint change waiting on this device, then loads
+// the page again so it shows the repository's version.
+async function _discardVocabularyChanges() {
+  if (_vocabSyncPromise) throw new Error('Vocabulary is syncing. Try again when it is done.')
   _clearPendingVocab()
   await _userData.flush()
+  _reloadWithoutAsking()
+}
+function _reloadWithoutAsking() {
   window.dontConfirmOnRefresh = true
   location.reload()
+}
+
+// The vocabulary file read fresh from GitHub, handed to the next page load.
+// The page loads vocabulary from raw.githubusercontent.com, which can serve
+// a copy minutes old; this lets "Get latest" load the copy it just read.
+const FRESH_VOCABULARY_KEY = 'cupitor:freshVocabulary'
+function _freshVocabularySource() {
+  const t = _dsWriteTarget()
+  return JSON.stringify([t.owner, t.repo, t.branch, _langRepoDir()])
+}
+function _takeFreshVocabulary() {
+  try {
+    const raw = sessionStorage.getItem(FRESH_VOCABULARY_KEY)
+    sessionStorage.removeItem(FRESH_VOCABULARY_KEY)
+    const saved = raw ? JSON.parse(raw) : null
+    return saved?.source === _freshVocabularySource() && typeof saved.text === 'string' ? saved.text : null
+  } catch (_) { return null }
+}
+async function _getLatestVocabulary() {
+  if (_vocabSyncPromise) throw new Error('Vocabulary is syncing. Try again when it is done.')
+  if (window._vocabHasPendingChanges) throw new Error("Sync first: it merges your changes with GitHub's.")
+  const context = _dsCaptureSourceContext()
+  const file = await _selfGetFile(`${_langRepoDir()}/vocabulary.txt`)
+  context.assertCurrent()
+  if (!window.confirm('The page reloads to load the latest vocabulary from GitHub. Continue?')) {
+    throw new Error('sync cancelled')
+  }
+  sessionStorage.setItem(FRESH_VOCABULARY_KEY, JSON.stringify({ source: _freshVocabularySource(), text: file.content }))
+  await _userData.flush()
+  _reloadWithoutAsking()
 }
 
 // ─── Unpushed vocab buffer (parallel to pendingSrtEdits) ─────────────────
@@ -2286,12 +2326,6 @@ function _clearPendingVocab() {
 function _refreshVocabPendingHint() {
   const pending = !!window._vocabHasPendingChanges
   unsentChanges.update('vocabulary', pending)
-  const count = vocabularyEditCount(_vocabularyHintEdits)
-    + Math.max(0, parseInt(window._vocabPendingCount, 10) || 0)
-    + Math.max(0, parseInt(window._vocabPendingDeleteCount, 10) || 0)
-  $('#syncVocabularyBtn').css('display', pending ? '' : 'none').prop('disabled', !!_vocabSyncPromise)
-    .text(_vocabSyncPromise ? `Syncing vocabulary (${count})…` : `Sync vocabulary (${count})`)
-  $('#discardVocabularyBtn').css('display', pending ? '' : 'none').prop('disabled', !!_vocabSyncPromise)
   const $h = $('#vocabPendingHint')
   if (!$h.length) return
   if (!window._vocabHasPendingChanges) { $h.hide(); return }
@@ -3458,6 +3492,22 @@ async function _fetchPracticeLogRemote() {
   } catch (_) { return null }
 }
 
+// GitHub's latest practice log through the API: null when there is none yet;
+// throws when GitHub cannot be read.
+async function _readPracticeLogFresh() {
+  _practiceLogSession.assertCurrent()
+  let file
+  try { file = await _selfGetFile(_practiceLogGithubPath()) } catch (error) {
+    _practiceLogSession.assertCurrent()
+    if (window.GitHubUtils.isNotFound(error)) return null
+    throw error
+  }
+  _practiceLogSession.assertCurrent()
+  const log = normalizePracticeLog(JSON.parse(file.content))
+  if (!log) throw new Error('The practice log on GitHub could not be read.')
+  return log
+}
+
 // In-memory state used by the dialog. _practiceLogPending tracks whether the
 // user has unsaved edits since the last successful push.
 window._practiceLog = null
@@ -3732,6 +3782,23 @@ function _openPracticeReminder(detail) {
 window.addEventListener('cupitorPracticeReminderOpened', event => _openPracticeReminder(event.detail))
 $(function () { _openPracticeReminder(window.__cupitorPracticeReminderOpened) })
 
+// Merges the practice log text `baseline` with GitHub's copy and commits the
+// result. Resolves to the committed text.
+function _commitPracticeLogMerged(baseline) {
+  return commitWithMerge({
+    filePath: _practiceLogGithubPath(),
+    commitMessage: 'practice-log: update weekly practice log',
+    merge: remoteText => {
+      _practiceLogSession.assertCurrent()
+      // Invalid remote data must not be overwritten.
+      const remote = remoteText?.trim() ? normalizePracticeLog(JSON.parse(remoteText)) : null
+      if (remoteText?.trim() && !remote) throw new Error('Practice Log on GitHub is invalid.')
+      const merged = _prunePracticeLogWeeks(_mergePracticeLog(remote, JSON.parse(baseline)))
+      return JSON.stringify(merged, null, 2) + '\n'
+    }
+  })
+}
+
 async function _commitPracticeLogToGithub() {
   if (!_practiceLogIsCurrent()) return
   if (!_practiceLogSession.remote) {
@@ -3742,24 +3809,12 @@ async function _commitPracticeLogToGithub() {
   const data = window._practiceLog
   if (!data || $button.prop('disabled') || !_requireSelf()) return
   const $status = $('#practiceLogStatus').text('Syncing…')
-  const filePath = _practiceLogGithubPath()
   const baseline = JSON.stringify(data)
   $button.prop('disabled', true)
   try {
     await _userData.flush()
     _practiceLogSession.assertCurrent()
-    const syncedText = await commitWithMerge({
-      filePath,
-      commitMessage: 'practice-log: update weekly practice log',
-      merge: remoteText => {
-        _practiceLogSession.assertCurrent()
-        // Invalid remote data must not be overwritten.
-        const remote = remoteText?.trim() ? normalizePracticeLog(JSON.parse(remoteText)) : null
-        if (remoteText?.trim() && !remote) throw new Error('Practice Log on GitHub is invalid.')
-        const merged = _prunePracticeLogWeeks(_mergePracticeLog(remote, JSON.parse(baseline)))
-        return JSON.stringify(merged, null, 2) + '\n'
-      }
-    })
+    const syncedText = await _commitPracticeLogMerged(baseline)
     if (!_practiceLogIsCurrent() || window._practiceLog !== data) return
     const changed = JSON.stringify(data) !== baseline
     const synced = JSON.parse(syncedText)
@@ -4178,6 +4233,10 @@ async function fetchVocabulary() {
       context.assertCurrent()
       const v = _dsVocabularyFromLayers(layers)
       if (_dsHasSelf()) {
+        const fresh = _takeFreshVocabulary()
+        if (fresh != null) v.baselineText = fresh
+        // The file as GitHub has it, before the ids are adopted.
+        window._vocabularyRemoteText = v.baselineText
         const own = await adoptVocabularyEntryIds(parseVocabularyFile(v.baselineText), getLangFromUrl().code)
         context.assertCurrent()
         v.baselineText = vocabularyToText(own)
@@ -4739,8 +4798,7 @@ _onPageReady('search and popovers', () => {
     _applyVocabularyEditVisibility()
     saveAppSettings()
   })
-  $('#syncVocabularyBtn').on('click', () => commitVocabularyToGithub())
-  $('#discardVocabularyBtn').on('click', () => discardVocabularyChanges())
+  $('#syncCenterBtn').on('click', () => _openSyncCenter())
   _refreshVocabPendingHint()
 
   const $searchOptionsButton = $('#searchVocabularyByPrefixBtn')
@@ -5797,14 +5855,293 @@ _onPageReady('dialogs and pickers', () => {
 // Ask to sync when a change has waited on this device for the number of days
 // set in cupitor-users' config.json. Checked after start-up, then hourly.
 const SYNC_REMINDER_SNOOZE_KEY = _scopedKey('cupitor:syncReminderSnoozedUntil')
-const _SYNC_ACTIONS = {
-  vocabulary: () => commitVocabularyToGithub(),
-  playlists: () => syncRecordingsToGithub(),
-  practiceLog: () => _commitPracticeLogToGithub(),
-  wordMaps: () => window.openWordMaps?.({}),
-  captures: () => $('#reviewCapturedBtn').trigger('click'),
-  subtitleEdits: () => $('#syncSrtEditsBtn').trigger('click'),
+// What each kind of unsynced change needs for the Sync dialog:
+// pending() → bool, summary() → text, sync() → promise that rejects on
+// failure, discard() → promise, discardWarning() → what is lost.
+// Each leaves the kind's own screen and `unsentChanges` up to date.
+const SYNC_NOT_DONE = 'It did not finish. Your changes are kept on this device.'
+function _syncNeedsSelf() {
+  if (!_dsHasSelf()) throw new Error(SETUP_REPO_MSG)
 }
+const _joinParts = (...parts) => parts.filter(Boolean).join(' · ')
+const _withoutUpdatedAt = collection => Object.fromEntries(
+  Object.entries(collection || {}).map(([name, playlist]) => [name, { ...playlist, updatedAt: undefined }]))
+
+async function _syncPlaylists() {
+  _syncNeedsSelf()
+  await syncRecordingsToGithub()
+  if (window._recordingsDirty) throw new Error(SYNC_NOT_DONE)
+}
+
+// Puts the playlists and folders back to GitHub's latest copy.
+async function _discardPlaylists() {
+  if (window._recordingsSyncing) throw new Error('Playlists are syncing. Try again when it is done.')
+  _syncNeedsSelf()
+  const { data, fresh } = await _fetchRemoteRecordings()
+  if (!data) throw new Error('There is no playlist copy on GitHub yet, so nothing was discarded.')
+  if (!fresh) throw new Error('Could not read the latest playlists from GitHub. Nothing was changed.')
+  _adoptRecordings(data)
+  try { _userData.setItem(REC_COLLECTION_KEY, JSON.stringify(_persistableRecordings())) } catch (_) {}
+  _saveRecordingsBase(data)
+  const folders = _playlistFolderState()
+  folders.catalog = mergeFolderCatalog(folders.base)
+  _persistPlaylistFolders()
+  window._recordingsDirty = false
+  await _userData.flush()
+  _refreshRecordingSyncBtn()
+  _updateRecordingUI()
+}
+
+// Syncs the practice log without its dialog: the same merge and commit.
+async function _syncPracticeLog() {
+  _syncNeedsSelf()
+  _practiceLogSession.assertCurrent()
+  if (!_practiceLogSession.remote) throw new Error(SETUP_REPO_MSG)
+  const live = window._practiceLog
+  const baseline = JSON.stringify(live || _loadPracticeLogLocal())
+  await _userData.flush()
+  const synced = JSON.parse(await _commitPracticeLogMerged(baseline))
+  _practiceLogSession.assertCurrent()
+  const changed = !!live && JSON.stringify(live) !== baseline
+  const result = changed ? _prunePracticeLogWeeks(_mergePracticeLog(synced, live)) : synced
+  if (live) Object.assign(live, result)
+  _savePracticeLogLocal(live || result)
+  window._practiceLogPending = changed
+  _refreshPracticeLogPendingHint()
+  if (live) {
+    if (window._practiceLogActiveTab === 'history') _renderPracticeLogHistory()
+    else _renderPracticeLogPlan()
+  }
+  await _userData.flush()
+}
+
+async function _discardPracticeLog() {
+  _practiceLogSession.assertCurrent()
+  const remote = await _fetchPracticeLogRemote()
+  if (!remote) throw new Error('Could not get your practice log from GitHub. It may not exist yet, or you may be offline. Nothing was changed.')
+  _savePracticeLogLocal(remote)
+  const live = window._practiceLog
+  if (live) {
+    for (const key of Object.keys(live)) delete live[key]
+    Object.assign(live, remote)
+  }
+  window._practiceLogPending = false
+  _refreshPracticeLogPendingHint()
+  if (live) {
+    if (window._practiceLogActiveTab === 'history') _renderPracticeLogHistory()
+    else _renderPracticeLogPlan()
+  }
+  await _userData.flush()
+}
+
+// Word maps are read and written without their dialog; it must be closed.
+const _wordMapsById = maps => Object.fromEntries(maps.map(map => [map.id, map]))
+const _wordMapsNow = () => readSearchMaps(wordMapStorageKey(), _userData)
+const _wordMapsSync = () => githubWordMapSync(wordMapStorageKey(), { storage: _userData })
+function _wordMapsReady() {
+  if (document.getElementById('wordMapsDialog')) throw new Error('Close the Word maps window first.')
+  const sync = _wordMapsSync()
+  if (!sync) throw new Error(SETUP_REPO_MSG)
+  return sync
+}
+const _wordMapsAdopt = next => {
+  const storageKey = wordMapStorageKey()
+  _userData.setItem(storageKey, JSON.stringify(next))
+  window.dispatchEvent(new window.CustomEvent('wordmapschanged', { detail: { storageKey } }))
+}
+const _wordMapsDone = sync => unsentChanges.update('wordMaps', !!sync.dirty(_wordMapsNow()))
+
+const _SYNC_KINDS = {
+  vocabulary: {
+    pending: () => !!window._vocabHasPendingChanges,
+    summary: () => {
+      const total = _vocabPendingTotal(), categories = Object.keys(window._vocabDirtyCategories || {})
+      return [total && countText(total, 'change'), categories.length && 'in ' + namesText(categories)].filter(Boolean).join(' ') ||
+        'Vocabulary and hint changes'
+    },
+    sync: async () => {
+      _syncNeedsSelf()
+      await commitVocabularyToGithub()
+      if (window._vocabHasPendingChanges) throw new Error(SYNC_NOT_DONE)
+    },
+    discard: _discardVocabularyChanges,
+    discardWarning: () => 'Your vocabulary and hint changes are lost, and the page reloads to show the saved version from GitHub.',
+    checkRemote: async () => {
+      if (!_dsHasSelf()) return null
+      const context = _dsCaptureSourceContext()
+      if (typeof window._vocabularyRemoteText !== 'string') return { state: 'unknown', message: 'not loaded from GitHub' }
+      let file
+      try { file = await _selfGetFile(`${_langRepoDir()}/vocabulary.txt`) } catch (error) {
+        context.assertCurrent()
+        if (window.GitHubUtils.isNotFound(error)) return { state: 'current' }
+        return { state: 'unknown', message: error?.message || String(error) }
+      }
+      context.assertCurrent()
+      return { state: file.content !== window._vocabularyRemoteText ? 'behind' : 'current' }
+    },
+    latestBlocked: () => window._vocabHasPendingChanges ? "Sync first: it merges your changes with GitHub's" : '',
+    getLatest: _getLatestVocabulary,
+  },
+  playlists: {
+    opensOwnDialog: true,
+    pending: () => !!window._recordingsDirty,
+    summary: () => _joinParts(
+      changeSummary(diffKeyed(_withoutUpdatedAt(_loadRecordingsBase()), _withoutUpdatedAt(_persistableRecordings()))),
+      _playlistFoldersDirty() && 'folder changes') || 'Playlist changes',
+    sync: _syncPlaylists,
+    discard: _discardPlaylists,
+    checkRemote: async () => {
+      if (!_dsHasSelf()) return null
+      const context = _dsCaptureSourceContext()
+      const { data, fresh } = await _fetchRemoteRecordings()
+      context.assertCurrent()
+      if (!fresh) return { state: 'unknown', message: 'GitHub did not answer' }
+      if (!data || !Object.keys(data).length) return { state: 'current' }
+      const base = _loadRecordingsBase()
+      if (base) {
+        if (!recordingsHaveChanges(data, base)) return { state: 'current' }
+        return { state: 'behind', summary: changeSummary(diffKeyed(_withoutUpdatedAt(base), _withoutUpdatedAt(data))) }
+      }
+      // Never synced with GitHub: only what GitHub has and this device lacks
+      // or holds differently counts. Playlists only on this device are not "newer".
+      const { added, changed } = diffKeyed(_withoutUpdatedAt(_persistableRecordings()), _withoutUpdatedAt(data))
+      if (!added.length && !changed.length) return { state: 'current' }
+      return { state: 'behind', summary: changeSummary({ added, changed, removed: [] }) }
+    },
+    // Brings GitHub's playlists in; clashing playlists open the conflict window.
+    latestOpensOwnDialog: true,
+    getLatest: async () => {
+      if (window._recordingsSyncing) throw new Error('Playlists are syncing. Try again when it is done.')
+      _syncNeedsSelf()
+      await _mergeSelfRemoteRecordings({ requireFresh: true })
+      await _userData.flush()
+    },
+    discardWarning: () => 'Playlists and folders you added, changed or removed on this device go back to the copy on GitHub.',
+  },
+  practiceLog: {
+    pending: () => !!window._practiceLogPending || unsentChanges.entries().some(entry => entry.kind === 'practiceLog'),
+    summary: () => 'Practice log changes',
+    sync: _syncPracticeLog,
+    discard: _discardPracticeLog,
+    checkRemote: async () => {
+      if (!_dsHasSelf() || !_practiceLogSession.remote) return null
+      let remote
+      try { remote = await _readPracticeLogFresh() } catch (error) {
+        return { state: 'unknown', message: error?.message || String(error) }
+      }
+      if (!remote) return { state: 'current' }
+      return { state: practiceLogBehind(remote, window._practiceLog || _loadPracticeLogLocal()) ? 'behind' : 'current' }
+    },
+    getLatest: async () => {
+      const remote = await _readPracticeLogFresh()
+      if (!remote) throw new Error('There is no practice log on GitHub yet. Nothing was changed.')
+      const live = window._practiceLog
+      const merged = _mergePracticeLog(remote, live || _loadPracticeLogLocal())
+      if (live) {
+        Object.assign(live, merged)
+        if (window._practiceLogActiveTab === 'history') _renderPracticeLogHistory()
+        else _renderPracticeLogPlan()
+      }
+      _savePracticeLogLocal(live || merged)
+      await _userData.flush()
+    },
+    discardWarning: () => 'Your practice log on this device goes back to the copy on GitHub.',
+  },
+  wordMaps: {
+    pending: () => {
+      const sync = _wordMapsSync()
+      return sync ? !!sync.dirty(_wordMapsNow()) : unsentChanges.entries().some(entry => entry.kind === 'wordMaps')
+    },
+    summary: () => {
+      const sync = _wordMapsSync()
+      if (!sync) return 'Word map changes'
+      return changeSummary(diffKeyed(_wordMapsById(sync.baseline()), _wordMapsById(_wordMapsNow()), map => map.name)) ||
+        'Word map changes'
+    },
+    sync: async () => {
+      const sync = _wordMapsReady()
+      try { await sync.push(_wordMapsNow, _wordMapsAdopt) } finally { _wordMapsDone(sync) }
+    },
+    discard: async () => {
+      const sync = _wordMapsReady()
+      await sync.discardLocal(_wordMapsAdopt)
+      _wordMapsDone(sync)
+    },
+    discardWarning: () => 'Word maps you added, changed or removed on this device go back to the copy on GitHub.',
+    checkRemote: async () => {
+      if (!_dsHasSelf()) return null
+      const context = _dsCaptureSourceContext()
+      const sync = _wordMapsSync()
+      if (!sync) return null
+      const remote = await sync.remote()
+      context.assertCurrent()
+      if (!remote) return { state: 'current' }
+      const summary = changeSummary(diffKeyed(_wordMapsById(sync.baseline()), _wordMapsById(remote), map => map.name))
+      return summary ? { state: 'behind', summary } : { state: 'current' }
+    },
+    getLatest: async () => {
+      const sync = _wordMapsReady()
+      try { await sync.pull(_wordMapsNow, _wordMapsAdopt) } finally { _wordMapsDone(sync) }
+    },
+    latestBlocked: () => document.getElementById('wordMapsDialog') ? 'Close the Word maps window first' : '',
+  },
+  captures: {
+    // Lines that clash with GitHub's copy open the subtitle conflict window.
+    opensOwnDialog: true,
+    pending: () => loadCapturedBuffer().length > 0,
+    summary: () => countText(loadCapturedBuffer().length, 'captured subtitle'),
+    sync: async () => {
+      _syncNeedsSelf()
+      const items = loadCapturedBuffer()
+      const result = await pushCapturedSubtitlesBatched(items)
+      const pushed = new Set(result?.pushedIds || items.map(item => item.id))
+      saveCapturedBuffer(loadCapturedBuffer().filter(item => !pushed.has(item.id)))
+      await _userData.flush()
+      updateCapturedBtn()
+      if (items.some(item => !pushed.has(item.id))) throw new Error('Some captured subtitles could not be sent. They are kept on this device.')
+    },
+    discard: async () => {
+      saveCapturedBuffer([])
+      await _userData.flush()
+      updateCapturedBtn()
+    },
+    discardWarning: () => `${countText(loadCapturedBuffer().length, 'captured subtitle')} will be deleted.`,
+  },
+  subtitleEdits: {
+    pending: () => _pendingSrtEditCount() > 0,
+    summary: () => {
+      const edits = _loadPendingSrtEdits()
+      const files = Object.values(edits).filter(lines => Object.keys(lines || {}).length).length
+      return `${countText(_pendingSrtEditCount(edits), 'edited line')} in ${countText(files, 'file')}`
+    },
+    sync: async () => {
+      _syncNeedsSelf()
+      const result = await flushPendingSrtEdits()
+      if (result?.committed === false && !['empty', 'no-changes'].includes(result.reason)) {
+        throw new Error(`Nothing was sent (${result.reason}). Your edits are kept on this device.`)
+      }
+    },
+    discard: async () => {
+      // Its review window still lists the edits; it would send them again.
+      try { $('#srtEditsReviewDialog').dialog('close') } catch (_) {}
+      _savePendingSrtEdits({})
+      _updateSrtEditsUi()
+      await _userData.flush()
+    },
+    discardWarning: () => `${countText(_pendingSrtEditCount(), 'edited subtitle line')} will be lost.`,
+  },
+}
+function _refreshSyncCenterBtn() {
+  const count = Object.values(_SYNC_KINDS).filter(kind => { try { return kind.pending() } catch (_) { return false } }).length
+  $('#syncCenterBtn').text(syncButtonLabel(count))
+    .attr('title', count ? 'Send or discard the changes waiting on this device' : 'Nothing is waiting. Open to check.')
+}
+function _openSyncCenter() {
+  openSyncCenterDialog({ adapters: _SYNC_KINDS, onChange: _refreshSyncCenterBtn })
+}
+unsentChanges.onChange(_refreshSyncCenterBtn)
+_onPageReady('sync center button', _refreshSyncCenterBtn)
+
 async function _checkSyncReminder() {
   if (!_dsHasSelf()) return
   const { syncReminderDays } = await fetchAppConfig()
@@ -5816,13 +6153,10 @@ async function _checkSyncReminder() {
   const $notice = $('<div id="syncReminderNotice" role="status"></div>')
     .append($('<span class="sync-reminder-text"></span>').text(syncReminderText(state)))
   const $actions = $('<span class="sync-reminder-actions"></span>')
-  for (const kind of state.kinds) {
-    $actions.append($('<button type="button" class="lang-tool-btn"></button>').text('Sync ' + UNSENT_KINDS[kind])
-      .on('click', async () => {
-        $notice.remove()
-        try { await _SYNC_ACTIONS[kind]?.() } catch (error) { console.warn('[sync reminder] ' + kind + ' sync failed', error) }
-      }))
-  }
+  $actions.append($('<button type="button" class="lang-tool-btn"></button>').text('Review and sync').on('click', () => {
+    $notice.remove()
+    _openSyncCenter()
+  }))
   $actions.append($('<button type="button" class="lang-tool-btn"></button>').text('Remind me tomorrow').on('click', () => {
     try { localStorage.setItem(SYNC_REMINDER_SNOOZE_KEY, String(Date.now() + SNOOZE_MS)) } catch (_) {}
     $notice.remove()
@@ -13983,12 +14317,15 @@ async function _mergeRemoteRecordingsIntoLocal() {
 }
 
 // Merge whatever's currently on github into the local in-memory collection.
-// Called once during boot so the user's other-device captures show up. Does
-// NOT clear the dirty flag — local captures since last sync stay dirty.
-async function _mergeSelfRemoteRecordings() {
+// Called during boot so the user's other-device captures show up, and by
+// "Get latest" in the Sync dialog. Does NOT clear the dirty flag — local
+// captures since last sync stay dirty. With `requireFresh`, a cached copy is
+// refused rather than merged.
+async function _mergeSelfRemoteRecordings({ requireFresh = false } = {}) {
   const context = _dsCaptureSourceContext()
   const { data: remote, fresh } = await _fetchRemoteRecordings()
   context.assertCurrent()
+  if (requireFresh && !fresh) throw new Error('Could not read the latest playlists from GitHub. Nothing was changed.')
   if (!remote) return
   const base = _loadRecordingsBase()
   if (!fresh || !base) {
@@ -26486,7 +26823,7 @@ function _vocabularyPatchMeanings(groups, ownCatalog) {
 }
 
 // Saves ticked line changes like the vocabulary editor does: kept on this
-// device, then sent with Sync vocabulary. Each saved line's hint record
+// device, then sent with Sync. Each saved line's hint record
 // follows its English hint. Returns the lines that now wait for a hint check.
 async function _saveAiVocabularyUpdate(rows) {
   if (!_requireSelf()) throw new Error(SETUP_REPO_MSG)
@@ -26605,7 +26942,7 @@ function _hintOverrideCounts(code) {
 }
 
 // Saves the AI's hints like the vocabulary editor does: staged, kept on this
-// device, then shown in search. They reach GitHub with Sync vocabulary.
+// device, then shown in search. They reach GitHub with Sync.
 async function _saveAiHints(code, patch) {
   if (!_requireSelf()) throw new Error(SETUP_REPO_MSG)
   await _stageVocabularyHintPatch(patch)

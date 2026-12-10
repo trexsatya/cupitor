@@ -43,8 +43,8 @@ const waitAndCheck = (page, ageDays) => page.evaluate(async ({ ageDays, DAY }) =
       const text = await notice.innerText()
       assert.match(text, /haven't been sent to GitHub for 11 days: vocabulary/)
       assert.match(text, /captured subtitles/)
-      assert.equal(await notice.getByRole('button', { name: 'Sync vocabulary' }).isVisible(), true)
-      assert.equal(await notice.getByRole('button', { name: 'Sync captured subtitles' }).isVisible(), true)
+      assert.equal(await notice.getByRole('button', { name: 'Review and sync' }).isVisible(), true)
+      assert.equal(await notice.getByRole('button', { name: /^Sync / }).count(), 0)
       if (process.env.SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.SCREENSHOT_DIR, `sync-reminder-${width}.png`) })
       // When snoozed, then it stays away on the next check.
       await notice.getByRole('button', { name: 'Remind me tomorrow' }).click()
@@ -68,7 +68,7 @@ const waitAndCheck = (page, ageDays) => page.evaluate(async ({ ageDays, DAY }) =
       assert.deepEqual(errors, [])
       await page.close()
     }
-    console.log('Sync reminder: due after the configured days, per-kind Sync buttons, snooze, and clears when sent')
+    console.log('Sync reminder: due after the configured days, one Review and sync button, snooze, and clears when sent')
   } finally {
     await browser.close()
   }

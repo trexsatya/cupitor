@@ -10,6 +10,7 @@ import {
   ensurePracticeLogWeek,
   weekHasUntouchedItem,
   mergePracticeLog,
+  practiceLogBehind,
   updatePracticeGoal,
   updatePracticeProgress,
   practiceLogMeasure,
@@ -342,5 +343,35 @@ describe("week notes", () => {
     prunePracticeLogWeeks(data, "2026-W46", "2026-W47");
     expect(data.weeks).toEqual({});
     expect(Object.keys(data.weekNotes)).toEqual(["2026-W44", "2026-W45", "2026-W46", "2026-W47"]);
+  });
+});
+
+describe("practiceLogBehind", () => {
+  const goal = (id, updates = []) => ({ id, updatedAt: 1, updates })
+  const base = () => ({
+    customItems: ["A"], historyRetainWeeks: 100,
+    goals: { g1: goal("g1", [{ id: "u1", date: "2026-01-01" }]) },
+    weeks: { "2026-W01": { Reading: { status: "done", notes: "" } } },
+  });
+  test("an identical copy is not behind", () => {
+    expect(practiceLogBehind(base(), base())).toBe(false);
+  });
+  test("no remote copy is not behind", () => {
+    expect(practiceLogBehind(null, base())).toBe(false);
+  });
+  test("a remote goal update this device lacks is behind", () => {
+    const remote = base();
+    remote.goals.g1.updates.push({ id: "u2", date: "2026-01-08" });
+    expect(practiceLogBehind(remote, base())).toBe(true);
+  });
+  test("a remote week note this device lacks is behind", () => {
+    const remote = base();
+    remote.weekNotes = { "2026-W01": { text: "hi", updatedAt: 5 } };
+    expect(practiceLogBehind(remote, base())).toBe(true);
+  });
+  test("an extra local goal update is not behind", () => {
+    const local = base();
+    local.goals.g1.updates.push({ id: "u2", date: "2026-01-08" });
+    expect(practiceLogBehind(base(), local)).toBe(false);
   });
 });

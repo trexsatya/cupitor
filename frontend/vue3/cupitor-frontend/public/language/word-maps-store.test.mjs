@@ -203,3 +203,14 @@ test('another device restoring a retired version during cleanup cannot lose its 
   assert.equal(f.root().maps[0].path, original.maps[0].path)
   assert.deepEqual(parseWordMaps(await f.store.readFile()), [map('one')])
 })
+
+test('with no word maps file on GitHub, the store reads null: Discard refuses and remote() reports none', async () => {
+  const f = fixture([map('a', 'Local only')])
+  f.disk.delete('word-maps.json')
+  assert.equal(await f.store.readFile(), null)
+  assert.equal(await f.sync.remote(), null)
+  await assert.rejects(f.sync.discardLocal(f.adopt), {code:'word-maps-none-on-github'})
+  assert.deepEqual(f.local.map(m => m.id), ['a'])
+  await f.sync.pull(f.get, f.adopt)
+  assert.deepEqual(f.local.map(m => m.id), ['a'])
+})

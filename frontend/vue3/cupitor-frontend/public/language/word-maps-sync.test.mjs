@@ -306,3 +306,51 @@ test('folder moves sync with stable map ids and remain explicit conflicts with c
   assert.equal(pulled[0].folder, moved.folder)
   assert.equal(sync.dirty(f.local), false)
 })
+test('discarding local changes takes the GitHub maps and leaves nothing to sync', async () => {
+  const f = fixture([map('a')], [map('a')]),
+    sync = createWordMapSync(f.options)
+  await sync.pull(f.get, f.adopt)
+  f.local = [map('a', 'local edit'), map('new')]
+  assert.equal(sync.dirty(f.local), true)
+  assert.deepEqual(sync.baseline().map((m) => m.name), ['a'])
+  await sync.discardLocal(f.adopt)
+  assert.deepEqual(f.local, [map('a')])
+  assert.equal(sync.dirty(f.local), false)
+  assert.equal(createWordMapSync(f.options).dirty(f.local), false)
+  assert.equal(f.writes, 0)
+})
+test('discarding with an unreadable GitHub copy keeps the local maps and baseline', async () => {
+  const f = fixture([map('a')], [map('a')]),
+    sync = createWordMapSync(f.options)
+  await sync.pull(f.get, f.adopt)
+  f.local = [map('a', 'local edit')]
+  f.options.readFile = async () => { throw new Error('offline') }
+  const failing = createWordMapSync(f.options)
+  await assert.rejects(failing.discardLocal(f.adopt), /offline/)
+  assert.equal(f.local[0].name, 'local edit')
+  assert.equal(failing.dirty(f.local), true)
+})
+test('discarding with no word maps on GitHub yet keeps the local maps', async () => {
+  const f = fixture([map('a')], [])
+  f.options.readFile = async () => null
+  const sync = createWordMapSync(f.options)
+  f.local = [map('a', 'only here')]
+  await assert.rejects(sync.discardLocal(f.adopt), /no word maps on GitHub yet/)
+  assert.equal(f.local[0].name, 'only here')
+})
+test('reading GitHub\'s maps changes nothing here', async () => {
+  const f = fixture([map('a')], [map('a'), map('b')]),
+    sync = createWordMapSync(f.options)
+  await sync.pull(f.get, f.adopt)
+  f.remote = [map('a'), map('b'), map('c')]
+  const remote = await sync.remote()
+  assert.deepEqual(remote.map((m) => m.id), ['a', 'b', 'c'])
+  assert.deepEqual(f.local.map((m) => m.id), ['a', 'b'])
+  assert.deepEqual(sync.baseline().map((m) => m.id), ['a', 'b'])
+  assert.equal(f.writes, 0)
+})
+test('reading GitHub\'s maps with no copy there gives null', async () => {
+  const f = fixture([map('a')], [])
+  f.options.readFile = async () => null
+  assert.equal(await createWordMapSync(f.options).remote(), null)
+})

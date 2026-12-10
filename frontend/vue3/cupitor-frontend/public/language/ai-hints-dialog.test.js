@@ -137,7 +137,7 @@ test('saving sends the ticked hints and moves on to the next part', async () => 
   expect($('p.ai-hints-progress').textContent).toBe('Thai hints · All categories · 1 of 2 parts saved')
   expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
   expect(isOpen(2)).toBe(true)
-  expect($('.ai-hints-status').textContent).toBe('Saved Thai hints for 2 words on this device. Press Sync vocabulary to send them to GitHub.')
+  expect($('.ai-hints-status').textContent).toBe('Saved Thai hints for 2 words on this device. Press Sync to send them to GitHub.')
   expect($$('section.ai-hints-group')).toHaveLength(0)
   const saved = JSON.parse(app.store.getItem('hints-progress')).scopes
   const part = Object.values(saved)[0].parts[0]

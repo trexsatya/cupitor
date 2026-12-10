@@ -139,7 +139,7 @@ test('Save hands only ticked rows to the page, then says what it saved and offer
   await click(buttonNamed('Save 1 change'))
   expect(app.save).toHaveBeenCalledTimes(1)
   expect(app.save.mock.calls[0][0].map(row => [row.kind, row.id])).toEqual([['change', 'entry-00000001aa']])
-  expect(statusText()).toBe('Saved 1 change on this device. Press Sync vocabulary to send them to GitHub. ' +
+  expect(statusText()).toBe('Saved 1 change on this device. Press Sync to send them to GitHub. ' +
     '1 line got a new English hint, so their hints in other languages need checking.')
   expect(visible(buttonNamed('Check their hints with AI'))).toBe(true)
   expect(text('.ai-vocabulary-update-progress')).toBe('Sleep and rest · 1 of 3 parts saved')
@@ -347,7 +347,7 @@ test('saving hints hands ticked rows to the page and drops checked lines from th
   await click(buttonNamed('Save 2 hints'))
   expect(app.saveHints.mock.calls[0][0].map(row => [row.id, row.code, row.after])).toEqual([
     ['entry-00000001aa', 'fr', ['dormir tôt']], ['entry-00000001aa', 'hi', ['सोना 1']]])
-  expect(statusText()).toBe('Checked hints for 1 line on this device. Press Sync vocabulary to send them to GitHub.')
+  expect(statusText()).toBe('Checked hints for 1 line on this device. Press Sync to send them to GitHub.')
   expect(visible($('.ai-vocabulary-update-kinds'))).toBe(false)
   expect(visible($('.ai-vocabulary-update-lines'))).toBe(true)
   expect(JSON.parse(app.store.getItem('vocab-progress')).waiting).toEqual([])
