@@ -147,6 +147,34 @@ test('given a native dialog, then the list opens inside it', () => {
   expect(dialog.querySelector('.select2-dropdown')).not.toBeNull()
 })
 
+test('given the select sits inside its label, when the learner clicks the label or the box, then the search box opens and the hidden select is left alone', () => {
+  const label = document.createElement('label')
+  label.append('Destination folder')
+  document.body.append(label)
+  const select = selectWith(['Food', 'Verbs'], label)
+  makeSearchable(select)
+  const reached = []
+  for (const type of ['click', 'focus']) select.addEventListener(type, () => reached.push(type))
+  const box = select.nextElementSibling.querySelector('.select2-selection')
+  const clickOn = node => node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+  expect(clickOn(box)).toBe(false)
+  expect(clickOn(label)).toBe(false)
+  expect(reached).toEqual([])
+  expect(window.jQuery(select).data('select2').isOpen()).toBe(true)
+})
+
+test('given a disabled searchable select, when the learner clicks its label, then nothing opens', () => {
+  const label = document.createElement('label')
+  label.append('Category')
+  document.body.append(label)
+  const select = selectWith(['Food', 'Verbs'], label)
+  makeSearchable(select)
+  select.disabled = true
+  label.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  expect(window.jQuery(select).data('select2').isOpen()).toBe(false)
+})
+
 test('given code hides or shows the select, then the search box follows', async () => {
   const select = selectWith(['1', '5'])
   select.style.display = 'none'

@@ -122,7 +122,49 @@ export function makeSearchable(select, { parent, width = '100%', placeholder, al
   refreshOnValueChange($)
   passOnChoices($, select)
   followVisibility($, select)
+  labelsOpenSearchBox($)
+  placeInScrolledDialogs($)
   return true
+}
+
+// A click on a searchable select's <label> (the box itself often sits inside
+// it) would also go to the hidden select: Safari and the app's web view then
+// open the native list over the search box, and focus leaves the search
+// field. The click opens the search box instead.
+const LABELS = Symbol('cupitorSearchableLabels')
+function labelsOpenSearchBox($) {
+  if (document[LABELS]) return
+  document[LABELS] = true
+  document.addEventListener('click', event => {
+    const label = event.target?.closest?.('label')
+    const select = label?.control
+    if (!select?.[ENHANCED] || event.target === select) return
+    event.preventDefault()
+    const box = $(select).data('select2')
+    if (!box || select.disabled || box.$container[0].contains(event.target)) return
+    if (!box.isOpen()) $(select).select2('open')
+  }, true)
+}
+
+// select2 places an open list against the element it is attached to, but
+// leaves out how far that element has scrolled: in a scrolled dialog the
+// list opened away from its box. The list is moved by that scroll, and by
+// the element's border, which select2 also counts as inside.
+function placeInScrolledDialogs($) {
+  const AttachBody = $.fn.select2.amd?.require?.('select2/dropdown/attachBody')
+  if (!AttachBody || AttachBody.prototype[PATCHED]) return
+  AttachBody.prototype[PATCHED] = true
+  const position = AttachBody.prototype._positionDropdown
+  AttachBody.prototype._positionDropdown = function () {
+    position.call(this)
+    let $parent = this.$dropdownParent
+    if ($parent.css('position') === 'static') $parent = $parent.offsetParent()
+    const parent = $parent[0]
+    if (!parent || parent === document.body || parent === document.documentElement) return
+    const list = this.$dropdownContainer[0]
+    list.style.top = (parseFloat(list.style.top) || 0) + parent.scrollTop - parent.clientTop + 'px'
+    list.style.left = (parseFloat(list.style.left) || 0) + parent.scrollLeft - parent.clientLeft + 'px'
+  }
 }
 
 // Code that shows or hides the select (jQuery's .show()/.hide(), hidden)
