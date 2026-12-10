@@ -1,0 +1,225 @@
+// The Sync button and its dialog, at desktop and phone widths: the button
+// counts the kinds waiting, the dialog lists them, Discard asks first and
+// empties a kind, Sync all goes on when one kind fails, and the reminder's
+// Review and sync opens the dialog. When it opens it asks GitHub (faked here)
+// what is newer, shows that per kind, and Get latest brings it in.
+// Run with: node tests/browser/sync-center.cjs (optional: SCREENSHOT_DIR)
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { serveFixtures } = require('./language-dialogs.cjs')
+const shots = process.env.SCREENSHOT_DIR || 'test-results'
+const DAY = 24 * 60 * 60 * 1000
+const EDITS = { 'db/language/swedish/srts/none.sv.srt': { 1: { newText: 'hej', ts: Date.now() }, 2: { newText: 'då', ts: Date.now() } } }
+const CAPTURES = [{ id: 'c1', capturedAt: Date.now(), detail: {} }, { id: 'c2', capturedAt: Date.now(), detail: {} }]
+
+async function open(browser, width) {
+  const mobile = width < 700
+  const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: mobile, hasTouch: mobile })
+  const errors = [], confirms = []
+  page.setDefaultTimeout(10000)
+  page.setDefaultNavigationTimeout(30000)
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('dialog', dialog => { confirms.push(dialog.message()); dialog.accept() })
+  await page.route('**/*', serveFixtures)
+  await page.route('**/cupitor-users/main/config.json', route =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ syncReminderDays: 10 }) }))
+  await page.addInitScript(() => {
+    window.dontConfirmOnRefresh = true
+    localStorage.setItem('cupitor:account', JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null }))
+  })
+  await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+  await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
+  return { page, mobile, errors, confirms }
+}
+
+async function verify(browser, width) {
+  const { page, mobile, errors, confirms } = await open(browser, width)
+  const button = page.locator('#syncCenterBtn')
+  const dialog = page.locator('#syncCenterDialog')
+  const row = kind => dialog.locator(`.sync-center-row[data-kind="${kind}"]`)
+  const status = kind => row(kind).locator('.sync-center-status')
+  const shot = name => {
+    fs.mkdirSync(shots, { recursive: true })
+    return page.screenshot({ path: path.join(shots, `sync-center-${name}-${width}.png`) })
+  }
+  const showButton = async () => {
+    if (mobile && !await button.isVisible()) await page.locator('#mobileSearchToolsBtn').click()
+    await button.waitFor()
+  }
+  const openDialog = async () => { await showButton(); await button.click(); await dialog.waitFor() }
+  const closeDialog = async () => { await dialog.getByRole('button', { name: 'Close' }).click(); await dialog.waitFor({ state: 'detached' }) }
+  const seed = (name, value) => page.evaluate(async ([name, value]) => {
+    const { scopedKey } = await import('/language/account-state.js')
+    window.cupitorUserData.setItem(scopedKey(name), JSON.stringify(value))
+    await window.cupitorUserData.flush()
+  }, [name, value])
+
+  // The fixture has no playlists on GitHub, so its starting playlist counts as a change.
+  // Taking it as the saved copy leaves nothing waiting.
+  await page.evaluate(() => {
+    window._recordingsSyncBaseline.value = JSON.parse(window.cupitorUserData.getItem('cupitor:recordings'))
+    window._recordingsDirty = false
+    window._unsentChanges.update('playlists', false)
+  })
+  // GitHub's files, as the API serves them: undefined is a file that is not there.
+  const github = { vocabulary: await page.evaluate(() => window._vocabularyRemoteText), wordMaps: undefined }
+  await page.route('**/api.github.com/repos/**/git/ref/heads/**', route =>
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ object: { sha: 'abc' } }) }))
+  await page.route('**/api.github.com/repos/**/contents/**', route => {
+    const file = new URL(route.request().url()).pathname
+    const text = file.endsWith('/vocabulary.txt') ? github.vocabulary : file.endsWith('/word-maps.json') ? github.wordMaps : undefined
+    if (text === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ message: 'Not Found' }) })
+    // Word maps are read as the raw file, vocabulary as the API's JSON.
+    if (/raw/.test(route.request().headers().accept || '')) return route.fulfill({ contentType: 'text/plain', body: text })
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ content: Buffer.from(text).toString('base64'), sha: 'abc', size: text.length }) })
+  })
+  // Given nothing waits, then the button says Sync, sits in Tools on a phone,
+  // and the dialog says everything is synced.
+  await showButton()
+  assert.equal(await button.innerText(), 'Sync')
+  if (mobile) assert.equal(await button.evaluate(el => el.parentElement.id), 'mobileStudyActions')
+  assert.equal(await page.locator('#syncVocabularyBtn, #discardVocabularyBtn').count(), 0)
+  await openDialog()
+  assert.equal(await dialog.locator('h2').innerText(), 'Sync changes')
+  assert.equal(await dialog.locator('.sync-center-empty').isVisible(), true)
+  assert.equal(await dialog.locator('.sync-center-row').count(), 0)
+  // When GitHub has nothing newer, then the check line says so and no row is added.
+  await dialog.locator('.sync-center-check').filter({ hasText: 'Nothing newer on GitHub.' }).waitFor()
+  assert.equal(await dialog.locator('.sync-center-latest').count(), 0)
+  await closeDialog()
+
+  // Given GitHub has word maps this device lacks and a changed vocabulary file,
+  // when the dialog opens, then both rows say Newer on GitHub while the checks run
+  // and when they are done.
+  github.vocabulary += '#Extra\n(new)|ny|\n'
+  github.wordMaps = await page.evaluate(async () => {
+    const { emptyMap } = await import('/language/word-map-model.js')
+    return JSON.stringify({ version: 1, maps: [{ ...emptyMap('Fruit'), id: 'map-fruit' }] })
+  })
+  await showButton()
+  await button.click()
+  await dialog.waitFor()
+  await dialog.locator('.sync-center-check').filter({ hasText: 'Checking GitHub for newer changes…' }).waitFor()
+  await row('wordMaps').locator('.sync-center-remote').filter({ hasText: 'Newer on GitHub: 1 new: Fruit' }).waitFor()
+  await row('vocabulary').locator('.sync-center-remote').filter({ hasText: /^Newer on GitHub$/ }).waitFor()
+  assert.equal(await dialog.locator('.sync-center-check').isVisible(), false)
+  assert.equal(await dialog.locator('.sync-center-empty').isVisible(), false)
+  assert.equal(await row('playlists').count(), 0)
+  assert.equal(await row('vocabulary').locator('.sync-center-latest').isEnabled(), true)
+  await shot('newer')
+  // When Get latest runs for the word maps, then they are adopted and the row reads Up to date.
+  await row('wordMaps').locator('.sync-center-latest').click()
+  await status('wordMaps').filter({ hasText: 'Updated from GitHub' }).waitFor()
+  await row('wordMaps').locator('.sync-center-remote').filter({ hasText: 'Up to date with GitHub' }).waitFor()
+  assert.equal(await row('wordMaps').locator('.sync-center-latest').count(), 0)
+  await closeDialog()
+
+  // Given vocabulary changes wait here and GitHub has a newer file, then Get latest
+  // is off and says to sync first.
+  await page.evaluate(() => { window._vocabHasPendingChanges = true; window._unsentChanges.update('vocabulary', true) })
+  await openDialog()
+  await row('vocabulary').locator('.sync-center-remote').filter({ hasText: /^Newer on GitHub \(Sync first/ }).waitFor()
+  const latest = row('vocabulary').locator('.sync-center-latest')
+  assert.equal(await latest.isDisabled(), true)
+  assert.match(await latest.getAttribute('title'), /^Sync first/)
+  await closeDialog()
+  await page.evaluate(() => { window._vocabHasPendingChanges = false; window._unsentChanges.update('vocabulary', false) })
+  github.vocabulary = await page.evaluate(() => window._vocabularyRemoteText)
+
+  // Given captured subtitles, subtitle edits and vocabulary changes wait,
+  // then the button counts the kinds and the dialog lists each one.
+  await seed('cupitor:capturedSubtitles', CAPTURES)
+  await seed('cupitor:pendingSrtEdits', EDITS)
+  await page.evaluate(() => {
+    window._vocabHasPendingChanges = true
+    window._vocabDirtyCategories = { Weather: true }
+    window._vocabPendingCount = 2
+    window.updateCapturedBtn()
+    window._updateSrtEditsUi()
+    window._unsentChanges.update('vocabulary', true)
+  })
+  await showButton()
+  await page.waitForFunction(() => document.getElementById('syncCenterBtn').textContent === 'Sync (3)')
+  await openDialog()
+  assert.equal(await dialog.locator('.sync-center-empty').isVisible(), false)
+  assert.deepEqual(await dialog.locator('.sync-center-label').allInnerTexts(), ['Vocabulary', 'Captured subtitles', 'Subtitle edits'])
+  assert.match(await row('vocabulary').innerText(), /2 changes in Weather/)
+  assert.match(await row('captures').innerText(), /2 captured subtitles/)
+  assert.match(await row('subtitleEdits').innerText(), /2 edited lines in 1 file/)
+  for (const kind of ['vocabulary', 'captures', 'subtitleEdits']) {
+    assert.equal(await row(kind).getByRole('button', { name: 'Sync', exact: true }).isEnabled(), true)
+    assert.equal(await row(kind).getByRole('button', { name: 'Discard…', exact: true }).isEnabled(), true)
+  }
+  const box = await dialog.evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth }))
+  assert(box.scroll <= box.width + 1, JSON.stringify(box))
+  await shot('dialog')
+
+  // When captured subtitles are discarded, then the person is asked first and
+  // the buffer is emptied.
+  await row('captures').getByRole('button', { name: 'Discard…', exact: true }).click()
+  await status('captures').filter({ hasText: 'Discarded' }).waitFor()
+  assert.match(confirms.at(-1), /Discard the captured subtitles changes on this device\? 2 captured subtitles will be deleted\. This can't be undone\./)
+  assert.equal(await page.evaluate(() => window.loadCapturedBuffer().length), 0)
+
+  // When subtitle edits are discarded, then they are gone too.
+  await row('subtitleEdits').getByRole('button', { name: 'Discard…', exact: true }).click()
+  await status('subtitleEdits').filter({ hasText: 'Discarded' }).waitFor()
+  assert.match(confirms.at(-1), /2 edited subtitle lines will be lost/)
+  assert.equal(await page.evaluate(() => Object.keys(JSON.parse(window.cupitorUserData.exportData().values['cupitor:pendingSrtEdits'] || '{}')).length), 0)
+  assert.equal(await row('captures').getByRole('button', { name: 'Discard…', exact: true }).isEnabled(), false)
+  await closeDialog()
+  await showButton()
+  assert.equal(await button.innerText(), 'Sync (1)')
+
+  // Given a kind that cannot be sent and one that can, when Sync all runs,
+  // then the failure is shown on its row and the other kind still syncs.
+  await seed('cupitor:capturedSubtitles', CAPTURES)
+  await seed('cupitor:pendingSrtEdits', EDITS)
+  await page.evaluate(() => {
+    window._vocabHasPendingChanges = false
+    window.GitHubUtils.commitMultipleFiles = async () => ({ committed: true })
+    window.updateCapturedBtn()
+    window._updateSrtEditsUi()
+    window._unsentChanges.update('vocabulary', false)
+  })
+  await openDialog()
+  await dialog.getByRole('button', { name: 'Sync all', exact: true }).click()
+  await status('subtitleEdits').filter({ hasText: 'Synced' }).waitFor()
+  assert.match(await status('captures').innerText(), /^Could not sync: Some captured subtitles could not be sent/)
+  assert.equal(await page.evaluate(() => window.loadCapturedBuffer().length), 2, 'a failed sync keeps the local data')
+  assert.equal(await page.evaluate(() => Object.keys(JSON.parse(window.cupitorUserData.exportData().values['cupitor:pendingSrtEdits'] || '{}')).length), 0)
+  assert.equal(await row('subtitleEdits').locator('button:disabled').count(), 2, 'the finished row has nothing left to do')
+  await shot('sync-all')
+  await closeDialog()
+  await showButton()
+  assert.equal(await button.innerText(), 'Sync (1)')
+
+  // Given a change waited 11 days, when the reminder shows, then Review and
+  // sync removes it and opens the dialog.
+  await page.evaluate(() => document.getElementById('mobileSearchTools')?.close())
+  await page.evaluate(DAY => window._unsentChanges.update('captures', true, Date.now() - 11 * DAY), DAY)
+  await page.evaluate(() => window._checkSyncReminder())
+  const notice = page.locator('#syncReminderNotice')
+  await notice.waitFor()
+  assert.equal(await notice.getByRole('button', { name: /^Sync / }).count(), 0)
+  await notice.getByRole('button', { name: 'Review and sync', exact: true }).click()
+  await dialog.waitFor()
+  assert.equal(await notice.count(), 0)
+  assert.equal(await row('captures').count(), 1)
+  await closeDialog()
+
+  assert.deepEqual(errors, [])
+  await page.close()
+  console.log(`${width}px: Sync button counts waiting kinds, dialog lists them, Discard asks first, Sync all goes on after a failure, reminder opens the dialog passed`)
+}
+
+;(async () => {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined, args: ['--no-sandbox'] })
+  try {
+    for (const width of [1280, 390]) await verify(browser, width)
+  } finally {
+    await browser.close()
+  }
+})().catch(error => { console.error(error); process.exit(1) })

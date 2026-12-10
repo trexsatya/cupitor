@@ -1,7 +1,7 @@
 // "Ask AI to write hints" in a real browser, at desktop and phone widths: the
 // wand beside I know well opens a four-step window; a part of the Weather
 // words goes to the AI as a file, the AI's answer comes back, and the hints
-// are saved on this device for Sync vocabulary, found by search, and kept
+// are saved on this device for Sync, found by search, and kept
 // across a reload. Phones show one step at a time.
 const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
@@ -10,7 +10,7 @@ const path=require('node:path')
 const {serveFixtures,selectKnownLanguage}=require('./language-dialogs.cjs')
 const shots=process.env.SCREENSHOT_DIR||'test-results'
 const fenced=value=>'Here you go!\n\n```json\n'+JSON.stringify(value,null,2)+'\n```\n\nEnjoy.'
-const SAVED='Saved Thai hints for 2 words on this device. Press Sync vocabulary to send them to GitHub.'
+const SAVED='Saved Thai hints for 2 words on this device. Press Sync to send them to GitHub.'
 const DONE='Done: 2 of 3 words in Weather now have Thai hints. 1 still has none.'
 
 async function verify(browser,width){
@@ -141,10 +141,10 @@ async function verify(browser,width){
   await fits()
   await shot('review')
 
-  // 5. Saving stages the hints for Sync vocabulary.
+  // 5. Saving stages the hints for Sync.
   await dlg.getByRole('button',{name:'Save 2 hints',exact:true}).click()
   await page.waitForFunction(m=>document.querySelector('#aiHintsDialog .ai-hints-status').textContent===m,SAVED)
-  assert.equal(await page.locator('#syncVocabularyBtn').innerText(),'Sync vocabulary (2)')
+  assert.match(await page.locator('#syncCenterBtn').innerText(),/^Sync \([1-9]\)$/)
 
   // 6. Step 2 says how far the words have come.
   await step(2).locator('button.ai-hints-step-head').waitFor()
@@ -196,21 +196,21 @@ async function verify(browser,width){
   await dlg.locator('button.ai-exchange-close').click()
   await dlg.waitFor({state:'detached'})
   await hide()
-  const discard=page.locator('#discardVocabularyBtn')
-  if(mobile&&!await discard.isVisible())await page.locator('#mobileSearchToolsBtn').click()
-  await discard.waitFor()
-  assert.equal(await page.locator('#syncVocabularyBtn').isVisible(),true)
+  const syncButton=page.locator('#syncCenterBtn')
+  if(mobile&&!await syncButton.isVisible())await page.locator('#mobileSearchToolsBtn').click()
+  await syncButton.waitFor()
+  await syncButton.click()
+  const row=page.locator('#syncCenterDialog .sync-center-row[data-kind="vocabulary"]')
+  await row.waitFor()
+  assert.match(await row.innerText(),/Vocabulary\n2 changes/)
   await shot('discard')
   const confirmText=page.waitForEvent('dialog').then(d=>d.message())
-  await Promise.all([page.waitForEvent('load'),discard.click()])
-  assert.equal(await confirmText,"Discard 2 vocabulary and hint changes waiting on this device? The saved version from GitHub is loaded again. This can't be undone.")
+  await Promise.all([page.waitForEvent('load'),row.getByRole('button',{name:'Discard…',exact:true}).click()])
+  assert.equal(await confirmText,"Discard the vocabulary changes on this device? Your vocabulary and hint changes are lost, and the page reloads to show the saved version from GitHub. This can't be undone.")
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
   assert.equal(await page.evaluate(()=>!!window._vocabHasPendingChanges),false)
-  assert.equal(await page.locator('#syncVocabularyBtn').isVisible(),false)
-  assert.equal(await page.locator('#discardVocabularyBtn').isVisible(),false)
-
   assert.deepEqual(errors,[])
-  console.log(width+'px: AI hints window opened from I know well, downloaded a part, saved the answer for Sync vocabulary, resumed after a reload and discarded it passed')
+  console.log(width+'px: AI hints window opened from I know well, downloaded a part, saved the answer for Sync, resumed after a reload and discarded it passed')
  }finally{await page.close()}
 }
 ;(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});try{for(const width of [1280,390])await verify(browser,width)}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

@@ -103,6 +103,36 @@ export function createWordMapSync({
         busy = false
       }
     },
+    // The maps as of the last sync with GitHub.
+    baseline() {
+      return clone(base || [])
+    },
+    // GitHub's maps, read without changing anything here; null when there is
+    // no copy on GitHub yet.
+    async remote() {
+      const text = await readFile()
+      return text == null ? null : parseWordMaps(text)
+    },
+    // Replaces the local maps with GitHub's copy and takes it as the new
+    // baseline, so no local change is left. With no copy on GitHub yet it
+    // refuses: the local maps are all there is.
+    async discardLocal(adopt) {
+      check()
+      busy = true
+      try {
+        const text = await readFile()
+        if (text == null) {
+          throw Object.assign(new Error('There are no word maps on GitHub yet, so nothing was discarded.'),
+            { code: 'word-maps-none-on-github' })
+        }
+        const remote = parseWordMaps(text)
+        adopt(clone(remote))
+        saveBase(remote)
+        if (storage.flush) await storage.flush()
+      } finally {
+        busy = false
+      }
+    },
     async push(getMaps, adopt) {
       check()
       const snapshot = normalize(getMaps()),

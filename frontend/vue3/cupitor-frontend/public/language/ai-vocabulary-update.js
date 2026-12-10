@@ -562,14 +562,14 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
     let offerHintCheck = false
     if (checkingHints) {
       await prune()
-      message = `Checked hints for ${plural(new Set(chosen.map(row => row.id)).size, 'line', 'lines')} on this device. Press Sync vocabulary to send them to GitHub.`
+      message = `Checked hints for ${plural(new Set(chosen.map(row => row.id)).size, 'line', 'lines')} on this device. Press Sync to send them to GitHub.`
     } else {
       finishPart(found, rows.filter(row => !row.ticked && row.group !== 'unusable').flatMap(rowIds))
       lastWaiting = result?.waiting || []
       data = addWaiting(data, lastWaiting)
       writeData()
       offerHintCheck = lastWaiting.length > 0
-      message = `Saved ${plural(chosen.length, 'change', 'changes')} on this device. Press Sync vocabulary to send them to GitHub.` +
+      message = `Saved ${plural(chosen.length, 'change', 'changes')} on this device. Press Sync to send them to GitHub.` +
         (offerHintCheck ? ` ${plural(lastWaiting.length, 'line', 'lines')} got a new English hint, so their hints in other languages need checking.` : '')
     }
     vocabulary = app.vocabulary()

@@ -3,6 +3,8 @@
 // network / DOM wiring stays in language.js around `_loadPracticeLogLocal`,
 // `_savePracticeLogLocal`, `_fetchPracticeLogRemote`, etc.
 
+import { sameJson } from './recordings-3way.js'
+
 export const PRACTICE_LOG_DEFAULT_ITEMS = ['Reading', 'Writing', 'Listening', 'Speaking', 'Vocabulary', 'Grammar']
 
 export const PRACTICE_LOG_STATUSES = [
@@ -234,6 +236,13 @@ export function mergePracticeLog(remote, local) {
   if (!out.lastWeeklyUpdate) delete out.lastWeeklyUpdate
   if (!out.reminders) delete out.reminders
   return out
+}
+
+// True when GitHub's copy has something this device's copy lacks. Both sides
+// are merged, so that only real differences count, not the merge's tidying.
+export function practiceLogBehind(remote, local) {
+  if (!remote) return false
+  return !sameJson(mergePracticeLog(remote, local), mergePracticeLog(local, local))
 }
 
 export function practiceWeekDates(label) {

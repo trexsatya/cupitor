@@ -21,6 +21,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 export function createUnsentTracker({ storage = null, key = null, now = Date.now } = {}) {
   let memory = {}
+  const listeners = new Set()
   const read = () => {
     if (!storage || !key) return { ...memory }
     try {
@@ -35,8 +36,16 @@ export function createUnsentTracker({ storage = null, key = null, now = Date.now
       if (Object.keys(value).length) storage.setItem(key, JSON.stringify(value))
       else storage.removeItem(key)
     } catch (_) {}
+    for (const listener of listeners) {
+      try { listener() } catch (_) {}
+    }
   }
   return {
+    // Runs `listener` after every change to what is waiting. Returns a function that stops it.
+    onChange(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
     configure(options) {
       storage = options.storage ?? storage
       key = options.key ?? key

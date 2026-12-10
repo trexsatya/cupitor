@@ -95,7 +95,7 @@ move to the bar at the bottom of the screen:
 
 - **Playlists** and **Word Maps** are buttons on that bar.
 - **Add to Vocabulary**, **Show Edit Vocabulary Hints** and
-  **Sync vocabulary** are under **Tools → Study**. **Settings** is under
+  **Sync** are under **Tools → Study**. **Settings** is under
   **Tools** too.
 - **I know well** is inside the search **Options** menu.
 
@@ -244,7 +244,7 @@ four steps.
    - anything the learner changed after downloading.
 
    Untick anything you do not want, then press **Save N changes**. The
-   changes are kept on this device, and **Sync vocabulary** sends them to
+   changes are kept on this device, and **Sync** sends them to
    GitHub.
 
 A line keeps its hints in other languages while its English hint stays the
@@ -328,8 +328,9 @@ bestå=bestå,består,bestod,bestått
 **The learner follows these rules:**
 
 - First, on every device where they use the app, look for a
-  **Sync vocabulary (N)** button (on a phone: **Tools → Study**). If it is
-  showing, press it and wait until it disappears. Otherwise that device's
+  **Sync (N)** button (on a phone: **Tools → Study**). If it shows a
+  number, press it, press **Sync** next to vocabulary and wait until the row
+  says Synced. Otherwise that device's
   unsaved copy can later replace the GitHub edit.
 - Paste new entries without entry tags, either under the category's existing
   header or as a new block at the end of the file.
@@ -820,7 +821,7 @@ The window has four steps.
 4. **Check and save.** The words are in groups: **New hints**, **Changed
    hints**, **Hints to remove**, **Please check** and **Couldn't use**.
    Untick anything you do not want. **Save N hints** keeps them on this
-   device. **Sync vocabulary** sends them to GitHub.
+   device. **Sync** sends them to GitHub.
 
 For the AI: the learner gives you a part file. Its first lines hold these
 rules. If you are given the file, follow the rules in it. They are the same
@@ -884,9 +885,9 @@ app. First set **I know well** to the hint language (with English chosen,
 the editor changes the English cue in the vocabulary itself). Then turn on
 Search options → **Show Edit Vocabulary Hints** and press **Edit vocabulary** on a
 search match. **Save changes** keeps the edit on the device; press
-**Sync vocabulary (N)** to send it to GitHub; it sends vocabulary lines and
-hints together. **Discard changes** next to it drops what is waiting on the
-device and loads the GitHub version again. Hints saved this way take
+**Sync (N)** to open the Sync changes window and send it to GitHub; it sends
+vocabulary lines and hints together. **Discard…** on the vocabulary row drops
+what is waiting on the device and loads the GitHub version again. Hints saved this way take
 priority over the hint file.
 
 ### Checklist

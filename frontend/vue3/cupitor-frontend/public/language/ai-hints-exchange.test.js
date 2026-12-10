@@ -113,8 +113,8 @@ test('the patch holds the ticked rows, with removals as empty lists', () => {
 })
 
 test('the save message counts words in the singular and plural', () => {
-  expect(saveMessage('Thai', 1)).toBe('Saved Thai hints for 1 word on this device. Press Sync vocabulary to send them to GitHub.')
-  expect(saveMessage('Thai', 2)).toBe('Saved Thai hints for 2 words on this device. Press Sync vocabulary to send them to GitHub.')
+  expect(saveMessage('Thai', 1)).toBe('Saved Thai hints for 1 word on this device. Press Sync to send them to GitHub.')
+  expect(saveMessage('Thai', 2)).toBe('Saved Thai hints for 2 words on this device. Press Sync to send them to GitHub.')
 })
 
 test('hint language codes are tidied, and anything else is refused', () => {

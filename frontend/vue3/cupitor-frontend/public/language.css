@@ -6998,3 +6998,26 @@ body.dialog-above-practice .ui-dialog {
 }
 #syncReminderNotice .sync-reminder-text { flex: 1 1 18rem; }
 #syncReminderNotice .sync-reminder-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+/* The Sync changes dialog; frame and header come from .ai-exchange. */
+.sync-center .sync-center-all { margin: 0.6rem 0; }
+.sync-center .sync-center-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.sync-center .sync-center-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid #c9d3d0;
+  border-radius: 8px;
+}
+.sync-center .sync-center-text { display: grid; gap: 0.15rem; flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.sync-center .sync-center-summary { font-size: 0.9rem; opacity: 0.85; }
+.sync-center .sync-center-status { font-size: 0.9rem; font-weight: 600; }
+.sync-center .sync-center-remote { font-size: 0.9rem; opacity: 0.85; }
+.sync-center .sync-center-check { margin: 0.4rem 0; font-size: 0.9rem; opacity: 0.85; }
+.sync-center .sync-center-check[hidden] { display: none; }
+.sync-center .sync-center-status:empty { display: none; }
+.sync-center .sync-center-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.sync-center .sync-center-empty[hidden] { display: none; }
