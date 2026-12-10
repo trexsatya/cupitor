@@ -178,6 +178,7 @@ jobs:
           node tests/browser/spotify-practice.cjs
           node tests/browser/notification-practice.cjs
           node tests/browser/practice-log.cjs
+          node tests/browser/practice-show-both.cjs
           node tests/browser/study-calls.cjs
           node tests/browser/language-dialogs.cjs
           node tests/browser/local-file-picker.cjs
@@ -267,6 +268,7 @@ jobs:
           node tests/browser/spotify-practice.cjs
           node tests/browser/notification-practice.cjs
           node tests/browser/practice-log.cjs
+          node tests/browser/practice-show-both.cjs
           node tests/browser/practice-timeout.cjs
           node tests/browser/study-calls.cjs
           node tests/browser/practice-controls.cjs

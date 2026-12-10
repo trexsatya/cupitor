@@ -105,7 +105,7 @@ test('a face audio download already in flight cannot start after expiry', async 
   }
   vm.createContext(context)
   const timer = source.slice(source.indexOf('const _practiceSessionTimeout ='), source.indexOf('\nfunction _checkStudySessionTimeouts()'))
-  const face = source.slice(source.indexOf('async function _playPracticeFace(face)'), source.indexOf('// Show the panel for a manual card'))
+  const face = source.slice(source.indexOf('async function _playPracticeFace('), source.indexOf('// Show the panel for a manual card'))
   vm.runInContext(timer + '\n' + face + '\nglobalThis.session = _practiceSessionTimeout', context)
   context.session.start(1)
   const playing = context._playPracticeFace({ url: 'file:///delayed.ogg' })

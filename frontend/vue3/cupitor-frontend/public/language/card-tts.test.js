@@ -1,4 +1,4 @@
-import { cardCanUseTts, cardTtsText, ttsFaceSequence, speakTts } from './card-tts.js';
+import { cardCanUseTts, cardTtsText, ttsFaceSequence, speakTts, speakTtsSequence } from './card-tts.js';
 
 test('TTS is opt-in only for manual cards with no saved/linked media', () => {
   const item = {manual:true, source:'Hej världen', target:'Hello world'};
@@ -106,4 +106,48 @@ test('a paused newline gap resumes its remaining silence and cancellation stops 
   expect(spoken).toHaveLength(1);
   await task.promise;
   jest.useRealTimers();
+});
+
+test('given two faces, when spoken as a sequence, then each is spoken in turn in its own language', async () => {
+  const spoken = [];
+  class Utterance { constructor(text) { this.text = text; } }
+  const synth = { cancel: jest.fn(), speak: u => { spoken.push(u); queueMicrotask(() => u.onend?.()) } };
+  const task = speakTtsSequence([{ text: 'Hej', lang: 'sv-SE' }, { text: 'Hello', lang: 'en-US' }], { synth, Utterance });
+  await expect(task.promise).resolves.toBe(true);
+  expect(spoken.map(u => [u.text, u.lang])).toEqual([['Hej', 'sv-SE'], ['Hello', 'en-US']]);
+});
+
+test('given a sequence, when cancelled during the first face, then the second is never spoken', async () => {
+  const spoken = [];
+  class Utterance { constructor(text) { this.text = text; } }
+  const synth = { cancel: jest.fn(), speak: u => spoken.push(u) };
+  const task = speakTtsSequence([{ text: 'Hej', lang: 'sv-SE' }, { text: 'Hello', lang: 'en-US' }], { synth, Utterance });
+  task.cancel();
+  await task.promise;
+  expect(spoken.map(u => u.text)).toEqual(['Hej']);
+});
+
+test('given a sequence paused during the first face, when resumed, then it finishes that face and goes on to the second', async () => {
+  const spoken = [];
+  class Utterance { constructor(text) { this.text = text; } }
+  const synth = { cancel: jest.fn(), speak: u => spoken.push(u) };
+  const task = speakTtsSequence([{ text: 'Hej', lang: 'sv-SE' }, { text: 'Hello', lang: 'en-US' }], { synth, Utterance });
+  task.pause();
+  await Promise.resolve();
+  expect(spoken.map(u => u.text)).toEqual(['Hej']);
+  task.resume();
+  spoken[1].onend();
+  await new Promise(r => setTimeout(r, 0));
+  expect(spoken.map(u => u.text)).toEqual(['Hej', 'Hej', 'Hello']);
+  spoken[2].onend();
+  await expect(task.promise).resolves.toBe(true);
+});
+
+test('given a sequence paused during the first face, when cancelled, then it settles at once', async () => {
+  class Utterance { constructor(text) { this.text = text; } }
+  const synth = { cancel: jest.fn(), speak: () => {} };
+  const task = speakTtsSequence([{ text: 'Hej', lang: 'sv-SE' }, { text: 'Hello', lang: 'en-US' }], { synth, Utterance });
+  task.pause();
+  task.cancel();
+  await expect(task.promise).resolves.toBe(true);
 });
