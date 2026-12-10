@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <title>Delete your Cupitor account and data</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.55; color: #222; background: #fafafa; margin: 0; }
+    main { max-width: 720px; margin: 0 auto; padding: 24px 18px 48px; }
+    h1 { font-size: 1.6rem; margin: 0 0 12px; }
+    h2 { font-size: 1.2rem; margin: 28px 0 8px; }
+    li { margin: 6px 0; }
+    code { background: #eee; padding: 1px 4px; border-radius: 3px; }
+    a { color: #0b5cad; }
+    .note { background: #fff; border-left: 4px solid #0b5cad; padding: 10px 14px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Delete your Cupitor account and data</h1>
+  <p>Cupitor has no server of its own. Your account and data live in three places. This page explains what is kept in each one and how to delete it.</p>
+
+  <h2>What Cupitor keeps</h2>
+  <ol>
+    <li><strong>Your data repository on GitHub.</strong> This repository is in your own GitHub account. It holds your vocabulary, playlists, word maps, practice log, subtitles and recordings.</li>
+    <li><strong>The Cupitor user list.</strong> This is the public repository <a href="https://github.com/trexsatya/cupitor-users">trexsatya/cupitor-users</a>. It holds your GitHub login, the display name you entered, and the name and branch of your data repository. It also holds counts of what you saved, per language: subtitles, playlists and word maps. Your entry was added by the pull request opened when you set up your account.</li>
+    <li><strong>Your device.</strong> The app keeps your settings, a copy of your data for offline use, your browsing history in the app's browser, and your GitHub sign-in.</li>
+  </ol>
+
+  <h2>How to delete everything</h2>
+  <ol>
+    <li>
+      <strong>Ask to be removed from the user list.</strong>
+      Open a <a href="https://github.com/trexsatya/cupitor-users/issues/new?title=Delete%20my%20Cupitor%20account">new issue titled “Delete my Cupitor account”</a> while signed in to the GitHub account you use with Cupitor.
+      We then remove your entry and your counts from the list, and close the issue.
+    </li>
+    <li>
+      <strong>Delete your data repository.</strong>
+      On GitHub, open your Cupitor data repository, go to <em>Settings</em>, and under <em>Danger Zone</em> choose <em>Delete this repository</em>.
+      See <a href="https://docs.github.com/en/repositories/creating-and-managing-repositories/deleting-a-repository">GitHub's guide to deleting a repository</a>.
+      Only you can do this, because the repository is yours.
+    </li>
+    <li>
+      <strong>Remove Cupitor's access to your GitHub account.</strong>
+      On GitHub, go to <em>Settings → Applications → Authorized OAuth Apps</em>, choose Cupitor, and choose <em>Revoke</em>.
+    </li>
+    <li>
+      <strong>Delete the data on your device.</strong>
+      In Cupitor, open <em>Tools → Account</em> and choose <em>Sign out</em>.
+      Then, on Android, go to <em>Settings → Apps → Cupitor → Storage</em> and choose <em>Clear storage</em>, or uninstall the app.
+      In a web browser, clear the site data for <code>trexsatya.github.io</code>.
+    </li>
+  </ol>
+
+  <h2>Delete only some data</h2>
+  <p>To delete some data but keep your account, delete it in the app and sync, or delete the files in your data repository on GitHub. To keep your data but leave Cupitor, do step 1 only.</p>
+
+  <p class="note">GitHub keeps the history of public repositories. After your entry is removed, the current user list no longer shows it, but older versions in the repository history may still contain it. Your sign-up pull request also stays on GitHub as a closed pull request.</p>
+</main>
+</body>
+</html>
