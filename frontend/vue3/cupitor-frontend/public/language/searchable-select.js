@@ -99,15 +99,18 @@ function passOnChoices($, select) {
   })
 }
 
-// Makes [select] searchable. Its list opens inside the dialog it sits in: a
-// native <dialog> is drawn above the page, so a list attached to the page
-// would open behind it. Returns whether it is searchable.
+// Makes [select] searchable. Its list opens inside the native <dialog> it
+// sits in: such a dialog is drawn above the page, so a list attached to the
+// page would open behind it. Anywhere else, jQuery UI dialogs included, the
+// list opens on the page, above everything: a jQuery UI dialog cuts off
+// whatever spills past its edges, and its list would be hidden.
+// Returns whether it is searchable.
 export function makeSearchable(select, { parent, width = '100%', placeholder, allowClear = false, minimumResultsForSearch = 0, dropdownCssClass } = {}) {
   const $ = jquery()
   if (!$ || !select || select.tagName !== 'SELECT') return false
   if (select[ENHANCED]) return true
   // [parent]: the dialog, for a select built before it is placed in it.
-  const host = parent || select.closest('dialog, .ui-dialog')
+  const host = (parent || select).closest('dialog')
   const $select = $(select)
   $select.select2({
     width,
@@ -124,7 +127,21 @@ export function makeSearchable(select, { parent, width = '100%', placeholder, al
   followVisibility($, select)
   labelsOpenSearchBox($)
   placeInScrolledDialogs($)
+  modalDialogsLetListsIn($)
   return true
+}
+
+// A modal jQuery UI dialog takes focus back from anything outside it, and
+// the list of a select in it opens on the page: its search field could not
+// be typed in. The dialog lets the lists in.
+function modalDialogsLetListsIn($) {
+  const dialog = $.ui?.dialog?.prototype
+  if (!dialog?._allowInteraction || dialog[PATCHED]) return
+  dialog[PATCHED] = true
+  const allow = dialog._allowInteraction
+  dialog._allowInteraction = function (event) {
+    return !!$(event.target).closest('.select2-dropdown').length || allow.call(this, event)
+  }
 }
 
 // A click on a searchable select's <label> (the box itself often sits inside
