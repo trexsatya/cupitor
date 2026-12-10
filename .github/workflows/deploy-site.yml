@@ -198,6 +198,7 @@ jobs:
           node tests/browser/playlist-folders.cjs
           node tests/browser/ai-exchange.cjs
           node tests/browser/ask-ai.cjs
+          node tests/browser/searchable-select-dialogs.cjs
           node tests/browser/ai-hints.cjs
           node tests/browser/ai-word-map.cjs
           node tests/browser/ai-vocabulary-update.cjs
@@ -257,6 +258,7 @@ jobs:
           node tests/browser/playlist-folders.cjs
           node tests/browser/ai-exchange.cjs
           node tests/browser/ask-ai.cjs
+          node tests/browser/searchable-select-dialogs.cjs
           node tests/browser/ai-hints.cjs
           node tests/browser/ai-word-map.cjs
           node tests/browser/ai-vocabulary-update.cjs
