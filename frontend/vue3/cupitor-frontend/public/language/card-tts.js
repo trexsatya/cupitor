@@ -125,3 +125,27 @@ export function speakTts(text, {
   next();
   return task;
 }
+
+// Speaks [parts] ({ text, lang }) one after another as one task, each in its
+// own language. Cancel, pause and resume act on the part that is speaking;
+// a pause between parts holds the next one back until resume.
+export function speakTtsSequence(parts, options = {}) {
+  let current = null, cancelled = false, paused = false, wake = null;
+  const promise = (async () => {
+    let spoke = false;
+    for (const { text, lang } of parts) {
+      if (paused) await new Promise(r => { wake = r; });
+      if (cancelled) break;
+      current = speakTts(text, { ...options, lang });
+      spoke = (await current.promise) || spoke;
+    }
+    return spoke;
+  })();
+  const release = () => { const w = wake; wake = null; w?.(); };
+  return {
+    promise,
+    cancel() { cancelled = true; paused = false; current?.cancel(); release(); },
+    pause() { paused = true; current?.pause(); },
+    resume() { paused = false; current?.resume(); release(); },
+  };
+}

@@ -56,7 +56,7 @@ import { arrangeRichCardDialog } from './rich-card-modal.js';
 import { installRichCardFormatting } from './rich-card-formatting.js';
 import { installRichCardPasteControl } from './rich-card-paste.js';
 import { installMobileRichToolbar } from './rich-card-mobile-toolbar.js';
-import { cardCanUseTts, cardTtsText, ttsFaceSequence, speakTts } from './card-tts.js';
+import { cardCanUseTts, cardTtsText, ttsFaceSequence, speakTts, speakTtsSequence } from './card-tts.js';
 import { createPracticeVideoCues } from './practice-video.js';
 import { createRecordingVideoAttempt, confirmRecordingSeek, getYoutubeVideoId, isYoutubeAdPlaying, VIDEO_RECOVERY_MS, VIDEO_STALL_RETRY_MS, VIDEO_AD_WAIT_MS } from './recording-video.js';
 import { createAppLifecycleClock } from './app-lifecycle.js';
@@ -21759,6 +21759,17 @@ function _practiceAudioEl() {
       try { window.ytPlayer?.pauseVideo() } catch (_) {}
       try { spotifyPlayer.media?.pause() } catch (_) {}
     })
+    // With Reveal set to "Show both", Play sounds both faces: the front's
+    // recording goes on to the back's, and then the front is cued again.
+    // A face button plays just its face.
+    el.addEventListener('ended', () => {
+      const it = el._practiceCard
+      if (!it || !_practiceShowsBoth() || it !== (window._practiceCards || [])[window._practiceIdx]) return
+      const clips = _practiceClipsInOrder(it)
+      if (clips.length < 2) return
+      if (el._practiceThen === 'next' && el._practiceFaceKey === clips[0].key) _playPracticeFace(clips[1], 'cue-front')
+      else if (el._practiceFaceKey !== clips[0].key || el._practiceThen !== 'next') _cuePracticeFace(it, clips[0])
+    })
   }
   return $wrap.find('.rec-pa-el')[0]
 }
@@ -21798,8 +21809,9 @@ function _stopPracticeAudio() {
   if (el) { try { el.pause() } catch (_) {} }
 }
 
-// Play one of the card's faces through Practice's element.
-async function _playPracticeFace(face) {
+// Play one of the card's faces through Practice's element. [then]: what
+// follows when it ends (see _practiceAudioEl); nothing, for a face button.
+async function _playPracticeFace(face, then = null) {
   if (!face || !face.url) return
   if (_practiceSessionTimeout.ensure(window._appSettings.studySessionTimeoutMinutes) === false) return
   const token = window._practiceClipToken
@@ -21810,7 +21822,30 @@ async function _playPracticeFace(face) {
   $('#practiceAudio').find('.rec-pa-face').text(face.label)
   el.src = dataUrl
   el._practiceCard = (window._practiceCards || [])[window._practiceIdx]
+  el._practiceFaceKey = face.key
+  el._practiceThen = then
   try { await el.play() } catch (e) { console.warn('[practiceAudio] play failed', e) }
+}
+
+// Load [face] of [it] into Practice's element without playing it, so the
+// controls' Play sounds it (and, with "Show both", the other face after it).
+async function _cuePracticeFace(it, face) {
+  const el = _practiceAudioEl()
+  // Cards change faster than the bridge answers, so the card that asked has to
+  // still be the card on screen when the bytes arrive.
+  const token = window._practiceClipToken
+  let dataUrl = null
+  try { dataUrl = await loadManualAudioData(face.url) } catch (_) {}
+  if (!window._practiceActive || token !== window._practiceClipToken) return
+  // A cue that could not be loaded must clear the element, not leave it. The
+  // panel is now labelled with THIS card's face, and the previous card's
+  // recording is still in there — Play would sound the wrong card.
+  if (!dataUrl) { try { el.removeAttribute('src'); el.load() } catch (_) {}; return }
+  $('#practiceAudio').find('.rec-pa-face').text(face.label)
+  el.src = dataUrl
+  el._practiceCard = it
+  el._practiceFaceKey = face.key
+  el._practiceThen = 'next'
 }
 
 // Show the panel for a manual card, and with it hide the video slot it takes.
@@ -21843,7 +21878,7 @@ async function _showPracticeAudioPanel(it) {
     _setPracticeMediaHeight(0)
     return
   }
-  const el = _practiceAudioEl()
+  _practiceAudioEl()
   const $w = $('#practiceAudio').show()
   const front = clips[0]
   $w.find('.rec-pa-face').text(front.label)
@@ -21860,18 +21895,7 @@ async function _showPracticeAudioPanel(it) {
   // the way down an empty screen. Measured rather than guessed: the panel
   // grows with the number of faces the card carries.
   _setPracticeMediaHeight($w[0] ? $w[0].offsetHeight : 0)
-  // Cards change faster than the bridge answers, so the card that asked has to
-  // still be the card on screen when the bytes arrive.
-  const token = window._practiceClipToken
-  let dataUrl = null
-  try { dataUrl = await loadManualAudioData(front.url) } catch (_) {}
-  if (!window._practiceActive || token !== window._practiceClipToken) return
-  // A cue that could not be loaded must clear the element, not leave it. The
-  // panel is now labelled with THIS card's face, and the previous card's
-  // recording is still in there — Play would sound the wrong card.
-  if (!dataUrl) { try { el.removeAttribute('src'); el.load() } catch (_) {}; return }
-  el.src = dataUrl
-  el._practiceCard = it
+  await _cuePracticeFace(it, front)
 }
 
 // Speak one face of an otherwise silent manual card. Navigation, Stop and
@@ -23205,10 +23229,19 @@ function stopPlayingRecording() {
 
 // ─── Practice (flashcard) mode ───────────────────────────────────────────
 // Practice never auto-speaks on reveal: Play reads the face currently on
-// screen, and pressing Play again stops it. A card change cancels speech;
-// minimizing pauses it until restore.
+// screen (with Reveal set to "Show both", both faces, front first), and
+// pressing Play again stops it. A card change cancels speech; minimizing
+// pauses it until restore.
 let _practiceTts = null
 let _practiceTtsFaceKey = null
+function _practiceShowsBoth() { return window._appSettings?.practiceRevealMode === 'both' }
+// The faces on screen, front first.
+function _practiceFacesShown() {
+  const front = window._practiceFrontIsSource !== false ? 'source' : 'target'
+  const back = front === 'source' ? 'target' : 'source'
+  if (_practiceShowsBoth()) return [front, back]
+  return [window._practiceFlipped ? back : front]
+}
 function _stopPracticeTts() {
   const active = _practiceTts
   _practiceTts = null
@@ -23219,8 +23252,8 @@ function _stopPracticeTts() {
 function _togglePracticeTts(it) {
   if (_practiceSessionTimeout.blocked) return
   if (!_canSpeakSilentCard(it)) return
-  const front = window._practiceFrontIsSource !== false ? 'source' : 'target'
-  const key = window._practiceFlipped ? (front === 'source' ? 'target' : 'source') : front
+  const faces = _practiceFacesShown()
+  const key = faces.join('+')
   if (_practiceTts) {
     // Same face: Play toggles speech off. Different face after Reveal:
     // cancel the old face and immediately speak the newly visible answer.
@@ -23228,13 +23261,12 @@ function _togglePracticeTts(it) {
     _stopPracticeTts()
     if (sameFace) return
   }
-  const text = it[key]
-  if (!text) return
+  const parts = faces.filter(face => it[face]).map(face => ({ text: it[face], lang: _cardTtsLocale(it, face) }))
+  if (!parts.length) return
   const idx = window._practiceIdx
-  const task = speakTts(text, {
+  const task = speakTtsSequence(parts, {
     ..._cardSpeechOptions(),
     synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance,
-    lang: _cardTtsLocale(it, key),
     rate: Number(window._practicePlaybackRate) || _preferredPracticeSpeed(),
     isCurrent: () => window._practiceActive &&
       window._practiceIdx === idx &&
