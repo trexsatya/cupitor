@@ -35,8 +35,9 @@ and vocabulary for you.
 
 Cupitor has two parts:
 
-- **The Cupitor app** (Android and Mac): a web browser with a book reader,
-  a subtitle panel for videos, and tools for collecting words and sentences.
+- **The Cupitor app** (Android): a web browser with a book reader, a
+  subtitle panel for videos, and tools for collecting words and sentences.
+  Apps for Mac, iPhone, Windows and Linux will come later.
 - **The study page**: where your vocabulary, search results, playlists, word
   maps and practice live. In the app it opens as the lookup window. It also
   works in a normal web browser, with fewer features.
