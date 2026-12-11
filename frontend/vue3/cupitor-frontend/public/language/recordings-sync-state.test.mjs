@@ -6,6 +6,7 @@ import {recordingsHaveChanges} from './recordings-sync-state.js';
 import {persistableRecordings} from './recordings-merge.js';
 import {sameJson, threeWayRecordings} from './recordings-3way.js';
 import {mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
+import {readPartsOnce} from './recordings-store.js';
 
 const require = createRequire(import.meta.url);
 const {JSDOM} = require(process.env.CUPITOR_JSDOM || 'jsdom');
@@ -66,6 +67,7 @@ function fixture(baseline = original()) {
       w._recording.items = value[w._recording.currentName]?.items || {};
     },
     alert() {},
+    readPartsOnce, _recordingsParts: new Map(),
     async syncRecordingsFiles({mergeFolders}) {
       calls++;
       const sent = copy(persistableRecordings(w._recordings));
