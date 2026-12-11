@@ -1,5 +1,5 @@
-// "Ask AI to write hints" in a real browser, at desktop and phone widths: the
-// wand beside I know well opens a four-step window; a part of the Weather
+// "Ask AI to write hints" in a real browser, at desktop and phone widths: the wand in
+// Add to Vocabulary opens a four-step window; a part of the Weather
 // words goes to the AI as a file, the AI's answer comes back, and the hints
 // are saved on this device for Sync, found by search, and kept
 // across a reload. Phones show one step at a time.
@@ -48,17 +48,16 @@ async function verify(browser,width){
   const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download for AI',exact:true}).click()])
   return {name:file.suggestedFilename(),json:JSON.parse(fs.readFileSync(await file.path(),'utf8'))}
  }
- // The wand sits after I know well: inline on a desktop, in the Options menu
- // beside the search box on a phone.
+ // The wand sits in Add to Vocabulary, beside Ask AI to write vocabulary.
  const reveal=async()=>{
   const wand=page.locator('#hintsAskAiBtn')
   if(await wand.isVisible())return wand
-  await page.locator('#searchVocabularyByPrefixBtn').click()
+  await page.evaluate(()=>window.openAddToVocabDialog())
   await wand.waitFor()
   return wand
  }
  const hide=async()=>{
-  if(await page.locator('#hintsAskAiBtn').isVisible())await page.locator('#searchVocabularyByPrefixBtn').click()
+  if(await page.locator('#hintsAskAiBtn').isVisible())await page.evaluate(()=>window.jQuery('#addToVocabularyDialog').dialog('close'))
  }
  const open=async()=>{
   const wand=await reveal()
@@ -71,7 +70,7 @@ async function verify(browser,width){
   await page.goto('http://127.0.0.1:3000/language.html?lang=swedish',{waitUntil:'networkidle'})
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
 
-  // 1. The wand beside I know well opens the window.
+  // 1. The wand in Add to Vocabulary opens the window.
   // 0. A hint table that fails to download is an error, not "no hints yet".
   const failTh=r=>r.abort()
   await page.route('**/vocabulary-hints/th.txt',failTh)
@@ -210,7 +209,7 @@ async function verify(browser,width){
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
   assert.equal(await page.evaluate(()=>!!window._vocabHasPendingChanges),false)
   assert.deepEqual(errors,[])
-  console.log(width+'px: AI hints window opened from I know well, downloaded a part, saved the answer for Sync, resumed after a reload and discarded it passed')
+  console.log(width+'px: AI hints window opened from Add to Vocabulary, downloaded a part, saved the answer for Sync, resumed after a reload and discarded it passed')
  }finally{await page.close()}
 }
 ;(async()=>{const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']});try{for(const width of [1280,390])await verify(browser,width)}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

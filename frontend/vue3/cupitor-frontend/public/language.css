@@ -2330,9 +2330,12 @@ body.practice-mode #srtLoadingBanner {
         min-width: 44px;
         min-height: 36px;
     }
-    /* The hints button sits in the Options menu, where there is room for its words. */
-    #hintsAskAiBtn .ask-ai-btn-label {
+    /* Add to Vocabulary has two wand buttons: each keeps its words, on its own row. */
+    .vocab-dialog-ai .ask-ai-btn-label {
         display: inline;
+    }
+    .vocab-dialog-ai {
+        flex-basis: 100%;
     }
 }
 .ask-ai .ask-ai-prompt {
@@ -2523,6 +2526,11 @@ body.practice-mode #srtLoadingBanner {
 }
 .vocab-dialog-toolbar .vocab-dialog-tools {
     margin: 0;
+}
+.vocab-dialog-ai {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
 }
 
 .vocabulary-line {

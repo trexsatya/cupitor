@@ -362,9 +362,6 @@
                     <div id="vocabularyLanguages" class="vocab-lookup-controls" role="group" aria-label="Learning languages">
                         <label>Learning <select id="vocabularyLearningLanguage"></select></label>
                         <label>I know well <select id="vocabularyLookupLanguage"></select></label>
-                        <button type="button" id="hintsAskAiBtn" class="lang-tool-btn ask-ai-btn" onclick="openAiHints()" title="Ask AI to write hints" aria-label="Ask AI to write hints">
-                            <i class="fas fa-magic" aria-hidden="true"></i><span class="ask-ai-btn-label">Ask AI to write hints</span>
-                        </button>
                     </div>
                     <div id="btns-2" class="lang-search-select-row" style="margin-bottom: 0;">
                         <div class="lang-select-with-toggle">
@@ -766,9 +763,14 @@
                     <button class="lang-tool-btn" type="button" onclick="insertIntoVocabSegment('[', ']')" aria-label="Insert brackets">[ ]</button>
                     <button class="lang-tool-btn" type="button" onclick="insertIntoVocabSegment('<*')" title="Expansion token (e.g. &lt;*jobba)" aria-label="Insert expansion token">&lt;*</button>
                 </div>
-                <button type="button" id="vocabAskAiBtn" class="lang-tool-btn ask-ai-btn" onclick="openAskAi('vocabulary')" title="Ask AI to write vocabulary" aria-label="Ask AI to write vocabulary">
-                    <i class="fas fa-magic" aria-hidden="true"></i><span class="ask-ai-btn-label">Ask AI to write vocabulary</span>
-                </button>
+                <div class="vocab-dialog-ai" role="group" aria-label="Ask AI">
+                    <button type="button" id="vocabAskAiBtn" class="lang-tool-btn ask-ai-btn" onclick="openAskAi('vocabulary')" title="Ask AI to write vocabulary" aria-label="Ask AI to write vocabulary">
+                        <i class="fas fa-magic" aria-hidden="true"></i><span class="ask-ai-btn-label">Ask AI to write vocabulary</span>
+                    </button>
+                    <button type="button" id="hintsAskAiBtn" class="lang-tool-btn ask-ai-btn" onclick="openAiHints()" title="Ask AI to write hints" aria-label="Ask AI to write hints">
+                        <i class="fas fa-magic" aria-hidden="true"></i><span class="ask-ai-btn-label">Ask AI to write hints</span>
+                    </button>
+                </div>
             </div>
             <textarea id="vocabularySegmentTextarea" rows="5" aria-label="Vocabulary entries" placeholder="New words, one per line"></textarea>
             <div class="vocab-dialog-actions">

@@ -32,11 +32,12 @@ async function verify(browser,width){
  const importStatus=()=>ask.locator('.ask-ai-import-status').innerText()
  const pasteImport=async text=>{await ask.locator('textarea.ask-ai-reply').fill(text);await ask.getByRole('button',{name:'Import pasted reply',exact:true}).click()}
  const shot=name=>{fs.mkdirSync(shots,{recursive:true});return page.screenshot({path:path.join(shots,`ask-ai-${name}-${width}.png`)})}
- // On a phone the label hides and the wand icon carries the button's name.
- const checkButton=async(button,name)=>{
+ // On a phone the label hides and the wand icon carries the name, except where
+ // two wands sit together (Add to Vocabulary): there each keeps its words.
+ const checkButton=async(button,name,label=!mobile)=>{
   assert.equal(await button.getAttribute('aria-label'),name)
   assert.equal(await button.locator('i.fa-magic').isVisible(),true)
-  assert.equal(await button.locator('.ask-ai-btn-label').isVisible(),!mobile,`${name} label at ${width}px`)
+  assert.equal(await button.locator('.ask-ai-btn-label').isVisible(),label,`${name} label at ${width}px`)
  }
  const fits=async()=>{
   const g=await ask.evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth}))
@@ -127,7 +128,7 @@ async function verify(browser,width){
   await page.waitForFunction(()=>!document.querySelector('#addToVocabBtn').disabled)
   await page.evaluate(()=>window.openAddToVocabDialog())
   const vocabAsk=page.locator('#vocabAskAiBtn')
-  await checkButton(vocabAsk,'Ask AI to write vocabulary')
+  await checkButton(vocabAsk,'Ask AI to write vocabulary',true)
   await shot('vocabulary')
   await vocabAsk.click()
   assert.equal(await ask.locator('h2').innerText(),'Ask AI to write vocabulary')

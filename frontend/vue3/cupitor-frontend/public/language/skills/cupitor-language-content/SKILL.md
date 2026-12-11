@@ -14,15 +14,15 @@ hint mappings. Every format below is the one the app's own code reads.
 - **From the app:** press **Ask AI to create or edit a playlist** (in **Playlists**),
   **Ask AI to create a word map** (in **Word maps**, under **More**) or
   **Ask AI to write vocabulary** (in **Add to Vocabulary**). On a phone the
-  playlist and vocabulary buttons show only a magic wand icon. Each one gives
+  playlist button shows only a magic wand icon. Each one gives
   you a prompt to paste into any AI chat. The prompt links to this guide and
   has the AI ask what it needs to know first. If the AI can't open the link,
   press **Download AI guide** and attach the file (in the installed Cupitor
   app, **Copy AI guide** copies it instead). When the AI has made it, bring
   it back in the same dialog: press **Import file…** for the AI's file, or
   paste its whole reply and press **Import pasted reply**.
-- **Hints for searching:** press **Ask AI to write hints** (the magic wand
-  next to **I know well**) and follow its four steps. See section 4.
+- **Hints for searching:** press **Ask AI to write hints** (in **Add to
+  Vocabulary**) and follow its four steps. See section 4.
 - **Any AI chat** (ChatGPT, Claude, Gemini, Copilot and others): attach this
   file or paste its text into the chat, then ask for what you want.
 - **Tools that support skills** (for example Claude): add the folder
@@ -801,9 +801,8 @@ taste good = स्वादिष्ट लगना | swadisht lagna
 ### Ask AI to write hints
 
 The app can ask an AI to fill in, fix or start the hints for a language. The
-learner presses **Ask AI to write hints**, the magic wand next to **I know
-well** (on a phone, it is in the search **Options** menu, with its label).
-The window has four steps.
+learner presses **Ask AI to write hints** in **Add to Vocabulary**. The
+window has four steps.
 
 1. **What should the AI do?** Choose the language in **Hints in** and the
    category in **Words from**, or **All categories**. Choose **Fill in
