@@ -916,7 +916,8 @@ The learner starts it in one of two places:
   buttons, next to ↑＋ ↓＋ ↺. It is only on clip cards that come from a
   subtitle file, not on cards the learner wrote.
 - **Refine subtitles with AI** in **Playlists**, beside **Ask AI to create or
-  edit a playlist**. It takes every clip of the open playlist.
+  edit a playlist**. It takes every clip of one playlist: the open one at
+  first, and the learner can choose another of their own in the first step.
 
 The window has four steps: what the AI will fix, **Download for AI** (or
 **Copy instead**; where the device can't save files, the button is

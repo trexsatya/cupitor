@@ -156,7 +156,10 @@ async function verify(browser,width){
   await refine.click()
   await dlg.waitFor()
   await dlg.locator('.ai-refine-count').filter({hasNotText:'Loading'}).waitFor({state:'attached'})
-  assert.equal(await dlg.locator('.ai-refine-scope').innerText(),'From: Cooking')
+  // The open playlist is chosen, and any of the learner's playlists can be.
+  assert.equal(await dlg.locator('select.ai-refine-playlist').inputValue(),'Cooking')
+  assert.equal(await dlg.locator('select.ai-refine-playlist').isVisible(),true)
+  assert.equal(await dlg.locator('.ai-refine-scope').isVisible(),false)
   assert.match(await dlg.locator('.ai-refine-count').innerText(),/^1 line to look at/)
   await fits()
   await shot('playlist')

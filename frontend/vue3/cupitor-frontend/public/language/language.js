@@ -19227,7 +19227,7 @@ function _mountPlaylistLibrary($dialog) {
     onNew:()=>{const name=prompt('Name for the new playlist:');if(name&&createRecording(name)){_collapsePlaylistBrowser();openRecordingReviewDialog()}},
     onCreate:parent=>_openPlaylistFolderEditor(null,parent),onEdit:from=>_openPlaylistFolderEditor(from),
     onAskAi:()=>openAskAi('playlist'),
-    onRefine:()=>openAiSubtitleRefine({items:orderedRecordingEntries(_itemsForRecording(window._recording.currentName)).map(entry=>entry.item),scopeName:window._recording.currentName}),
+    onRefine:()=>openAiSubtitleRefine({playlist:window._recording.currentName}),
     onDelete:from=>{
       try {
         const result=folderChange(window._recordings,_playlistFolderState().catalog,{from,remove:true})
@@ -27068,13 +27068,20 @@ function _currentRawLine(link, code, index) {
   return cached.texts.has(String(index)) ? cached.texts.get(String(index)) : null
 }
 
-async function openAiSubtitleRefine({ items, scopeName }) {
+// One card's clips (`items`, `scopeName`), or a playlist (`playlist`): then
+// the window offers every playlist of the learner's own to choose from.
+async function openAiSubtitleRefine({ items, scopeName, playlist }) {
   if (!_requireSelf()) return
   const code = getLangFromUrl().code || 'sv'
   const language = _dsLangFromLocation()
+  const playlistItems = name => orderedRecordingEntries(_itemsForRecording(name)).map(entry => entry.item)
+  const choices = playlist == null ? null
+    : Object.keys(window._recordings || {}).filter(name => !_isReadOnlyPlaylist(name) || name === playlist)
+      .sort((a, b) => a.localeCompare(b))
   return openAiSubtitleRefineDialog({
-    language, languageName: language.replace(/^./u, c => c.toLocaleUpperCase()), scopeName,
-    load: () => _refineVideos(items, code),
+    language, languageName: language.replace(/^./u, c => c.toLocaleUpperCase()),
+    scopeName: playlist ?? scopeName, choices,
+    load: name => _refineVideos(choices ? playlistItems(name) : items, code),
     // The raw text of a video can have been dropped to save memory; it is read again first.
     prepare: links => Promise.allSettled(links.map(_restoreSubtitleDocument)),
     current: (link, index) => _currentRawLine(link, code, index),

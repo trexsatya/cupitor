@@ -216,3 +216,38 @@ test('given a playlist with many lines, when opened, then it is handed out in pa
   await checkAnswer(answerFor(app, []))
   expect($('.ai-refine-step-title', step(2)).textContent).toBe('Give part 2 of 3 to your AI')
 })
+
+test('given playlists to choose from, when another is chosen, then its clips are loaded and the parts start again', async () => {
+  const load = jest.fn(async name => ({
+    videos: [{ link: name, title: name, cues: cues(20), clipIndexes: name === 'Cooking' ? ['10'] : ['3', '15'] }], readOnlyVideos: 0,
+  }))
+  const { app } = await open(makeApp({ choices: ['Cooking', 'Travel'], load }))
+  const select = $('select.ai-refine-playlist')
+  expect([...select.options].map(o => o.value)).toEqual(['Cooking', 'Travel'])
+  expect(select.value).toBe('Cooking')
+  expect(load).toHaveBeenLastCalledWith('Cooking')
+  expect($('.ai-refine-scope').hidden).toBe(true)
+  expect(isOpen(1)).toBe(true)
+  select.value = 'Travel'
+  select.dispatchEvent(new Event('change'))
+  await flush()
+  expect(load).toHaveBeenLastCalledWith('Travel')
+  expect($('.ai-refine-count').textContent).toMatch(/^2 lines to look at/)
+  await click(buttonNamed('Download for AI'))
+  expect(envelopeOf(app.saveFile.mock.calls.at(-1)[0]).scope.name).toBe('Travel')
+})
+
+test('given a playlist chosen while another loads, when both answer, then only the last one counts', async () => {
+  let finishFirst
+  const load = jest.fn(name => name === 'Cooking'
+    ? new Promise(resolve => { finishFirst = () => resolve({ videos: [{ link: 'c', title: 'c', cues: cues(20), clipIndexes: ['1'] }] }) })
+    : Promise.resolve({ videos: [{ link: 't', title: 't', cues: cues(20), clipIndexes: ['3', '15'] }] }))
+  await open(makeApp({ choices: ['Cooking', 'Travel'], load }))
+  const select = $('select.ai-refine-playlist')
+  select.value = 'Travel'
+  select.dispatchEvent(new Event('change'))
+  await flush()
+  finishFirst()
+  await flush()
+  expect($('.ai-refine-count').textContent).toMatch(/^2 lines to look at/)
+})

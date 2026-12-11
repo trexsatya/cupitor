@@ -5,7 +5,7 @@
 import { findExportSnapshot, rememberExport } from './ai-exchange.js'
 import { exportRefinePart, keptMessage, parseLineId, partClipLineCount, partLineCount, planRefineParts, readRefineAnswer, refineMessage, reviewRefine,
   skippedSummary } from './ai-subtitle-refine.js'
-import { answerControls, button, element, handOverControls, plural, reviewGroups, stepsWindow } from './ai-steps.js'
+import { answerControls, button, element, field, handOverControls, option, plural, reviewGroups, stepsWindow } from './ai-steps.js'
 
 const DIALOG_ID = 'aiSubtitleRefineDialog'
 const PREFIX = 'ai-refine'
@@ -19,9 +19,14 @@ const GROUPS = [
 // isReadOnly(link), keep(link, index, text), done(), store, snapshotKey, saveFile, copyText,
 // and optionally prepare(links), which makes those videos' lines readable before an answer is checked.
 // load() gives { videos, readOnlyVideos, missingClips, gap }: see planRefineParts for videos and gap.
+// With `choices` (playlist names), step 1 offers them, scopeName is the one
+// shown first, and load(name) reads the chosen playlist.
 export function openAiSubtitleRefineDialog(app) {
   document.getElementById(DIALOG_ID)?.close()
   const canSave = typeof app.saveFile === 'function'
+  const choices = Array.isArray(app.choices) && app.choices.length ? app.choices : null
+  let scope = app.scopeName
+  let loads = 0 // the latest load wins
   let parts = []
   const finished = new Set() // numbers of the parts that are kept or skipped
   let readOnlyVideos = 0
@@ -41,6 +46,14 @@ export function openAiSubtitleRefineDialog(app) {
   const countLine = element('p', '', 'ai-refine-count')
   const readOnlyLine = element('p', '', 'ai-refine-readonly')
   const missingLine = element('p', '', 'ai-refine-missing')
+  const playlistSelect = element('select', '', 'ai-refine-playlist')
+  if (choices) {
+    playlistSelect.append(...choices.map(name => option(name, name)))
+    playlistSelect.value = scope
+    playlistSelect.addEventListener('change', () => start(playlistSelect.value))
+    scopeLine.hidden = true
+    steps[0].body.append(field('Playlist', playlistSelect))
+  }
   steps[0].body.append(scopeLine, countLine, readOnlyLine, missingLine)
 
   // Step 2
@@ -81,7 +94,7 @@ export function openAiSubtitleRefineDialog(app) {
   }
 
   function draw() {
-    scopeLine.textContent = `From: ${app.scopeName}`
+    scopeLine.textContent = `From: ${scope}`
     readOnlyLine.hidden = !readOnlyVideos
     readOnlyLine.textContent = readOnlyVideos
       ? `${plural(readOnlyVideos, 'video is', 'videos are')} from another user's library and read-only, so ${readOnlyVideos === 1 ? 'it is' : 'they are'} left out.`
@@ -102,7 +115,7 @@ export function openAiSubtitleRefineDialog(app) {
     countLine.textContent = parts.length
       ? `${plural(clipLines, 'line', 'lines')} to look at, with ${plural(everyLine - clipLines, 'line', 'lines')} around them to help the AI. The AI gets them in ${plural(parts.length, 'part', 'parts')}.`
       : `There are no ${app.languageName} subtitle lines to refine here.`
-    steps[0].summary.textContent = parts.length ? `${app.scopeName} · ${plural(clipLines, 'line', 'lines')}` : ''
+    steps[0].summary.textContent = parts.length ? `${scope} · ${plural(clipLines, 'line', 'lines')}` : ''
     const part = currentPart()
     steps[1].title.textContent = part ? `Give part ${part.number} of ${parts.length} to your AI` : 'Give the lines to your AI'
     steps[1].summary.textContent = part && handedOut === part.number ? `Part ${part.number} of ${parts.length} ${canSave ? 'downloaded' : 'copied'}` : ''
@@ -111,14 +124,14 @@ export function openAiSubtitleRefineDialog(app) {
     note.hidden = !!part || !parts.length
     note.textContent = parts.length && !part ? 'Done: the AI has looked at every part.' : ''
     messageBox.value = refineMessage({ copied: !canSave })
-    progressLine.textContent = parts.length ? `${app.scopeName} · ${finished.size} of ${plural(parts.length, 'part', 'parts')} done` : ''
+    progressLine.textContent = parts.length ? `${scope} · ${finished.size} of ${plural(parts.length, 'part', 'parts')} done` : ''
   }
 
   // Every hand-over is a fresh export of the part.
   async function handOver(copied) {
     const part = currentPart()
     if (!ready || !part) return
-    const file = exportRefinePart({ language: app.language, languageName: app.languageName, scopeName: app.scopeName, part, total: parts.length })
+    const file = exportRefinePart({ language: app.language, languageName: app.languageName, scopeName: scope, part, total: parts.length })
     copyBox.hidden = true
     copyBox.value = ''
     if (copied) {
@@ -261,20 +274,41 @@ export function openAiSubtitleRefineDialog(app) {
   openStep(1)
   document.body.append(dialog)
   dialog.showModal()
-  draw()
-  app.load().then(result => {
-    parts = planRefineParts(result.videos, { gap: result.gap })
-    for (const part of parts) {
-      for (const video of part.videos) for (const line of video.lines) planned.set(line.id, { text: line.text, context: !!line.context })
-    }
-    readOnlyVideos = result.readOnlyVideos || 0
-    missingClips = result.missingClips || 0
-    ready = true
-    draw()
-    if (parts.length) openStep(2)
-  }, error => {
-    setStatus(error.message || 'Could not load the subtitles.')
-    countLine.textContent = ''
-  })
+  start(scope)
   return dialog
+
+  // Plans the parts for `name` from scratch. A playlist chosen while another
+  // loads replaces it.
+  function start(name) {
+    const run = ++loads
+    scope = name
+    parts = []
+    finished.clear()
+    partOfExport.clear()
+    planned.clear()
+    readOnlyVideos = missingClips = 0
+    handedOut = null
+    ready = false
+    copyBox.hidden = true
+    clearAnswer()
+    setStatus('')
+    draw()
+    openStep(1)
+    Promise.resolve().then(() => app.load(name)).then(result => {
+      if (run !== loads) return
+      parts = planRefineParts(result.videos, { gap: result.gap })
+      for (const part of parts) {
+        for (const video of part.videos) for (const line of video.lines) planned.set(line.id, { text: line.text, context: !!line.context })
+      }
+      readOnlyVideos = result.readOnlyVideos || 0
+      missingClips = result.missingClips || 0
+      ready = true
+      draw()
+      if (parts.length && !choices) openStep(2)
+    }, error => {
+      if (run !== loads) return
+      setStatus(error.message || 'Could not load the subtitles.')
+      countLine.textContent = ''
+    })
+  }
 }
