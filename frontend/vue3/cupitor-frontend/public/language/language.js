@@ -6140,16 +6140,21 @@ const _SYNC_KINDS = {
     discardWarning: () => `${countText(_pendingSrtEditCount(), 'edited subtitle line')} will be lost.`,
   },
 }
+// The button shows while changes wait on this device, or while GitHub can be
+// checked for newer ones. Signed out with nothing waiting, it has nothing to do.
 function _refreshSyncCenterBtn() {
   const count = Object.values(_SYNC_KINDS).filter(kind => { try { return kind.pending() } catch (_) { return false } }).length
   $('#syncCenterBtn').text(syncButtonLabel(count))
     .attr('title', count ? 'Send or discard the changes waiting on this device' : 'Nothing is waiting. Open to check.')
+    .prop('hidden', !count && !_canCheckGithub())
 }
 function _openSyncCenter() {
   openSyncCenterDialog({ adapters: _SYNC_KINDS, onChange: _refreshSyncCenterBtn })
 }
 unsentChanges.onChange(_refreshSyncCenterBtn)
 _onPageReady('sync center button', _refreshSyncCenterBtn)
+window.addEventListener('cupitor:account-changed', _refreshSyncCenterBtn)
+window.addEventListener('cupitorGithubUnauthorized', _refreshSyncCenterBtn)
 
 async function _checkSyncReminder() {
   if (!_dsHasSelf()) return

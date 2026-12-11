@@ -78,15 +78,24 @@ async function verify(browser, width) {
     if (/raw/.test(route.request().headers().accept || '')) return route.fulfill({ contentType: 'text/plain', body: text })
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ content: Buffer.from(text).toString('base64'), sha: 'abc', size: text.length }) })
   })
-  // Given no GitHub token, when the dialog opens, then it does not ask GitHub.
+  // Given no GitHub token and nothing waiting, then the button is hidden, and
+  // the dialog, opened anyway, does not ask GitHub.
+  assert.equal(await button.evaluate(el => el.hidden), true)
+  assert.equal(await button.isVisible(), false)
   const apiReads = []
   page.on('request', request => { if (/api\.github\.com\/repos\/.*\/contents\//.test(request.url())) apiReads.push(request.url()) })
-  await openDialog()
+  await button.evaluate(el => el.click())
+  await dialog.waitFor()
   await page.waitForTimeout(500)
   assert.deepEqual(apiReads, [])
   assert.equal(await dialog.locator('.sync-center-check:not([hidden])').count(), 0)
   await closeDialog()
-  await page.evaluate(() => window.GitHubUtils.setGHToken('test-token'))
+  // When the user signs in, then the button shows.
+  await page.evaluate(() => {
+    window.GitHubUtils.setGHToken('test-token')
+    window.dispatchEvent(new CustomEvent('cupitor:account-changed'))
+  })
+  assert.equal(await button.evaluate(el => el.hidden), false)
 
   // Given nothing waits, then the button says Sync, sits in Tools on a phone,
   // and the dialog says everything is synced.

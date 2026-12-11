@@ -508,6 +508,7 @@ mark.cup-page-find-current {
     color: #57606a;
     user-select: text;
 }
+#syncCenterBtn[hidden] { display: none !important; }
 .lang-tool-btn#syncSrtEditsBtn.has-pending {
     background: #fff8c5;
     border-color: #d4a72c;
