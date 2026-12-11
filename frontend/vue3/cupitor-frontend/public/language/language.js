@@ -276,6 +276,7 @@ function _adoptAsSelfEntry(link, name, source) {
 import { scopedKey as _scopedKey, loadAccount as _loadAccount } from './account-state.js';
 import { buildAiExchange } from './ai-exchange-dialog.js';
 import { openAiHintsDialog } from './ai-hints-dialog.js';
+import { openAiSubtitleRefineDialog } from './ai-subtitle-refine-dialog.js';
 import { openAiWordMapDialog } from './ai-word-map-dialog.js';
 import { buildVocabularyUpdate } from './ai-vocabulary-update.js';
 import { applyVocabularyUpdate, keptHintRecord } from './ai-vocabulary-apply.js';
@@ -19221,6 +19222,7 @@ function _mountPlaylistLibrary($dialog) {
     onNew:()=>{const name=prompt('Name for the new playlist:');if(name&&createRecording(name)){_collapsePlaylistBrowser();openRecordingReviewDialog()}},
     onCreate:parent=>_openPlaylistFolderEditor(null,parent),onEdit:from=>_openPlaylistFolderEditor(from),
     onAskAi:()=>openAskAi('playlist'),
+    onRefine:()=>openAiSubtitleRefine({items:orderedRecordingEntries(_itemsForRecording(window._recording.currentName)).map(entry=>entry.item),scopeName:window._recording.currentName}),
     onDelete:from=>{
       try {
         const result=folderChange(window._recordings,_playlistFolderState().catalog,{from,remove:true})
@@ -23809,6 +23811,7 @@ function openPracticeMode(opts) {
               <button type="button" class="practice-ctx-before" title="Show one more line before" aria-label="Show one more line before">↑＋</button>
               <button type="button" class="practice-ctx-after" title="Show one more line after" aria-label="Show one more line after">↓＋</button>
               <button type="button" class="practice-ctx-reset" title="Reset to the matched line only" aria-label="Reset context">↺</button>
+              <button type="button" class="practice-ctx-refine" title="Refine with AI" aria-label="Refine with AI"><i class="fas fa-magic" aria-hidden="true"></i></button>
             </div>
             <div class="practice-front"></div>
             
@@ -23902,6 +23905,7 @@ function openPracticeMode(opts) {
     $p.on('click', '.practice-ctx-before', () => { window._practiceCtxBefore++; _renderPracticeCard() })
     $p.on('click', '.practice-ctx-after',  () => { window._practiceCtxAfter++;  _renderPracticeCard() })
     $p.on('click', '.practice-ctx-reset',  () => { window._practiceCtxBefore = 0; window._practiceCtxAfter = 0; _renderPracticeCard() })
+    $p.on('click', '.practice-ctx-refine', () => { const it = $p.data('item'); if (it) openAiSubtitleRefine({ items: [it], scopeName: it.word ? `Card ${it.word}` : 'This card' }) })
     // Edit a subtitle line via #practiceLineEditDialog (a jQuery UI dialog —
     // see _practiceBeginEdit). Inline editing was replaced because the
     // on-screen keyboard covered the bottom of the card on mobile.
@@ -25710,6 +25714,8 @@ async function _renderPracticeCard() {
   // The other user's cards cannot be changed (the handlers refuse too).
   $p.find('.practice-replace, .practice-delete').toggle(!_isReadOnlyPlaylist(it._recName))
   $p.find('.practice-ctx-ctrl').show()
+  // Like the line editors, not on the other user's videos.
+  $p.find('.practice-ctx-refine').toggle(!_isReadOnlyLink(it.id))
   $p.find('.practice-play, .practice-speed').show()
   $p.find('.practice-media-link').remove()
   $p.find('.practice-count').text(`${idx + 1}/${cards.length}`)
@@ -26992,6 +26998,90 @@ async function openAiHints() {
   })
 }
 window.openAiHints = openAiHints;
+
+// Refine with AI: the study-language subtitle lines of some clips (one Practice
+// card, or a playlist) go to an AI to fix misheard words. The lines the learner
+// keeps are queued as subtitle edits, which Sync sends.
+// The raw text of every line in a video's subtitle file, by line number.
+function _rawSubtitleTexts(link, langCode) {
+  const stored = window.allSubtitles[link]
+  const texts = new Map()
+  for (const block of String((stored && stored[langCode === 'en' ? 'en' : 'sv']) || '').split(/\r?\n\r?\n/)) {
+    const lines = block.split(/\r?\n/)
+    if (lines[0] && lines[1] && /-->/.test(lines[1])) texts.set(lines[0].trim(), lines.slice(2).join('\n').trim())
+  }
+  return texts
+}
+
+// A clip is left out (and counted) when its video's subtitles can't be read or
+// its line can't be found.
+async function _refineVideos(items, code) {
+  const clips = items.filter(it => it && !_isManualItem(it) && it.id)
+  const byLink = new Map()
+  for (const it of clips) byLink.set(it.id, [...(byLink.get(it.id) || []), it])
+  const videos = []
+  let readOnlyVideos = 0
+  let missingClips = 0
+  for (const [link, own] of byLink) {
+    if (_isReadOnlyLink(link)) { readOnlyVideos++; continue }
+    let src = []
+    try {
+      await _restoreSubtitleDocument(link)
+      src = ((await _loadSubtitlesForItem(own[0])) || {}).sv || []
+      // The raw text is what gets edited; a search result alone doesn't hold it.
+      if (!window.allSubtitles[link]?.sv) await getSubtitlesForLink(link)
+    } catch (error) {
+      console.warn('refine: subtitles not loaded for', link, error)
+    }
+    const texts = _rawSubtitleTexts(link, code)
+    const cues = src.filter(cue => texts.has(String(cue.index)))
+      .map(cue => ({ index: String(cue.index), text: texts.get(String(cue.index)), start: cue.start?.ordinal, end: cue.end?.ordinal }))
+    const clipIndexes = []
+    for (const it of own) {
+      const pos = it.lineIndex != null && src.length ? _locateItemCue(src, it) : -1
+      if (pos >= 0 && texts.has(String(src[pos].index))) clipIndexes.push(String(src[pos].index))
+      else missingClips++
+    }
+    if (!clipIndexes.length) continue
+    const srt = (window.srts || []).find(entry => entry && entry.link === link)
+    videos.push({ link, title: own[0].captionTitle || (srt && srt.name) || link, cues, clipIndexes })
+  }
+  return { videos, readOnlyVideos, missingClips, gap: _clipGapThresholdSec() }
+}
+
+// A line's text in the app, '' for an empty line and null for a line that is
+// not there. The lines of a video are read once per version of its file.
+const _rawLineCache = new Map()
+function _currentRawLine(link, code, index) {
+  const stored = window.allSubtitles[link]
+  const source = stored && stored[code === 'en' ? 'en' : 'sv']
+  let cached = _rawLineCache.get(link)
+  if (!cached || cached.source !== source) {
+    cached = { source, texts: _rawSubtitleTexts(link, code) }
+    _rawLineCache.set(link, cached)
+  }
+  return cached.texts.has(String(index)) ? cached.texts.get(String(index)) : null
+}
+
+async function openAiSubtitleRefine({ items, scopeName }) {
+  if (!_requireSelf()) return
+  const code = getLangFromUrl().code || 'sv'
+  const language = _dsLangFromLocation()
+  return openAiSubtitleRefineDialog({
+    language, languageName: language.replace(/^./u, c => c.toLocaleUpperCase()), scopeName,
+    load: () => _refineVideos(items, code),
+    // The raw text of a video can have been dropped to save memory; it is read again first.
+    prepare: links => Promise.allSettled(links.map(_restoreSubtitleDocument)),
+    current: (link, index) => _currentRawLine(link, code, index),
+    isReadOnly: _isReadOnlyLink,
+    keep: (link, index, text) => _saveSubtitleEdit(link, code, index, text),
+    // The open Practice card shows the new text.
+    done: () => { if (window._practiceActive) _renderPracticeCard() },
+    store: _userData, snapshotKey: _scopedKey('cupitor:aiSubtitleRefine:snapshots'),
+    saveFile: _fileSaver('application/json'), copyText: _copyForAi,
+  })
+}
+window.openAiSubtitleRefine = openAiSubtitleRefine;
 
 // Edit with AI in Word maps: the open map goes to an AI, and the changes the
 // learner ticks come back into it. Growing takes words from the learner's

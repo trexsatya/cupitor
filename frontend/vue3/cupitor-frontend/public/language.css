@@ -2451,6 +2451,17 @@ body.practice-mode #srtLoadingBanner {
     width: 100%;
     margin: 4px 0;
 }
+/* Refine with AI */
+.ai-refine .ai-refine-before,
+.ai-refine .ai-refine-after {
+    white-space: pre-line;
+}
+.ai-refine .ai-refine-before {
+    opacity: 0.7;
+}
+.ai-refine .ai-refine-after {
+    font-weight: 600;
+}
 /* Edit with AI for word maps */
 .ai-word-map .ai-word-map-jobs {
     display: grid;

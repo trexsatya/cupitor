@@ -14,6 +14,7 @@ import { keepNodeOnCanvas, LINE_STYLES, MAX_IMAGES, MAX_NODE_LINES, MAX_NODE_TEX
 import { readExchange } from './ai-exchange.js'
 import { playlistInstructions, reviewPlaylistPaste } from './ai-exchange-playlist.js'
 import { hintsInstructions, readHintsAnswer, reviewHints } from './ai-hints-exchange.js'
+import { readRefineAnswer, refineInstructions, reviewRefine } from './ai-subtitle-refine.js'
 import { readWordMapAnswer, wordMapInstructions } from './ai-word-map-exchange.js'
 import { reviewWordMap } from './ai-word-map-review.js'
 import { ASK_AI_KINDS, askAiPrompt, openAskAiDialog } from './ask-ai.js'
@@ -183,6 +184,22 @@ test('the hints answer example reads as one answer with an added, a changed and 
   const { entries } = reviewHints({ rows, words, current, partKeys: new Set(current.keys()), snapshot: new Map(current),
     overrides: () => 0, languageName: 'Hindi' })
   expect(entries.map(e => [e.group, e.key])).toEqual([['added', 'cook'], ['changed', 'stove'], ['removed', 'pan']])
+})
+
+test('the guide repeats the rules the subtitle file gives the AI, and names both buttons', () => {
+  const rules = refineInstructions({ language: 'swedish', languageName: 'Swedish', scope: {}, exportId: 'e1' })
+  for (const rule of [...rules.slice(1, 5), ...rules.slice(6)]) expect(guide).toContain(rule)
+  expect(guide).toContain('**Refine with AI**')
+  expect(guide).toContain('**Refine subtitles with AI**')
+})
+
+test('the subtitle answer example reads as one corrected line the app would offer', () => {
+  const [{ text }] = examples('subtitle-refine-answer')
+  const { rows } = readRefineAnswer(text, { language: 'swedish' })
+  expect(rows.map(r => r.id)).toEqual(['abc123:42'])
+  const { entries, skipped } = reviewRefine({ rows, current: () => 'Jag vill gärna ha en kopp kaffee.', snapshot: new Map([['abc123:42', { text: 'Jag vill gärna ha en kopp kaffee.' }]]), isReadOnly: () => false })
+  expect(skipped).toEqual([])
+  expect(entries.map(e => [e.link, e.index, e.ticked])).toEqual([['abc123', '42', true]])
 })
 
 test('the guide repeats the rules the word map file gives the AI, and names the button', () => {

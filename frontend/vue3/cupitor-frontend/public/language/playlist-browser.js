@@ -7,7 +7,7 @@ export function playlistBrowserState(scope) {
   return states.get(scope)
 }
 export function mountPlaylistBrowser(host, opts) {
-  const {playlists,catalog,currentName,count,onSelect,onNew,onCreate,onEdit,onDelete,onAskAi,scope} = opts
+  const {playlists,catalog,currentName,count,onSelect,onNew,onCreate,onEdit,onDelete,onAskAi,onRefine,scope} = opts
   const state=playlistBrowserState(scope), paths=folderPaths(playlists,catalog)
   if (state.folder && !paths.includes(state.folder)) state.folder=null
   host.className='playlist-browser';host.replaceChildren()
@@ -18,6 +18,7 @@ export function mountPlaylistBrowser(host, opts) {
   const newPlaylist=node('button','lang-tool-btn pl-primary','+ New playlist');newPlaylist.type='button';newPlaylist.id='playlistCreate';newPlaylist.onclick=onNew
   actions.append(newPlaylist)
   if(onAskAi){const ask=askAiButton('Ask AI to create or edit a playlist',onAskAi);ask.id='playlistAskAi';actions.append(ask)}
+  if(onRefine){const refine=askAiButton('Refine subtitles with AI',onRefine);refine.id='playlistRefineAi';actions.append(refine)}
   actions.append(create);toolbar.append(heading,actions)
   const filters=node('div','pl-browser-filters')
   const label=node('label','pl-filter');label.append(node('span','sr-only','Filter playlists'))

@@ -78,6 +78,7 @@ Example requests:
 | Word map | One JSON object | **Word maps → Edit → More → JSON → Import as new map** |
 | Editing an existing word map | One JSON block with only the words and connections to add, change or remove | **Word maps → More → Edit with AI**: download the file for the AI, then bring its answer back |
 | Hint mappings | Lines for a hint file | A file in the learner's GitHub data repository |
+| Correcting misheard subtitle lines | One JSON block with only the lines that change | **Refine with AI** on a Practice card, or **Playlists → Refine subtitles with AI**: download the file for the AI, then bring its answer back |
 
 **Before saving anything**, the learner needs their own data repository on
 GitHub. Open Settings → **Data & account** → **Account** and sign in: in the
@@ -464,8 +465,8 @@ The learner starts in the app:
 1. Open **Ask AI to create or edit a playlist**, switch to **Edit**, choose
    the playlist and press **Download for AI**.
    The app saves a file named like `Restaurant - Cupitor playlist.json`.
-   **Copy instead** copies the same text. The installed Cupitor app can't
-   save files, so there the only button is **Copy for AI**. If copying is
+   **Copy instead** copies the same text. Where the device can't save files,
+   the only button is **Copy for AI**. If copying is
    blocked, the text appears in a box: press **Select all** and copy it.
 2. Attach the file in the chat (or paste the copied text) and say what to
    change.
@@ -899,6 +900,66 @@ priority over the hint file.
       where that language is not written in Latin letters.
 - [ ] The learner knows the file path and, for languages other than Hindi,
       the `languages.txt` step.
+
+## 5. Subtitle corrections
+
+### Refine with AI
+
+Clip cards get their lines from YouTube subtitles, and most of those are
+automatic captions, so some words are misheard. The app can ask an AI to
+correct the lines in the language the learner is studying. Only those lines
+are corrected. Translation lines are not part of it.
+
+The learner starts it in one of two places:
+
+- **Refine with AI** (the wand button) in a Practice card's row of line
+  buttons, next to ↑＋ ↓＋ ↺. It is only on clip cards that come from a
+  subtitle file, not on cards the learner wrote.
+- **Refine subtitles with AI** in **Playlists**, beside **Ask AI to create or
+  edit a playlist**. It takes every clip of the open playlist.
+
+The window has four steps: what the AI will fix, **Download for AI** (or
+**Copy instead**; where the device can't save files, the button is
+**Copy for AI**), **Import file…** or paste the AI's reply and press **Check
+the answer**, then a list of each line as "before → after" with a tick box.
+**Keep N ticked lines** saves them on this device, and **Sync** sends them
+under "Subtitle edits". Videos from another user's library are read-only and
+are left out.
+
+For the AI: the file lists stretches of neighbouring lines from the videos,
+each clip's line with up to 3 lines before and after it. The learner can keep
+your fix to any of them. The first lines of the file hold these rules. If you are given
+the file, follow the rules in it. They are the same as these:
+
+- You cannot hear the audio. Fix a word only when the lines around it make the right word clear.
+- Fix only misheard words, spelling and punctuation. Keep the meaning and the wording otherwise.
+- Never merge, split, add or remove lines, and never change timestamps. Each line keeps its own text, so don't move words from one line to another.
+- Each entry in "videos" is one stretch of neighbouring lines from a video, with an "id" and a "text" for each line. Different stretches are unrelated, even when they share a video. Lines marked "context": true are only there to help you read the lines around them, but you may fix any line in the file.
+- In "lines", list only the lines you change, as {"id":"…","text":"…"}. Copy each "id" exactly as it is in the file. "text" is the whole corrected line, with no blank lines. Lines you leave out stay as they are.
+- Reply with Swedish lines only. Do not translate.
+
+Copy `language` and `exportId` from the file into your answer exactly. An
+answer looks like this. It corrects one line:
+
+<!-- validated: subtitle-refine-answer swedish -->
+```json
+{
+  "cupitor": "subtitle-refine",
+  "version": 1,
+  "language": "swedish",
+  "exportId": "x7k2p9",
+  "lines": [
+    { "id": "abc123:42", "text": "Jag vill gärna ha en kopp kaffe." }
+  ]
+}
+```
+
+### Checklist
+
+- [ ] One JSON code block, with `cupitor` set to `subtitle-refine`.
+- [ ] Every `id` is copied exactly from the file.
+- [ ] Only lines that change are listed, each with its whole new text and no blank line.
+- [ ] No line is merged, split, added, removed or translated.
 
 ## Common mistakes
 
