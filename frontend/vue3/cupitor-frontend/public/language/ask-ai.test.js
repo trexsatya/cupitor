@@ -23,6 +23,9 @@ test('the guide link sits next to the page, or on the public site when the page 
 
 test('each prompt names the language, links the guide, asks before writing and asks for a file', () => {
   for (const [kind, file] of [['playlist', '.json'], ['word-map', '.json'], ['vocabulary', '.txt']]) {
+    expect(askAiPrompt(kind, { language: 'swedish', guide: GUIDE, replyLanguage: { name: 'Hindi', source: 'setting' } }))
+      .toContain("Talk to me in Hindi. If you're not sure that's the language I prefer, ask me first.")
+    expect(askAiPrompt(kind, { language: 'swedish', guide: GUIDE })).toContain('Ask me first which language I prefer you to talk in.')
     const prompt = askAiPrompt(kind, { language: 'swedish', guide: GUIDE })
     expect(prompt.startsWith("I'm learning Swedish with the Cupitor language app.")).toBe(true)
     expect(prompt).toContain(GUIDE)

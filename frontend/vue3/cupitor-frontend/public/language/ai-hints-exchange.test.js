@@ -32,11 +32,12 @@ test('a part file puts the rules first and lists each word with its hints and li
 })
 
 test('the rules say to list only what changes, and the message says where the instructions are', () => {
-  const rules = hintsInstructions({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', scope: {}, exportId: 'x' })
+  const rules = hintsInstructions({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', scope: {}, exportId: 'x', replyLanguage: { name: 'Hindi', source: 'setting' } })
+  expect(rules[1]).toBe("Talk to me in Hindi. If you're not sure that's the language I prefer, ask me first. The language we talk in doesn't change the language or form of the hints; follow the rules for those. Only your messages to me are in Hindi.")
   expect(rules).toContain('In "cues", list only the cues you add hints to or change, as {"cue":"…","hints":["…"]}. "hints" is the cue\'s complete new list, so keep the hints that are right. Cues you leave out keep their hints.')
   expect(rules).toContain('To clear a cue\'s wrong hints without new ones, write "hints": [].')
   expect(rules).toContain("Copy each cue exactly as it is in the file, and don't add cues that aren't in the file.")
-  expect(rules[3]).toMatch(/^Reply with this JSON, as a \.json file to download if you can create files, otherwise in one code block: \{"cupitor":"hints".*,"cues":\[…\]\}$/)
+  expect(rules[4]).toMatch(/^Reply with this JSON, as a \.json file to download if you can create files, otherwise in one code block: \{"cupitor":"hints".*,"cues":\[…\]\}$/)
   expect(hintsMessage({ languageName: 'Thai', copied: false })).toBe('Please add Thai hints by following the instructions in the attached file. Reply with a file if you can.')
   expect(hintsMessage({ languageName: 'Thai', copied: true })).toBe('Please add Thai hints by following the instructions in the text below. Reply with a file if you can.')
 })
@@ -154,4 +155,10 @@ test('a language name or a missing code in an answer is refused in plain words, 
   refusedReal(answer({ hintLanguage: 'Thai (th)' }), again)
   refusedReal(answer({ hintLanguage: undefined }), again)
   refusedReal(answer({ language: undefined }), "This doesn't look like hints from the AI. Import the file it made, or paste its whole answer.")
+})
+
+test('given Hindi hints and Hindi replies, when the rules are written, then nothing tells the AI to avoid Hindi', () => {
+  const rules = hintsInstructions({ language: 'swedish', hintLanguage: 'hi', languageName: 'Hindi', scope: {}, exportId: 'x', replyLanguage: { name: 'Hindi', source: 'setting' } })
+  expect(rules.join('\n')).toContain('Hindi hints')
+  expect(rules.join('\n')).not.toMatch(/not in Hindi|instead of Hindi/)
 })

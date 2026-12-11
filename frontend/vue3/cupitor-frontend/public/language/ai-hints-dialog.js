@@ -289,7 +289,7 @@ export function openAiHintsDialog(app) {
     if (!current) return
     const byKey = new Map(words.map(word => [word.key, word]))
     const file = exportHintsPart({
-      language: app.studyLanguage, hintLanguage: code, languageName: langName(code), category, mode,
+      language: app.studyLanguage, hintLanguage: code, languageName: langName(code), replyLanguage: app.replyLanguage?.(), category, mode,
       number: current.number, total: plan.total, words: current.keys.map(k => byKey.get(k)).filter(Boolean),
       hintsOf: k => app.hintsOf(code, k),
     })

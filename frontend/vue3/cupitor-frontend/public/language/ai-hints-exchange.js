@@ -2,6 +2,7 @@
 // as a file for an AI, read the answer, and sort its rows into review groups.
 // Pure functions; the dialog decides what to save.
 import { ExchangeError, exchangeFileText, findJsonObjects, newExportId, reviewExchange, safeFileName } from './ai-exchange.js'
+import { aiReplyLanguageLine } from './ai-reply-language.js'
 import { canonicalHintLanguage, normalizeHint, vocabularyLineParts } from './vocabulary-hints.js'
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
@@ -22,10 +23,11 @@ export function sameHints(a, b) {
 // The rules travel inside the file, so any AI chat can follow them. The
 // template's "[…]" is not valid JSON, so an AI quoting it is never read as
 // its reply.
-export function hintsInstructions({ language, hintLanguage, languageName, scope, exportId }) {
+export function hintsInstructions({ language, hintLanguage, languageName, scope, exportId, replyLanguage }) {
   const header = JSON.stringify({ cupitor: 'hints', version: 1, language, hintLanguage, scope, exportId })
   return [
     `This is part of a learner's vocabulary from the Cupitor language app. Write ${languageName} hints for its English cues, following these rules.`,
+    aiReplyLanguageLine(replyLanguage, 'the hints'),
     `Hints are ${languageName} words a learner might type to find the vocabulary line. Write them in ${languageName}'s own script, plus a Latin-letter spelling when ${languageName} is not written in Latin letters.`,
     '"lines" shows the vocabulary lines that use each cue, so you can tell which meaning is meant. Don\'t change them.',
     `Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: ${header.slice(0, -1)},"cues":[…]}`,
@@ -40,7 +42,7 @@ export function hintsMessage({ languageName, copied }) {
   return `Please add ${languageName} hints by following the instructions in ${copied ? 'the text below' : 'the attached file'}. Reply with a file if you can.`
 }
 
-export function exportHintsPart({ language, hintLanguage, languageName, category, mode, number, total, words, hintsOf }) {
+export function exportHintsPart({ language, hintLanguage, languageName, replyLanguage, category, mode, number, total, words, hintsOf }) {
   const exportId = newExportId()
   const scope = { category: category || null, cues: mode, part: number, parts: total }
   const items = new Map(words.map(w => [w.key, cleanHints(hintsOf(w.key))]))
@@ -48,7 +50,7 @@ export function exportHintsPart({ language, hintLanguage, languageName, category
     cupitor: 'hints', version: 1, language, hintLanguage, scope, exportId,
     cues: words.map(w => ({ cue: w.cue, hints: hintsOf(w.key), lines: w.lines })),
   }
-  const instructions = hintsInstructions({ language, hintLanguage, languageName, scope, exportId })
+  const instructions = hintsInstructions({ language, hintLanguage, languageName, scope, exportId, replyLanguage })
   return {
     exportId,
     fileName: safeFileName(`${category || 'All categories'} - ${languageName} hints ${number} of ${total}`) + '.json',

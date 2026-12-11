@@ -4,6 +4,7 @@
 // back through the same dialog, as a file or a pasted reply.
 
 import { makeSearchable } from './searchable-select.js'
+import { aiReplyLanguageLine } from './ai-reply-language.js'
 
 export const GUIDE_PATH = 'language/skills/cupitor-language-content/SKILL.md'
 export const GUIDE_FILE_NAME = 'Cupitor AI guide.md'
@@ -80,10 +81,11 @@ const languageName = language => {
   return name ? name[0].toUpperCase() + name.slice(1) : 'a language'
 }
 
-export function askAiPrompt(kind, { language, guide }) {
+export function askAiPrompt(kind, { language, guide, replyLanguage }) {
   const { task, section, questions, result } = ASK_AI_KINDS[kind]
   return [
     `I'm learning ${languageName(language)} with the Cupitor language app. Please help me ${task}.`,
+    aiReplyLanguageLine(replyLanguage, 'the content you write'),
     '',
     `First read the Cupitor guide, ${section}: ${guide}`,
     "If you can't open the link, tell me and I'll attach the guide.",
@@ -148,10 +150,10 @@ const DIALOG_ID = 'askAiDialog'
 // heading on the second side defaults to the vocabulary update title.
 // While the second side applies changes it marks the dialog data-busy, and
 // the close buttons wait.
-export function openAskAiDialog({ kind, language, guide, copyText, saveFile, loadGuide, importContent, destination, update }) {
+export function openAskAiDialog({ kind, language, replyLanguage, guide, copyText, saveFile, loadGuide, importContent, destination, update }) {
   document.getElementById(DIALOG_ID)?.close()
   const { title, noun, accept } = ASK_AI_KINDS[kind]
-  const prompt = askAiPrompt(kind, { language, guide })
+  const prompt = askAiPrompt(kind, { language, guide, replyLanguage: replyLanguage?.() })
   const dialog = element('dialog', '', 'ai-exchange ask-ai')
   dialog.id = DIALOG_ID
   dialog.setAttribute('aria-labelledby', 'askAiTitle')

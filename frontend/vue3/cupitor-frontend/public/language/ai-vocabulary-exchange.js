@@ -3,6 +3,7 @@
 // AI, and read the AI's changes-only answer. The hint check's answer is read
 // here too, so either answer pasted in the wrong place can be named. Pure
 // functions; the steps decide what to save.
+import { aiReplyLanguageLine } from './ai-reply-language.js'
 import { ExchangeError, exchangeFileText, findJsonObjects, newExportId, safeFileName } from './ai-exchange.js'
 
 export const LINES_TYPE = 'vocabulary'
@@ -15,10 +16,11 @@ const sameText = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? 
 // The rules travel inside the file, so any AI chat can follow them. The
 // header's "…" is not valid JSON, so an AI quoting it is never read as its
 // answer.
-export function vocabularyUpdateInstructions({ language, scope, exportId }) {
+export function vocabularyUpdateInstructions({ language, scope, exportId, replyLanguage }) {
   const header = JSON.stringify({ cupitor: LINES_TYPE, version: 1, language, scope, exportId })
   return [
     'This is part of a learner\'s vocabulary from the Cupitor language app. Improve it as "scope" asks, following these rules.',
+    aiReplyLanguageLine(replyLanguage, 'the vocabulary lines'),
     '"scope.jobs" says what the learner asked for: "spelling" fixes the spelling of forms and English hints, "forms" adds missing forms, "merge" merges lines that repeat each other, "split" splits a line that holds two meanings, and "move" moves a line to a better category. Change nothing else, unless "scope.request" asks for it.',
     `Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: ${header.slice(0, -1)},"changes":[…]}`,
     'List only changes. Lines you leave out stay as they are.',
@@ -37,7 +39,7 @@ export function vocabularyUpdateMessage({ category, copied }) {
   return `Please improve my vocabulary in "${category}" by following the instructions in ${copied ? 'the text below' : 'the attached file'}. Reply with a file if you can.`
 }
 
-export function exportVocabularyUpdate({ language, category, jobs, request, part, parts, lines, related, categories, shortIdOf }) {
+export function exportVocabularyUpdate({ language, replyLanguage, category, jobs, request, part, parts, lines, related, categories, shortIdOf }) {
   const exportId = newExportId()
   const scope = { category, jobs: [...jobs], part, parts }
   const wanted = String(request ?? '').trim()
@@ -52,7 +54,7 @@ export function exportVocabularyUpdate({ language, category, jobs, request, part
   return {
     exportId,
     fileName: safeFileName(`${category} - vocabulary edit ${part} of ${parts}`) + '.json',
-    text: exchangeFileText(vocabularyUpdateInstructions({ language, scope, exportId }), envelope),
+    text: exchangeFileText(vocabularyUpdateInstructions({ language, scope, exportId, replyLanguage }), envelope),
     items,
   }
 }

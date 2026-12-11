@@ -85,6 +85,10 @@ describe('exportRefinePart', () => {
   test('given a part, when exported, then the file name is safe and says which part', () => {
     expect(file.fileName).toBe('Cooking - Swedish subtitles 1 of 1.json')
   })
+  test('given a reply language, when the rules are made, then they say to talk in it and not to translate the subtitle lines', () => {
+    const rules = refineInstructions({ language: 'swedish', languageName: 'Swedish', scope: {}, exportId: 'e1', replyLanguage: { name: 'Hindi', source: 'browser' } })
+    expect(rules[1]).toBe("Talk to me in Hindi. If you're not sure that's the language I prefer, ask me first. The language we talk in doesn't change the language or form of the corrected subtitle lines; follow the rules for those. Only your messages to me are in Hindi.")
+  })
   test('given the reply template in the rules, when an AI quotes it, then it is not read as an answer', () => {
     const template = refineInstructions({ language: 'swedish', languageName: 'Swedish', scope: {}, exportId: 'e1' }).find(rule => rule.startsWith('Reply with one JSON'))
     expect(() => readRefineAnswer(template, { language: 'swedish' })).toThrow(ExchangeError)

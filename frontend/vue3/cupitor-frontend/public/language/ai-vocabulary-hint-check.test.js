@@ -25,7 +25,7 @@ test('the hint-check file has each waiting line with its old line and its hints 
   expect(block.cupitor).toBe('vocabulary-hint-check')
   expect(block.scope).toEqual({ languages: ['fr', 'th'], category: '' })
   expect(block.lines).toEqual([{ id: SHORT, category: 'Sleep', before: '(wake)|vakna|', line: '(wake early)|vakna|', hints: { fr: ['se réveiller'], th: [] } }])
-  expect(block.instructions).toHaveLength(5)
+  expect(block.instructions).toHaveLength(6)
   expect(file.items).toEqual([[SHORT, { id: ID, category: 'Sleep', line: '(wake early)|vakna|', hints: { fr: ['se réveiller'], th: [] } }]])
   expect(file.fileName).toBe('Vocabulary - hint check.json')
   expect(exportHintCheck({ language: 'swedish', languages: ['fr'], category: 'Sleep', lines: [], shortIdOf: id => id }).fileName).toBe('Sleep - hint check.json')
@@ -40,10 +40,11 @@ test('the message and the rules are the ones in the plan', () => {
   expect(hintCheckMessage({ copied: false }))
     .toBe('Please check the hints in my vocabulary by following the instructions in the attached file. Reply with a file if you can.')
   expect(hintCheckMessage({ copied: true })).toContain('in the text below.')
-  const rules = hintCheckInstructions({ language: 'swedish', scope: { languages: ['fr'] }, exportId: 'h1' })
-  expect(rules[2]).toBe('Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: ' +
+  const rules = hintCheckInstructions({ language: 'swedish', scope: { languages: ['fr'] }, exportId: 'h1', replyLanguage: { name: 'Hindi', source: 'browser' } })
+  expect(rules[1]).toBe("Talk to me in Hindi. If you're not sure that's the language I prefer, ask me first. The language we talk in doesn't change the language or form of the hints; follow the rules for those. Only your messages to me are in Hindi.")
+  expect(rules[3]).toBe('Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: ' +
     '{"cupitor":"vocabulary-hint-check","version":1,"language":"swedish","scope":{"languages":["fr"]},"exportId":"h1","checks":[…]}')
-  expect(rules[3]).toBe('Give every line in every language, also when its hints stay the same. A line or language you leave out stays waiting.')
+  expect(rules[4]).toBe('Give every line in every language, also when its hints stay the same. A line or language you leave out stays waiting.')
 })
 
 test('rows split into changed hints and hints that still fit, one per line and language', () => {

@@ -85,6 +85,11 @@ test('the rules in the file name this export, and their reply template is not mi
     expect(rules.join(' ')).toContain(rule)
   }
 })
+test('the playlist rules tell the AI what language to talk in, and not to translate the cards', () => {
+  const talk = replyLanguage => playlistInstructions({ language: 'spanish', name: 'P', exportId: 'e1', replyLanguage })[1]
+  expect(talk({ name: 'Hindi', source: 'setting' })).toBe("Talk to me in Hindi. If you're not sure that's the language I prefer, ask me first. The language we talk in doesn't change the language or form of the cards; follow the rules for those. Only your messages to me are in Hindi.")
+  expect(talk(undefined)).toMatch(/^Ask me first which language I prefer/)
+})
 test('invented clips and changed types are not usable', () => {
   const { envelope } = exportPlaylist('P', rec(), opts)
   const cards = [...envelope.cards, { type: 'clip', translation: 'x' }]

@@ -284,6 +284,7 @@ import { checkedHintRecord } from './ai-vocabulary-hint-check.js';
 import { readUpdateProgress, writeUpdateProgress } from './ai-vocabulary-parts.js';
 import { languageList } from './ai-vocabulary-review.js';
 import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH, ASK_AI_KINDS as _ASK_AI_KINDS } from './ask-ai.js';
+import { resolveAiReplyLanguage as _resolveAiReplyLanguage } from './ai-reply-language.js';
 import { renderAboutApp as _renderAboutApp, APP_GUIDE_PATH as _APP_GUIDE_PATH } from './about-app.js';
 import { readAiVocabulary as _readAiVocabulary } from './ai-vocabulary-import.js';
 import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
@@ -3875,6 +3876,17 @@ function _vocabularyLookupLanguage() {
   return _vocabularyLookupChoices.includes(choice) ? choice : 'en'
 }
 
+// The language an AI talks to the learner in: the "I know well" choice, else
+// the browser's language, else English with a question first. Read when a
+// prompt or file is made, so a changed setting shows up in the next one.
+function _aiReplyLanguage() {
+  return _resolveAiReplyLanguage({
+    setting: _vocabularyLookupLanguage(),
+    browserLanguages: [...(navigator.languages || []), navigator.language],
+    nameOf: _vocabularyLanguageName,
+  })
+}
+
 function _refreshVocabularyLookupSelect() {
   $('#vocabularyLookupLanguage').empty()
     .append(_vocabularyLookupChoices.map(code => new Option(_vocabularyLanguageName(code), code)))
@@ -4791,6 +4803,7 @@ _onPageReady('search and popovers', () => {
     inApp: _inCupitorApp,
     loadVideoUrl: async () => (await fetchAppConfig()).introVideoUrl,
     copyText: _copyForAi,
+    replyLanguage: _aiReplyLanguage,
     fileSaver: () => _fileSaver('text/markdown'),
     loadGuide: async () => {
       const response = await fetch(new URL(_APP_GUIDE_PATH, window.location.href))
@@ -26642,6 +26655,7 @@ function _playlistExchangeProvider() {
     newManualId: _newManualId,
     store: _userData,
     snapshotKey: _scopedKey('cupitor:aiExchange:snapshots'),
+    replyLanguage: _aiReplyLanguage,
   })
 }
 
@@ -26715,7 +26729,7 @@ function openAskAi(kind, { importContent } = {}) {
     vocabulary: _importAiVocabulary,
   }
   return _openAskAiDialog({
-    kind, language: _dsLangFromLocation(), guide: _askAiGuideUrl(window.location.href), copyText: _copyForAi,
+    kind, language: _dsLangFromLocation(), replyLanguage: _aiReplyLanguage, guide: _askAiGuideUrl(window.location.href), copyText: _copyForAi,
     // The installed app's web view cannot save downloads: the guide is copied there.
     saveFile: _fileSaver('text/plain'),
     loadGuide: async () => {
@@ -26763,6 +26777,7 @@ function _vocabularyUpdateOptions() {
 
 function _vocabularyUpdateApp(progressKey) {
   return {
+    replyLanguage: _aiReplyLanguage,
     studyLanguage: _dsLangFromLocation(),
     vocabulary: _ownVocabulary,
     hintLanguages: () => _vocabularyHintCodes().map(code => ({ code, name: _vocabularyLanguageName(code) })),
@@ -26993,6 +27008,7 @@ async function openAiHints() {
   const known = _vocabularyLookupLanguage()
   return openAiHintsDialog({
     language: known === 'en' ? languages[0] : known, languages, languageName: _vocabularyLanguageName,
+    replyLanguage: _aiReplyLanguage,
     studyLanguage: _dsLangFromLocation(),
     vocabulary: _ownVocabulary, prepare: _prepareHintLanguage,
     hintsOf: (code, key) => sharedVocabularyHints(_vocabularyCatalog, code, _sharedHintTranslations.get(code), key),
@@ -27081,6 +27097,7 @@ async function openAiSubtitleRefine({ items, scopeName, playlist }) {
   return openAiSubtitleRefineDialog({
     language, languageName: language.replace(/^./u, c => c.toLocaleUpperCase()),
     scopeName: playlist ?? scopeName, choices,
+    replyLanguage: _aiReplyLanguage,
     load: name => _refineVideos(choices ? playlistItems(name) : items, code),
     // The raw text of a video can have been dropped to save memory; it is read again first.
     prepare: links => Promise.allSettled(links.map(_restoreSubtitleDocument)),
@@ -27100,6 +27117,7 @@ window.openAiSubtitleRefine = openAiSubtitleRefine;
 // own vocabulary.
 function openAiWordMapEdit(host) {
   return openAiWordMapDialog({
+    replyLanguage: _aiReplyLanguage,
     studyLanguage: _dsLangFromLocation(),
     vocabulary: _ownVocabulary,
     map: host.map, apply: host.apply,

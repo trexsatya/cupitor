@@ -65,6 +65,8 @@ async function verify(browser,width){
   assert.equal(await ask.locator('h2').innerText(),'Ask AI to create or edit a playlist')
   const prompt=await promptText()
   assert.match(prompt,/^I'm learning Swedish with the Cupitor language app\./)
+  // Nothing chosen under "I know well", so the browser's language (English here) is the one to talk in.
+  assert(prompt.includes("Talk to me in English. If you're not sure that's the language I prefer, ask me first."))
   for(const part of [GUIDE,'never image data','as a .json file to download if you can create files',
    'which language each side is in','Give every card a "sourceLanguage" and a "targetLanguage"','"sv-SE"'])assert(prompt.includes(part),part)
 

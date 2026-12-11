@@ -17,7 +17,7 @@ test('the file carries every line with its category, the related lines and the c
   expect(block.lines).toEqual([{ id: 'aaaaaaaa', category: 'Sleep', line: '(provide)|för<*se|' }])
   expect(block.related).toEqual([{ id: 'bbbbbbbb', category: 'Life', line: '(wake)|vakna|' }])
   expect(block.categories).toEqual(['Sleep', 'Life'])
-  expect(block.instructions).toHaveLength(12)
+  expect(block.instructions).toHaveLength(13)
   expect(made.items).toEqual([
     ['aaaaaaaa', { id: 'entry-aaaaaaaa11', category: 'Sleep', line: '(provide)|för<*se|', related: false }],
     ['bbbbbbbb', { id: 'entry-bbbbbbbb22', category: 'Life', line: '(wake)|vakna|', related: true }],
@@ -65,11 +65,12 @@ test('an answer split into two blocks of the same file is read as one', () => {
   expect(read.changes.map(change => change.id)).toEqual(['a1', 'a2'])
 })
 
-test('the rules the AI gets are the twelve in the plan', () => {
-  const rules = vocabularyUpdateInstructions({ language: 'swedish', scope: { category: 'Sleep' }, exportId: 'e1' })
-  expect(rules).toHaveLength(12)
-  expect(rules[2]).toBe('Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: ' +
+test('the rules the AI gets are the twelve in the plan, after the line on what language to talk in', () => {
+  const rules = vocabularyUpdateInstructions({ language: 'swedish', scope: { category: 'Sleep' }, exportId: 'e1', replyLanguage: { name: 'Hindi', source: 'setting' } })
+  expect(rules).toHaveLength(13)
+  expect(rules[1]).toBe("Talk to me in Hindi. If you're not sure that's the language I prefer, ask me first. The language we talk in doesn't change the language or form of the vocabulary lines; follow the rules for those. Only your messages to me are in Hindi.")
+  expect(rules[3]).toBe('Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: ' +
     '{"cupitor":"vocabulary","version":1,"language":"swedish","scope":{"category":"Sleep"},"exportId":"e1","changes":[…]}')
-  expect(rules[6]).toBe('Some forms contain "<*", for example "för<*se". Keep it exactly where it is.')
-  expect(rules[11]).toBe('Never remove a line except by merging it, and never add new words.')
+  expect(rules[7]).toBe('Some forms contain "<*", for example "för<*se". Keep it exactly where it is.')
+  expect(rules[12]).toBe('Never remove a line except by merging it, and never add new words.')
 })

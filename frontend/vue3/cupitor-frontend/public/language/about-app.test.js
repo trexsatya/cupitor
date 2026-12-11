@@ -42,6 +42,25 @@ test('given the help opens, when Ask AI is pressed, then chats open with the pro
   expect(AI_CHATS.map(chat => chat.name)).toEqual(['ChatGPT', 'Claude'])
 })
 
+test('given the reply language changes after the help is drawn, when the user acts, then the prompt uses the new language', async () => {
+  let reply = { name: 'German', source: 'browser' }
+  const calls = render({ replyLanguage: () => reply })
+  reply = { name: 'Hindi', source: 'setting' }
+  byText('Ask AI').click()
+  const q = label => new URL(byText(label).href).searchParams.get('q')
+  expect(q('Open in ChatGPT')).toContain('Talk to me in Hindi.')
+  expect(document.querySelector('.about-app-prompt').value).toContain('Talk to me in Hindi.')
+  reply = { name: 'French', source: 'setting' }
+  const chat = byText('Open in Claude')
+  chat.addEventListener('click', e => e.preventDefault())
+  chat.click()
+  expect(q('Open in Claude')).toContain('Talk to me in French.')
+  reply = { name: 'Swedish', source: 'setting' }
+  byText('Copy question for another AI').click()
+  await flush()
+  expect(calls.copied[0]).toContain('Talk to me in Swedish.')
+})
+
 test('given a browser, links open a new tab; given the app, they load in place for the app to catch', () => {
   let inApp = false
   render({ inApp: () => inApp })
@@ -60,6 +79,8 @@ test('when the question is copied, then the status says so; when copying is bloc
   byText('Copy question for another AI').click()
   await flush()
   expect(calls.copied[0]).toBe(aboutAppPrompt(GUIDE))
+  expect(aboutAppPrompt(GUIDE, { name: 'Hindi', source: 'setting' })).toContain("Talk to me in Hindi. If you're not sure that's the language I prefer, ask me first.")
+  expect(aboutAppPrompt(GUIDE)).toContain('Ask me first which language I prefer you to talk in.')
   expect(document.querySelector('[role=status]').textContent).toMatch(/Copied/)
   expect(document.querySelector('.about-app-prompt').hidden).toBe(true)
 

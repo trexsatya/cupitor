@@ -5,6 +5,7 @@ import {
   ExchangeError, exchangeFileName, exchangeFileText, findExchange, findExportSnapshot, newExportId, readExchanges, rememberExport,
   reviewExchange,
 } from './ai-exchange.js'
+import { aiReplyLanguageLine } from './ai-reply-language.js'
 import { insertRecordingItem, orderedRecordingEntries, removeRecordingItem } from './recordings-order.js'
 import { editManualCard } from './manual-card-edit.js'
 import { speechLocale } from './language-config.js'
@@ -20,10 +21,11 @@ const localeOf = value => speechLocale(value, '')
 // another document. The reply lists only what changes, so it stays short
 // however long the playlist is. The template's "[…]" is not valid JSON, so
 // an AI quoting it is never read as its reply.
-export function playlistInstructions({ language, name, exportId }) {
+export function playlistInstructions({ language, name, exportId, replyLanguage }) {
   const header = JSON.stringify({ cupitor: 'playlist', version: 1, language, scope: { playlist: name }, exportId })
   return [
     'This is a playlist from the Cupitor language app. Change it as the user asks, following these rules.',
+    aiReplyLanguageLine(replyLanguage, 'the cards'),
     `Reply with one JSON code block: ${header.slice(0, -1)},"cards":[…]}`,
     'In "cards", list only the cards you add, change or remove. Cards you leave out stay as they are.',
     'To add a card: {"type":"card","source":"…","target":"…","sourceLanguage":"…","targetLanguage":"…"}, with no "id". "source" is the prompt side and "target" the answer side.',
@@ -278,7 +280,7 @@ export function playlistProvider(app) {
       const language = app.language()
       const { envelope, items } = exportPlaylist(name, editable(name), { language, lineText: app.lineText })
       rememberExport(app.store, app.snapshotKey, { exportId: envelope.exportId, type: 'playlist', items })
-      const rules = playlistInstructions({ language, name, exportId: envelope.exportId })
+      const rules = playlistInstructions({ language, name, exportId: envelope.exportId, replyLanguage: app.replyLanguage?.() })
       return { fileName: exchangeFileName(name, 'playlist'), text: exchangeFileText(rules, envelope) }
     },
     review(name, text) {

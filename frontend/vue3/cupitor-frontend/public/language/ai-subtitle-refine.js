@@ -1,6 +1,7 @@
 // AI exchange adapter for "Refine with AI": the study-language subtitle lines
 // of some clips go to an AI as a file, and the AI's corrections come back as a
 // list of lines to review. Pure functions; the dialog decides what to save.
+import { aiReplyLanguageLine } from './ai-reply-language.js'
 import { ExchangeError, exchangeFileText, findJsonObjects, newExportId, safeFileName } from './ai-exchange.js'
 
 export const CONTEXT_LINES = 3
@@ -25,10 +26,11 @@ export function parseLineId(id) {
 // The rules travel inside the file, so any AI chat can follow them. The
 // template's "[…]" is not valid JSON, so an AI quoting it is never read as
 // its reply.
-export function refineInstructions({ language, languageName, scope, exportId }) {
+export function refineInstructions({ language, languageName, scope, exportId, replyLanguage }) {
   const header = JSON.stringify({ cupitor: 'subtitle-refine', version: 1, language, exportId })
   return [
     `These are ${languageName} subtitle lines from the Cupitor language app. Most come from YouTube's automatic captions, so some words are misheard. Correct them, following these rules.`,
+    aiReplyLanguageLine(replyLanguage, 'the corrected subtitle lines'),
     'You cannot hear the audio. Fix a word only when the lines around it make the right word clear.',
     'Fix only misheard words, spelling and punctuation. Keep the meaning and the wording otherwise.',
     "Never merge, split, add or remove lines, and never change timestamps. Each line keeps its own text, so don't move words from one line to another.",
@@ -97,11 +99,11 @@ export function planRefineParts(videos, { size = PART_LINES, context = CONTEXT_L
 export const partLineCount = part => part.videos.reduce((sum, video) => sum + video.lines.length, 0)
 export const partClipLineCount = part => part.videos.reduce((sum, video) => sum + video.lines.filter(line => !line.context).length, 0)
 
-export function exportRefinePart({ language, languageName, scopeName, part, total }) {
+export function exportRefinePart({ language, languageName, replyLanguage, scopeName, part, total }) {
   const exportId = newExportId()
   const scope = { name: scopeName, part: part.number, parts: total }
   const envelope = { cupitor: 'subtitle-refine', version: 1, language, scope, exportId, videos: part.videos }
-  const instructions = refineInstructions({ language, languageName, scope, exportId })
+  const instructions = refineInstructions({ language, languageName, scope, exportId, replyLanguage })
   // What each line said when it was handed out.
   const items = part.videos.flatMap(video => video.lines.map(line => [line.id, { text: line.text, context: !!line.context }]))
   return {

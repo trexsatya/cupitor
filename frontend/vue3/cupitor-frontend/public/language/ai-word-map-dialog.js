@@ -246,7 +246,7 @@ export function openAiWordMapDialog(app) {
       const inMaterial = new Set(material.map(item => item.key))
       lines = plan.current.keys.filter(line => inMaterial.has(line))
     }
-    const file = exportWordMap({ language: app.studyLanguage, map, jobs, category, maxNewWords, request: requestInput.value, part, parts,
+    const file = exportWordMap({ language: app.studyLanguage, replyLanguage: app.replyLanguage?.(), map, jobs, category, maxNewWords, request: requestInput.value, part, parts,
       material: lines })
     copyBox.hidden = true
     copyBox.value = ''

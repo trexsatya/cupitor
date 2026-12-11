@@ -131,7 +131,7 @@ export function openAiSubtitleRefineDialog(app) {
   async function handOver(copied) {
     const part = currentPart()
     if (!ready || !part) return
-    const file = exportRefinePart({ language: app.language, languageName: app.languageName, scopeName: scope, part, total: parts.length })
+    const file = exportRefinePart({ language: app.language, languageName: app.languageName, replyLanguage: app.replyLanguage?.(), scopeName: scope, part, total: parts.length })
     copyBox.hidden = true
     copyBox.value = ''
     if (copied) {

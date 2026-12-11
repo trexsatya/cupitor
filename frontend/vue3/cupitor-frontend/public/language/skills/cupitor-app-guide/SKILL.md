@@ -9,6 +9,11 @@ This guide teaches an AI assistant to explain the Cupitor app to a new user.
 Use the button and menu names exactly as written here: they are the names
 the user sees on screen.
 
+The app's prompt tells you which language to talk to the user in, for example
+"Talk to me in Hindi.". Explain in that language, keeping the button and menu
+names as written here. Ask first when the prompt says to, or when you are not
+sure it is the language they prefer.
+
 ## How to explain the app
 
 1. Start with a short overview (the section below), in a few sentences.

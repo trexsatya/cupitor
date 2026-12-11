@@ -5,12 +5,14 @@
 // (cupitor-flutter lib/about_app.dart); keep the prompt the same in both.
 
 import { guideUrl } from './ask-ai.js'
+import { aiReplyLanguageLine } from './ai-reply-language.js'
 
 export const APP_GUIDE_PATH = 'language/skills/cupitor-app-guide/SKILL.md'
 
-export function aboutAppPrompt(guide) {
+export function aboutAppPrompt(guide, replyLanguage) {
   return [
     "I've just started using the Cupitor app. Please tell me what it is for and how to use it.",
+    aiReplyLanguageLine(replyLanguage),
     '',
     `First read the Cupitor app guide: ${guide}`,
     "If you can't open the link, tell me and I'll attach the guide.",
@@ -56,10 +58,13 @@ export const APP_GUIDE_FILE_NAME = 'Cupitor app guide.md'
 // shows only once there is one. `copyText(text)`: resolves true once copied.
 // `fileSaver()`: a `(text, name, type)` saver, or null where files can't be
 // saved; the guide is copied instead. `loadGuide()`: the guide's text.
-export function renderAboutApp(container, { pageUrl, inApp, loadVideoUrl, copyText, fileSaver, loadGuide }) {
+export function renderAboutApp(container, { pageUrl, inApp, loadVideoUrl, copyText, fileSaver, loadGuide, replyLanguage }) {
   if (!container) return
   const guide = guideUrl(pageUrl, APP_GUIDE_PATH)
-  const prompt = aboutAppPrompt(guide)
+  // Made again whenever the learner acts, so a changed "I know well" language
+  // shows up without reloading the page.
+  const makePrompt = () => aboutAppPrompt(guide, replyLanguage?.())
+  const prompt = makePrompt()
 
   const section = element('section', null, 'about-app')
   section.setAttribute('aria-labelledby', 'aboutAppTitle')
@@ -87,7 +92,19 @@ export function renderAboutApp(container, { pageUrl, inApp, loadVideoUrl, copyTe
   ai.hidden = true
   const how = element('p', 'Opens the chat with the question already written. Sign in there if it asks.')
   const chats = element('div', null, 'about-app-actions')
-  for (const chat of AI_CHATS) chats.append(link('Open in ' + chat.name, chat.url(prompt), inApp))
+  const chatLinks = AI_CHATS.map(chat => {
+    const a = link('Open in ' + chat.name, chat.url(prompt), inApp)
+    a.dataset.chat = chat.name
+    return a
+  })
+  chats.append(...chatLinks)
+  const refresh = () => {
+    const current = makePrompt()
+    promptBox.value = current
+    chatLinks.forEach((a, i) => { a.href = AI_CHATS[i].url(current) })
+    return current
+  }
+  chatLinks.forEach(a => a.addEventListener('click', refresh))
   const copyButton = element('button', 'Copy question for another AI', 'lang-tool-btn')
   copyButton.type = 'button'
   chats.append(copyButton)
@@ -107,10 +124,11 @@ export function renderAboutApp(container, { pageUrl, inApp, loadVideoUrl, copyTe
 
   askAi.addEventListener('click', () => {
     ai.hidden = !ai.hidden
+    if (!ai.hidden) refresh()
     askAi.setAttribute('aria-expanded', String(!ai.hidden))
   })
   copyButton.addEventListener('click', async () => {
-    const copied = await copyText(prompt)
+    const copied = await copyText(refresh())
     promptBox.hidden = copied
     if (!copied) {
       promptBox.focus()

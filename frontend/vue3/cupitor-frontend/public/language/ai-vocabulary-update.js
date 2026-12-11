@@ -368,7 +368,7 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
     if (kind === 'hints') {
       const { handOut, chosen } = hintChoice()
       if (!handOut.length || !chosen.length) return
-      const file = exportHintCheck({ language: app.studyLanguage, languages: chosen, category: hintCategory, lines: handOut, shortIdOf: id => shorts.get(id) })
+      const file = exportHintCheck({ language: app.studyLanguage, replyLanguage: app.replyLanguage?.(), languages: chosen, category: hintCategory, lines: handOut, shortIdOf: id => shorts.get(id) })
       if (!await deliver(file, copy => hintCheckMessage({ copied: copy }), copied)) return
       data = recordUpdateExport(data, { exportId: file.exportId, kind: 'hints', category: hintCategory, part: 0, languages: chosen, items: file.items })
       writeData()
@@ -379,7 +379,7 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
     if (!jobs.length || !plan?.current) return
     const byId = new Map(lines.map(line => [line.id, line]))
     const part = plan.current.keys.map(id => byId.get(id)).filter(Boolean)
-    const file = exportVocabularyUpdate({ language: app.studyLanguage, category, jobs, request: requestInput.value, part: plan.current.number,
+    const file = exportVocabularyUpdate({ language: app.studyLanguage, replyLanguage: app.replyLanguage?.(), category, jobs, request: requestInput.value, part: plan.current.number,
       parts: plan.total, lines: part, related: relatedLines(vocabulary, part), categories: moveTargets(vocabulary), shortIdOf: id => shorts.get(id) })
     if (!await deliver(file, copy => vocabularyUpdateMessage({ category, copied: copy }), copied)) return
     data.scopes[key] = openPart(sp, plan.current)

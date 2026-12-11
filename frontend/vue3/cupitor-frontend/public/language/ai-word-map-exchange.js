@@ -2,6 +2,7 @@
 // when growing, a part of a vocabulary category) as a file for an AI, and read
 // the AI's changes-only answer. Pure functions; the window decides what to
 // apply.
+import { aiReplyLanguageLine } from './ai-reply-language.js'
 import { ExchangeError, exchangeFileText, findJsonObjects, newExportId, safeFileName } from './ai-exchange.js'
 import { RELATIONS } from './word-map-model.js'
 import { stripExpansionMarkers } from './vocab-search.js'
@@ -16,10 +17,11 @@ const copy = value => JSON.parse(JSON.stringify(value))
 // The rules travel inside the file, so any AI chat can follow them. The
 // templates' "…" and "[…]" are not valid JSON, so an AI quoting them is never
 // read as its answer.
-export function wordMapInstructions({ language, scope, exportId }) {
+export function wordMapInstructions({ language, scope, exportId, replyLanguage }) {
   const header = JSON.stringify({ cupitor: 'word-map', version: 1, language, scope, exportId })
   return [
     'This is a word map from the Cupitor language app. Change it as the learner asks in "scope", following these rules.',
+    aiReplyLanguageLine(replyLanguage, "the map's words"),
     '"scope.jobs" says what the learner asked for: "grow" adds words from "material", "fix" fixes words, notes and connections, "images" adds image links and lookups, and "tidy" moves words and changes shapes and colours. Change nothing else, unless "scope.request" asks for it. If "scope.jobs" is empty, do only what "scope.request" asks.',
     'Each "material" line is "(English hint)|form|form|". When growing, add at most "scope.maxNewWords" words, only from "material" lines that fit the map\'s topic, and connect each new word to at least one word. A new word\'s "word" is the line\'s first form, its "note" the English hint, and its "lookup" the line\'s forms joined with |.',
     `Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: ${header.slice(0, -1)},"nodes":[…],"edges":[…]}`,
@@ -38,7 +40,7 @@ export function wordMapMessage({ mapName, copied }) {
   return `Please edit my word map "${mapName}" by following the instructions in ${copied ? 'the text below' : 'the attached file'}. Reply with a file if you can.`
 }
 
-export function exportWordMap({ language, map, jobs, category, maxNewWords, request, part, parts, material }) {
+export function exportWordMap({ language, replyLanguage, map, jobs, category, maxNewWords, request, part, parts, material }) {
   const exportId = newExportId()
   const growing = jobs.includes('grow')
   const scope = { map: map.name, jobs: [...jobs] }
@@ -52,7 +54,7 @@ export function exportWordMap({ language, map, jobs, category, maxNewWords, requ
   return {
     exportId,
     fileName: safeFileName(`${map.name} - word map edit${growing && parts ? ` ${part} of ${parts}` : ''}`) + '.json',
-    text: exchangeFileText(wordMapInstructions({ language, scope, exportId }), envelope),
+    text: exchangeFileText(wordMapInstructions({ language, scope, exportId, replyLanguage }), envelope),
     items,
   }
 }

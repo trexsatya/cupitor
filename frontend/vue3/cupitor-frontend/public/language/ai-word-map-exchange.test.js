@@ -25,11 +25,12 @@ test('a growing file holds the header, the rules, the map and the lines to grow 
   expect(env).toMatchObject({ cupitor: 'word-map', version: 1, language: 'swedish', exportId: file.exportId, material: ['(fry)|steka|stekte|'] })
   expect(env.scope).toEqual({ map: 'Cooking', jobs: ['grow', 'fix'], category: 'Food', part: 1, parts: 3, maxNewWords: 20, request: 'add the past tense' })
   expect(env.map).toEqual({ nodes: MAP.nodes, edges: MAP.edges })
-  expect(env.instructions).toHaveLength(12)
-  expect(env.instructions[3]).toBe('Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: '
+  expect(env.instructions).toHaveLength(13)
+  expect(env.instructions[1]).toBe('Ask me first which language I prefer you to talk in. Until I answer, use English. The language we talk in doesn\'t change the language or form of the map\'s words; follow the rules for those. Only your messages to me are in the language I choose.')
+  expect(env.instructions[4]).toBe('Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: '
     + '{"cupitor":"word-map","version":1,"language":"swedish","scope":{"map":"Cooking","jobs":["grow","fix"],"category":"Food","part":1,"parts":3,'
     + `"maxNewWords":20,"request":"add the past tense"},"exportId":"${file.exportId}","nodes":[…],"edges":[…]}`)
-  expect(env.instructions[9]).toBe('A new connection\'s "relation" is one of: association, made from, means, opposite of, related origin, not related. '
+  expect(env.instructions[10]).toBe('A new connection\'s "relation" is one of: association, made from, means, opposite of, related origin, not related. '
     + 'Keep a connection\'s existing relation unless it is wrong.')
   expect(file.fileName).toBe('Cooking - word map edit 1 of 3.json')
 })

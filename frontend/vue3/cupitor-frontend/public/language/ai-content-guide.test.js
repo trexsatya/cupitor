@@ -159,6 +159,11 @@ test('the edit example changes, removes and adds only what it lists', () => {
     ['changed', 'mc-restaurant-1', true], ['removed', 'mc-restaurant-2', true], ['changed', 'clip:abc123:12', true], ['added', undefined, true]])
 })
 
+test('the guide says the app tells the AI which language to talk in', () => {
+  expect(guide).toContain('The app\'s prompts and files tell you which language to talk to the learner in')
+  expect(playlistInstructions({ language: 'spanish', name: 'P', exportId: 'e1', replyLanguage: { name: 'Hindi', source: 'setting' } })[1]).toMatch(/^Talk to me in Hindi\./)
+})
+
 test('the guide repeats the rules the downloaded playlist file gives the AI', () => {
   const rules = playlistInstructions({ language: 'spanish', name: 'P', exportId: 'e1' }).join(' ')
   for (const rule of ['Cards you leave out stay as they are.', 'Keep every "id" exactly as it is.', '{"id":"…","remove":true}']) {
@@ -169,7 +174,7 @@ test('the guide repeats the rules the downloaded playlist file gives the AI', ()
 
 test('the guide repeats the rules the hints file gives the AI, and names the button', () => {
   const rules = hintsInstructions({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', scope: {}, exportId: 'e1' })
-  for (const rule of rules.slice(4)) expect(guide).toContain(rule)
+  for (const rule of rules.slice(5)) expect(guide).toContain(rule)
   expect(guide).toContain('**Ask AI to write hints**')
 })
 
@@ -188,7 +193,7 @@ test('the hints answer example reads as one answer with an added, a changed and 
 
 test('the guide repeats the rules the subtitle file gives the AI, and names both buttons', () => {
   const rules = refineInstructions({ language: 'swedish', languageName: 'Swedish', scope: {}, exportId: 'e1' })
-  for (const rule of [...rules.slice(1, 5), ...rules.slice(6)]) expect(guide).toContain(rule)
+  for (const rule of [...rules.slice(2, 6), ...rules.slice(7)]) expect(guide).toContain(rule)
   expect(guide).toContain('**Refine with AI**')
   expect(guide).toContain('**Refine subtitles with AI**')
 })
@@ -204,7 +209,7 @@ test('the subtitle answer example reads as one corrected line the app would offe
 
 test('the guide repeats the rules the word map file gives the AI, and names the button', () => {
   const rules = wordMapInstructions({ language: 'swedish', scope: {}, exportId: 'e1' })
-  for (const rule of rules.slice(4)) expect(guide).toContain(rule)
+  for (const rule of rules.slice(5)) expect(guide).toContain(rule)
   expect(guide).toContain('**Edit with AI**')
 })
 
@@ -342,8 +347,8 @@ test('the guide gives the AI the same image rule as the Ask AI prompts', () => {
 })
 
 test('the guide repeats the rules the vocabulary update file gives the AI, and names the toggle', () => {
-  for (const rule of vocabularyUpdateInstructions({ language: 'swedish', scope: {}, exportId: 'e1' }).slice(3)) expect(guide).toContain(rule)
-  for (const rule of hintCheckInstructions({ language: 'swedish', scope: {}, exportId: 'e1' }).slice(3)) expect(guide).toContain(rule)
+  for (const rule of vocabularyUpdateInstructions({ language: 'swedish', scope: {}, exportId: 'e1' }).slice(4)) expect(guide).toContain(rule)
+  for (const rule of hintCheckInstructions({ language: 'swedish', scope: {}, exportId: 'e1' }).slice(4)) expect(guide).toContain(rule)
   for (const label of ['Update', 'New', 'Check their hints with AI', 'Fix spelling and English hints', 'Add missing forms', 'Merge repeats',
     'Split lines with two meanings', 'Move lines to a better category']) expect(guide).toContain(`**${label}**`)
 })

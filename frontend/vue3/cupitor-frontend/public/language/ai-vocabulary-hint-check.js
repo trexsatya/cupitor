@@ -4,6 +4,7 @@
 // languages, sorts the AI's answer into rows, and builds the hint record a
 // checked line gets. Pure functions; the steps decide what to save.
 import { exchangeFileText, newExportId, safeFileName } from './ai-exchange.js'
+import { aiReplyLanguageLine } from './ai-reply-language.js'
 import { cleanHints, sameHints } from './ai-hints-exchange.js'
 import { HINTS_TYPE } from './ai-vocabulary-exchange.js'
 import { CHANGED_SINCE, lineFinder, NOT_A_CHANGE, OTHER_DEVICE } from './ai-vocabulary-review.js'
@@ -13,10 +14,11 @@ export const HINT_GROUP_ORDER = ['changed', 'same', 'check', 'unusable']
 
 const plainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
 
-export function hintCheckInstructions({ language, scope, exportId }) {
+export function hintCheckInstructions({ language, scope, exportId, replyLanguage }) {
   const header = JSON.stringify({ cupitor: HINTS_TYPE, version: 1, language, scope, exportId })
   return [
     'These are lines from a learner\'s vocabulary in the Cupitor language app whose English hint changed. Their hints in other languages were written for the old English hint, shown in "before".',
+    aiReplyLanguageLine(replyLanguage, 'the hints'),
     'For each line, give the hints that fit its new line in each language in "scope.languages": short words or phrases a learner would search for, written in that language.',
     `Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: ${header.slice(0, -1)},"checks":[…]}`,
     'Give every line in every language, also when its hints stay the same. A line or language you leave out stays waiting.',
@@ -30,7 +32,7 @@ export function hintCheckMessage({ copied }) {
 
 const only = (hints, languages) => Object.fromEntries(languages.filter(code => code in hints).map(code => [code, [...hints[code]]]))
 
-export function exportHintCheck({ language, languages, category, lines, shortIdOf }) {
+export function exportHintCheck({ language, replyLanguage, languages, category, lines, shortIdOf }) {
   const exportId = newExportId()
   const scope = { languages: [...languages], category: category || '' }
   const shown = lines.map(line => ({ id: shortIdOf(line.id), category: line.category, before: line.before, line: line.line, hints: only(line.hints, languages) }))
@@ -38,7 +40,7 @@ export function exportHintCheck({ language, languages, category, lines, shortIdO
   return {
     exportId,
     fileName: safeFileName(`${category || 'Vocabulary'} - hint check`) + '.json',
-    text: exchangeFileText(hintCheckInstructions({ language, scope, exportId }), envelope),
+    text: exchangeFileText(hintCheckInstructions({ language, scope, exportId, replyLanguage }), envelope),
     items: lines.map(line => [shortIdOf(line.id), { id: line.id, category: line.category, line: line.line, hints: only(line.hints, languages) }]),
   }
 }
