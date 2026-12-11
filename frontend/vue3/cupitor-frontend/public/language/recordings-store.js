@@ -6,6 +6,7 @@ import { planRecordingsCleanup, RECORDINGS_SCAN_MS } from './recordings-gc.js'
 // cached manifest always reads a coherent snapshot, even during another sync.
 export const RECORDINGS_FORMAT = 'cupitor-recordings-v1'
 export const RECORDINGS_PART_BYTES = 256 * 1024
+const PART_PATH = /^recordings\/[a-f0-9]{64}\.json$/
 const object = v => v && typeof v === 'object' && !Array.isArray(v)
 const own = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true })
 const bytes = s => new TextEncoder().encode(s)
@@ -26,7 +27,7 @@ export async function readRecordings(root, readPart) {
   for (const entry of root.playlists) {
     if (!entry || !Array.isArray(entry.parts)) throw new Error('Invalid recordings playlist')
     for (const path of entry.parts) {
-      if (typeof path !== 'string' || !/^recordings\/[a-f0-9]{64}\.json$/.test(path)) throw new Error('Invalid recordings part path')
+      if (typeof path !== 'string' || !PART_PATH.test(path)) throw new Error('Invalid recordings part path')
       paths.add(path)
     }
   }
@@ -41,7 +42,7 @@ export async function readRecordings(root, readPart) {
     const rec = { ...entry.meta }
     if (entry.hasItems) rec.items = {}
     for (const path of entry.parts) {
-      if (!/^recordings\/[a-f0-9]{64}\.json$/.test(path)) throw new Error('Invalid recordings part path')
+      if (!PART_PATH.test(path)) throw new Error('Invalid recordings part path')
       // Never return a partial collection: a missing part must not look like
       // deletions to the three-way merge.
       const rows = JSON.parse(parts.get(path))
@@ -61,6 +62,19 @@ export async function readRecordings(root, readPart) {
     own(out, entry.name, rec)
   }
   return out
+}
+
+// A part is named by the SHA-256 of its text, so its text never changes. The
+// returned reader reads each part once and answers later reads from `cache`;
+// every other path is read through each time.
+export function readPartsOnce(readFile, cache) {
+  return async (path, ...rest) => {
+    if (!PART_PATH.test(path)) return readFile(path, ...rest)
+    if (cache.has(path)) return cache.get(path)
+    const text = await readFile(path, ...rest)
+    if (typeof text === 'string') cache.set(path, text)
+    return text
+  }
 }
 
 // A manifest cached longer than the retention period may reference a removed

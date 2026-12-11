@@ -1,6 +1,6 @@
 import { createHash } from 'crypto'
 import { TextEncoder } from 'util'
-import { parseRecordingsRoot, readRecordings, loadRecordingsFiles, splitRecordings, syncRecordingsFiles, RECORDINGS_PART_BYTES } from './recordings-store.js'
+import { parseRecordingsRoot, readRecordings, loadRecordingsFiles, readPartsOnce, splitRecordings, syncRecordingsFiles, RECORDINGS_PART_BYTES } from './recordings-store.js'
 
 global.TextEncoder = TextEncoder
 const digest = text => createHash('sha256').update(text).digest('hex')
@@ -258,4 +258,27 @@ test('a racing folder edit retries against the fresh catalog and preserves both 
     }})
   expect(calls).toBe(2)
   expect(Object.keys(JSON.parse(disk.get('recordings.json')).folders).sort()).toEqual(['Local','Remote'])
+})
+
+test('given parts already read, when the playlists are read again fresh, then only the index is fetched', async () => {
+  const split = await splitRecordings(collection(), options)
+  const disk = new Map([['recordings.json', split.text], ...split.files])
+  const read = jest.fn(async path => disk.has(path) ? disk.get(path) : null)
+  const cache = new Map()
+  expect(await loadRecordingsFiles(readPartsOnce(read, cache))).toEqual(collection())
+  expect(read).toHaveBeenCalledTimes(1 + split.files.size)
+  read.mockClear()
+  expect(await loadRecordingsFiles(readPartsOnce(read, cache))).toEqual(collection())
+  expect(read.mock.calls).toEqual([['recordings.json', false]])
+})
+
+test('given a part read fails, when it is read again, then it is fetched again rather than cached', async () => {
+  const split = await splitRecordings(collection(), options)
+  const [part] = split.files.keys()
+  const read = jest.fn().mockRejectedValueOnce(new Error('GitHub API error 429')).mockResolvedValue(split.files.get(part))
+  const once = readPartsOnce(read, new Map())
+  await expect(once(part)).rejects.toThrow('429')
+  expect(await once(part)).toBe(split.files.get(part))
+  expect(await once(part)).toBe(split.files.get(part))
+  expect(read).toHaveBeenCalledTimes(2)
 })

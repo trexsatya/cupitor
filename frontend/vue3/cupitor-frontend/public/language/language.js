@@ -67,7 +67,7 @@ import { installStudyChrome } from './study-chrome.js';
 import { keyboardShortcut, KEYBOARD_SHORTCUTS, studyShortcutView } from './keyboard-shortcuts.js';
 import { isPracticeTouchGesture, isPracticeTouchDoubleTap } from './practice-gestures.js';
 import { parsePracticeSpeeds, practiceSpeeds, nextPracticeSpeed, supportedPracticeSpeed } from './practice-speed.js';
-import { loadRecordingsFiles, syncRecordingsFiles } from './recordings-store.js';
+import { loadRecordingsFiles, readPartsOnce, syncRecordingsFiles } from './recordings-store.js';
 import { listRecordingsParts } from './recordings-gc.js';
 import { rememberCache, listSubtitleCaches, cacheSources, removeCacheSource, deleteSubtitleCache } from './cache-manager.js';
 import { filterSearchChannels, searchChannelOptions } from './search-channels.js';
@@ -14101,14 +14101,17 @@ async function _readRecordingsFile(who, path, fresh = false) {
   return r.text()
 }
 
+// Playlist parts already read in this page, for every source and language.
+const _recordingsParts = new Map()
+
 async function _readRecordingsCollection(who, fresh = false) {
   const context = _dsCaptureSourceContext()
-  const result = await loadRecordingsFiles(async (path, retryFresh) => {
+  const result = await loadRecordingsFiles(readPartsOnce(async (path, retryFresh) => {
     context.assertCurrent()
     const text = await _readRecordingsFile(who, path, fresh || retryFresh)
     context.assertCurrent()
     return text
-  }, {
+  }, _recordingsParts), {
     onMetadata: (root, retried) => {
       context.assertCurrent()
       if (who !== 'self') return
@@ -14409,14 +14412,14 @@ async function syncRecordingsToGithub() {
           request: (method, path) => window.GitHubUtils.request(method, path)
         })
       },
-      readFile: async path => {
+      readFile: readPartsOnce(async path => {
         context.assertCurrent()
         try { return (await _selfGetFile(`${root}/${path}`)).content }
         catch (e) {
           if (path === 'recordings.json' && /^GitHub API error 404\b/.test(String(e.message))) return null
           throw e
         }
-      },
+      }, _recordingsParts),
       commitFiles: files => {
         context.assertCurrent()
         return window.GitHubUtils.commitMultipleFiles({
