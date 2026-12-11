@@ -67,7 +67,10 @@ async function verify(browser, width) {
   const github = { vocabulary: await page.evaluate(() => window._vocabularyRemoteText), wordMaps: undefined }
   await page.route('**/api.github.com/repos/**/git/ref/heads/**', route =>
     route.fulfill({ contentType: 'application/json', body: JSON.stringify({ object: { sha: 'abc' } }) }))
-  await page.route('**/api.github.com/repos/**/contents/**', route => {
+  // While `held` is set, GitHub's answers wait for it, so the checks stay running.
+  let held = null
+  await page.route('**/api.github.com/repos/**/contents/**', async route => {
+    if (held) await held
     const file = new URL(route.request().url()).pathname
     const text = file.endsWith('/vocabulary.txt') ? github.vocabulary : file.endsWith('/word-maps.json') ? github.wordMaps : undefined
     if (text === undefined) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ message: 'Not Found' }) })
@@ -108,10 +111,14 @@ async function verify(browser, width) {
     const { emptyMap } = await import('/language/word-map-model.js')
     return JSON.stringify({ version: 1, maps: [{ ...emptyMap('Fruit'), id: 'map-fruit' }] })
   })
+  let release
+  held = new Promise(resolve => { release = resolve })
   await showButton()
   await button.click()
   await dialog.waitFor()
   await dialog.locator('.sync-center-check').filter({ hasText: 'Checking GitHub for newer changes…' }).waitFor()
+  held = null
+  release()
   await row('wordMaps').locator('.sync-center-remote').filter({ hasText: 'Newer on GitHub: 1 new: Fruit' }).waitFor()
   await row('vocabulary').locator('.sync-center-remote').filter({ hasText: /^Newer on GitHub$/ }).waitFor()
   assert.equal(await dialog.locator('.sync-center-check').isVisible(), false)
