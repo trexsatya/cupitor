@@ -597,6 +597,11 @@ window.addEventListener('unhandledrejection', (e) => {
   catch (_) {}
 })
 
+// GitHub API calls carry a token: the app's proxy, or a browser token.
+function _githubSignedIn() {
+  return !!window.GitHubUtils && (typeof window.GitHubProxy !== 'undefined' || window.GitHubUtils.hasGHToken())
+}
+
 // Private data repos: reads that answer 404 without signing in are retried
 // through the signed-in GitHub API (the app's proxy, or a browser token).
 installPrivateRepoReads(window, {
@@ -605,7 +610,7 @@ installPrivateRepoReads(window, {
     readFile: (owner, repo, path, branch) => window.GitHubUtils.readFile(owner, repo, path, '', branch),
     isNotFound: error => window.GitHubUtils.isNotFound(error),
   },
-  signedIn: () => !!window.GitHubUtils && (typeof window.GitHubProxy !== 'undefined' || window.GitHubUtils.hasGHToken()),
+  signedIn: _githubSignedIn,
   branchesFor: (owner, repo) => Object.values(_privateReadSources())
     .filter(src => src && src.owner.toLowerCase() === owner.toLowerCase() && src.repo.toLowerCase() === repo.toLowerCase())
     .map(src => src.branch),
@@ -5863,6 +5868,9 @@ const SYNC_NOT_DONE = 'It did not finish. Your changes are kept on this device.'
 function _syncNeedsSelf() {
   if (!_dsHasSelf()) throw new Error(SETUP_REPO_MSG)
 }
+// The dialog asks GitHub only when signed in. Signed out, the API allows a
+// few dozen requests an hour, and nothing can be synced anyway.
+const _canCheckGithub = () => _dsHasSelf() && _githubSignedIn()
 const _joinParts = (...parts) => parts.filter(Boolean).join(' · ')
 const _withoutUpdatedAt = collection => Object.fromEntries(
   Object.entries(collection || {}).map(([name, playlist]) => [name, { ...playlist, updatedAt: undefined }]))
@@ -5967,7 +5975,7 @@ const _SYNC_KINDS = {
     discard: _discardVocabularyChanges,
     discardWarning: () => 'Your vocabulary and hint changes are lost, and the page reloads to show the saved version from GitHub.',
     checkRemote: async () => {
-      if (!_dsHasSelf()) return null
+      if (!_canCheckGithub()) return null
       const context = _dsCaptureSourceContext()
       if (typeof window._vocabularyRemoteText !== 'string') return { state: 'unknown', message: 'not loaded from GitHub' }
       let file
@@ -5991,7 +5999,7 @@ const _SYNC_KINDS = {
     sync: _syncPlaylists,
     discard: _discardPlaylists,
     checkRemote: async () => {
-      if (!_dsHasSelf()) return null
+      if (!_canCheckGithub()) return null
       const context = _dsCaptureSourceContext()
       const { data, fresh } = await _fetchRemoteRecordings()
       context.assertCurrent()
@@ -6024,7 +6032,7 @@ const _SYNC_KINDS = {
     sync: _syncPracticeLog,
     discard: _discardPracticeLog,
     checkRemote: async () => {
-      if (!_dsHasSelf() || !_practiceLogSession.remote) return null
+      if (!_canCheckGithub() || !_practiceLogSession.remote) return null
       let remote
       try { remote = await _readPracticeLogFresh() } catch (error) {
         return { state: 'unknown', message: error?.message || String(error) }
@@ -6069,7 +6077,7 @@ const _SYNC_KINDS = {
     },
     discardWarning: () => 'Word maps you added, changed or removed on this device go back to the copy on GitHub.',
     checkRemote: async () => {
-      if (!_dsHasSelf()) return null
+      if (!_canCheckGithub()) return null
       const context = _dsCaptureSourceContext()
       const sync = _wordMapsSync()
       if (!sync) return null
