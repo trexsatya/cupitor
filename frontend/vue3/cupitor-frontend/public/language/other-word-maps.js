@@ -4,9 +4,11 @@ import { readWordMaps, OTHER_MAP_PREFIX } from './word-maps-store.js'
 
 // The other learner's word maps, read-only from their public repo. Nothing is
 // written to the learner's storage or repo. One load per other-source identity
-// is kept for the page session; a failed load is dropped so it can be retried.
+// is kept for the page session. A failed load is kept for a minute, so that
+// searching does not fetch everything again on every key press, then retried.
 const ROOT_FILE = 'word-maps.json'
 const FETCH_OPTIONS = { tries: 2, timeoutMs: 8000, passthrough404: true }
+const RETRY_AFTER_MS = 60 * 1000
 const loads = new Map(), loaded = new Map()
 
 export const otherWordMapsEnabled = () => hasOtherData('wordMaps')
@@ -33,7 +35,10 @@ export function loadOtherWordMaps({ fetchFn } = {}) {
   })()
   loads.set(identity, load)
   load.then(maps => { if (loads.get(identity) === load) loaded.set(identity, maps) }, () => {})
-  load.catch(() => { if (loads.get(identity) === load) loads.delete(identity) })
+  load.catch(() => {
+    const timer = setTimeout(() => { if (loads.get(identity) === load) loads.delete(identity) }, RETRY_AFTER_MS)
+    timer?.unref?.()
+  })
   return load
 }
 

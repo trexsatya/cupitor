@@ -792,7 +792,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     picker.classList.toggle('wm-search-title', !!hit?.nameMatched)
     setMode('read')
     const count = searchNodes.size
-    hint.textContent = count ? `${count} matching word${count === 1 ? '' : 's'} highlighted for “${target.query}”.` : READ_HINT
+    hint.textContent = count ? `${count} matching word${count === 1 ? '' : 's'} highlighted for “${target.query}”.` : foreign ? OTHER_HINT : READ_HINT
     centerSearchMatch()
     nodeEl(id)?.focus?.({ preventScroll: true })
   }
@@ -2001,7 +2001,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
             'p',
             map.nodes.length
               ? 'Select a word or connection to read its details.'
-              : 'This map has no words yet. Switch to edit mode to add some.'
+              : foreign ? 'This map has no words yet.' : 'This map has no words yet. Switch to edit mode to add some.'
           )
         )
         return

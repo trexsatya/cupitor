@@ -52,7 +52,8 @@ test('a legacy root array is read without part files', async () => {
   assert.equal(s.urls.length, 1)
 })
 
-test('a listed part that is missing is an error, and a later call tries again', async () => {
+test('a listed part that is missing is an error, kept for a minute, then tried again', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const files = await splitFiles([map('a'), map('b')])
   const path = Object.keys(files).find(p => p.startsWith('word-maps/'))
   const part = files[path]
@@ -61,6 +62,11 @@ test('a listed part that is missing is an error, and a later call tries again', 
   await assert.rejects(loadOtherWordMaps({ fetchFn: s.fetchFn }), /Missing word map file/)
   assert.equal(cachedOtherWordMaps(), null)
   files[path] = part
+  const requests = s.urls.length
+  // Searching again within the minute does not fetch everything again.
+  await assert.rejects(loadOtherWordMaps({ fetchFn: s.fetchFn }), /Missing word map file/)
+  assert.equal(s.urls.length, requests)
+  t.mock.timers.tick(60 * 1000)
   assert.equal((await loadOtherWordMaps({ fetchFn: s.fetchFn })).length, 2)
 })
 
