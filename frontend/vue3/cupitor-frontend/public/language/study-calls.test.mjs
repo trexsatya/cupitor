@@ -5,7 +5,7 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const { JSDOM } = require(process.env.CUPITOR_JSDOM || 'jsdom')
 const jquery = createRequire(require.resolve(process.env.CUPITOR_JSDOM || 'jsdom'))('jquery')
-import { createCallClient, callPayload, callLanguageFromLocation, installStudyCalls, parseCallImport, scheduleImportedCalls, CALL_IMPORT_EXAMPLE } from './study-calls.js'
+import { createCallClient, callPayload, callLanguageFromLocation, installStudyCalls, parseCallImport, scheduleImportedCalls, CALL_IMPORT_EXAMPLE, callsFromAiReply } from './study-calls.js'
 
 function fixture(url = 'https://cupitor.test/language.html') {
   const { window: win } = new JSDOM('<button id="studyCallsBtn"></button>', { url })
@@ -605,4 +605,17 @@ test('repetition Settings preserve drafts on foreground and editor overrides sur
   $('[data-call-import-drafts] button').filter((_,el)=>el.textContent==='Edit').first().trigger('click')
   assert.equal($('[data-call-repetition-pause]').val(),'4')
   installed.client.dispose(); win.close()
+})
+
+test("an AI reply's calls become an import, with each block's defaults on its calls", () => {
+  const reply = 'Sure!\n```json\n' + JSON.stringify({ version: 1, defaults: { response_type: 'text', language: 'es-ES' },
+    calls: [{ question: '¿Cómo se dice hail?', accepted_answers: ['granizo'] }] }) + '\n```\nand\n```json\n' +
+    JSON.stringify({ calls: [{ question: 'Pick one', choices: ['a', 'b'], correct_choice_index: 1 }] }) + '\n```'
+  const parsed = JSON.parse(callsFromAiReply(reply, 'sv-SE'))
+  assert.deepEqual(parsed.defaults, { language: 'sv-SE' })
+  assert.deepEqual(parsed.calls[0], { response_type: 'text', language: 'es-ES', question: '¿Cómo se dice hail?', accepted_answers: ['granizo'] })
+  assert.equal(parsed.calls[1].question, 'Pick one')
+  const calls = parseCallImport(callsFromAiReply(reply, 'sv-SE'), Date.now(), 50)
+  assert.deepEqual(calls.map(c => c.language), ['es-ES', 'sv-SE'])
+  assert.throws(() => callsFromAiReply('No JSON here', 'sv-SE'), /No study calls found/)
 })

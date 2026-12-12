@@ -1,5 +1,7 @@
 import { speechLocale } from './language-config.js'
 import { makeSearchable } from './searchable-select.js'
+import { findJsonObjects } from './ai-exchange.js'
+import { saveTextFile, saveResultMessage } from './app-file-save.js'
 // CallBridge follows NotifBridge: JSON requests with request_id, an ack per
 // request, and durable snapshots pushed on page load and app resume.
 export function createCallClient(win, timeoutMs = 15000) {
@@ -151,6 +153,19 @@ export function parseCallImport(text, now = Date.now(), maxCalls = MAX_CALL_IMPO
   })
 }
 
+// The calls in an AI's reply: its JSON call file, alone or inside prose and
+// code fences, possibly split over several blocks. `language` is the tag the
+// questions are read aloud in when the reply names none (the language being
+// studied). Returns the text Import calls reads, or throws when there is no
+// call file in the reply.
+export function callsFromAiReply(text, language) {
+  const blocks = findJsonObjects(text, o => Array.isArray(o.calls))
+  if (!blocks.length) throw new Error('No study calls found. Paste the whole reply, with its JSON block.')
+  const calls = blocks.flatMap(block => block.calls.map(call =>
+    call && typeof call === 'object' && !Array.isArray(call) ? { ...(block.defaults || {}), ...call } : call))
+  return JSON.stringify({ version: 1, defaults: language ? { language } : {}, calls })
+}
+
 export function scheduleImportedCalls(calls, start, spacingMinutes = 5, now = Date.now()) {
   const interval = Number(spacingMinutes)
   const first = new Date(start).getTime()
@@ -180,6 +195,8 @@ export function installStudyCalls(win, $) {
   let pendingControls = false
   let imported = []
   let importedIndex = -1
+  // Set when the dialog is built: reads an AI reply into Import calls.
+  let importFromAi = null
   let editingId = null
   let batchScheduled = false
   let batchBusy = false
@@ -645,10 +662,11 @@ export function installStudyCalls(win, $) {
     catch (e) { reportError(e) }
   }
 
-  function download(name, data) {
-    const url = win.URL.createObjectURL(new win.Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-    const link = win.document.createElement('a'); link.href = url; link.download = name; link.click()
-    win.setTimeout(() => win.URL.revokeObjectURL(url), 1000)
+  // In the app this shows its save dialog; in a browser it downloads.
+  async function download(name, data) {
+    const result = await saveTextFile(JSON.stringify(data, null, 2), name, { win })
+    const message = saveResultMessage(result, name)
+    if (message) status(message, result !== 'saved')
   }
   async function submit(immediate) {
     const $buttons = $dialog.find('[data-call-submit]').prop('disabled', true)
@@ -690,7 +708,7 @@ export function installStudyCalls(win, $) {
         <button type="button" class="btn" data-call-exact>Allow precise timing</button>
       </div>
       <div data-call-view="list">
-        <div class="study-call-actions study-call-main-actions"><button type="button" class="btn btn-primary" data-call-add>+ Add call</button><button type="button" class="btn" data-call-open-import>Import file</button></div>
+        <div class="study-call-actions study-call-main-actions"><button type="button" class="btn btn-primary" data-call-add>+ Add call</button><button type="button" class="btn" data-call-open-import>Import file</button><button type="button" class="btn" data-call-ask-ai>Ask AI to write study calls</button></div>
         <div class="study-call-list-caption"><strong data-call-pending-count></strong><span data-call-capacity></span></div>
         <label data-call-search-wrap style="display:none;">Find a question<input type="search" placeholder="Search questions" data-call-search></label>
         <div data-call-pending></div><button type="button" class="btn" data-call-pending-more style="display:none;">Show more</button>
@@ -835,14 +853,20 @@ export function installStudyCalls(win, $) {
       $dialog.find('[data-call-submit=later]').text('Schedule call'); $dialog.find('[data-call-cancel-edit]').hide()
       status('Editing cancelled.')
     })
+    $dialog.on('click', '[data-call-ask-ai]', () => { if (typeof win.openAskAi === 'function') win.openAskAi('study-calls') })
+    importFromAi = (text) => {
+      const calls = importText(callsFromAiReply(text, callLanguageFromLocation(win.location)), "The AI's calls")
+      return calls.length
+    }
     function importText(text, name) {
       const calls = parseCallImport(text, Date.now(), pendingLimit)
       imported = calls; importedIndex = -1; importShown = 50; batchScheduled = false
       $dialog.find('[data-call-import-name]').text(name)
       renderImported(); showView('import'); status(`Imported ${calls.length} calls. Review them before adding to pending.`)
+      return calls
     }
     $dialog.on('click', '[data-call-import-load-example]', () => { try { importText(JSON.stringify(CALL_IMPORT_EXAMPLE), 'Example questions') } catch (e) { reportError(e) } })
-    $dialog.on('click', '[data-call-import-example]', () => download('study-calls-example.json', CALL_IMPORT_EXAMPLE))
+    $dialog.on('click', '[data-call-import-example]', () => download('study-calls-example.json', CALL_IMPORT_EXAMPLE).catch(reportError))
     $dialog.on('click', '[data-call-import-paste-submit]', () => { try { importText($dialog.find('[data-call-import-paste]').val(), 'Pasted JSON') } catch (e) { reportError(e) } })
     $dialog.on('change', '[data-call-import-file]', async function () {
       const file = this.files?.[0]
@@ -865,7 +889,7 @@ export function installStudyCalls(win, $) {
       try { saveImported(); importedIndex = -1; renderImported(); showView('import'); status('Changes saved to the imported call.') } catch (e) { reportError(e) }
     })
     $dialog.on('click', '[data-call-import-export]', () => {
-      try { saveImported(); download('study-calls-edited.json', { version: 1, calls: imported }); renderImported() } catch (e) { reportError(e) }
+      try { saveImported(); renderImported(); download('study-calls-edited.json', { version: 1, calls: imported }).catch(reportError) } catch (e) { reportError(e) }
     })
     $dialog.on('input change', '[data-call-import-start], [data-call-import-spacing]', () => { batchScheduled = false; renderImported() })
     $dialog.on('click', '[data-call-import-schedule]', async function () {
@@ -973,6 +997,12 @@ export function installStudyCalls(win, $) {
     if (e.detail?.isForeground && $dialog?.is(':visible')) refresh({ preserveForms: true }).catch(() => {})
   })
   win._openStudyCalls = open
+  // Ask AI to write study calls: the AI's reply goes into Import calls, to be
+  // reviewed and scheduled there. Returns how many calls it holds.
+  win._importStudyCallsFromAi = (text) => {
+    open()
+    return importFromAi(text)
+  }
   const ready = () => {
     $('#studyCallsBtn').toggle(client.available()).on('click', open)
     if (win.__cupitorStudyCallOpened) openHistoryItem(win.__cupitorStudyCallOpened)

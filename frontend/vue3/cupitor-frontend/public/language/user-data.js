@@ -6,6 +6,7 @@ import { openUserDataStore } from './user-data-store.js'
 import { withWordMapRecords, MAP_RECORDS_FORMAT } from './word-map-library.js'
 import { practiceLogLocalKey } from './practice-log-session.js'
 import { playlistFolderKeys } from './playlist-folders.js'
+import { saveTextFile, saveResultMessage } from './app-file-save.js'
 
 const object = raw => {
   const value = JSON.parse(raw)
@@ -138,7 +139,10 @@ function openDeviceDataDialog(store) {
   explanation.textContent = 'Back up playlists, word maps and pending edits for this account, language and repository. Recorded audio and downloaded subtitles are separate.'
   const status = document.createElement('p'); status.setAttribute('role', 'status')
   const exportButton = document.createElement('button'); exportButton.textContent = 'Export device data'
-  exportButton.onclick = () => download(store.exportData())
+  exportButton.onclick = async () => {
+    try { status.textContent = await download(store.exportData()) }
+    catch (cause) { status.textContent = 'Export failed: ' + cause.message }
+  }
   const restore = document.createElement('label'); restore.textContent = 'Restore device backup '
   const input = document.createElement('input'); input.type = 'file'; input.accept = '.json,application/json'
   input.onchange = async () => {
@@ -161,11 +165,11 @@ export function currentUserData() {
   return current
 }
 
-function download(value) {
-  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob), a = document.createElement('a')
-  a.href = url; a.download = 'cupitor-device-data.json'; a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+// In the app this shows its save dialog; in a browser it downloads. Resolves
+// with a sentence about the result, or '' when there is nothing to say.
+async function download(value) {
+  const name = 'cupitor-device-data.json'
+  return saveResultMessage(await saveTextFile(JSON.stringify(value, null, 2), name), name)
 }
 export function showUserDataError(error) {
   let banner = document.getElementById('userDataError')
@@ -173,12 +177,19 @@ export function showUserDataError(error) {
     banner = document.createElement('div'); banner.id = 'userDataError'
     banner.setAttribute('role', 'alert')
     const text = document.createElement('span'); text.className = 'user-data-error-text'
+    const saved = document.createElement('span'); saved.className = 'user-data-error-saved'
     const exportButton = document.createElement('button'); exportButton.textContent = 'Export pending work'
-    exportButton.onclick = () => {
-      if (current) return download(current.exportData())
-      const values = Object.fromEntries(legacyUserDataKeys(loadAccount(), langFromLocation(), localStorage)
-        .map(({key}) => [key, localStorage.getItem(key)]).filter(([, value]) => value != null))
-      download({ format: 'cupitor-legacy-recovery-v1', values })
+    exportButton.onclick = async () => {
+      let message
+      try {
+        if (current) message = await download(current.exportData())
+        else {
+          const values = Object.fromEntries(legacyUserDataKeys(loadAccount(), langFromLocation(), localStorage)
+            .map(({key}) => [key, localStorage.getItem(key)]).filter(([, value]) => value != null))
+          message = await download({ format: 'cupitor-legacy-recovery-v1', values })
+        }
+      } catch (cause) { message = 'Export failed: ' + cause.message }
+      saved.textContent = message || ''
     }
     const retry = document.createElement('button'); retry.textContent = 'Retry save'
     retry.onclick = async () => {
@@ -187,7 +198,7 @@ export function showUserDataError(error) {
         await current.retry(); banner.remove()
       } catch (cause) { showUserDataError(cause) }
     }
-    banner.append(text, ' ', exportButton, ' ', retry)
+    banner.append(text, ' ', exportButton, ' ', retry, ' ', saved)
     document.body.prepend(banner)
   }
   // Chrome can report an IndexedDB AbortError with an empty message. Keep the

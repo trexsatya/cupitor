@@ -27052,6 +27052,7 @@ function openAskAi(kind, { importContent } = {}) {
   const imports = {
     playlist: (text, folder) => _playlistExchangeProvider().importNew(text, { folder }),
     vocabulary: _importAiVocabulary,
+    'study-calls': _importAiStudyCalls,
   }
   return _openAskAiDialog({
     kind, language: _dsLangFromLocation(), replyLanguage: _aiReplyLanguage, guide: _askAiGuideUrl(window.location.href), copyText: _copyForAi,
@@ -27066,9 +27067,39 @@ function openAskAi(kind, { importContent } = {}) {
     destination: kind === 'playlist' && !importContent ? _playlistImportFolder() : undefined,
     update: kind === 'vocabulary' ? _vocabularyUpdateOptions()
       : kind === 'playlist' ? _playlistEditOptions() : undefined,
+    material: kind === 'study-calls' ? _studyCallMaterial() : undefined,
   })
 }
 window.openAskAi = openAskAi;
+
+// Ask AI to write study calls: the questions can be about one category of
+// the learner's vocabulary, whose lines then go into the prompt.
+const STUDY_CALL_MATERIAL_MAX = 200
+function _studyCallMaterial() {
+  const vocabulary = window.vocabulary || {}
+  const categories = Object.keys(vocabulary).filter(name => (vocabulary[name] || []).some(line => String(line).trim()))
+  return {
+    label: 'Questions about',
+    options: [{ value: '', label: 'What I tell the AI' },
+      ...categories.map(name => ({ value: name, label: `My vocabulary: ${name} (${vocabulary[name].length})` }))],
+    text: name => {
+      const lines = (vocabulary[name] || []).map(line => String(line).trim()).filter(Boolean)
+      const shown = lines.slice(0, STUDY_CALL_MATERIAL_MAX)
+      return [`Make the questions test these lines from my vocabulary, category "${name}"` +
+        (lines.length > shown.length ? ` (the first ${shown.length} of ${lines.length})` : '') +
+        '. Each line is a word or phrase, then its meaning or hint:', '```', ...shown, '```'].join('\n')
+    },
+  }
+}
+
+// The AI's study calls go to Study calls → Import calls, to be reviewed and
+// scheduled there; this dialog closes so that view shows.
+function _importAiStudyCalls(text) {
+  if (typeof window._importStudyCallsFromAi !== 'function') throw new Error('Study calls need the Cupitor app.')
+  const count = window._importStudyCallsFromAi(text)
+  document.getElementById('askAiDialog')?.close()
+  return `Imported ${count} calls. Review them in Study calls, then add them to the pending list.`
+}
 
 // Where an imported playlist goes, chosen before importing. It starts on the
 // folder being browsed in Playlists.

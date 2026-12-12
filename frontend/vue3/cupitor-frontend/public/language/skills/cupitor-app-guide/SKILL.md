@@ -119,7 +119,9 @@ Practice settings, for example 1, 0.75, 0.5).
 days to be reminded to study. Under **Settings → Practice**,
 **🔔 Notifications** sends a playlist's cards as notifications at times you
 choose, and **☎ Study calls** rings you with a simulated phone call that asks
-you questions to answer by voice or by typing.
+you questions to answer by voice or by typing. **Ask AI to write study calls** in
+Study calls has an AI chat write the questions, about any topic or about one
+category of your vocabulary.
 
 **Hands-free listening.** In a playlist press **Play All** to play its items
 one after another, for example while walking or on the bus. The player has

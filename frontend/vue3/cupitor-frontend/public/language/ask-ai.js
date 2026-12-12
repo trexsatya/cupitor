@@ -74,6 +74,20 @@ export const ASK_AI_KINDS = {
       'in one code block. Put each category\'s lines under a "# Category" line, and use the line format the guide shows.',
     accept: '.txt,.md,text/plain,text/markdown',
   },
+  'study-calls': {
+    title: 'Ask AI to write study calls',
+    noun: 'study calls',
+    task: 'write questions for study calls: the app rings me and reads each question aloud, and I answer by voice',
+    section: 'section "6. Study calls"',
+    questions: [
+      'the topic, and how many questions',
+      'my level',
+      'whether I pick from alternatives or say the answer myself',
+    ],
+    result: "give me the calls as a .json file to download if you can create files. If you can't, reply with them " +
+      'as one JSON code block. Use the format the guide shows either way.',
+    accept: JSON_FILES,
+  },
 }
 
 const languageName = language => {
@@ -150,7 +164,9 @@ const DIALOG_ID = 'askAiDialog'
 // heading on the second side defaults to the vocabulary update title.
 // While the second side applies changes it marks the dialog data-busy, and
 // the close buttons wait.
-export function openAskAiDialog({ kind, language, replyLanguage, guide, copyText, saveFile, loadGuide, importContent, destination, update }) {
+// `material`: optional. A choice of what the AI writes about, and the text
+// each choice adds to the prompt ({label, options: [{value, label}], text}).
+export function openAskAiDialog({ kind, language, replyLanguage, guide, copyText, saveFile, loadGuide, importContent, destination, update, material }) {
   document.getElementById(DIALOG_ID)?.close()
   const { title, noun, accept } = ASK_AI_KINDS[kind]
   const prompt = askAiPrompt(kind, { language, guide, replyLanguage: replyLanguage?.() })
@@ -174,6 +190,20 @@ export function openAskAiDialog({ kind, language, replyLanguage, guide, copyText
   box.rows = 9
   box.value = prompt
   box.setAttribute('aria-label', 'Prompt for your AI chat')
+  const materialSelect = element('select', '', 'ask-ai-material')
+  const materialField = element('label', '', 'ai-exchange-field ask-ai-material-field')
+  if (material) {
+    for (const { value, label } of material.options) {
+      const choice = element('option', label)
+      choice.value = value
+      materialSelect.append(choice)
+    }
+    materialField.append(element('span', material.label), materialSelect)
+    materialSelect.addEventListener('change', () => {
+      const extra = materialSelect.value ? material.text(materialSelect.value) : ''
+      box.value = extra ? `${prompt}\n\n${extra}` : prompt
+    })
+  }
 
   const canSave = typeof saveFile === 'function'
   const copyButton = button('Copy prompt', 'ask-ai-copy')
@@ -215,7 +245,7 @@ export function openAskAiDialog({ kind, language, replyLanguage, guide, copyText
   actions.append(close)
 
   copyButton.addEventListener('click', async () => {
-    const copied = await copyText(prompt)
+    const copied = await copyText(box.value)
     if (!copied) {
       box.focus()
       box.select()
@@ -284,7 +314,7 @@ export function openAskAiDialog({ kind, language, replyLanguage, guide, copyText
   closeIcon.addEventListener('click', closeUnlessBusy)
   close.addEventListener('click', closeUnlessBusy)
 
-  const newParts = [help, box, row, copyStatus]
+  const newParts = [help, ...(material ? [materialField] : []), box, row, copyStatus]
   if (typeof importContent === 'function') {
     newParts.push(importHeading, importHelp, ...(destination ? [destinationField] : []), fileInput, paste, importRow, importStatus)
   }
@@ -295,6 +325,7 @@ export function openAskAiDialog({ kind, language, replyLanguage, guide, copyText
   }
   // Playlist folders: as many as the learner made.
   if (destination) makeSearchable(destinationSelect)
+  if (material) makeSearchable(materialSelect)
   document.body.append(dialog)
   dialog.showModal()
   return dialog

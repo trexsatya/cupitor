@@ -6,8 +6,8 @@ description: Use when a learner of the Cupitor language app asks for help adding
 # Creating content for the Cupitor language app
 
 This guide teaches an AI assistant to write content that the Cupitor language
-app accepts as-is. It covers four jobs: vocabulary, playlists, word maps and
-hint mappings. Every format below is the one the app's own code reads.
+app accepts as-is. It covers five jobs: vocabulary, playlists, word maps,
+hint mappings and study calls. Every format below is the one the app's own code reads.
 
 The app's prompts and files tell you which language to talk to the learner in,
 for example "Talk to me in Hindi.". Use it for your messages to the learner,
@@ -19,13 +19,14 @@ guide gives.
 ## For learners: how to use this guide
 
 - **From the app:** press **Ask AI to create or edit a playlist** (in **Playlists**),
-  **Ask AI to create a word map** (in **Word maps**, under **More**) or
-  **Ask AI to write vocabulary** (in **Add to Vocabulary**). On a phone the
+  **Ask AI to create a word map** (in **Word maps**, under **More**),
+  **Ask AI to write vocabulary** (in **Add to Vocabulary**) or
+  **Ask AI to write study calls** (in **Study calls**, in the installed app). On a phone the
   playlist button shows only a magic wand icon. Each one gives
   you a prompt to paste into any AI chat. The prompt links to this guide and
   has the AI ask what it needs to know first. If the AI can't open the link,
-  press **Download AI guide** and attach the file (in the installed Cupitor
-  app, **Copy AI guide** copies it instead). When the AI has made it, bring
+  press **Download AI guide** and attach the file (an older Cupitor app shows
+  **Copy AI guide**, which copies it instead). When the AI has made it, bring
   it back in the same dialog: press **Import file…** for the AI's file, or
   paste its whole reply and press **Import pasted reply**.
 - **Hints for searching:** press **Ask AI to write hints** (in **Add to
@@ -85,6 +86,7 @@ Example requests:
 | Word map | One JSON object | **Word maps → Edit → More → JSON → Import as new map** |
 | Editing an existing word map | One JSON block with only the words and connections to add, change or remove | **Word maps → More → Edit with AI**: download the file for the AI, then bring its answer back |
 | Hint mappings | Lines for a hint file | A file in the learner's GitHub data repository |
+| Study calls | One JSON block of questions | **Study calls → Ask AI to write study calls**: import the file or the pasted reply, then review and schedule the calls |
 | Correcting misheard subtitle lines | One JSON block with only the lines that change | **Refine with AI** on a Practice card, or **Playlists → Refine subtitles with AI**: download the file for the AI, then bring its answer back |
 
 **Before saving anything**, the learner needs their own data repository on
@@ -995,6 +997,74 @@ answer looks like this. It corrects one line:
 - [ ] Every `id` is copied exactly from the file.
 - [ ] Only lines that change are listed, each with its whole new text and no blank line.
 - [ ] No line is merged, split, added, removed or translated.
+
+## 6. Study calls
+
+In the installed Cupitor app, a study call rings the learner like a phone
+call at a time they choose. The app reads one question aloud, and the learner
+answers by voice or by typing: one of the alternatives, or the answer in their
+own words. A wrong answer can be tried again.
+
+### Format
+
+One JSON object with `version` 1, optional `defaults` that every call takes
+unless it sets its own value, and `calls`:
+
+| Field | Meaning |
+| --- | --- |
+| `title` | A short name for the call, up to 120 characters |
+| `question` | What the app reads aloud, up to 4000 characters |
+| `response_type` | `"choice"`: the learner says one of `choices`. `"text"`: the learner says the answer |
+| `choices` | For `"choice"`: 2–9 alternatives, one line each, up to 200 characters |
+| `correct_choice_index` | For `"choice"`: which alternative is right, counting from 0 |
+| `accepted_answers` | For `"text"`: 1–20 answers that count as right |
+| `language` | The language tag the question is read in, such as `"sv-SE"`. Put it in `defaults` |
+| `max_retries` | Tries after the first one, 0–10 (default 3) |
+| `when` | Only if the learner asks for set times: a date with a time zone, such as `"2026-12-01T09:00:00+01:00"` |
+
+Everything is heard, not read, so:
+
+- Write the question as it should sound: plain text, no markdown, emoji,
+  brackets or lists. Spell out what a voice should say.
+- Keep alternatives short and clearly different when spoken.
+- For `"text"` questions, ask for a short answer (a word or a short phrase)
+  and list the forms a learner may say in `accepted_answers`: with and
+  without the article, singular and plural if both are right.
+- Write questions and answers in the language the learner is studying unless
+  they ask otherwise.
+
+### Example
+
+```json
+{
+  "version": 1,
+  "defaults": { "language": "sv-SE", "max_retries": 3 },
+  "calls": [
+    { "title": "försynt", "question": "Vad betyder försynt?", "response_type": "choice",
+      "choices": ["Stillsam och försiktig", "Hård och rättfram", "Mycket högljudd"], "correct_choice_index": 0 },
+    { "title": "Huvudstad", "question": "Vad heter Sveriges huvudstad?", "response_type": "text",
+      "accepted_answers": ["Stockholm"] }
+  ]
+}
+```
+
+### Bring it into the app
+
+**Study calls → Ask AI to write study calls** gives the learner a prompt for the AI
+chat. Under **Questions about**, the learner can pick a category of their
+vocabulary; its lines then go into the prompt, and the questions should test
+those words. The learner brings the reply back with **Import file…** or by
+pasting it and pressing **Import pasted reply**. The calls open in **Import
+calls**, where the learner checks and edits them, chooses when the first call
+rings and the minutes between calls, and adds them to the pending list.
+
+### Checklist
+
+- [ ] One JSON code block with `version` 1 and a `calls` list.
+- [ ] Every question reads well aloud, with no markup.
+- [ ] Choice questions have 2–9 short alternatives and the right `correct_choice_index`.
+- [ ] Text questions ask for a short answer and list its accepted forms.
+- [ ] `language` is set in `defaults`.
 
 ## Common mistakes
 

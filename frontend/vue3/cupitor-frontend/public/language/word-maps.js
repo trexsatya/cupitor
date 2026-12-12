@@ -5,6 +5,7 @@ import { findWordMaps } from './word-map-search.js'
 import { parseWordMaps } from './word-maps-sync.js'
 import { findJsonObjects } from './ai-exchange.js'
 import { makeSearchable } from './searchable-select.js'
+import { saveTextFile, saveResultMessage } from './app-file-save.js'
 import {
   emptyMap,
   readMap,
@@ -394,7 +395,11 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
         filename = (map.name.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'word-map') + '.json'
       try {
         if (onExport) await onExport(filename, text)
-        else download(text, filename, 'application/json')
+        else {
+          const result = await saveTextFile(text, filename)
+          if (result === 'failed' || result === 'too-large') throw new Error(saveResultMessage(result, filename))
+          status.textContent = saveResultMessage(result, filename)
+        }
       } catch (e) {
         status.textContent = 'Export failed: ' + e.message + ' Try Copy JSON instead.'
       }
@@ -1062,14 +1067,6 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
       Math.max(0, (left + right) / 2 * zoom - viewport.clientWidth / 2),
       Math.max(0, (top + bottom) / 2 * zoom - viewport.clientHeight / 2)
     )
-  }
-  function download(text, filename, type) {
-    const url = URL.createObjectURL(new Blob([text], { type })),
-      a = el('a')
-    a.href = url
-    a.download = filename
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
   const displayMaps = () => savedMap
     ? maps.map(item => item.id === map.id ? map : item)
