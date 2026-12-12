@@ -6,8 +6,8 @@ description: Use when a learner of the Cupitor language app asks for help adding
 # Creating content for the Cupitor language app
 
 This guide teaches an AI assistant to write content that the Cupitor language
-app accepts as-is. It covers five jobs: vocabulary, playlists, word maps,
-hint mappings and study calls. Every format below is the one the app's own code reads.
+app accepts as-is. It covers six jobs: vocabulary, playlists, word maps,
+hint mappings, subtitle corrections and study calls. Every format below is the one the app's own code reads.
 
 The app's prompts and files tell you which language to talk to the learner in,
 for example "Talk to me in Hindi.". Use it for your messages to the learner,
@@ -1015,12 +1015,12 @@ unless it sets its own value, and `calls`:
 | `title` | A short name for the call, up to 120 characters |
 | `question` | What the app reads aloud, up to 4000 characters |
 | `response_type` | `"choice"`: the learner says one of `choices`. `"text"`: the learner says the answer |
-| `choices` | For `"choice"`: 2–9 alternatives, one line each, up to 200 characters |
+| `choices` | For `"choice"`: 2–9 alternatives, one line each, none empty, up to 200 characters |
 | `correct_choice_index` | For `"choice"`: which alternative is right, counting from 0 |
 | `accepted_answers` | For `"text"`: 1–20 answers that count as right |
-| `language` | The language tag the question is read in, such as `"sv-SE"`. Put it in `defaults` |
+| `language` | The language tag the question is read in: a language code, optionally with a region, such as `"sv"` or `"sv-SE"` (not `"es-419"` or `"zh-Hant-TW"`). Put it in `defaults` |
 | `max_retries` | Tries after the first one, 0–10 (default 3) |
-| `when` | Only if the learner asks for set times: a date with a time zone, such as `"2026-12-01T09:00:00+01:00"` |
+| `when` | Only if the learner asks for set times: a date with a time zone, such as `"2026-12-01T09:00:00+01:00"`, in the future and within a year. One time outside that makes the whole import fail |
 
 Everything is heard, not read, so:
 

@@ -11,7 +11,14 @@ async function check(browser, mobile) {
   page.on('dialog', d => { errors.push(d.message()); d.dismiss() })
   page.setDefaultTimeout(15000)
   await page.route('**/*', serveFixtures)
-  await page.addInitScript(() => { window.dontConfirmOnRefresh = true; localStorage.setItem('notifDebug', '1') })
+  await page.addInitScript(() => {
+    window.dontConfirmOnRefresh = true; localStorage.setItem('notifDebug', '1')
+    // The cards are read aloud (and never finish), so Player has something to play.
+    function Utterance(text) { this.text = text }
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true,
+      value: { speak() {}, cancel() {}, pause() {}, resume() {}, getVoices() { return [] } } })
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: Utterance })
+  })
   const ready = () => page.waitForFunction(() => window._practiceActive && !document.querySelector('#practiceMode .practice-loading'))
   const click = async selector => {
     if (await page.evaluate(() => document.body.classList.contains('study-controls-hidden'))) {
@@ -44,7 +51,7 @@ async function check(browser, mobile) {
       }
       window._recording = { currentName: 'A', items: window._recordings.A.items }
       window.__originalRecordings = JSON.stringify(window._recordings)
-      Object.assign(window._appSettings, { recPlayShuffle: true, recPlayLoop: 'off' })
+      Object.assign(window._appSettings, { recPlayShuffle: true, recPlayLoop: 'off', recPlayTtsFallback: true })
       window.__originalResume = JSON.stringify(window._recLastPlayedMap || {})
       window.__storageBefore = Object.fromEntries(Object.entries(window.cupitorUserData.exportData().values).filter(([k]) => /recLastPlayed/.test(k)))
       window._notifSimulateFeed([

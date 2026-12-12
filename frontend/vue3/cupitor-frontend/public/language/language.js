@@ -27077,13 +27077,16 @@ window.openAskAi = openAskAi;
 const STUDY_CALL_MATERIAL_MAX = 200
 function _studyCallMaterial() {
   const vocabulary = window.vocabulary || {}
-  const categories = Object.keys(vocabulary).filter(name => (vocabulary[name] || []).some(line => String(line).trim()))
+  // A line holding ``` would end the prompt's code block early.
+  const linesOf = name => (vocabulary[name] || []).map(line => String(line).trim())
+    .filter(line => line && !line.includes('```'))
+  const categories = Object.keys(vocabulary).filter(name => name && name !== '__empty__' && linesOf(name).length)
   return {
     label: 'Questions about',
     options: [{ value: '', label: 'What I tell the AI' },
-      ...categories.map(name => ({ value: name, label: `My vocabulary: ${name} (${vocabulary[name].length})` }))],
+      ...categories.map(name => ({ value: name, label: `My vocabulary: ${name} (${linesOf(name).length})` }))],
     text: name => {
-      const lines = (vocabulary[name] || []).map(line => String(line).trim()).filter(Boolean)
+      const lines = linesOf(name)
       const shown = lines.slice(0, STUDY_CALL_MATERIAL_MAX)
       return [`Make the questions test these lines from my vocabulary, category "${name}"` +
         (lines.length > shown.length ? ` (the first ${shown.length} of ${lines.length})` : '') +

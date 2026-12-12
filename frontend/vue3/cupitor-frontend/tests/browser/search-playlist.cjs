@@ -258,13 +258,18 @@ async function checkSearchPlaylist(browser, mobile) {
     await page.evaluate(() => window.stopPlayingRecording())
     await start()
     await page.evaluate(() => {
+      // The card is read aloud (and never finishes), so Player has something to play.
+      window._appSettings.recPlayTtsFallback = true
+      Object.defineProperty(window, 'speechSynthesis', { configurable: true,
+        value: { speak() {}, cancel() {}, pause() {}, resume() {}, getVoices() { return [] } } })
+      Object.defineProperty(window, 'SpeechSynthesisUtterance', { configurable: true, value: function (text) { this.text = text } })
       window.openPracticeMode({ queue: [{ id: 'other-card', manual: true, source: 'Other deck', target: 'Other' }], single: true })
       document.activeElement?.blur()
     })
     await page.keyboard.press('p')
     await page.waitForFunction(() => !window._practiceActive && window._playingRecording)
     assert.equal(await gap(), '7s', 'switching an unrelated Practice deck to Player drops the old override')
-    await page.evaluate(() => window.stopPlayingRecording())
+    await page.evaluate(() => { window.stopPlayingRecording(); window._appSettings.recPlayTtsFallback = false })
     await page.clock.install()
     clockInstalled = true
     await start()

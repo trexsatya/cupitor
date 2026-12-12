@@ -113,9 +113,9 @@ function validateImportedCall(raw, index, now) {
   const type = raw.response_type || (raw.accepted_answers ? 'text' : 'choice')
   const choices = raw.choices || []
   const answers = raw.accepted_answers || []
-  if (!Array.isArray(choices) || choices.some(s => typeof s !== 'string' || /[\r\n]/.test(s)) ||
+  if (!Array.isArray(choices) || choices.some(s => typeof s !== 'string' || !s.trim() || /[\r\n]/.test(s)) ||
       !Array.isArray(answers) || answers.some(s => typeof s !== 'string' || !s.trim() || s.length > 500)) {
-    throw new Error('Choices and accepted_answers must be arrays of text.')
+    throw new Error('Choices and accepted_answers must be arrays of text, with no empty items.')
   }
   let when
   if (raw.when_ms !== undefined) {
@@ -158,11 +158,13 @@ export function parseCallImport(text, now = Date.now(), maxCalls = MAX_CALL_IMPO
 // questions are read aloud in when the reply names none (the language being
 // studied). Returns the text Import calls reads, or throws when there is no
 // call file in the reply.
+const plainObject = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+
 export function callsFromAiReply(text, language) {
-  const blocks = findJsonObjects(text, o => Array.isArray(o.calls))
+  const blocks = findJsonObjects(text, o => Array.isArray(o.calls) && (o.version === undefined || o.version === 1))
   if (!blocks.length) throw new Error('No study calls found. Paste the whole reply, with its JSON block.')
   const calls = blocks.flatMap(block => block.calls.map(call =>
-    call && typeof call === 'object' && !Array.isArray(call) ? { ...(block.defaults || {}), ...call } : call))
+    call && typeof call === 'object' && !Array.isArray(call) ? { ...plainObject(block.defaults), ...call } : call))
   return JSON.stringify({ version: 1, defaults: language ? { language } : {}, calls })
 }
 

@@ -39,12 +39,33 @@ describe('saveTextFile', () => {
     expect(clicks).toEqual([])
   })
 
-  test('in the app, text larger than the app accepts is not sent', async () => {
+  const timers = win => Object.assign(win, { setTimeout: (fn, ms) => { win.pendingTimer = fn; return 1 }, clearTimeout() {} })
+
+  test('in an older app, text over 5 MB is not sent', async () => {
     const { win } = browser()
+    timers(win)
     const sent = []
-    win.FileSaveBridge = { postMessage: m => sent.push(m) }
-    await expect(saveTextFile('x'.repeat(APP_SAVE_MAX_BYTES + 1), 'big.json', { win })).resolves.toBe('too-large')
-    expect(sent).toEqual([])
+    win.FileSaveBridge = { postMessage: m => sent.push(JSON.parse(m)) }
+    const result = saveTextFile('x'.repeat(APP_SAVE_MAX_BYTES + 1), 'big.json', { win })
+    await Promise.resolve()
+    expect(sent.map(m => m.op)).toEqual(['limits'])
+    win.pendingTimer()  // the older app never answers
+    await expect(result).resolves.toBe('needs-update')
+    expect(sent.length).toBe(1)
+  })
+
+  test('an app that takes more saves larger text', async () => {
+    const { win } = browser()
+    timers(win)
+    const sent = []
+    win.FileSaveBridge = { postMessage: m => {
+      const body = JSON.parse(m); sent.push(body)
+      if (body.op === 'limits') win.cupitorFileSaveLimit(body.id, 50e6)
+      else win.cupitorFileSaved(body.id, 'saved')
+    } }
+    await expect(saveTextFile('x'.repeat(APP_SAVE_MAX_BYTES + 1), 'big.json', { win })).resolves.toBe('saved')
+    expect(sent.map(m => m.op || m.name)).toEqual(['limits', 'big.json'])
+    expect(win.cupitorFileSaveLimit).toBeUndefined()
   })
 
   test('in a browser, the file downloads', async () => {
@@ -56,7 +77,8 @@ describe('saveTextFile', () => {
   test('messages', () => {
     expect(saveResultMessage('saved', 'a.json')).toBe('Saved a.json.')
     expect(saveResultMessage('failed', 'a.json')).toBe('Could not save a.json.')
-    expect(saveResultMessage('too-large', 'a.json')).toMatch(/too large/)
+    expect(saveResultMessage('needs-update', 'a.json')).toMatch(/Update the app/)
+    expect(saveResultMessage('too-large', 'a.json')).toBe('a.json is too large to save from the app.')
     expect(saveResultMessage('cancelled', 'a.json')).toBe('')
     expect(saveResultMessage('downloaded', 'a.json')).toBe('')
   })

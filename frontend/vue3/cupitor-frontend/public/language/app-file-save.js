@@ -29,17 +29,47 @@ export function appFileSaver(win = window) {
   return saver
 }
 
-// The most text the app accepts in one save (StudyFileSaveRequest.maxBytes).
+// The most text an app accepts in one save when it can't say: apps before
+// the "limits" question took 5 MB.
 export const APP_SAVE_MAX_BYTES = 5 * 1000 * 1000
+const LIMIT_WAIT_MS = 2000
+
+// Asks the app how much one save may carry. An app that doesn't answer in
+// time is an older one, with the old limit.
+function appSaveLimit(win) {
+  return new Promise(resolve => {
+    const id = 'limits-' + Math.random().toString(36).slice(2)
+    const previous = win.cupitorFileSaveLimit
+    const done = value => {
+      win.clearTimeout(timer)
+      if (win.cupitorFileSaveLimit === answer) win.cupitorFileSaveLimit = previous
+      resolve(value)
+    }
+    const answer = (replyId, bytes) => {
+      if (replyId === id) done(Number.isFinite(bytes) && bytes > 0 ? bytes : APP_SAVE_MAX_BYTES)
+      else if (typeof previous === 'function') previous(replyId, bytes)
+    }
+    const timer = win.setTimeout(() => done(APP_SAVE_MAX_BYTES), LIMIT_WAIT_MS)
+    win.cupitorFileSaveLimit = answer
+    try { win.FileSaveBridge.postMessage(JSON.stringify({ id, op: 'limits' })) }
+    catch (_) { done(APP_SAVE_MAX_BYTES) }
+  })
+}
 
 // Saves text as a file: through the app's save dialog inside the app, or as
 // a browser download elsewhere. Resolves with "saved", "cancelled", "failed",
-// "too-large" (more than the app accepts) or "downloaded" (browser).
+// "needs-update" (more than this older app accepts), "too-large" (more than
+// any app accepts) or "downloaded" (browser).
 export async function saveTextFile(text, fileName, { type = 'application/json', win = window } = {}) {
   const value = String(text ?? '')
   const save = appFileSaver(win)
   if (save) {
-    if (new win.TextEncoder().encode(value).length > APP_SAVE_MAX_BYTES) return 'too-large'
+    const bytes = new win.TextEncoder().encode(value).length
+    if (bytes > APP_SAVE_MAX_BYTES) {
+      const limit = await appSaveLimit(win)
+      // An app that answered already takes all it can; an older one may not.
+      if (bytes > limit) return limit > APP_SAVE_MAX_BYTES ? 'too-large' : 'needs-update'
+    }
     return save(value, fileName)
   }
   const url = win.URL.createObjectURL(new win.Blob([value], { type }))
@@ -55,6 +85,7 @@ export async function saveTextFile(text, fileName, { type = 'application/json', 
 export function saveResultMessage(result, fileName) {
   if (result === 'saved') return `Saved ${fileName}.`
   if (result === 'failed') return `Could not save ${fileName}.`
-  if (result === 'too-large') return `${fileName} is too large to save in the app. Open the website in a browser to save it.`
+  if (result === 'needs-update') return `${fileName} is too large for this version of the Cupitor app to save. Update the app, then try again.`
+  if (result === 'too-large') return `${fileName} is too large to save from the app.`
   return ''
 }

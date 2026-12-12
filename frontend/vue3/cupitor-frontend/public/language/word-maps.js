@@ -397,7 +397,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
         if (onExport) await onExport(filename, text)
         else {
           const result = await saveTextFile(text, filename)
-          if (result === 'failed' || result === 'too-large') throw new Error(saveResultMessage(result, filename))
+          if (['failed', 'too-large', 'needs-update'].includes(result)) throw new Error(saveResultMessage(result, filename))
           status.textContent = saveResultMessage(result, filename)
         }
       } catch (e) {

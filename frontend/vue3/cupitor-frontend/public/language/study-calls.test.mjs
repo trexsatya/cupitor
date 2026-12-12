@@ -619,3 +619,15 @@ test("an AI reply's calls become an import, with each block's defaults on its ca
   assert.deepEqual(calls.map(c => c.language), ['es-ES', 'sv-SE'])
   assert.throws(() => callsFromAiReply('No JSON here', 'sv-SE'), /No study calls found/)
 })
+
+test('a blank alternative is refused instead of moving the right answer', () => {
+  const file = JSON.stringify({ calls: [{ question: 'Which?', choices: ['Hund', ' ', 'Katt', 'Fisk'], correct_choice_index: 2 }] })
+  assert.throws(() => parseCallImport(file, Date.now(), 50), /no empty items/)
+})
+
+test('an AI reply block of another format version, or with odd defaults, is handled safely', () => {
+  const block = value => '```json\n' + JSON.stringify(value) + '\n```'
+  assert.throws(() => callsFromAiReply(block({ version: 2, calls: [{ question: 'Q', choices: ['a', 'b'], correct_choice_index: 0 }] }), 'sv-SE'), /No study calls found/)
+  const parsed = JSON.parse(callsFromAiReply(block({ defaults: ['x'], calls: [{ question: 'Q' }] }), 'sv-SE'))
+  assert.deepEqual(parsed.calls, [{ question: 'Q' }])
+})
