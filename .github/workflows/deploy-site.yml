@@ -218,6 +218,7 @@ jobs:
           node tests/browser/practice-panels.cjs
           node tests/browser/practice-player-button.cjs
           node tests/browser/subtitle-edit-playlist-items.cjs
+          node tests/browser/practice-swipe.cjs
           node tests/browser/rich-card-colors.cjs
           node tests/browser/rich-card-paragraph.cjs
           node tests/browser/recorded-searches-scroll.cjs --huge
@@ -289,6 +290,7 @@ jobs:
           node tests/browser/practice-panels.cjs
           node tests/browser/practice-player-button.cjs
           node tests/browser/subtitle-edit-playlist-items.cjs
+          node tests/browser/practice-swipe.cjs
           node tests/browser/study-controls.cjs
           node tests/browser/study-chrome.cjs
           node tests/browser/local-file-picker.cjs

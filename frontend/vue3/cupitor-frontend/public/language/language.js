@@ -66,7 +66,7 @@ import { createStudyTimeoutPrompt } from './study-timeout-prompt.js';
 import { installStudyDivider } from './study-divider.js';
 import { installStudyChrome } from './study-chrome.js';
 import { keyboardShortcut, KEYBOARD_SHORTCUTS, studyShortcutView } from './keyboard-shortcuts.js';
-import { isPracticeTouchGesture, isPracticeTouchDoubleTap } from './practice-gestures.js';
+import { isPracticeTouchDoubleTap } from './practice-gestures.js';
 import { parsePracticeSpeeds, practiceSpeeds, nextPracticeSpeed, supportedPracticeSpeed } from './practice-speed.js';
 import { loadRecordingsFiles, readPartsOnce, syncRecordingsFiles } from './recordings-store.js';
 import { listRecordingsParts } from './recordings-gc.js';
@@ -24225,59 +24225,81 @@ function openPracticeMode(opts) {
     // on-screen keyboard covered the bottom of the card on mobile.
     $p.on('click', '.practice-line-edit', _practiceBeginEdit)
 
-    // Horizontal swipe / drag on the card: left → next, right → prev. Uses
-    // Touch Pointer Events only: mouse dragging must select words instead
-    // of navigating. The card follows a touch swipe and either navigates or snaps
-    // back. Ignored when starting on an interactive element (edit box, button,
-    // textarea) so those keep working. Direction is locked in on first move so
-    // a vertical scroll isn't hijacked.
+    // Horizontal swipe on the card: left → next, right → prev. GSAP Observer
+    // (vendor/gsap) reads the gesture; with type 'touch' it ignores the mouse,
+    // so mouse dragging selects words instead of navigating. The card follows
+    // the finger and either navigates or snaps back. A touch that starts on an
+    // interactive element (edit box, button, link, field) is left alone.
+    // A swipe counts as horizontal as soon as it has moved more sideways than
+    // up or down, even if it started upward: a thumb sweeps in an arc. A touch
+    // that scrolls the card's text is a scroll, never a swipe: touch events
+    // keep coming while the browser scrolls, so that is checked directly.
     const card = $p.find('.practice-card')[0]
-    if (card) {
-      let sx = 0, sy = 0, dragging = false, decided = false, horizontal = false
-      const THRESH = 55
+    if (card && window.Observer) {
+      const INTERACTIVE = '.practice-edit-box, button, textarea, input, select, a, [contenteditable]'
+      const THRESH = 55          // px: a drag this far sideways navigates
+      const FLICK = 20           // px: a quick flick only needs to go this far
+      const FLICK_SPEED = 400    // px/s: 40 px in a tenth of a second
+      const SLOP = 10
+      let horizontal = false
+      let scrollers = []         // [element, scrollTop at press] under the finger
       const settle = (animate) => {
         card.style.transition = animate ? 'transform .18s ease' : 'none'
         card.style.transform = ''
         if (animate) setTimeout(() => { card.style.transition = '' }, 220)
       }
-      card.addEventListener('pointerdown', (e) => {
-        if (!isPracticeTouchGesture(e)) return
-        if ($(e.target).closest('.practice-edit-box, button, textarea, input, a').length) { dragging = false; return }
-        sx = e.clientX; sy = e.clientY
-        dragging = true; decided = false; horizontal = false
-        card.style.transition = 'none'
-      })
-      card.addEventListener('pointermove', (e) => {
-        if (!dragging) return
-        const dx = e.clientX - sx, dy = e.clientY - sy
-        if (!decided) {
-          if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
-          decided = true
-          horizontal = Math.abs(dx) > Math.abs(dy)
-          if (horizontal) { try { card.setPointerCapture(e.pointerId) } catch (_) {} }
-        }
-        if (horizontal) {
-          e.preventDefault()
+      const scrolled = () => scrollers.some(([el, top]) => el.scrollTop !== top)
+      if (_practiceSwipe) _practiceSwipe.kill()
+      _practiceSwipe = window.Observer.create({
+        target: card,
+        type: 'touch',
+        // Events are handled as they come: a drag update deferred to the next
+        // frame could land after the release and leave the card off-centre.
+        debounce: false,
+        ignoreCheck: (e) => /down|start/.test(e.type) && !!e.target?.closest?.(INTERACTIVE),
+        dragMinimum: SLOP,
+        onPress: (self) => {
+          horizontal = false
+          card.style.transition = 'none'
+          scrollers = []
+          for (let el = self.event?.target; el && el !== card.parentElement; el = el.parentElement) {
+            if (el.scrollHeight > el.clientHeight) scrollers.push([el, el.scrollTop])
+          }
+        },
+        onDrag: (self) => {
+          if (!self.isPressed) return
+          if (scrolled()) {
+            if (horizontal) { horizontal = false; settle(true) }
+            return
+          }
+          const dx = self.x - self.startX, dy = self.y - self.startY
+          if (!horizontal && (Math.abs(dx) < SLOP || Math.abs(dx) <= Math.abs(dy))) return
+          horizontal = true
           // The card is centred with translateX(-50%) in CSS, so the drag
           // offset has to be layered on top of that base.
           card.style.transform = `translateX(calc(-50% + ${dx}px))`
-        }
+        },
+        onRelease: (self) => {
+          if (!horizontal) return
+          horizontal = false
+          const dx = self.x - self.startX, dy = self.y - self.startY
+          const flick = Math.abs(self.velocityX) > FLICK_SPEED && Math.abs(dx) > FLICK
+          // A cancelled touch (a system back gesture, a text selection) is
+          // not a swipe.
+          const cancelled = /cancel/.test(self.event?.type || '')
+          if (!cancelled && !scrolled() && (Math.abs(dx) > THRESH || flick) &&
+              Math.abs(dx) > Math.abs(dy) * 1.2) {
+            // practiceNav re-renders the card; clear the transform so the new
+            // card is centred rather than inheriting the drag offset.
+            practiceNav(dx < 0 ? 1 : -1)
+            settle(false)
+          } else {
+            settle(true)
+          }
+        },
       })
-      const end = (e) => {
-        if (!dragging) return
-        dragging = false
-        const dx = e.clientX - sx, dy = e.clientY - sy
-        if (horizontal && Math.abs(dx) > THRESH && Math.abs(dx) > Math.abs(dy) * 1.2) {
-          // practiceNav re-renders the card; clear the transform so the new
-          // card is centred rather than inheriting the drag offset.
-          practiceNav(dx < 0 ? 1 : -1)
-          settle(false)
-        } else {
-          settle(true)
-        }
-      }
-      card.addEventListener('pointerup', end)
-      card.addEventListener('pointercancel', end)
+    } else if (card) {
+      console.warn('[practice] card swipe is off: GSAP Observer did not load')
     }
   }
   $('body').addClass('practice-mode')
@@ -24308,7 +24330,12 @@ $(document).on('click', '#practiceMode .card-html img, #recPlayingSubs .card-htm
   openImageViewer(img.currentSrc || img.src, img.alt)
 })
 
+// The Practice card's swipe (a GSAP Observer). It listens on the document
+// too, so it is ended with the card rather than left behind.
+var _practiceSwipe = null
+
 function closePracticeMode() {
+  if (_practiceSwipe) { _practiceSwipe.kill(); _practiceSwipe = null }
   _practiceSessionTimeout.cancel()
   if (window._practiceTemporary) window._practiceCards = []
   const temporary = window._practiceTemporary

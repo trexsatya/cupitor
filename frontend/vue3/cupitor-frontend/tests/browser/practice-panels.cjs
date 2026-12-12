@@ -146,6 +146,29 @@ async function check(browser, mobile) {
     }
     await page.waitForFunction(() => window._practiceIdx === 1)
     await closed()
+    if (mobile) {
+      // A finger path over the card, in steps relative to where it starts.
+      const touchPath = async (path) => {
+        const r = await page.locator('#practiceMode .practice-card').boundingBox()
+        const x = r.x + r.width * 0.5, y = r.y + r.height * 0.6
+        const cdp = await page.context().newCDPSession(page)
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+        for (const [dx, dy] of path) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] })
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await cdp.detach()
+        await page.waitForTimeout(300)
+      }
+      const steps = (n, dx, dy) => Array.from({ length: n }, (_, i) => [dx * (i + 1) / n, dy * (i + 1) / n])
+      // Given a card, when the finger moves up and down, then it stays.
+      await touchPath(steps(8, 6, -160))
+      assert.equal(await page.evaluate(() => window._practiceIdx), 1, 'a vertical drag must not change the card')
+      // Given a thumb that starts its sweep upward, when it then moves well to
+      // the right, then it is a swipe to the previous card.
+      await touchPath([[4, -9], ...steps(8, 180, -40)])
+      assert.equal(await page.evaluate(() => window._practiceIdx), 0, 'a swipe that starts upward still navigates')
+      await touchPath(steps(8, -180, 0))
+      await page.waitForFunction(() => window._practiceIdx === 1)
+    }
     // Edit was launched from Practice, not the playlist. Save and Cancel
     // should both return to this card without opening Review.
     await page.evaluate(name => {
