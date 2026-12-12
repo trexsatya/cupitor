@@ -1,3 +1,4 @@
+import { itemsBrokenByLineEdit } from './subtitle-edit-items.js';
 import {
   adoptVocabularyEntryIds, vocabularyEntries, restoreVocabularyEntryIds, spliceVocabularyEntries,
 } from './vocabulary-entries.js'
@@ -6245,6 +6246,8 @@ const _SYNC_KINDS = {
     discard: async () => {
       // Its review window still lists the edits; it would send them again.
       try { $('#srtEditsReviewDialog').dialog('close') } catch (_) {}
+      // The playlist clips these edits removed come back with them.
+      _restoreItemsRemovedByEdits(Object.values(_loadPendingSrtEdits()).flatMap(lines => Object.values(lines || {})))
       _savePendingSrtEdits({})
       _updateSrtEditsUi()
       await _userData.flush()
@@ -8228,6 +8231,8 @@ async function _saveSubtitleEdit(link, langCode, lineIndex, newText, opts = null
 
   const updated = _replaceSrtLine(stored[key] || '', lineIndex, newText, opts)
   if (!updated) throw new Error(`Line ${lineIndex} not found in ${filePath}`)
+  // The lines as they were, to find which saved clips sit on this line.
+  const linesBefore = key === 'sv' && stored.sv ? srtToJson(stored.sv, 'sv') : null
 
   // Optimistic local update — render immediately and let the network catch up.
   // srtToJson now populates item.text on every parse (and mirrors to
@@ -8247,6 +8252,16 @@ async function _saveSubtitleEdit(link, langCode, lineIndex, newText, opts = null
   // background flush (or the manual Sync-Edits button in Settings) groups
   // multiple edits across files into a single commit via commitMultipleFiles.
   _queueSubtitleEdit(filePath, lineIndex, newText, opts)
+
+  // A clip saved for a word this line no longer has shows nothing it was
+  // saved for. Playlist items match against the study language's subtitles.
+  // The edit is already safe in the queue: a failure here must not undo it.
+  if (linesBefore) {
+    try {
+      const removed = _dropItemsBrokenByEdit(link, lineIndex, linesBefore, srtToJson(updated, 'sv'))
+      if (removed.length) _rememberItemsRemovedByEdit(filePath, lineIndex, removed)
+    } catch (e) { console.warn('subtitle edit: playlist clean-up failed', e) }
+  }
   return true
 }
 
@@ -8288,6 +8303,10 @@ function _queueSubtitleEdit(filePath, lineIndex, newText, opts = null) {
     entry.start = opts.start
     entry.end = opts.end
   }
+  // Playlist items an earlier edit of this line removed: discarding the
+  // edit puts them back (_restoreItemsRemovedByEdits).
+  const earlier = edits[filePath][String(lineIndex)]
+  if (earlier && Array.isArray(earlier.removedItems)) entry.removedItems = earlier.removedItems
   edits[filePath][String(lineIndex)] = entry
   _savePendingSrtEdits(edits)
   _updateSrtEditsUi()
@@ -8537,6 +8556,7 @@ function _onSrtEditsDiscardSelected() {
   if (!drop.length) { alert('Select at least one edit to discard.'); return }
   if (!confirm(`Discard ${drop.length} edit${drop.length === 1 ? '' : 's'}? This can't be undone.`)) return
   const buf = _loadPendingSrtEdits()
+  _restoreItemsRemovedByEdits(drop.map(({ filePath, lineIndex }) => buf[filePath]?.[String(lineIndex)]))
   drop.forEach(({ filePath, lineIndex }) => {
     if (buf[filePath]) {
       delete buf[filePath][String(lineIndex)]
@@ -15025,7 +15045,8 @@ function _cpBuildToast(msg) {
     $t.css({
       position: 'fixed', left: '50%', bottom: '24px', transform: 'translateX(-50%)',
       background: 'rgba(0,0,0,0.85)', color: '#fff', padding: '8px 14px',
-      borderRadius: '6px', fontSize: '13px', zIndex: 100000, maxWidth: '80vw',
+      // Above Practice (#practiceMode is at 100002), which can show it.
+      borderRadius: '6px', fontSize: '13px', zIndex: 100010, maxWidth: '80vw',
       textAlign: 'center', pointerEvents: 'none'
     })
   }
@@ -16350,6 +16371,129 @@ function removeVideoFromAllPlaylists(videoId) {
 }
 window.removeVideoFromAllPlaylists = removeVideoFromAllPlaylists
 
+// After a subtitle line is corrected: remove the playlist items saved on that
+// line which it matched before and no longer matches (see
+// subtitle-edit-items.js), from every playlist of the user's own and from
+// the Practice deck on screen. Says what was removed, since only discarding
+// the edit brings them back. Returns [{name, st, w, item, at, pos}]: `at` in
+// its word's list, `pos` in the whole playlist (1-based).
+function _dropItemsBrokenByEdit(link, lineIndex, before, after) {
+  const broken = itemsBrokenByLineEdit(window._recordings, { link, lineIndex, before, after })
+  const removed = []
+  for (const { name, st, w, item } of broken) {
+    const rec = window._recordings[name]
+    const list = rec?.items?.[st]?.[w]
+    const at = Array.isArray(list) ? list.indexOf(item) : -1
+    if (at < 0) continue
+    // Where it was in the playlist's own order, to put it back there.
+    const pos = orderedRecordingEntries(rec.items).findIndex(e => e.item === item) + 1
+    list.splice(at, 1)
+    if (!list.length) delete rec.items[st][w]
+    if (rec.items[st] && !Object.keys(rec.items[st]).length) delete rec.items[st]
+    rec.updatedAt = Date.now()
+    removed.push({ name, st, w, item, at, pos })
+  }
+  if (!removed.length) return removed
+  _afterItemsRemovedOrRestored()
+  _dropRemovedFromPracticeDeck(removed)
+  _noteItemsRemovedByEdit(removed)
+  return removed
+}
+
+// The same clip, whichever playlist or deck holds a copy of it.
+const _sameClip = (a, b) => !!a && !!b && a.id === b.id && String(a.lineIndex) === String(b.lineIndex) &&
+  Number(a.timeStart) === Number(b.timeStart) && (a.word || '') === (b.word || '') && (a.searchText || '') === (b.searchText || '')
+
+// Practice cards are copies of the items, from a real playlist or a virtual
+// one; they are found by what they are, not by where they were queued from.
+function _dropRemovedFromPracticeDeck(removed) {
+  const cards = window._practiceActive && Array.isArray(window._practiceCards) ? window._practiceCards : null
+  if (!cards) return
+  const shown = cards[window._practiceIdx]
+  for (const { name, st, w, item, at } of removed) {
+    for (let i = cards.length - 1; i >= 0; i--) {
+      if (_sameClip(cards[i], item)) {
+        cards.splice(i, 1)
+        if (i < window._practiceIdx) window._practiceIdx--
+      }
+    }
+    _shiftQueueAfterRemoval(cards, { _recName: name, _st: st, _w: w }, at)
+  }
+  if (!cards.length) { closePracticeMode(); return }
+  const keep = cards.indexOf(shown)
+  window._practiceIdx = keep >= 0 ? keep : Math.max(0, Math.min(window._practiceIdx, cards.length - 1))
+  if (keep < 0) {
+    // Another card is now showing: start it fresh, as after a delete.
+    window._practiceCtxBefore = 0
+    window._practiceCtxAfter = 0
+    window._practicePlaybackRate = _preferredPracticeSpeed()
+    window._practiceFlipped = false
+    _renderPracticeCard()
+  }
+}
+
+// The live playlist pointer, the saved collection and every view of them,
+// after items were taken out of (or put back into) the playlists.
+function _afterItemsRemovedOrRestored() {
+  const cur = window._recording && window._recording.currentName
+  if (cur && window._recordings[cur]) {
+    window._recording.items = _isVirtual(cur) ? _resolveVirtualItems(cur) : window._recordings[cur].items
+  }
+  _saveRecording()
+  try { _updateRecordingUI() } catch (_) {}
+  try { _markCapturedButtons() } catch (_) {}
+  // An open Playlists window lists items by position; redraw it so its
+  // buttons point at the items that are there now.
+  const $review = $('#recordingReviewDialog')
+  try { if ($review.hasClass('ui-dialog-content') && $review.dialog('isOpen')) openRecordingReviewDialog() } catch (_) {}
+}
+
+// One notice for a run of corrections (AI refine keeps lines one by one).
+let _removedByEditNotice = { count: 0, words: new Set(), until: 0 }
+function _noteItemsRemovedByEdit(removed) {
+  const now = Date.now()
+  if (now > _removedByEditNotice.until) _removedByEditNotice = { count: 0, words: new Set(), until: 0 }
+  _removedByEditNotice.count += removed.length
+  removed.forEach(r => _removedByEditNotice.words.add(r.item.word || r.st))
+  _removedByEditNotice.until = now + 3000
+  const n = _removedByEditNotice.count
+  const words = [..._removedByEditNotice.words].map(w => `"${w}"`).join(', ')
+  _cpBuildToast(`Removed ${n} playlist item${n === 1 ? '' : 's'} for ${words}: the corrected line no longer has it. Discarding the edit brings ${n === 1 ? 'it' : 'them'} back.`)
+}
+
+// Kept with the queued edit until it is synced or discarded.
+function _rememberItemsRemovedByEdit(filePath, lineIndex, removed) {
+  const edits = _loadPendingSrtEdits()
+  const entry = edits[filePath]?.[String(lineIndex)]
+  if (!entry) return
+  entry.removedItems = [...(entry.removedItems || []),
+    ...removed.map(({ name, st, w, item, pos }) => ({ name, st, w, pos, item }))]
+  _savePendingSrtEdits(edits)
+}
+
+// Discarded edits: put back the playlist items they removed, where they were,
+// unless the playlist is gone or already has the clip again.
+function _restoreItemsRemovedByEdits(entries) {
+  let restored = 0
+  // Undo in the reverse of the order they were removed in: each position was
+  // taken after the removals before it.
+  const ordered = (entries || []).filter(e => e && Array.isArray(e.removedItems))
+    .sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0))
+  for (const entry of ordered) {
+    for (const r of [...entry.removedItems].reverse()) {
+      const rec = window._recordings && window._recordings[r.name]
+      if (!rec || rec.virtual || rec.readOnly || rec.external || !r.item) continue
+      if (!rec.items) rec.items = {}
+      if ((rec.items[r.st]?.[r.w] || []).some(it => _sameClip(it, r.item))) continue
+      const total = orderedRecordingEntries(rec.items).length
+      const pos = Number.isInteger(r.pos) && r.pos >= 1 ? Math.min(r.pos, total + 1) : null
+      if (insertRecordingItem(rec.items, r.st, r.w, r.item, pos)) { rec.updatedAt = Date.now(); restored++ }
+    }
+  }
+  if (restored) _afterItemsRemovedOrRestored()
+  return restored
+}
+
 // Toggle include/exclude on a single recorded item (used by review-dialog
 // checkboxes). Doesn't refresh the dialog — the checkbox state is already
 // reflected in the DOM by the user's click.
@@ -17296,6 +17440,15 @@ function _cardHasPlayableMedia(it) {
   if (_cardHasVideoLink(it)) return true
   const media = _parseMediaUrl(it && it.mediaUrl)
   return (!!media && media.kind === 'audio') || _canSpeakSilentCard(it)
+}
+
+// Whether the player can play this item: the same test its play loop uses to
+// skip items. A YouTube clip plays; a card plays only with something to
+// sound; a clip from any other source is skipped.
+function _playerCanPlay(it) {
+  if (!it) return false
+  if (_isManualItem(it)) return _cardHasPlayableMedia(it)
+  return !it.source || String(it.source).toLowerCase() === 'youtube'
 }
 
 // Whether the card has a video for the embedded player to show. The stored
@@ -23634,7 +23787,7 @@ function switchPracticeToPlayer() {
   if (!window._practiceActive) return
   const queue = (window._practiceCards || []).slice()
   const pos = window._practiceIdx
-  if (!queue[pos]) return
+  if (!queue[pos] || !queue.some(_playerCanPlay)) return
   const single = !!window._practiceSingle
   const temporary = !!window._practiceTemporary
   const sameTemporaryQueue = temporary && window._recPlayTemporary &&
@@ -25835,6 +25988,8 @@ async function _renderPracticeCard() {
   const cards = window._practiceCards || []
   const it = cards[idx]
   if (!it) return
+  // Player mode has nothing to do with a deck it cannot play.
+  $p.find('.practice-player-btn').toggle(cards.some(_playerCanPlay))
   _ackVisitedNotification(it)
   // Persist resume-target on every card change. Mode='practice' so the
   // next Play All / Practice click on this playlist offers to resume here.

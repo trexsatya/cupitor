@@ -955,6 +955,12 @@ the answer**, then a list of each line as "before → after" with a tick box.
 under "Subtitle edits". Videos from another user's library are read-only and
 are left out.
 
+A clip in a playlist is saved for a word on one line. When a correction takes
+that word off its line, the clip is removed from the learner's playlists, and
+a notice names the word. It stays if the line still has the word or another
+form the original search found. This happens for every correction: Refine
+with AI, the ✎ button on a line, or a line edited in the search results.
+
 For the AI: the file lists stretches of neighbouring lines from the videos,
 each clip's line with up to 3 lines before and after it. The learner can keep
 your fix to any of them. The first lines of the file hold these rules. If you are given
