@@ -991,6 +991,10 @@ mark.cup-page-find-current {
 .select2-container--open {
     z-index: 100001 !important;
 }
+/* An open list is never wider than the window. */
+.select2-container--open .select2-dropdown {
+    max-width: calc(100vw - 16px);
+}
 
 .vocab-dialog-window.ui-dialog {
     border-radius: 10px;
@@ -2036,6 +2040,9 @@ body.practice-mode #srtLoadingBanner {
     align-items: center;
     gap: 6px;
     margin: 0;
+}
+.vocab-lookup-controls .select2-container {
+    max-width: 100%;
 }
 .vocab-lookup-controls select {
     min-height: 32px;
@@ -6495,6 +6502,9 @@ body.study-split-active.study-media-combined.practice-mode #practiceMode .practi
 #accountDialog .acct-hint { margin: 0 0 6px; font-size: 0.9em; opacity: 0.8; }
 #accountDialog .acct-setup, #accountDialog .acct-token, #accountDialog .acct-other { border-top: 1px solid #eee; padding-top: 6px; margin-top: 6px; }
 #accountDialog .acct-other select { max-width: 100%; margin-left: 4px; }
+/* A long name ("Satya (trexsatya) · 19,396 SRTs · …") gets the full width, under its label. */
+#accountDialog .acct-other > label:not(.acct-user-sort) { display: block; }
+#accountDialog .acct-other > label:not(.acct-user-sort) .select2-container { display: block; margin-top: 4px; max-width: 100%; }
 #accountDialog .acct-other-data { margin-top: 8px; }
 #accountDialog .acct-other-data legend { font-size: inherit; margin-bottom: 4px; }
 #accountDialog .acct-other-data label { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }

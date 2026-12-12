@@ -8,6 +8,7 @@
 
 const ENHANCED = Symbol('cupitorSearchable')
 const PATCHED = Symbol('cupitorSearchablePatched')
+const PLACED = Symbol('cupitorSearchablePlaced')
 
 // Typing "a" must not find "ä": in Swedish they are different letters. Plain
 // case-insensitive substring, through option groups.
@@ -163,24 +164,55 @@ function labelsOpenSearchBox($) {
   }, true)
 }
 
-// select2 places an open list against the element it is attached to, but
-// leaves out how far that element has scrolled: in a scrolled dialog the
-// list opened away from its box. The list is moved by that scroll, and by
-// the element's border, which select2 also counts as inside.
+// Where select2 places an open list, corrected three ways:
+// - A list below its box stays below when the window gets shorter while it
+//   is open. On a phone the keyboard comes up for the search field and takes
+//   the room below, and select2 moved the list above its box, away from the
+//   finger, mid-typing. Each open picks its side afresh, as select2 does.
+// - select2 leaves out how far the element the list is attached to has
+//   scrolled: in a scrolled dialog the list opened away from its box. The
+//   list is moved by that scroll, and by the element's border, which select2
+//   also counts as inside.
+// - A list never runs past the window's right edge.
 function placeInScrolledDialogs($) {
   const AttachBody = $.fn.select2.amd?.require?.('select2/dropdown/attachBody')
   if (!AttachBody || AttachBody.prototype[PATCHED]) return
   AttachBody.prototype[PATCHED] = true
+  const show = AttachBody.prototype._showDropdown
+  AttachBody.prototype._showDropdown = function (...args) {
+    // select2 keeps the last open's side on the reused list: start afresh.
+    this[PLACED] = null
+    return show.apply(this, args)
+  }
   const position = AttachBody.prototype._positionDropdown
   AttachBody.prototype._positionDropdown = function () {
+    const dropdown = this.$dropdown[0]
+    const placed = this[PLACED]
     position.call(this)
+    const list = this.$dropdownContainer[0]
+    const top = () => parseFloat(list.style.top) || 0
+    const left = () => parseFloat(list.style.left) || 0
+    const above = dropdown.classList.contains('select2-dropdown--above')
+    if (placed?.below && above && window.innerHeight < placed.windowHeight) {
+      for (const [el, name] of [[dropdown, 'select2-dropdown'], [this.$container[0], 'select2-container']]) {
+        el.classList.replace(`${name}--above`, `${name}--below`)
+      }
+      // select2 put the list's bottom at the box's top; below starts at the box's bottom.
+      list.style.top = top() + this.$dropdown.outerHeight(false) + this.$container.outerHeight(false) + 'px'
+    } else {
+      // select2's own choice, at this window height.
+      this[PLACED] = { below: !above, windowHeight: window.innerHeight }
+    }
     let $parent = this.$dropdownParent
     if ($parent.css('position') === 'static') $parent = $parent.offsetParent()
     const parent = $parent[0]
-    if (!parent || parent === document.body || parent === document.documentElement) return
-    const list = this.$dropdownContainer[0]
-    list.style.top = (parseFloat(list.style.top) || 0) + parent.scrollTop - parent.clientTop + 'px'
-    list.style.left = (parseFloat(list.style.left) || 0) + parent.scrollLeft - parent.clientLeft + 'px'
+    if (parent && parent !== document.body && parent !== document.documentElement) {
+      list.style.top = top() + parent.scrollTop - parent.clientTop + 'px'
+      list.style.left = left() + parent.scrollLeft - parent.clientLeft + 'px'
+    }
+    const edge = dropdown.getBoundingClientRect()
+    const over = edge.right - document.documentElement.clientWidth
+    if (over > 0) list.style.left = left() - Math.min(over, Math.max(0, edge.left)) + 'px'
   }
 }
 

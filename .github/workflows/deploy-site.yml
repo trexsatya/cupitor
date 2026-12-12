@@ -200,6 +200,7 @@ jobs:
           node tests/browser/ai-exchange.cjs
           node tests/browser/ask-ai.cjs
           node tests/browser/searchable-select-dialogs.cjs
+          node tests/browser/narrow-menus.cjs
           node tests/browser/ai-hints.cjs
           node tests/browser/ai-refine-subtitles.cjs
           node tests/browser/sync-center.cjs
@@ -262,6 +263,7 @@ jobs:
           node tests/browser/ai-exchange.cjs
           node tests/browser/ask-ai.cjs
           node tests/browser/searchable-select-dialogs.cjs
+          node tests/browser/narrow-menus.cjs
           node tests/browser/ai-hints.cjs
           node tests/browser/sync-center.cjs
           node tests/browser/ai-word-map.cjs
