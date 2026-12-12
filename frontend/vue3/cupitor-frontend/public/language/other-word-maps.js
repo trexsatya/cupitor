@@ -1,0 +1,46 @@
+import { hasOtherData, readUrl, sourceIdentity, captureSourceContext } from './data-source.js'
+import { fetchWithRetry } from './net.js'
+import { readWordMaps, OTHER_MAP_PREFIX } from './word-maps-store.js'
+
+// The other learner's word maps, read-only from their public repo. Nothing is
+// written to the learner's storage or repo. One load per other-source identity
+// is kept for the page session; a failed load is dropped so it can be retried.
+const ROOT_FILE = 'word-maps.json'
+const FETCH_OPTIONS = { tries: 2, timeoutMs: 8000, passthrough404: true }
+const loads = new Map(), loaded = new Map()
+
+export const otherWordMapsEnabled = () => hasOtherData('wordMaps')
+
+// Resolves to the maps, each with its id prefixed by OTHER_MAP_PREFIX. A
+// missing root file means they have no maps: an empty list. A listed part
+// that is missing or unreadable rejects.
+export function loadOtherWordMaps({ fetchFn } = {}) {
+  if (!otherWordMapsEnabled()) return Promise.resolve([])
+  const identity = sourceIdentity('other')
+  if (loads.has(identity)) return loads.get(identity)
+  const context = captureSourceContext()
+  const read = async path => {
+    const res = await fetchWithRetry(readUrl('other', path), FETCH_OPTIONS, fetchFn ? { fetch: fetchFn } : {})
+    context.assertCurrent()
+    return res.status === 404 ? null : res.text()
+  }
+  const load = (async () => {
+    const root = await read(ROOT_FILE)
+    if (root == null) return []
+    const maps = await readWordMaps(root, read)
+    context.assertCurrent()
+    return maps.map(map => ({ ...map, id: OTHER_MAP_PREFIX + map.id }))
+  })()
+  loads.set(identity, load)
+  load.then(maps => { if (loads.get(identity) === load) loaded.set(identity, maps) }, () => {})
+  load.catch(() => { if (loads.get(identity) === load) loads.delete(identity) })
+  return load
+}
+
+// The maps already loaded for the current other source, else null (not asked
+// for yet, still loading, failed, or the source is off).
+export function cachedOtherWordMaps() {
+  return otherWordMapsEnabled() ? loaded.get(sourceIdentity('other')) ?? null : null
+}
+
+export function resetOtherWordMaps() { loads.clear(); loaded.clear() }

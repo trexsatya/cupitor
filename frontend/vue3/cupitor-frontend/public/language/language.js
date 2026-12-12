@@ -366,6 +366,7 @@ import {
   renderManualResultsHtml as _renderManualResultsHtml,
 } from './manual-search.js';
 import { wordMapStorageKey, readSearchMaps, findWordMaps, renderWordMapResultsHtml } from './word-map-search.js';
+import { loadOtherWordMaps, cachedOtherWordMaps } from './other-word-maps.js';
 import {
   MUSIC_MODES as REC_MUSIC_MODES,
   MUSIC_VOL_WITH_AUDIO,
@@ -14009,6 +14010,18 @@ function _ensureWordMapSearchBar() {
   }
   _renderWordMapSearchResults()
 }
+function _otherLearnerName() {
+  try { return _loadAccount()?.other?.name || _loadAccount()?.other?.login || 'the other user' } catch (_) { return 'the other user' }
+}
+// The learner's own hits first, then the other learner's. Their maps load once
+// in the background; the results are drawn again when they arrive.
+function _wordMapHits(term) {
+  const own = findWordMaps(readSearchMaps(wordMapStorageKey(), _userData), term)
+  const other = cachedOtherWordMaps()
+  if (other) return [...own, ...findWordMaps(other, term)]
+  loadOtherWordMaps().then(maps => { if (maps.length) _renderWordMapSearchResults() }, () => {})
+  return own
+}
 function _renderWordMapSearchResults() {
   const $out = $('#wordMapResults')
   if (!$out.length) return
@@ -14018,8 +14031,8 @@ function _renderWordMapSearchResults() {
     return
   }
   try {
-    const hits = findWordMaps(readSearchMaps(wordMapStorageKey(), _userData), term)
-    $out.html(renderWordMapResultsHtml(hits, term, { collapsed: !!window._appSettings?.wordMapResultsCollapsed }))
+    const hits = _wordMapHits(term)
+    $out.html(renderWordMapResultsHtml(hits, term, { collapsed: !!window._appSettings?.wordMapResultsCollapsed, owner: _otherLearnerName() }))
   } catch (_) {
     $out.text('Saved word maps could not be read. Open Word maps to recover them.')
   }
@@ -14033,7 +14046,7 @@ $(document).on('click', '#wordMapResults .word-map-hit', e => {
   const id = $(e.currentTarget).attr('data-map-id')
   const term = _librarySearchTerm()
   try {
-    const hit = findWordMaps(readSearchMaps(wordMapStorageKey(), _userData), term).find(hit => hit.map.id === id)
+    const hit = _wordMapHits(term).find(hit => hit.map.id === id)
     if (!hit) return _renderWordMapSearchResults()
     window.openWordMaps?.({ mapId: id, nodeId: hit.nodes[0]?.id,
       nodeIds: hit.nodes.map(node => node.id), query: term, nameMatched: hit.nameMatched })

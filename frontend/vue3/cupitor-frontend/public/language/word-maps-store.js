@@ -2,6 +2,8 @@ import { runInBatches } from './net.js'
 import { parseWordMaps } from './word-maps-sync.js'
 
 export const WORD_MAPS_FORMAT = 'cupitor-word-maps-v1'
+// Ids of another learner's maps start with this, so they never match the learner's own.
+export const OTHER_MAP_PREFIX = 'other:'
 export const WORD_MAPS_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 const partPath = path => typeof path === 'string' && /^word-maps\/[a-f0-9]{64}\.json$/.test(path)
 const encoded = value => JSON.stringify(value, null, 2) + '\n'

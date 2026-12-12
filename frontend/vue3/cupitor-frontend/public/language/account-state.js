@@ -18,7 +18,7 @@
 // explicit record with a null login, written by saveGuest.
 
 export const ACCOUNT_KEY = 'cupitor:account'
-export const OTHER_DATA_KEYS = Object.freeze(['vocabulary', 'subtitles', 'playlists'])
+export const OTHER_DATA_KEYS = Object.freeze(['vocabulary', 'subtitles', 'playlists', 'wordMaps'])
 
 // Store only explicit exclusions so existing accounts keep all shared data.
 export function normalizeOtherData(value) {

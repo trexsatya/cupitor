@@ -638,6 +638,8 @@ describe('actions', () => {
     const box = key => jq('.acct-other-data input[value="' + key + '"]')
     expect(box('vocabulary').prop('checked')).toBe(true)
     expect(box('subtitles').prop('checked')).toBe(true)
+    expect(box('wordMaps').prop('checked')).toBe(true)
+    expect(jq('.acct-other-data label').map((_, l) => l.textContent).get()).toContain('Word maps')
     box('playlists').prop('checked', false).trigger('change')
     await flush()
     expect(box('playlists').prop('checked')).toBe(false)

@@ -33,7 +33,7 @@ export const VISITOR_MSG = 'Sign in to save changes.'
 export const UNCHECKED_MSG = "Couldn't check your sign-in with GitHub. Saving may fail until it can be checked."
 export const SIGNED_OUT_MSG = 'You were signed out because GitHub no longer accepts your sign-in. Your unsaved edits stay on this device.'
 
-const OTHER_DATA_LABELS = { vocabulary: 'Vocabulary and hints', subtitles: 'Subtitle examples', playlists: 'Playlists and cards' }
+const OTHER_DATA_LABELS = { vocabulary: 'Vocabulary and hints', subtitles: 'Subtitle examples', playlists: 'Playlists and cards', wordMaps: 'Word maps' }
 
 const STEP_LABELS = { repo: 'Create your data repo', listing: 'Ask to be listed' }
 const STEP_TEXT = {

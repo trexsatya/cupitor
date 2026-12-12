@@ -1,6 +1,7 @@
 import { scopedKey } from './account-state.js'
 import { parseWordMaps } from './word-maps-sync.js'
 import { escapeHtml } from './html-utils.js'
+import { OTHER_MAP_PREFIX } from './word-maps-store.js'
 import { highlightMatchesHtml, matchSnippetHtml, searchRegex } from './manual-search.js'
 
 export function wordMapStorageKey(search = location.search) {
@@ -25,13 +26,14 @@ export function findWordMaps(maps, search, { limit = 200 } = {}) {
   }
   return hits
 }
-export function renderWordMapResultsHtml(hits, query, { collapsed = false } = {}) {
+export function renderWordMapResultsHtml(hits, query, { collapsed = false, owner = '' } = {}) {
   if (!hits.length) return '<div class="manual-results-empty">No word maps match.</div>'
   const rows = hits.map(({ map, nodes }) => {
     const node = nodes[0]
     const snippet = node && ([node.word, node.lookup, node.note].map(text => matchSnippetHtml(text, query, 40, 'exact')).find(Boolean))
     return `<button type="button" class="manual-hit word-map-hit" data-map-id="${escapeHtml(map.id)}" title="Open map and highlight matches">` +
       `<span class="manual-hit-playlist">${highlightMatchesHtml(map.name, query, 'exact')}</span> ${snippet || ''}` +
+      (map.id.startsWith(OTHER_MAP_PREFIX) ? ` <small class="word-map-owner">(from ${escapeHtml(owner || 'the other user')})</small>` : '') +
       (nodes.length > 1 ? ` <small>(${nodes.length} matching words)</small>` : '') + '</button>'
   }).join('')
   return `<div class="lib-wrap word-map-wrap${collapsed ? ' lib-collapsed' : ''}">

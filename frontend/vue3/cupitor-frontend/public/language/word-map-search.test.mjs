@@ -31,6 +31,12 @@ test('result markup highlights safely, shows map identity and retains folded sta
   assert.ok(!html.includes('<script>') && !html.includes('<img>'))
   assert.ok(renderWordMapResultsHtml([], 'x').includes('No word maps match'))
 })
+test('a hit from another learner\'s map is marked with their name, escaped', () => {
+  const theirs = [{ id: 'other:x', name: 'Väder', nodes: [{ id: 'n', word: 'hagel', note: '', lookup: '' }] }]
+  const html = renderWordMapResultsHtml(findWordMaps(theirs, 'hagel'), 'hagel', { owner: '<Bob>' })
+  assert.ok(html.includes('(from &lt;Bob&gt;)'))
+  assert.ok(!renderWordMapResultsHtml(findWordMaps([{ ...theirs[0], id: 'own' }], 'hagel'), 'hagel', { owner: 'Bob' }).includes('(from'))
+})
 test('storage reads are scoped to account and language and never overwrite corrupt data', () => {
   const data = new Map()
   globalThis.localStorage = { getItem: key => data.get(key) ?? null }

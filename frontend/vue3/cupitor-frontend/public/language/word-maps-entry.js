@@ -2,15 +2,19 @@ import { userDataReady } from './user-data.js'
 import { githubWordMapSync } from './word-maps-github.js'
 import { wordMapStorageKey } from './word-map-search.js'
 import { openWordMaps, hostBridge } from './word-maps.js'
+import { loadAccount } from './account-state.js'
+import { loadOtherWordMaps, otherWordMapsEnabled } from './other-word-maps.js'
 
 // Resolve the account and studied language at open time, just like other tools.
 window.openWordMaps = async (focus) => {
   const storage = await userDataReady()
   const storageKey = wordMapStorageKey()
+  const other = otherWordMapsEnabled() ? loadAccount()?.other : null
   return openWordMaps({
     storageKey,
     storage,
     focus,
+    otherMaps: other && { owner: other.name || other.login || 'the other user', load: () => loadOtherWordMaps() },
     sync: githubWordMapSync(storageKey, { storage }),
     vocabulary: Object.values(window.vocabulary || {})
       .flat()

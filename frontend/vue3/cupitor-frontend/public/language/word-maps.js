@@ -3,6 +3,7 @@ import { createWordMapIndex } from './word-map-library.js'
 import { folderPath, folderPaths, inFolder } from './playlist-folders.js'
 import { findWordMaps } from './word-map-search.js'
 import { parseWordMaps } from './word-maps-sync.js'
+import { OTHER_MAP_PREFIX } from './word-maps-store.js'
 import { findJsonObjects } from './ai-exchange.js'
 import { makeSearchable } from './searchable-select.js'
 import { saveTextFile, saveResultMessage } from './app-file-save.js'
@@ -54,6 +55,8 @@ const edgeStyle = (edge) =>
       : 'solid'
 const EDIT_HINT =
   'Add a word or plain text, or double-click the canvas to add a word there. Double-click a node or press F2 to edit its text. Use Enter for a line break and Ctrl/⌘+Enter to apply. Drag nodes to move them, or Shift-click to select a group.'
+const OTHER_HINT =
+  'Read only: select a word or connection to see its details. Double-click a word to search subtitles. Use Copy to my maps to get an editable copy.'
 const READ_HINT =
   'Read mode: select a word or connection to see its details. Double-click a word to search subtitles. Switch to edit mode to change the map.'
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
@@ -82,7 +85,7 @@ export function hostBridge(postMessage) {
     onImport: () => ask({ type: 'import' }),
   }
 }
-export function openWordMaps({ storage = localStorage, storageKey, onLookup, vocabulary = [], onExport, onImport, onAskAi, onEditWithAi, sync, focus }) {
+export function openWordMaps({ storage = localStorage, storageKey, onLookup, vocabulary = [], onExport, onImport, onAskAi, onEditWithAi, sync, focus, otherMaps }) {
   const existing = document.querySelector('#wordMapsDialog')
   if (existing) {
     if (existing.dataset.scope === storageKey) {
@@ -123,6 +126,10 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
   let viewCenter = null, viewCenterHeld = false, layoutToken = 0
   let lastDetailsKey = ''
   let formDefaults = ''
+  // Another learner's maps are shown read only. They live in otherList, never in
+  // `maps`, so they are never saved, synced, counted as a draft or indexed.
+  // `foreign` is the one being shown, if any.
+  let otherList = [], foreign = null, otherPending = !!otherMaps
   const editing = () => mode === 'edit'
   const editOnly = []
   const status = el('span', '', 'wm-status')
@@ -150,6 +157,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     } catch (_) { /* storage may be unavailable */ }
   }
   const lastOpenedMap = () => maps.find(item => item.id === lastMapId)
+  const otherOwner = otherMaps?.owner || 'the other user'
   let mapIndex = createWordMapIndex(maps)
   const header = el('header'),
     title = el('h2', 'Word maps'),
@@ -299,7 +307,10 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
       return false
     }
   }
-  work.append(hint, viewport, script, scriptTools)
+  const foreignNote = el('div', null, 'wm-foreign-note')
+  foreignNote.hidden = true
+  foreignNote.append(el('span', `From ${otherOwner}'s word maps. Read only.`), button('Copy to my maps', copyForeign))
+  work.append(foreignNote, hint, viewport, script, scriptTools)
   layout.append(library, work, inspector)
   const file = el('input')
   file.type = 'file'
@@ -316,6 +327,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
       file.value = ''
     }
   }
+  const editWithAiButton = onEditWithAi && button('Edit with AI', editWithAi)
   const addWordButton = iconButton(editBtn('+ Word', () => addWord(), 'New word (N)'), 'M12 5v14M5 12h14')
   const addTextButton = editBtn('+ Text', () => addWord(null, 'text'))
   const undo = editBtn('Undo', undoLast)
@@ -362,7 +374,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     ...(onAskAi ? [button('Ask AI to create a word map', () => onAskAi({ importContent: importReply }))] : []),
     // The open map goes to the AI; the changes the learner ticks come back
     // as one undo step, unsaved until Save map.
-    ...(onEditWithAi ? [button('Edit with AI', editWithAi)] : []),
+    ...(onEditWithAi ? [editWithAiButton] : []),
     addWordButton,
     addTextButton,
     undo,
@@ -410,7 +422,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
         : 'Could not copy. Use JSON, then select all and copy.'
     }),
     editBtn('Delete map', () => {
-      if (saving || syncing || !confirm('Delete “' + map.name + '”?')) return
+      if (foreign || saving || syncing || !confirm('Delete “' + map.name + '”?')) return
       if (!savedMap) return discardDraft()
       const next = maps.filter(item => item.id !== map.id)
       persistMaps(next, map.id, () => {
@@ -514,6 +526,23 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     }
     appendPages(mapList,shown.length,libraryPage,'maps',next=>{libraryPage=next;renderLibrary()})
     if (!shown.length) mapList.append(el('p', 'No maps in this view.', 'wm-list-empty'))
+    // Their maps are listed apart, without folders, and only match the text filter.
+    const othersShown = otherList.filter(m => m.name.toLocaleLowerCase().includes(query))
+    if (othersShown.length) {
+      mapList.append(el('p', `From ${otherOwner} · ${othersShown.length} map${othersShown.length === 1 ? '' : 's'} · read only`, 'wm-list-count'))
+      for (const item of othersShown) {
+        const b = button('', () => {
+          if (!switchMap(item)) return
+          fitMap()
+          if (window.innerWidth <= 700) setLibrary(false)
+        })
+        b.className = 'wm-library-map'
+        b.dataset.mapId = item.id
+        b.setAttribute('aria-current', item.id === map.id ? 'true' : 'false')
+        b.append(el('strong', item.name), el('small', `From ${otherOwner}`))
+        mapList.append(b)
+      }
+    }
     folderOptions.replaceChildren(...paths.slice(0,200).map(path => new Option(path)))
     folderForm.hidden = !editing()
   }
@@ -535,7 +564,8 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     detailsButton.setAttribute('aria-expanded', String(open))
   }
   picker.onchange = () => {
-    if (!switchMap(maps.find((m) => m.id === picker.value))) picker.value = map.id
+    const item = otherList.find(m => m.id === picker.value) || maps.find(m => m.id === picker.value)
+    if (!switchMap(item)) picker.value = map.id
   }
   name.onchange = () => {
     if (!name.value.trim()) {
@@ -740,7 +770,12 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
       Math.max(0, node.y * zoom - viewport.clientHeight / 2))
   }
   function revealSearchResult(target) {
-    const found = maps.find(map => map.id === target?.mapId)
+    const found = maps.find(map => map.id === target?.mapId) || otherList.find(map => map.id === target?.mapId)
+    if (!found && otherPending && String(target?.mapId).startsWith(OTHER_MAP_PREFIX)) {
+      status.textContent = `Loading ${otherOwner}'s word maps…`
+      otherReady.then(() => { if (dialog.isConnected) revealSearchResult(target) })
+      return
+    }
     if (!found) {
       status.textContent = 'This map is no longer available.'
       return
@@ -784,7 +819,18 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     editOnly.push(b)
     return b
   }
+  function syncModeUi() {
+    for (const b of editOnly) b.hidden = !editing()
+    name.readOnly = !editing()
+    modeToggle.checked = editing()
+    modeToggle.disabled = !!foreign
+    foreignNote.hidden = !foreign
+    if (editWithAiButton) editWithAiButton.hidden = !!foreign
+    folderForm.hidden = !editing()
+    hint.textContent = editing() ? EDIT_HINT : foreign ? OTHER_HINT : READ_HINT
+  }
   function setMode(next) {
+    if (foreign && next === 'edit') return false
     if (next === 'read' && editing() && !applyPendingEdits()) {
       modeToggle.checked = true
       return false
@@ -797,11 +843,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     script.hidden = true
     scriptTools.hidden = true
     viewport.hidden = false
-    for (const b of editOnly) b.hidden = !editing()
-    name.readOnly = !editing()
-    modeToggle.checked = editing()
-    folderForm.hidden = !editing()
-    hint.textContent = editing() ? EDIT_HINT : READ_HINT
+    syncModeUi()
     draw()
     details()
     return true
@@ -1001,7 +1043,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     return true
   }
   function editWithAi() {
-    if (saving || (editing() && !applyPendingEdits())) return
+    if (foreign || saving || (editing() && !applyPendingEdits())) return
     onEditWithAi({
       map: () => JSON.parse(JSON.stringify({ id: map.id, name: map.name, nodes: map.nodes, edges: map.edges })),
       apply: next => {
@@ -1068,7 +1110,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
       Math.max(0, (top + bottom) / 2 * zoom - viewport.clientHeight / 2)
     )
   }
-  const displayMaps = () => savedMap
+  const displayMaps = () => foreign ? maps : savedMap
     ? maps.map(item => item.id === map.id ? map : item)
     : [...maps, map]
   const formState = form => JSON.stringify([...form.elements]
@@ -1079,6 +1121,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     return form && formState(form) !== formDefaults ? form : null
   }
   function hasDraft() {
+    if (foreign) return false
     return JSON.stringify(map) !== draftStart || !!changedInspector() ||
       (inline && canvas.querySelector('.wm-node-editor')?.value !== map.nodes.find(n => n.id === inline.id)?.word) ||
       (!script.hidden && script.value !== JSON.stringify(map, null, 2)) ||
@@ -1105,11 +1148,11 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
       if (!mayLeave()) return false
       activate(item)
     }
-    rememberMap(item.id)
+    if (!otherList.includes(item)) rememberMap(item.id)
     return true
   }
   function discardDraft() {
-    if (saving) return
+    if (saving || foreign) return
     activate(savedMap || lastOpenedMap() || maps[0] || null)
     status.textContent = 'Changes discarded.'
   }
@@ -1123,7 +1166,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     return script.hidden || applyMapJson()
   }
   function saveDraft() {
-    if (saving || syncing || storageBroken || storage.status?.error || !hasDraft() ||
+    if (foreign || saving || syncing || storageBroken || storage.status?.error || !hasDraft() ||
         (editing() && !applyPendingEdits())) return
     let nextMap
     try { nextMap = readMap(map) } catch (error) { status.textContent = error.message; return }
@@ -1187,6 +1230,8 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
           savedMap = current || null
           draftStart = current ? JSON.stringify(current) : null
           drawPicker()
+        } else if (foreign) {
+          drawPicker()
         } else {
           activate(lastOpenedMap() || current || maps[0] || null)
           if (focused && map.id === focused.mapId) revealSearchResult(focused)
@@ -1248,7 +1293,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     }
   }
   function commit(fn) {
-    if (!editing() || saving) return
+    if (foreign || !editing() || saving) return
     if (!finishInline(true)) return
     const before = JSON.stringify(map)
     fn()
@@ -1264,9 +1309,13 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     searchNodes.clear()
     name.classList.remove('wm-search-title')
     picker.classList.remove('wm-search-title')
-    savedMap = draft ? null : value
+    const wasForeign = !!foreign
+    foreign = !draft && otherList.includes(value) ? value : null
+    savedMap = draft || foreign ? null : value
     map = value ? readMap(value) : emptyMap()
     draftStart = draft ? null : JSON.stringify(map)
+    if (foreign) mode = 'read'
+    if (foreign || wasForeign) syncModeUi()
     selection = null
     group.clear()
     marquee = null
@@ -1295,6 +1344,11 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
       if (!items.length) continue
       const optgroup = el('optgroup'); optgroup.label = folder || 'Unfiled'
       optgroup.append(...items.map(m => new Option(m.name, m.id)))
+      picker.append(optgroup)
+    }
+    if (otherList.length) {
+      const optgroup = el('optgroup'); optgroup.label = `From ${otherOwner}`
+      optgroup.append(...otherList.map(m => new Option(m.name, m.id)))
       picker.append(optgroup)
     }
     renderLibrary()
@@ -2125,6 +2179,25 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     formDefaults = formState(form)
     refreshDraftActions()
   }
+  // Opens a copy of the shown map as a new unsaved draft; Save map keeps it.
+  function copyForeign() {
+    if (!foreign) return
+    const copy = readMap({ ...map, id: newId() })
+    activate(copy, { draft: true })
+    setMode('edit')
+    status.textContent = 'Copied. Press Save map to keep it in your maps.'
+  }
+  const otherReady = otherMaps
+    ? Promise.resolve().then(() => otherMaps.load()).then(list => {
+      otherPending = false
+      if (!dialog.isConnected) return
+      otherList = list.map(item => readMap(item))
+      drawPicker()
+    }, e => {
+      otherPending = false
+      if (dialog.isConnected) status.textContent = `Could not load ${otherOwner}'s word maps: ${e?.message || e}`
+    })
+    : Promise.resolve()
   activate(lastOpenedMap() || maps[0] || null)
   setMode(map.nodes.length ? 'read' : 'edit')
   dialog.showModal()

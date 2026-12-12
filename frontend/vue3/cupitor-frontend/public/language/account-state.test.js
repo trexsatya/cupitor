@@ -349,8 +349,8 @@ describe('missingRepo (a recorded data repo that cannot be found)', () => {
 test('stores only valid shared-library exclusions and keeps legacy all-on defaults', () => {
   const storage = GUEST_REC()
   const state = loadAccount(storage)
-  expect(saveAccount({ ...state, otherData: { playlists: false, subtitles: true, foreign: false } }, storage)).toBe(true)
-  expect(loadAccount(storage).otherData).toEqual({ playlists: false })
+  expect(saveAccount({ ...state, otherData: { playlists: false, wordMaps: false, subtitles: true, foreign: false } }, storage)).toBe(true)
+  expect(loadAccount(storage).otherData).toEqual({ playlists: false, wordMaps: false })
   expect(saveAccount({ ...state, otherData: {} }, storage)).toBe(true)
   expect(loadAccount(storage).otherData).toBeUndefined()
 })

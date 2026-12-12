@@ -217,7 +217,12 @@ only the `base=…` lines.
 
 Under **Account → Also load data from**, a signed-in learner can choose
 another learner with a public library, keep **Vocabulary and hints** ticked,
-and press **Apply library selection**. Their lines then show in each category
+and press **Apply library selection**. The other choices are **Subtitle
+examples**, **Playlists and cards** and **Word maps**: with **Word maps**
+ticked, their maps are listed in **Word maps** under "From <name>" and in word
+map search results ("from <name>"). They open read only and are never saved to
+the learner's repository; **Copy to my maps** opens an editable, unsaved copy,
+and **Save map** keeps it. Their lines then show in each category
 after the learner's own, dimmer, as "From <name>'s vocabulary". They are only
 shown: they are never saved to the learner's repository.
 

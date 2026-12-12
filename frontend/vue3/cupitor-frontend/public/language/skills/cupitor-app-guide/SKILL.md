@@ -58,7 +58,10 @@ Cupitor has two parts:
   from**, choose a learner with a public library and press **Apply library
   selection**. Their vocabulary shows dimmer next to yours; it is not saved to
   your repository. **Copy <name>'s vocabulary to mine** makes their lines and
-  hints your own, sent with your next **Sync**.
+  hints your own, sent with your next **Sync**. With **Word maps** ticked,
+  their word maps appear in **Word Maps** under **From <name>** and in word
+  map search results. They open read only; **Copy to my maps** makes an
+  editable copy for you.
 - **Help:** the **?** button next to **Cupitor** at the top of the study page.
 
 ## 1. Learning a language

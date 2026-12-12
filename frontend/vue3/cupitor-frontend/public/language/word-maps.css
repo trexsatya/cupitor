@@ -103,6 +103,20 @@
   flex: 1;
   min-width: 0;
 }
+.wm-foreign-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  background: #eef4fb;
+  border: 1px solid #c5d6ea;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.wm-foreign-note[hidden] { display: none; }
+.wm-mode-toggle:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
 .wm-hint {
   margin: 0 0 8px;
   font-size: 13px;
