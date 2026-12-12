@@ -41,6 +41,8 @@ const { JSDOM } = loadJsdom();
 const src = (f) => fs.readFileSync((f === '20-caption-sidebar.js' ? path.join(HERE, '../language/caption-sidebar.js') : path.join(HERE, 'src', f)), 'utf8');
 const SIDEBAR = src('20-caption-sidebar.js');
 const SITES = src('30-caption-sites.js');
+const FORMATS = src('35-caption-formats.js');
+const NETWORK = src('36-caption-network.js');
 const CAPTURE = src('70-caption-capture.js');
 
 const SVT = 'https://www.svtplay.se/video/abc123/en-serie';
@@ -70,6 +72,8 @@ function boot({ translate = false, url = SVT, player = 'svt' } = {}) {
   }
   window.eval(SIDEBAR);
   window.eval(SITES);
+  window.eval(FORMATS);
+  window.eval(NETWORK);
   window.eval(CAPTURE);
   const doc = window.document;
   const cueEl = doc.querySelector(CUE[player]);

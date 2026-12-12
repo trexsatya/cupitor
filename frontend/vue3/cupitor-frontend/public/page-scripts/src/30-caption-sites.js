@@ -12,10 +12,11 @@
   //   1) Read existing video.textTracks. If any has cues populated (or we
   //      can force mode='hidden' to populate them), we get the full
   //      transcript with accurate timing — best case.
-  //   2) XHR/fetch hook: any response body starting with `WEBVTT` is a
-  //      subtitle file. Parse it and push every cue.
+  //   2) XHR/fetch hook: any WebVTT, SRT or TTML response body is a
+  //      subtitle file (35-caption-formats.js). Parse it and push every cue.
   //   3) DOM observer fallback: mirror the on-screen cue container if the
-  //      first two miss. This is the only path that needs per-site knowledge.
+  //      first two miss. An entry's `domSelector` says where that container
+  //      is; without one, the capture guesses it from the page.
   //
   // CAPTION_SITES is the configuration surface. This file is served from
   // gh-pages and fetched at runtime, so adding a player or repairing a
@@ -121,8 +122,8 @@
       isWatchPage: () => !!shared.spotifyMediaUrl(),
     },
     {
-      // Fallback: no DOM knowledge, but native TextTracks and sidecar WebVTT
-      // still work, which covers most standard HTML5 players.
+      // Fallback for any other page with a video: text tracks, downloaded
+      // subtitle files, and a guess at the on-screen caption box.
       id: 'native',
       domProbe: 'video',
     },

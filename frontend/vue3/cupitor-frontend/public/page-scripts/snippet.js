@@ -2030,10 +2030,11 @@
   //   1) Read existing video.textTracks. If any has cues populated (or we
   //      can force mode='hidden' to populate them), we get the full
   //      transcript with accurate timing — best case.
-  //   2) XHR/fetch hook: any response body starting with `WEBVTT` is a
-  //      subtitle file. Parse it and push every cue.
+  //   2) XHR/fetch hook: any WebVTT, SRT or TTML response body is a
+  //      subtitle file (35-caption-formats.js). Parse it and push every cue.
   //   3) DOM observer fallback: mirror the on-screen cue container if the
-  //      first two miss. This is the only path that needs per-site knowledge.
+  //      first two miss. An entry's `domSelector` says where that container
+  //      is; without one, the capture guesses it from the page.
   //
   // CAPTION_SITES is the configuration surface. This file is served from
   // gh-pages and fetched at runtime, so adding a player or repairing a
@@ -2139,8 +2140,8 @@
       isWatchPage: () => !!shared.spotifyMediaUrl(),
     },
     {
-      // Fallback: no DOM knowledge, but native TextTracks and sidecar WebVTT
-      // still work, which covers most standard HTML5 players.
+      // Fallback for any other page with a video: text tracks, downloaded
+      // subtitle files, and a guess at the on-screen caption box.
       id: 'native',
       domProbe: 'video',
     },
@@ -2163,6 +2164,297 @@
   }
   shared.CAPTION_SITES = CAPTION_SITES;
   shared.resolveCaptionSite = resolveCaptionSite;
+})();
+// Subtitle file formats: recognise a downloaded body and read its cues.
+//
+// Players fetch their subtitles as WebVTT, SRT or TTML (DFXP, IMSC and
+// EBU-TT-D are all TTML). The capture reads every text response the page
+// receives and hands it here; anything that is not clearly one of these
+// formats is left alone.
+//
+// No DOM: TTML is read with patterns, not DOMParser, because DOMParser is a
+// Trusted Types sink on sites that enforce them, and so this file can be
+// tested in plain node.
+(function () {
+  const shared = window.__cupShared || (window.__cupShared = {});
+
+  const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' '};
+  function decodeEntities(s) {
+    return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, e) => {
+      if (e[0] === '#') {
+        const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : all;
+      }
+      const named = ENTITIES[e.toLowerCase()];
+      return named === undefined ? all : named;
+    });
+  }
+  // One cue's markup to plain text. Line breaks stay as newlines. In TTML only
+  // <br/> breaks a line: other whitespace, newlines included, is one space.
+  function cleanText(s, onlyBrBreaks) {
+    if (onlyBrBreaks) s = s.replace(/\s+/g, ' ');
+    return decodeEntities(s.replace(/<(?:[\w-]+:)?br\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, ''))
+      .split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+  }
+
+  // "01:02:03.456", "02:03.456" or "01:02:03,456" to seconds.
+  function clockToSec(t) {
+    const parts = t.replace(',', '.').split(':');
+    let s = 0;
+    for (const p of parts) s = s * 60 + parseFloat(p);
+    return s;
+  }
+
+  const CUE_TIME = /^\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})/;
+
+  // WebVTT and SRT share the cue layout: a timing line, then text lines up to
+  // a blank line. SRT adds a number line before each timing line.
+  function readTimedBlocks(text) {
+    const lines = text.split(/\r\n|\r|\n/);
+    const cues = [];
+    let i = 0;
+    while (i < lines.length) {
+      const m = CUE_TIME.exec(lines[i++]);
+      if (!m) continue;
+      const buf = [];
+      while (i < lines.length && lines[i].trim() !== '') buf.push(lines[i++]);
+      const txt = cleanText(buf.join('\n'));
+      const start = clockToSec(m[1]), end = clockToSec(m[2]);
+      if (txt && end >= start) cues.push({start, end, text: txt});
+    }
+    return cues;
+  }
+
+  // ---- TTML ----
+  function attr(tag, name) {
+    // Matches the name with or without a namespace prefix (tts:, ttp:).
+    const m = new RegExp('\\s(?:[\\w-]+:)?' + name + '\\s*=\\s*("([^"]*)"|\'([^\']*)\')', 'i').exec(tag);
+    return m ? (m[2] !== undefined ? m[2] : m[3]) : null;
+  }
+  function ttmlTimeReader(rootTag) {
+    const frameRate = parseFloat(attr(rootTag, 'frameRate')) || 30;
+    const multiplier = (attr(rootTag, 'frameRateMultiplier') || '1 1').split(/\s+/).map(Number);
+    const fps = frameRate * ((multiplier[0] || 1) / (multiplier[1] || 1));
+    const tickRate = parseFloat(attr(rootTag, 'tickRate')) || (attr(rootTag, 'frameRate') ? fps : 1);
+    return function toSec(v) {
+      if (v == null) return null;
+      v = v.trim();
+      let m = /^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$/.exec(v);
+      if (m) return (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]);
+      m = /^(\d+):(\d{2}):(\d{2}):(\d+(?:\.\d+)?)$/.exec(v);
+      if (m) return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + parseFloat(m[4]) / fps;
+      m = /^(\d+(?:\.\d+)?)(h|ms|m|s|f|t)$/.exec(v);
+      if (!m) return null;
+      const n = parseFloat(m[1]);
+      switch (m[2]) {
+        case 'h': return n * 3600;
+        case 'm': return n * 60;
+        case 's': return n;
+        case 'ms': return n / 1000;
+        case 'f': return n / fps;
+        default: return n / tickRate;
+      }
+    };
+  }
+  function readTtml(text) {
+    const root = /<(?:[\w-]+:)?tt[\s>][^>]*>?/i.exec(text);
+    if (!root) return [];
+    const toSec = ttmlTimeReader(root[0]);
+    const cues = [];
+    const para = /<((?:[\w-]+:)?p)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi;
+    let m;
+    while ((m = para.exec(text))) {
+      const tag = m[2], inner = m[3];
+      // An empty <p/> has no text; read on from just after it.
+      if (/\/\s*$/.test(tag)) { para.lastIndex = m.index + m[0].indexOf('>') + 1; continue; }
+      let start = toSec(attr(tag, 'begin'));
+      let end = toSec(attr(tag, 'end'));
+      const dur = toSec(attr(tag, 'dur'));
+      if (start == null) {
+        // EBU-TT-D and some broadcasters time the spans inside the paragraph.
+        const spans = [...inner.matchAll(/<(?:[\w-]+:)?span\b([^>]*)>/gi)]
+          .map(s => [toSec(attr(s[1], 'begin')), toSec(attr(s[1], 'end'))])
+          .filter(([b]) => b != null);
+        if (!spans.length) continue;
+        start = Math.min(...spans.map(s => s[0]));
+        const ends = spans.map(s => s[1]).filter(e => e != null);
+        if (end == null && ends.length) end = Math.max(...ends);
+      }
+      if (end == null && dur != null) end = start + dur;
+      if (end == null) end = start + 3;
+      const txt = cleanText(inner, true);
+      if (txt && end >= start) cues.push({start, end, text: txt});
+    }
+    return cues;
+  }
+
+  // What kind of subtitle file this is, or '' when it is not one. Strict on
+  // purpose: every response the page receives passes through here.
+  function sniffCaptionFormat(body) {
+    if (typeof body !== 'string' || body.length < 10) return '';
+    const head = body.slice(0, 4096).replace(/^\uFEFF/, '').replace(/^\s+/, '');
+    if (/^WEBVTT(?:[ \t\r\n]|$)/.test(head)) return 'vtt';
+    if (/^\d+[ \t]*\r?\n[ \t]*(?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3}[ \t]*-->/.test(head)) return 'srt';
+    if (head[0] === '<' && /<(?:[\w-]+:)?tt[\s>]/i.test(head) &&
+        /xmlns(?::[\w-]+)?\s*=\s*["']http:\/\/www\.w3\.org\/ns\/ttml/i.test(head)) return 'ttml';
+    return '';
+  }
+
+  // Reads a subtitle body. Returns {format, cues} in time order, or null when
+  // the body is not a subtitle file or holds no cues.
+  function parseCaptionBody(body) {
+    const format = sniffCaptionFormat(body);
+    if (!format) return null;
+    const cues = format === 'ttml' ? readTtml(body) : readTimedBlocks(body);
+    if (!cues.length) return null;
+    cues.sort((a, b) => a.start - b.start || a.end - b.end);
+    return {format, cues};
+  }
+
+  shared.cleanCaptionText = s => cleanText(String(s || ''));
+  shared.sniffCaptionFormat = sniffCaptionFormat;
+  shared.parseCaptionBody = parseCaptionBody;
+})();
+// Subtitle files the page downloads: XHR and fetch hooks.
+//
+// Installed as soon as the bundle runs, before the caption capture itself
+// (70-caption-capture.js), which waits for a page body and a <video>. A
+// player that keeps its own reference to window.fetch takes it while it
+// loads; hooking later misses every file it fetches (RTVE's player does
+// this). Files that arrive before the capture is ready wait in a short
+// queue, and the capture reads them when it starts.
+//
+// Every body is offered to 35-caption-formats.js, which accepts only WebVTT,
+// SRT and TTML. Video, audio, image, font, JSON and event-stream responses
+// are never read, nor anything larger than a subtitle file.
+(function () {
+  const shared = window.__cupShared || (window.__cupShared = {});
+  // Once per page. Later bundles reuse these hooks: they call into
+  // window.__cupShared, which every bundle version shares.
+  if (window.__cupCapsNetworkHooked) return;
+  window.__cupCapsNetworkHooked = true;
+
+  const MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
+  const SNIFF_BYTES = 4096;
+  const MAX_QUEUED = 20;
+  const queue = [];
+  const mayBeSubtitles = type => !type ||
+    (/^\s*text\/|xml|ttml|vtt|srt|subrip|octet-stream/i.test(type) && !/event-stream/i.test(type));
+  const sniff = text => typeof shared.sniffCaptionFormat === 'function' && !!shared.sniffCaptionFormat(text);
+
+  // Storyboards, chapter lists and HLS segments are never read by the
+  // capture, so they are not kept for it either.
+  const NOT_SPEECH_FILE = /chapter|thumbnail|storyboard|sprite/i;
+  const pageAddress = () => location.href.split('#')[0];
+  // Hands a subtitle body to the capture, or keeps it until there is one.
+  function deliver(body, url) {
+    if (typeof body !== 'string' || body.length > MAX_SUBTITLE_BYTES || !sniff(body)) return;
+    if (typeof shared.onCaptionBody === 'function') {
+      try { shared.onCaptionBody(body, url); } catch (e) { console.warn('[captions] subtitle file not read', e); }
+      return;
+    }
+    if (NOT_SPEECH_FILE.test(String(url || '').split(/[?#]/)[0].split('/').pop()) ||
+        /X-TIMESTAMP-MAP=/.test(body.slice(0, 1024))) return;
+    // The address it came with: a file from an earlier page of the same
+    // window belongs to that page, not to a video that appears later.
+    queue.push({body, url, page: pageAddress()});
+    if (queue.length > MAX_QUEUED) queue.shift();
+  }
+  // The capture calls this when it starts: the files that came before it on
+  // the page it is on.
+  shared.takeQueuedCaptionBodies = () => {
+    const here = pageAddress();
+    return queue.splice(0, queue.length).filter(file => file.page === here);
+  };
+
+  // A binary response: decode its start first, and the whole body only when
+  // the start looks like a subtitle file.
+  function deliverBytes(buffer, url) {
+    if (!buffer || buffer.byteLength > MAX_SUBTITLE_BYTES) return;
+    const decoder = new TextDecoder();
+    const head = decoder.decode(new Uint8Array(buffer, 0, Math.min(SNIFF_BYTES, buffer.byteLength)));
+    if (sniff(head)) deliver(decoder.decode(buffer), url);
+  }
+  function joinChunks(chunks, size) {
+    const all = new Uint8Array(size);
+    let at = 0;
+    for (const c of chunks) { all.set(c, at); at += c.byteLength; }
+    return all;
+  }
+  // A fetched body, read as a stream: the rest is read only when the start
+  // looks like a subtitle file, and never past MAX_SUBTITLE_BYTES, so a
+  // video stream or an endless response is let go early.
+  async function readFetchedBody(response, url) {
+    const reader = response.body && response.body.getReader ? response.body.getReader() : null;
+    if (!reader) return;
+    const chunks = [];
+    let size = 0, sniffed = false;
+    try {
+      for (;;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        size += value.byteLength;
+        if (size > MAX_SUBTITLE_BYTES) return;
+        if (!sniffed && size >= SNIFF_BYTES) {
+          sniffed = true;
+          if (!sniff(new TextDecoder().decode(joinChunks(chunks, size).subarray(0, SNIFF_BYTES)))) return;
+        }
+      }
+    } finally {
+      reader.cancel().catch(() => {});
+    }
+    deliver(new TextDecoder().decode(joinChunks(chunks, size)), url);
+  }
+
+  const oOpen = XMLHttpRequest.prototype.open;
+  const oSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (m, u) { this.__cupSvtUrl = String(u || ''); return oOpen.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function () {
+    this.addEventListener('load', () => {
+      try {
+        if (!mayBeSubtitles(this.getResponseHeader('content-type'))) return;
+        const url = this.__cupSvtUrl;
+        const type = this.responseType;
+        if (type === '' || type === 'text') {
+          deliver(this.responseText, url);
+        } else if (type === 'document') {
+          // A player can ask for TTML as an XML document.
+          const doc = this.responseXML;
+          const root = doc && doc.documentElement;
+          if (root && /^(?:[\w-]+:)?tt$/i.test(root.nodeName)) {
+            deliver(new XMLSerializer().serializeToString(doc), url);
+          }
+        } else if (type === 'arraybuffer') {
+          deliverBytes(this.response, url);
+        } else if (type === 'blob') {
+          const blob = this.response;
+          if (blob && blob.size <= MAX_SUBTITLE_BYTES && mayBeSubtitles(blob.type)) {
+            blob.slice(0, SNIFF_BYTES).text()
+              .then(head => sniff(head) ? blob.text().then(t => deliver(t, url)) : null)
+              .catch(() => {});
+          }
+        }
+      } catch (_) {}
+    });
+    return oSend.apply(this, arguments);
+  };
+  const oFetch = window.fetch;
+  if (oFetch) {
+    window.fetch = function (input, init) {
+      const p = oFetch.apply(this, arguments);
+      let url = '';
+      try { url = typeof input === 'string' ? input : String((input && input.url) || input || ''); } catch (_) {}
+      p.then(r => {
+        if (!r || !r.clone) return;
+        const headers = r.headers;
+        const size = Number(headers && headers.get('content-length')) || 0;
+        if (!mayBeSubtitles(headers && headers.get('content-type')) || size > MAX_SUBTITLE_BYTES) return;
+        return readFetchedBody(r.clone(), url);
+      }).catch(() => {});
+      return p;
+    };
+  }
 })();
 // Page error capture.
 //
@@ -3578,12 +3870,22 @@
 // Caption capture: harvest a player's cues into the sidebar.
 //
 // Three paths run together — read video.textTracks; hook XHR/fetch for any
-// WEBVTT body; mirror the on-screen cue container as a last resort.
+// WebVTT, SRT or TTML body; mirror the on-screen cue container as a last
+// resort, guessing where it is on a player with no rule.
 //
 // The only module with cross-file dependencies: it reads what
 // 20-caption-sidebar.js and 30-caption-sites.js publish on window.__cupShared.
 
-  (function captionCapture() {
+  (function captionCapture(installedLate) {
+    // Version tag: bump whenever the snippet changes in a way that requires
+    // tearing down the previous install (new UI, new state shape, etc).
+    // The previous install's tear-down hook clears its sidebar + intervals.
+    const CAPS_VERSION = 35;
+    // True when the wait below saw the first <video> appear after the page
+    // had finished loading: an ad, a feed preview or a player built on demand.
+    // A player built while the page loads is not late. (A DOMContentLoaded
+    // listener receives an Event here.)
+    const lateVideo = installedLate === true;
     // The app also injects at onPageStarted. Do not mark this install as
     // complete before a body exists: otherwise onPageFinished cannot retry.
     if (!document.body) {
@@ -3610,14 +3912,23 @@
     const host = (location && location.host) || '';
     let site = resolveCaptionSite();
     // A DOM probe can miss on first run if the player hasn't rendered yet.
-    // Bail only when there is no <video> either — re-injection on navigation
-    // gives us another chance.
-    if (!site && !document.querySelector('video')) return;
+    // With no <video> either, wait for one: a page can add its player long
+    // after it has loaded, without a navigation that would inject us again.
+    // One wait per page, owned by the newest bundle version.
+    if (!site && !document.querySelector('video')) {
+      const waiting = window.__cupCapsWaitForVideo;
+      if (waiting && waiting.version >= CAPS_VERSION) return;
+      if (waiting) clearInterval(waiting.timer);
+      const wait = {version: CAPS_VERSION, timer: setInterval(() => {
+        if (!document.querySelector('video')) return;
+        clearInterval(wait.timer);
+        if (window.__cupCapsWaitForVideo === wait) window.__cupCapsWaitForVideo = null;
+        captionCapture(document.readyState === 'complete');
+      }, 1500)};
+      window.__cupCapsWaitForVideo = wait;
+      return;
+    }
     if (!site) site = CAPTION_SITES[CAPTION_SITES.length - 1];
-    // Version tag: bump whenever the snippet changes in a way that requires
-    // tearing down the previous install (new UI, new state shape, etc).
-    // The previous install's tear-down hook clears its sidebar + intervals.
-    const CAPS_VERSION = 34;
     const prev = window.__cupCapsInstalled;
     if (prev && typeof prev === 'object' && prev.version >= CAPS_VERSION) return;
     if (prev && typeof prev === 'object' && typeof prev.teardown === 'function') {
@@ -3650,6 +3961,7 @@
         delete window.__cupLocalSubtitlesResult;
       }
       if (window.__cupCaptionPlayer === adaptedPlayer) delete window.__cupCaptionPlayer;
+      if (shared.onCaptionBody === pushCaptionBody) delete shared.onCaptionBody;
     }
     // Wrap setInterval so every timer this install starts can be cleared
     // by teardown later. Keeps the install fully self-contained.
@@ -4075,6 +4387,9 @@
     // so a line that arrives in the same moment as the new address lands in
     // the new list rather than being emptied with the old one.
     let mirrorAfterSwitch = false;
+    // The page whose lines came from a text track or a subtitle file. Those
+    // carry real timings, so the on-screen box is not guessed there.
+    let timedCuesKey = null;
     function checkPage() {
       const key = pageKey();
       if (key === lastPageKey) return;
@@ -4097,6 +4412,7 @@
       if (!track || !track.cues) return 0;
       checkPage();
       if (importedMediaKey === pageKey()) return 0;
+      const before = ui.cueCount;
       let n = 0;
       for (let i = 0; i < track.cues.length; i++) {
         const c = track.cues[i];
@@ -4104,11 +4420,17 @@
         const seenUnder = cueVideo.get(c);
         if (seenUnder !== undefined && seenUnder !== lastPageKey) continue;
         if (seenUnder === undefined) cueVideo.set(c, lastPageKey);
-        const text = String(c.text).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+        // The same cleaning as a downloaded file's lines (tags dropped,
+        // entities decoded), so one line from both sources is one row.
+        const text = typeof shared.cleanCaptionText === 'function'
+          ? shared.cleanCaptionText(c.text)
+          : String(c.text).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
         if (!text) continue;
         ui.addCue({ start: c.startTime || 0, end: c.endTime || (c.startTime || 0) + 3, text });
         n++;
       }
+      // Only lines the panel kept count: a track can hold nothing it shows.
+      if (ui.cueCount > before) timedCuesKey = lastPageKey;
       return n;
     }
 
@@ -4154,108 +4476,219 @@
       HTMLMediaElement.prototype.__cupSvtHooked = true;
     }
 
-    // ---- 2) XHR / fetch hook for sidecar WebVTT downloads ----
-    function looksLikeVtt(text) {
-      return text && /^﻿?WEBVTT/.test(text.substring(0, 50));
+    // ---- 2) Downloaded subtitle files ----
+    // 36-caption-network.js hooks XHR and fetch as soon as the bundle runs and
+    // hands every subtitle body here, including the files that came before
+    // this install.
+    const parseCaptionBody = shared.parseCaptionBody;
+    if (typeof parseCaptionBody !== 'function' || typeof shared.takeQueuedCaptionBodies !== 'function') {
+      console.warn('[captions] subtitle files are not read — 35-caption-formats.js or 36-caption-network.js did not run');
     }
-    function parseAndPushVtt(text) {
+    // Storyboards and chapter lists are WebVTT too, but hold no speech.
+    const NOT_SPEECH_URL = /chapter|thumbnail|storyboard|sprite/i;
+    function pushCaptionBody(body, url) {
+      if (typeof parseCaptionBody !== 'function' || typeof body !== 'string') return;
+      // The file name only: a folder named "chapter-3" can hold real subtitles.
+      if (NOT_SPEECH_URL.test(String(url || '').split(/[?#]/)[0].split('/').pop())) return;
+      // A segment of an HLS subtitle stream. Its times are local to the
+      // segment; the player maps them and puts the cues in a text track,
+      // which path 1 reads with the right times.
+      if (/X-TIMESTAMP-MAP=/.test(body.slice(0, 1024))) return;
+      const parsed = parseCaptionBody(body);
+      if (!parsed) return;
       checkPage();
       if (importedMediaKey === pageKey()) return;
-      const lines = text.split(/\r?\n/);
-      let i = 0, added = 0;
-      while (i < lines.length) {
-        const line = lines[i++];
-        const m = line.match(/^(\d+:\d+:\d+\.\d+|\d+:\d+\.\d+)\s+-->\s+(\d+:\d+:\d+\.\d+|\d+:\d+\.\d+)/);
-        if (!m) continue;
-        const start = vttToSec(m[1]);
-        const end = vttToSec(m[2]);
-        const buf = [];
-        while (i < lines.length && lines[i] !== undefined && lines[i].trim() !== '') {
-          buf.push(lines[i++].replace(/<[^>]+>/g, ''));
-        }
-        const txt = buf.join(' ').replace(/\s+/g, ' ').trim();
-        if (txt && !isThumbnailCue(txt)) { ui.addCue({ start, end, text: txt }); added++; }
-      }
-      if (added) console.log('[caps] VTT parsed:', added, 'cues');
+      const before = ui.cueCount;
+      for (const cue of parsed.cues) ui.addCue(cue);
+      // A file whose lines the panel drops (thumbnails) must not stop the
+      // on-screen guess.
+      if (ui.cueCount > before) timedCuesKey = lastPageKey;
+      console.log('[caps]', parsed.format, 'file parsed:', parsed.cues.length, 'cues');
     }
-    function vttToSec(t) {
-      const parts = t.split(':');
-      let h = 0, m = 0, s = 0;
-      if (parts.length === 3) { h = +parts[0]; m = +parts[1]; s = parseFloat(parts[2]); }
-      else if (parts.length === 2) { m = +parts[0]; s = parseFloat(parts[1]); }
-      else s = parseFloat(parts[0]);
-      return h * 3600 + m * 60 + s;
+    shared.onCaptionBody = pushCaptionBody;
+    if (typeof shared.takeQueuedCaptionBodies === 'function') {
+      for (const file of shared.takeQueuedCaptionBodies()) {
+        // One unreadable file must not stop the install.
+        try { pushCaptionBody(file.body, file.url); } catch (e) { console.warn('[captions] subtitle file not read', e); }
+      }
     }
 
-    (function hookNetwork() {
-      const oOpen = XMLHttpRequest.prototype.open;
-      const oSend = XMLHttpRequest.prototype.send;
-      XMLHttpRequest.prototype.open = function(m, u) { this.__cupSvtUrl = String(u || ''); return oOpen.apply(this, arguments); };
-      XMLHttpRequest.prototype.send = function() {
-        this.addEventListener('load', () => {
-          try {
-            const t = this.responseText;
-            if (looksLikeVtt(t)) parseAndPushVtt(t);
-          } catch (_) {}
-        });
-        return oSend.apply(this, arguments);
-      };
-      const oFetch = window.fetch;
-      if (oFetch) {
-        window.fetch = function(input, init) {
-          const url = typeof input === 'string' ? input : (input && input.url) || '';
-          const p = oFetch.apply(this, arguments);
-          p.then(r => r && r.clone && r.clone().text().then(t => {
-            if (looksLikeVtt(t)) parseAndPushVtt(t);
-          })).catch(() => {});
-          return p;
-        };
-      }
-    })();
-
-    // ---- 3) DOM mirror — the only path needing per-site knowledge ----
+    // ---- 3) DOM mirror ----
     // The player paints the current cue into `site.domSelector`, optionally
     // into an inner `site.cueSelector`, usually with each line in its own
     // <span>. Timing comes from the video's clock, since the DOM says only
-    // "this is on screen now".
+    // "this is on screen now". A site with no `domSelector` gets a guess
+    // (guessCaptionBox below).
+
+    // The text of one painted cue. Lines are the player's outermost <span>s,
+    // joined with newlines, and never the app's own word spans: the word
+    // wrapper turns each word of the painted cue into a .clickable-word span a
+    // moment later; reading those as lines too would bring the same cue back a
+    // second time with every word repeated on a line of its own.
+    function readCueText(cueEl) {
+      const isLineSpan = (sp) => {
+        if (sp.classList.contains('clickable-word')) return false;
+        for (let p = sp.parentElement; p && p !== cueEl; p = p.parentElement) {
+          if (p.tagName === 'SPAN') return false;
+        }
+        return true;
+      };
+      let text;
+      const spans = Array.from(cueEl.querySelectorAll('span')).filter(isLineSpan);
+      if (spans.length) {
+        const parts = [];
+        spans.forEach(sp => {
+          const t = (sp.innerText || sp.textContent || '').trim();
+          if (t) parts.push(t);
+        });
+        text = parts.join('\n');
+      } else {
+        text = (cueEl.innerText || cueEl.textContent || '').trim();
+      }
+      return text.replace(/[ \t]+/g, ' ').trim();
+    }
+
+    // Finding the caption box on a player with no rule.
+    // Given a playing video, when an element over or just below the picture,
+    // named like a caption box, shows short text that changes twice while the
+    // video plays, then that element is the caption box. Player menus are
+    // named like this too ("Subtitles: Off"), but their text stands still, and
+    // menus, buttons and anything holding controls are skipped outright.
+    // The box is known by the caption-like words in its name and by its tag,
+    // not by the element itself: some players paint every cue into a new
+    // element, and many switch state classes (visible, active) on and off.
+    // Only the player's own area is searched.
+    const guessCaptionBox = (function () {
+      // "texttrack" is THEOplayer's; the rest are the words for subtitles in
+      // German, French and Spanish player markup.
+      const NAMED = '[class*="caption" i],[class*="subtitle" i],[class*="text-track" i],' +
+        '[class*="texttrack" i],[class*="cue" i],[class*="untertitel" i],' +
+        '[class*="sous-titre" i],[class*="subtitul" i],[id*="caption" i],[id*="subtitle" i],' +
+        '[data-testid*="caption" i],[data-testid*="subtitle" i]';
+      const CAPTION_WORD = /caption|subtitle|text-?track|cue|untertitel|sous-titre|subtitul/i;
+      const NOT_INSIDE = '.cup-sub-sidebar,[id$="-srt-toggle"],[role="menu"],[role="menubar"],' +
+        '[role="listbox"],[role="dialog"],button,select,label,a';
+      const NOT_HOLDING = 'video,button,input,select,textarea,[role="menu"],[role="button"]';
+      const MAX_TEXT = 300;
+      // A locked box not seen for this long while the video plays is
+      // forgotten, and the box is learned again.
+      const FORGET_MS = 10000;
+      let seen = new Map();      // name -> {text, log: [{start, text}]}
+      let lockedName = null;
+      let box = null;
+      let missingSince = 0;
+      let lastTime = -1;
+      let forKey = null;
+      function nameOf(el) {
+        const words = [
+          ...((el.getAttribute('class') || '').split(/\s+/)),
+          el.id || '', el.getAttribute('data-testid') || '',
+        ].filter(w => w && CAPTION_WORD.test(w)).sort();
+        const parent = el.parentElement;
+        return el.tagName + ':' + words.join(' ') + '<' + (parent ? parent.tagName : '');
+      }
+      function nearVideo(el, vr) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return false;
+        return r.left < vr.right && r.right > vr.left &&
+          r.top < vr.bottom + vr.height * 0.25 && r.bottom > vr.top;
+      }
+      function candidates(v, vr) {
+        const wrap = findPlayerContainer(v);
+        const scope = (wrap && wrap.parentElement) || document;
+        const out = [];
+        for (const el of scope.querySelectorAll(NAMED)) {
+          if (el.closest(NOT_INSIDE) || el.querySelector(NOT_HOLDING)) continue;
+          // Ancestors come first in document order; keep the outermost of a
+          // nested pair, so a two-line cue is read whole.
+          if (out.some(o => o.contains(el))) continue;
+          if (!nearVideo(el, vr)) continue;
+          out.push(el);
+        }
+        return out;
+      }
+      // Returns {box, backlog}: the box to read now, and the lines it showed
+      // before it was recognised, so the first cues are not lost.
+      return function guess(v) {
+        if (forKey !== lastPageKey) {
+          forKey = lastPageKey;
+          seen = new Map();
+          lockedName = null;
+          box = null;
+        }
+        const none = {box: null, backlog: []};
+        if (!v) return none;
+        const vr = v.getBoundingClientRect();
+        const t = v.currentTime;
+        const playing = !v.paused && t !== lastTime;
+        lastTime = t;
+        if (lockedName) {
+          if (!(box && box.isConnected && nameOf(box) === lockedName && nearVideo(box, vr))) {
+            box = candidates(v, vr).find(el => nameOf(el) === lockedName) || null;
+          }
+          if (box) { missingSince = 0; return {box, backlog: []}; }
+          if (!playing) return none;
+          if (!missingSince) missingSince = Date.now();
+          else if (Date.now() - missingSince > FORGET_MS) {
+            console.log('[caps] lost the caption box; looking again');
+            lockedName = null;
+            seen = new Map();
+          }
+          return none;
+        }
+        // Learn only while the picture moves: a paused overlay says nothing.
+        if (!playing || !vr.width || !vr.height) return none;
+        for (const el of candidates(v, vr)) {
+          const text = readCueText(el);
+          if (text.length > MAX_TEXT) continue;
+          const name = nameOf(el);
+          const rec = seen.get(name) || {text: '', log: []};
+          seen.set(name, rec);
+          if (!text || text === rec.text) { rec.text = text; continue; }
+          rec.text = text;
+          // The same words again after a blank ("Captions on", shown twice)
+          // are not a change of caption.
+          if (rec.log.length && rec.log[rec.log.length - 1].text === text) continue;
+          rec.log.push({start: t, text});
+          if (rec.log.length < 2) continue;
+          lockedName = name;
+          box = el;
+          missingSince = 0;
+          console.log('[caps] guessed the caption box:', name);
+          return {box: el, backlog: rec.log};
+        }
+        return none;
+      };
+    })();
+
     (function hookDom() {
-      if (!site.domSelector) return;
+      // A player adapter (Spotify) paints no captions over a video.
+      if (!site.domSelector && adaptedPlayer) return;
       let lastText = '';
       let lastChangeAt = 0;
       ownSetInterval(() => {
         checkPage();
         if (importedMediaKey === pageKey()) return;
-        const container = document.querySelector(site.domSelector);
+        const v = ui.currentVideo || document.querySelector('video');
+        let container;
+        if (site.domSelector) {
+          container = document.querySelector(site.domSelector);
+        } else {
+          // Lines from a text track or a subtitle file carry real timings.
+          if (timedCuesKey === lastPageKey) return;
+          const found = guessCaptionBox(v);
+          for (const line of found.backlog) ui.addCue({start: line.start, end: line.start + 3, text: line.text});
+          if (found.backlog.length) {
+            lastText = found.backlog[found.backlog.length - 1].text;
+            lastChangeAt = Date.now();
+          }
+          container = found.box;
+        }
         if (!container) return;
         // Prefer the inner cue element (multiple lines) — fall back to the
         // container itself when the site has no inner wrapper.
         const cueEl = (site.cueSelector && container.querySelector(site.cueSelector)) || container;
-        // Join the player's line <span>s with newlines so multi-line cues stay
-        // separated. Only outermost spans count, and never the app's own
-        // word spans: the word wrapper turns each word of the painted cue
-        // into a .clickable-word span a moment later; reading those as lines
-        // too would bring the same cue back a second time with every word
-        // repeated on a line of its own.
-        let text;
-        const isLineSpan = (sp) => {
-          if (sp.classList.contains('clickable-word')) return false;
-          for (let p = sp.parentElement; p && p !== cueEl; p = p.parentElement) {
-            if (p.tagName === 'SPAN') return false;
-          }
-          return true;
-        };
-        const spans = Array.from(cueEl.querySelectorAll('span')).filter(isLineSpan);
-        if (spans.length) {
-          const parts = [];
-          spans.forEach(sp => {
-            const t = (sp.innerText || sp.textContent || '').trim();
-            if (t) parts.push(t);
-          });
-          text = parts.join('\n');
-        } else {
-          text = (cueEl.innerText || cueEl.textContent || '').trim();
-        }
-        text = text.replace(/[ \t]+/g, ' ').trim();
+        const text = readCueText(cueEl);
         // After moving on to another video, the first empty overlay ends the
         // old video's cue: the same words painted after it are the new
         // video's line ("Okej." closing one episode and opening the next).
@@ -4270,7 +4703,6 @@
         const now = Date.now();
         if (now - lastChangeAt < 200) return;
         lastChangeAt = now;
-        const v = ui.currentVideo || document.querySelector('video');
         const start = v ? v.currentTime : 0;
         ui.addCue({ start, end: start + 3, text });
       }, 300);
@@ -4312,7 +4744,9 @@
       if (v) ui.setVideoElement(v);
       const want = adaptedPlayer ? (spotifyPanelOpen ?? isWatchPage())
         : site.id === 'youtube' ? isWatchPage() && (spotifyPanelOpen ?? true)
-          : isWatchPage() && !!v;
+          // A video that appeared after load may be an ad or a feed preview:
+          // open the panel there only once it has lines.
+          : isWatchPage() && !!v && (!lateVideo || ui.cueCount > 0);
       if (want) ui.buildSidebar();
       ui.setSplit(want);
       if (youtubeLayout) youtubeLayout.update();

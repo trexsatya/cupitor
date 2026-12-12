@@ -131,7 +131,9 @@ Reading, Writing, Listening, Speaking, Vocabulary or Grammar, and mark them
 
 **Watch videos with subtitles.** Open a video on YouTube, SVT Play, or the
 Spotify web player in the app's browser and open the subtitle panel
-(**SRT · Capture**). Tap a word to look it up. Turn on translation (🌐) to see
+(**SRT · Capture**). On other video sites the panel opens beside the video by
+itself: turn on the player's own subtitles and the lines appear there as they
+play. Tap a word to look it up. Turn on translation (🌐) to see
 each line in the original language and in yours. **Send selected to Cupitor**
 sends chosen lines to the study page, where **Review Captured** lists them.
 
