@@ -1,7 +1,7 @@
 import { parseVocabularyFile } from './vocab-merge.js'
 import { createVocabularyMatcher } from './vocabulary-matcher.js'
 import { vocabularyHintSeed } from './vocabulary-hint-seed.js'
-import { assertVocabularyRow, changeVocabularyCatalog, createVocabularyHintIndex,
+import { assertVocabularyRow, changeVocabularyCatalog, combineVocabularyCopyPatches, otherVocabularyHintsToCopy, createVocabularyHintIndex,
   mergeVocabularyCatalogs, parseVocabularyCatalog, parseVocabularyHintLanguages, parseVocabularyHintTranslations,
   replaceEnglishVocabularyHints, reviseVocabularyGroup, vocabularyLineParts } from './vocabulary-hints.js'
 
@@ -239,4 +239,68 @@ test('merges shared translations per cue and rejects a conflicting change to the
   expect(() => changeVocabularyCatalog(JSON.stringify(both), empty, drink)).toThrow(/shared hint changed/)
   const cleared = changeVocabularyCatalog(JSON.stringify(both), both, { sharedHints: { hi: { drink: [] } } })
   expect(mergeVocabularyCatalogs(both, cleared).sharedHints.hi).toEqual({ drink: [], sip: ['घूँट लेना'] })
+})
+
+describe('otherVocabularyHintsToCopy', () => {
+  const group = (extra = {}) => ({ language: 'sv', category: 'food', line: '(apple)|äpple|', entryId: 'entry-a', forms: [],
+    meanings: ['m-apple'], hintOverrides: { hi: ['सेब'] }, ...extra })
+  const other = {
+    version: 1,
+    meanings: { 'm-apple': { label: 'apple', hints: { hi: ['सेब'] } }, 'm-pear': { label: 'pear', hints: {} } },
+    groups: {
+      'entry-a': group({ sourceRevision: 'x'.repeat(64), storageOrder: 3 }),
+      'entry-b': group({ entryId: 'entry-b', line: '(pear)|päron|', meanings: ['m-pear'] }),
+      'g-text': group({ entryId: undefined, line: '(banana)|banan|', meanings: [] }),
+      'entry-de': group({ language: 'de', entryId: 'entry-de' }),
+      'entry-gone': group({ entryId: 'entry-gone', deleted: true }),
+    },
+    sharedHints: { hi: { apple: ['सेब'], pear: ['नाशपाती'], banana: ['केला'] }, de: { apple: ['Apfel'] } },
+  }
+  const empty = { version: 1, meanings: {}, groups: {}, sharedHints: {} }
+  const lines = [{ category: 'food', line: '(apple)|äpple|', id: 'entry-a' }, { category: 'food', line: '(banana)|banan|', id: null }]
+
+  test('given copied lines, the groups bound to them come with their meanings and the cues they use', () => {
+    const patch = otherVocabularyHintsToCopy(other, empty, 'sv', lines, { hintLanguage: 'hi' })
+
+    expect(Object.keys(patch.groups).sort()).toEqual(['entry-a', 'g-text'])
+    expect(patch.groups['entry-a']).toEqual(group())
+    expect(Object.keys(patch.meanings)).toEqual(['m-apple'])
+    expect(patch.sharedHints).toEqual({ hi: { apple: ['सेब'], banana: ['केला'] } })
+  })
+
+  test('given a hint language, only its cue translations come; without one, none', () => {
+    expect(otherVocabularyHintsToCopy(other, empty, 'sv', lines, { hintLanguage: 'de' }).sharedHints).toEqual({ de: { apple: ['Apfel'] } })
+    expect(otherVocabularyHintsToCopy(other, empty, 'sv', lines).sharedHints).toBeUndefined()
+  })
+
+  test('given a group whose line text changed, or another language, or deleted, it is left out', () => {
+    const changed = [{ category: 'food', line: '(apple, red)|äpple|', id: 'entry-a' }, { category: 'food', line: 'x', id: 'entry-de' }]
+
+    expect(otherVocabularyHintsToCopy({ ...other, sharedHints: {} }, empty, 'sv', changed)).toBeNull()
+  })
+
+  test("given the user's own records, theirs do not replace them; a record the user deleted does not count", () => {
+    const own = { version: 1, meanings: { 'm-apple': { label: 'apple', hints: {} } },
+      groups: { 'entry-a': group({ hintOverrides: { hi: ['mine'] } }), 'g-text': group({ deleted: true }) },
+      sharedHints: { hi: { apple: ['mine'] } } }
+
+    const patch = otherVocabularyHintsToCopy(other, own, 'sv', lines, { hintLanguage: 'hi' })
+
+    expect(Object.keys(patch.groups)).toEqual(['g-text'])
+    expect(patch.meanings).toBeUndefined()
+    expect(patch.sharedHints).toEqual({ hi: { banana: ['केला'] } })
+  })
+
+  test('patches read in different hint languages combine their hints', () => {
+    const hi = { groups: { a: group() }, meanings: { m: { label: 'm', hints: { hi: ['x'] } } }, sharedHints: { hi: { apple: ['सेब'] } } }
+    const de = { groups: { a: group({ hintOverrides: { de: ['Apfel'] } }) }, meanings: { m: { label: 'm', hints: { de: ['y'] } } },
+      sharedHints: { de: { apple: ['Apfel'] } } }
+
+    const both = combineVocabularyCopyPatches(hi, de)
+
+    expect(both.groups.a.hintOverrides).toEqual({ hi: ['सेब'], de: ['Apfel'] })
+    expect(both.meanings.m.hints).toEqual({ hi: ['x'], de: ['y'] })
+    expect(both.sharedHints).toEqual({ hi: { apple: ['सेब'] }, de: { apple: ['Apfel'] } })
+    expect(combineVocabularyCopyPatches(null, de)).toBe(de)
+  })
 })

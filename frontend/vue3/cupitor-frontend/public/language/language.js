@@ -40,7 +40,7 @@ import { mountPracticeReminders, practiceDate } from './practice-reminders.js';
 import { installStudyCalls } from './study-calls.js';
 import { createVocabularyMatcher, searchVocabularyWithFallback } from './vocabulary-matcher.js';
 import {
-  createVocabularyHintIndex, mergeVocabularyCatalogs, vocabularyCatalogForLanguage,
+  combineVocabularyCopyPatches, createVocabularyHintIndex, mergeVocabularyCatalogs, otherVocabularyHintsToCopy, vocabularyCatalogForLanguage,
   GENERATED_HINDI_HINTS_FILE, normalizeHint, parseVocabularyCatalog, parseVocabularyHintLanguages,
   parseVocabularyHintTranslations, replaceEnglishVocabularyHints, reviseVocabularyGroup, sharedVocabularyHints, SHARED_HINTS_DIRECTORY,
   vocabularyFormKey, vocabularyHintGroupId, vocabularyLineParts, VOCABULARY_CATALOG_FILE,
@@ -623,12 +623,26 @@ installPrivateRepoReads(window, {
 try { unsentChanges.configure({ storage: localStorage, key: _scopedKey('cupitor:unsentSince') }) } catch (_) {}
 
 const SEPARATOR_PIPE = '|'
-window.onbeforeunload = function (event) {
-  if (window.dontConfirmOnRefresh) {
-    return null
+
+// Work that lives only in an open window, not on the device yet: a card being
+// written or recorded, and words typed in Add to Vocabulary but not added.
+// Leaving the page would lose it, so the browser asks first. Everything else
+// is kept on the device until Sync, and leaving loses nothing.
+function _hasUnsavedOpenWork() {
+  const open = id => {
+    const $d = $('#' + id)
+    return $d.hasClass('ui-dialog-content') && ($d.dialog('isOpen') || _isDialogMinimized(id))
   }
-  return confirm("Confirm refresh");
-};
+  if (open('manualEntryEditor') || open('richCardEditor')) return true
+  return open('addToVocabularyDialog') && !!String($('#vocabularySegmentTextarea').val() || '').trim()
+}
+window.addEventListener('beforeunload', event => {
+  let unsaved = false
+  try { unsaved = _hasUnsavedOpenWork() } catch (_) {}
+  if (!unsaved) return
+  event.preventDefault()
+  event.returnValue = ''
+})
 
 // Flutter may send a lookup before the search controls have been wired. Keep
 // only the latest word and dispatch it once the actual change handler exists.
@@ -2187,9 +2201,17 @@ async function _commitVocabularyBatch() {
     const baselineText = window._vocabularyBaselineText || ''
     const localVocab = _ownVocabulary()
     const pendingSnapshot = _userData.getItem(PENDING_VOCAB_KEY)
+    // The catalog written from and the storage snapshot written against come
+    // from the reader at the same moment. A catalog missing a hint language
+    // the reader holds would delete the user's hints in that language.
+    const selfReader = _vocabularyStorageReaders.get('self')
+    if (selfReader) {
+      _vocabularyCatalogSelf = await selfReader.catalog()
+      context.assertCurrent()
+    }
     const catalog = _ownVocabularyCatalogForWrite(false)
     _vocabSyncSnapshot = parseVocabularyEdits(_vocabularyHintEdits)
-    const storageSnapshot = _vocabularyStorageReaders.get('self')?.snapshot()
+    const storageSnapshot = selfReader?.snapshot()
     const patch = vocabularyEditsPatch(catalog, _vocabSyncSnapshot,
       { loadedLanguages: storageSnapshot?.index ? storageSnapshot.loadedLanguages : undefined })
     const commit = vocabularyCommitFiles({
@@ -2238,10 +2260,6 @@ async function _discardVocabularyChanges() {
   if (_vocabSyncPromise) throw new Error('Vocabulary is syncing. Try again when it is done.')
   _clearPendingVocab()
   await _userData.flush()
-  _reloadWithoutAsking()
-}
-function _reloadWithoutAsking() {
-  window.dontConfirmOnRefresh = true
   location.reload()
 }
 
@@ -2272,7 +2290,7 @@ async function _getLatestVocabulary() {
   }
   sessionStorage.setItem(FRESH_VOCABULARY_KEY, JSON.stringify({ source: _freshVocabularySource(), text: file.content }))
   await _userData.flush()
-  _reloadWithoutAsking()
+  location.reload()
 }
 
 // ─── Unpushed vocab buffer (parallel to pendingSrtEdits) ─────────────────
@@ -4110,6 +4128,81 @@ async function _stageVocabularyHintPatch(patch, ownCatalog = _ownVocabularyCatal
   await _userData.flush()
 }
 
+// Copies every line of the other user's vocabulary shown next to the user's
+// own, with its hints, into the user's own. The lines stay where they are
+// shown (after the user's own lines in each category) and keep their entry
+// ids, so their hint records stay linked. Like any vocabulary change it is
+// kept on this device and sent with Sync. Returns the number of lines copied,
+// or null when the user said no or there is nothing to copy.
+async function _copyOtherVocabularyToMine() {
+  if (!_requireSelf()) return null
+  await window._vocabularyReadyPromise
+  await _vocabularyCatalogReady
+  const readOnly = window._vocabularyReadOnly || new Set()
+  const entries = vocabularyEntries(window.vocabulary || {}).filter(entry => readOnly.has(entry.line))
+  let name = 'the other user'
+  try { name = _loadAccount()?.other?.name || _loadAccount()?.other?.login || name } catch (_) {}
+  if (!entries.length) {
+    alert(`There is nothing of ${name}'s vocabulary left to copy: every line shown is already yours.`)
+    return null
+  }
+  const count = entries.length === 1 ? 'the 1 line' : 'all ' + entries.length + ' lines'
+  if (!confirm(`Copy ${count} of ${name}'s vocabulary, with their hints, into yours?\n\n` +
+    'They stay where they are shown now, after your own lines in each category. Your own lines and hints stay as they are. ' +
+    'They are sent with your next Sync.')) return null
+  const context = _dsCaptureSourceContext()
+  // Their hints in every hint language they have, not only the one on screen.
+  // A catalog holds only a few hint languages at a time, so each language is
+  // read with the user's own hints in that language loaded too: a hint the
+  // user has is then seen, and kept.
+  const target = getLangFromUrl().code
+  const otherReader = _vocabularyStorageReaders.get('other')
+  const selfReader = _vocabularyStorageReaders.get('self')
+  let patch = null
+  try {
+    // A library still in the single-file format names its languages only in its hints.
+    const first = otherReader ? await otherReader.catalog() : _vocabularyCatalogOther
+    let languages = otherReader?.languages?.length ? otherReader.languages : Object.keys(first.sharedHints || {})
+    if (!languages.length) languages = [null]
+    for (const language of languages) {
+      if (language) await Promise.all([otherReader?.loadLanguage(language), selfReader?.loadLanguage(language)])
+      const other = otherReader ? await otherReader.catalog() : _vocabularyCatalogOther
+      const self = selfReader ? await selfReader.catalog() : _vocabularyCatalogSelf
+      context.assertCurrent()
+      const own = applyVocabularyEdits(mergeVocabularyCatalogs(_generatedVocabularyHintsSelf, vocabularyHintSeed, self), _vocabularyHintEdits)
+      patch = combineVocabularyCopyPatches(patch, otherVocabularyHintsToCopy(other, own, target, entries, { hintLanguage: language }))
+    }
+    // Back to the hint language on screen.
+    if (otherReader || selfReader) await _loadSharedHintTranslations(_vocabularyLookupLanguage())
+  } finally {
+    // The readers now hold other hint languages. The catalogs follow them,
+    // also when the copy stopped partway: a save writes against what the
+    // reader holds, and a catalog missing a language it holds would delete
+    // the user's hints in that language.
+    let current = true
+    try { context.assertCurrent() } catch (_) { current = false }
+    if (current) {
+      if (selfReader) _vocabularyCatalogSelf = await selfReader.catalog()
+      if (otherReader) _vocabularyCatalogOther = await otherReader.catalog()
+      _installVocabularyCatalog()
+    }
+  }
+  context.assertCurrent()
+  const ownCatalog = _ownVocabularyCatalogForWrite()
+  _setVocabularyLayers({ vocab: window.vocabulary, readOnly: new Set(), otherCategories: new Set() })
+  if (!window._vocabDirtyCategories) window._vocabDirtyCategories = Object.create(null)
+  for (const entry of entries) window._vocabDirtyCategories[entry.category] = true
+  window._vocabHasPendingChanges = true
+  window._vocabPendingCount = (parseInt(window._vocabPendingCount, 10) || 0) + entries.length
+  if (patch) await _stageVocabularyHintPatch(patch, ownCatalog)
+  else { _savePendingVocab(); await _userData.flush() }
+  _installVocabularyCatalog()
+  loadWholeVocabulary()
+  _refreshVocabPendingHint()
+  return entries.length
+}
+window.cupitorCopyOtherVocabulary = _copyOtherVocabularyToMine
+
 async function _editVocabularyMatch(match) {
   if (!_requireSelf()) return
   const context = _dsCaptureSourceContext()
@@ -5806,7 +5899,7 @@ _onPageReady('dialogs and pickers', () => {
       // Category heading — italic grey + highlight match.
       return $(`<span style="color:#888;font-style:italic;">${_highlightMatchInText(option.text)}</span>`)
     }
-    return $('<span>').html(_highlightMatchInText(_displayVocabularyLine(option.text)))
+    return _markTheirVocabularyLine(option, $('<span>').html(_highlightMatchInText(_displayVocabularyLine(option.text))))
   }
   // Selection (closed-state) doesn't need highlighting — the search term is gone.
   // escapeMarkup below passes strings through as HTML, so every string
@@ -5816,7 +5909,8 @@ _onPageReady('dialogs and pickers', () => {
     if (typeof option.id === 'string' && option.id.indexOf('__cat__:') === 0) {
       return $('<span style="color:#888;font-style:italic;"></span>').text(option.text)
     }
-    return _escapeHtmlForVocab(_displayVocabularyLine(option.text || ''))
+    return _markTheirVocabularyLine(option,
+      $('<span>').text(_displayVocabularyLine(option.text || '')), _escapeHtmlForVocab(_displayVocabularyLine(option.text || '')))
   }
   const $sw = $('#searchedWords')
   if ($sw.length) {
@@ -5851,11 +5945,16 @@ _onPageReady('dialogs and pickers', () => {
   })
   $categoryPicker.next('.select2').find('[role="combobox"]')
     .attr('aria-labelledby', (_, current) => 'vocabCategoryLabel ' + current)
+  const _referenceLineTemplate = option => (!option || !option.id || String(option.id).startsWith('__cat__:'))
+    ? (option && option.text)
+    : _markTheirVocabularyLine(option, $('<span>').text(option.text), option.text)
   $("#addToVocabularyDialogSelect").select2({
     placeholder: 'Reference word',
     width: '100%',
     allowClear: true,
-    matcher: diacriticAwareMatcher
+    matcher: diacriticAwareMatcher,
+    templateResult: _referenceLineTemplate,
+    templateSelection: _referenceLineTemplate,
   }).change(() => {
     _refreshVocabDeleteBtn()
     if (_vocabInsertPosition() === 'inline') _syncVocabInsertText('inline')
@@ -9668,6 +9767,31 @@ function _vocabLineFirstWord(line) {
 }
 
 let _vocabularyDisplayIndex
+// The vocabulary line an option stands for (its value is {o: line, ...}),
+// when it is one of the other user's lines shown next to the user's own.
+function _theirVocabularyLine(option) {
+  const readOnly = window._vocabularyReadOnly
+  // Without a repo of their own, every line shown is someone else's: nothing to set apart.
+  if (!readOnly || !readOnly.size || typeof option?.id !== 'string' || !_dsHasSelf()) return null
+  try {
+    const line = JSON.parse(option.id)?.o
+    return typeof line === 'string' && readOnly.has(line) ? line : null
+  } catch (_) {
+    return null
+  }
+}
+
+// The other user's lines are drawn dimmer, with their name for a screen
+// reader and on hover. `plain` is returned for one of the user's own lines.
+function _markTheirVocabularyLine(option, $line, plain = $line) {
+  if (!_theirVocabularyLine(option)) return plain
+  let name = 'the other user'
+  try { name = _loadAccount()?.other?.name || _loadAccount()?.other?.login || name } catch (_) {}
+  const note = `From ${name}'s vocabulary`
+  return $('<span class="vocab-theirs"></span>').attr('title', note)
+    .append($line, $('<span class="vocab-theirs-note"></span>').text(` (${note})`))
+}
+
 function _displayVocabularyLine(line, index, matches = []) {
   if (_vocabularyLookupLanguage() === 'en' || getSelectedLang() === 'en' || !line) return line
   if (!_vocabularyDisplayIndex) {
@@ -19358,7 +19482,20 @@ function openRecordingReviewDialog() {
   if (!searchTexts.length) {
     html += isVirtualCurrent
       ? '<p style="color:#888;">This virtual playlist resolves to no items — its members may be empty.</p>'
-      : '<p style="color:#888;">No recorded items yet. Click ● Record, then the capture button next to a match.</p>'
+      : isReadOnlyCurrent
+        ? '<p style="color:#888;">This playlist has no cards yet.</p>'
+      : window._recording.state === 'recording'
+        ? `<div class="rec-empty-help"><p>Recording into this playlist. Search for a word, then press
+            <b>●</b> next to a result to add that clip here.</p></div>`
+        : `<div class="rec-empty-help"><p>No cards yet. To add video clips from your searches:</p>
+            <ol>
+              <li>Press <button type="button" id="recEmptyRecordBtn" class="lang-tool-btn">● Record clips into this playlist</button></li>
+              <li>Search for a word.</li>
+              <li>In the results, press <b>●</b> next to each clip you want. It is added here.</li>
+            </ol>
+            <p>The same <b>● Record</b> button is in <b>Settings → Tools</b> (on a phone:
+              <b>Tools → Settings → Tools</b>), with Pause and Stop.</p>
+            <p>Or press <b>📝 Add card</b> to write a card yourself.</p></div>`
   } else {
     review.runs.forEach((run, runIndex) => {
       const st = run.st
@@ -19630,6 +19767,12 @@ function openRecordingReviewDialog() {
   $dlg.off('click', '#recRecFromCategory').on('click', '#recRecFromCategory', function (e) {
     e.preventDefault(); e.stopPropagation()
     _openCategoryPlaylistDialog()
+  })
+  $dlg.off('click', '#recEmptyRecordBtn').on('click', '#recEmptyRecordBtn', function (e) {
+    e.preventDefault(); e.stopPropagation()
+    startRecording()
+    // The results are where the clips are picked.
+    if (window._recording.state === 'recording' && $dlg.hasClass('ui-dialog-content')) $dlg.dialog('close')
   })
   $dlg.off('click', '#recRecAddManual').on('click', '#recRecAddManual', function (e) {
     e.preventDefault(); e.stopPropagation()

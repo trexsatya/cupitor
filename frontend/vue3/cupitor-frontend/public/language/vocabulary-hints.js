@@ -524,3 +524,81 @@ export function vocabularyCatalogForLanguage(language, ...catalogs) {
   }
   return { ...result, groups, meanings: orderedMeanings }
 }
+
+// Fields the catalog storage adds to a group while reading it; a group copied
+// into the user's own catalog is written fresh, so they don't go with it.
+const STORAGE_ONLY_GROUP_FIELDS = ['sourceRevision', 'storageOrder', 'storageHasOverrides', 'storagePlaceholder', 'id', 'row']
+
+// The other user's hints that go with their lines the user copies, as a
+// patch for the user's own catalog ({ groups, meanings, sharedHints }), or
+// null when there are none. `entries` are the copied lines as
+// { category, line, id }; they keep the other user's entry ids. A group goes
+// with a line when it is bound to the line's id (same category and line
+// text) or, unbound, has the same category and line. The meanings those
+// groups use come too, and the other user's translations of the English cues
+// on the copied lines, in `hintLanguage` only: both catalogs must hold that
+// language, as catalogs load one hint language at a time. What `own` already
+// has is left out (a record it deleted does not count): the user's own win.
+export function otherVocabularyHintsToCopy(other, own, language, entries, { hintLanguage } = {}) {
+  const byId = new Map(entries.filter(entry => entry.id).map(entry => [entry.id, entry]))
+  const byText = new Set(entries.map(entry => entry.category + '\n' + entry.line))
+  const has = (records, id) => !!records && Object.hasOwn(records, id)
+  const groups = Object.create(null)
+  for (const [id, group] of Object.entries(other?.groups || {})) {
+    if (group.deleted || group.language !== language) continue
+    if (has(own?.groups, id) && !own.groups[id].deleted) continue
+    const entry = group.entryId ? byId.get(group.entryId) : null
+    const matches = group.entryId
+      ? !!entry && entry.category === group.category && entry.line === group.line
+      : byText.has(group.category + '\n' + group.line)
+    if (!matches) continue
+    const copy = Object.fromEntries(Object.entries(group).filter(([key]) => !STORAGE_ONLY_GROUP_FIELDS.includes(key)))
+    const empty = !copy.forms?.length && !copy.meanings?.length && !Object.keys(copy.hintOverrides || {}).length
+    if (empty) continue
+    groups[id] = JSON.parse(JSON.stringify(copy))
+  }
+  const references = new Set(Object.values(groups).flatMap(group =>
+    [...(group.meanings || []), ...(group.forms || []).flatMap(form => form.meanings || [])]))
+  const meanings = Object.create(null)
+  for (const id of references) {
+    if (!has(own?.meanings, id) && has(other?.meanings, id)) meanings[id] = JSON.parse(JSON.stringify(other.meanings[id]))
+  }
+  const sharedHints = Object.create(null)
+  const cues = new Set(entries.flatMap(entry => vocabularyLineParts(entry.line).hints.map(cue => normalizeHint(cue, 'en'))))
+  const theirs = hintLanguage ? other?.sharedHints?.[hintLanguage] || {} : {}
+  for (const [cue, hints] of Object.entries(theirs)) {
+    if (!cues.has(cue) || has(own?.sharedHints?.[hintLanguage], cue)) continue
+    sharedHints[hintLanguage] ||= Object.create(null)
+    sharedHints[hintLanguage][cue] = [...hints]
+  }
+  const patch = {}
+  if (Object.keys(groups).length) patch.groups = groups
+  if (Object.keys(meanings).length) patch.meanings = meanings
+  if (Object.keys(sharedHints).length) patch.sharedHints = sharedHints
+  return Object.keys(patch).length ? patch : null
+}
+
+// Two copy patches as one: a later patch adds the hint languages it was
+// read in to the groups and meanings an earlier one has.
+export function combineVocabularyCopyPatches(first, second) {
+  if (!first) return second
+  if (!second) return first
+  const out = JSON.parse(JSON.stringify(first))
+  for (const [id, group] of Object.entries(second.groups || {})) {
+    out.groups ||= {}
+    const before = out.groups[id]
+    out.groups[id] = before ? { ...before, hintOverrides: { ...before.hintOverrides, ...group.hintOverrides } } : group
+    if (!Object.keys(out.groups[id].hintOverrides || {}).length) delete out.groups[id].hintOverrides
+  }
+  for (const [id, meaning] of Object.entries(second.meanings || {})) {
+    out.meanings ||= {}
+    const before = out.meanings[id]
+    out.meanings[id] = before ? { ...before, hints: { ...before.hints, ...meaning.hints },
+      ...((before.examples || meaning.examples) ? { examples: { ...before.examples, ...meaning.examples } } : {}) } : meaning
+  }
+  for (const [hintLanguage, cues] of Object.entries(second.sharedHints || {})) {
+    out.sharedHints ||= {}
+    out.sharedHints[hintLanguage] = { ...out.sharedHints[hintLanguage], ...cues }
+  }
+  return out
+}

@@ -498,6 +498,17 @@ export function renderAccountPanel() {
     }
     const changed = otherSelectionChanged(draft, savedLogin, vm.otherData)
     $other.append($('<p></p>').append(btn('acctApplyOther', 'Apply library selection', vm.busy || !changed)))
+    // Their vocabulary lines are on screen next to the user's own: offer to
+    // make them the user's own, hints and all.
+    const theirLines = typeof window !== 'undefined' && window._vocabularyReadOnly ? window._vocabularyReadOnly.size : 0
+    const ownRepo = vm.status === 'owner' || vm.status === 'ready'
+    if (ownRepo && savedLogin && !changed && vm.otherData.vocabulary !== false && theirLines &&
+        typeof window.cupitorCopyOtherVocabulary === 'function') {
+      const name = D.loadAccount()?.other?.name || savedLogin
+      $other.append($('<p class="acct-copy-vocab"></p>').append(
+        btn('acctCopyOtherVocab', `Copy ${name}'s vocabulary to mine`, vm.busy),
+        para('Copies their lines and hints into your vocabulary. Your own lines and hints stay as they are.', 'acct-hint')))
+    }
     $root.append($other)
     // Users with a public repo: as many as there are.
     makeSearchable($sel[0], { width: 'min(100%, 24em)' })
@@ -662,6 +673,19 @@ function onOtherChange(event) {
   }
 }
 
+async function copyOtherVocabulary() {
+  if (ui.busy || typeof window.cupitorCopyOtherVocabulary !== 'function') return
+  setBusy(true)
+  let message = null
+  try {
+    const copied = await window.cupitorCopyOtherVocabulary()
+    if (copied) message = `Copied ${copied === 1 ? '1 line' : copied + ' lines'} to your vocabulary. They are sent with your next Sync.`
+  } catch (error) {
+    message = 'Copying their vocabulary failed: ' + (error?.message || error)
+  }
+  setBusy(false, message)
+}
+
 function applyOtherSelection() {
   if (ui.busy || !ui.otherDraft) return
   const { login, data } = ui.otherDraft
@@ -779,10 +803,13 @@ export function initAccountPanel() {
       $('#acctUserSort').trigger('focus')
     })
     .on('click.acctPanel', '#acctApplyOther', applyOtherSelection)
+    .on('click.acctPanel', '#acctCopyOtherVocab', copyOtherVocabulary)
   renderAccountPanel()
-  // The other-layer notices are known once the subtitles have loaded.
-  const ready = window._subtitlesReadyPromise
-  if (ready && typeof ready.then === 'function') ready.then(renderAccountPanel, renderAccountPanel)
+  // The other-layer notices are known once the subtitles have loaded, and
+  // their vocabulary lines (for the copy button) once the vocabulary has.
+  for (const ready of [window._subtitlesReadyPromise, window._vocabularyReadyPromise]) {
+    if (ready && typeof ready.then === 'function') ready.then(renderAccountPanel, renderAccountPanel)
+  }
 }
 
 // The boot check: watch for a 401 (sign out, in the app also sign the app

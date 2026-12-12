@@ -211,6 +211,27 @@ otherwise in one code block.
 Expansions lines go in the same way: choose the expansions category and paste
 only the `base=…` lines.
 
+### Another learner's vocabulary
+
+Under **Account → Also load data from**, a signed-in learner can choose
+another learner with a public library, keep **Vocabulary and hints** ticked,
+and press **Apply library selection**. Their lines then show in each category
+after the learner's own, dimmer, as "From <name>'s vocabulary". They are only
+shown: they are never saved to the learner's repository.
+
+- **Add to Vocabulary** can use one of their lines as the reference word, with
+  **Above** or **Below** (not inline). The new line is the learner's own, but
+  their file cannot say "next to the other learner's line", so after a reload
+  it moves to the end of the learner's own lines in that category.
+- **Account → Copy <name>'s vocabulary to mine** asks first, then makes all
+  of their lines the learner's own (hidden categories such as expansions
+  included), where they are shown now. Their hints come too, in every hint
+  language they have: each line's hints, the meanings those hints use, and
+  their translations of the English cues on those lines. Where the learner
+  already has their own, the learner's are kept. Like any vocabulary change,
+  it waits on the device until **Sync**. The button shows only for a learner
+  with their own repository.
+
 ### Update vocabulary with AI
 
 The app can ask an AI to improve lines the learner already has. In **Add to

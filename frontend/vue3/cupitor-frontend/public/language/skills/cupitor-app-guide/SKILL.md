@@ -54,6 +54,11 @@ Cupitor has two parts:
   Advanced → Sign in with GitHub**. On the study page: **Settings → Data &
   account → Account**, then **Sign in with GitHub** and **Set up your repo**.
   Changes stay on the device until you press the matching **Sync** button.
+- **Learn from another learner's library.** In **Account → Also load data
+  from**, choose a learner with a public library and press **Apply library
+  selection**. Their vocabulary shows dimmer next to yours; it is not saved to
+  your repository. **Copy <name>'s vocabulary to mine** makes their lines and
+  hints your own, sent with your next **Sync**.
 - **Help:** the **?** button next to **Cupitor** at the top of the study page.
 
 ## 1. Learning a language
@@ -77,7 +82,11 @@ saves the line with its video so it shows up in your searches.
 example a word on one side and its meaning on the other. The 🖋 button opens
 a rich editor (bold, lists, links, tables, pictures). A card can also hold a
 YouTube or web link under **Media & recordings**. You can also make cards from
-search results with **Select clips**.
+search results with **Select clips**. Or fill a playlist with video clips: an
+empty playlist shows **● Record clips into this playlist**; press it, search
+for a word, and press **●** next to each result you want. The same
+**● Record** button, with Pause and Stop, is in **Settings → Tools** (on a
+phone: **Tools → Settings → Tools**).
 
 **Practice.** In a playlist press **Practice**: look at a card, try to
 remember, then **Flip card** to check. Move with **Previous** / **Next** (or
