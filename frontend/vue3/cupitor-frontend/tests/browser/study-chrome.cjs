@@ -132,6 +132,32 @@ async function checkStudyChrome(browser) {
       assert.equal(await page.locator('#practiceMode .practice-topbar').isVisible(), true, 'focused video controls are protected from autohide')
       await page.evaluate(() => document.activeElement.blur())
       await hide()
+      // A native modal dialog (the Refine window) is an overlay of its own:
+      // its first tap acts even while the study controls are faded, and the
+      // controls stay put behind it.
+      const dialogTap = async () => {
+        const b = await page.locator('#nativeTestDialog button').boundingBox()
+        await tap(b.x + b.width / 2, b.y + b.height / 2)
+      }
+      await page.evaluate(() => {
+        const d = document.createElement('dialog'); d.id = 'nativeTestDialog'
+        d.innerHTML = '<button type="button">Go</button>'
+        d.querySelector('button').addEventListener('click', () => { window.__dialogClicks = (window.__dialogClicks || 0) + 1 })
+        document.body.appendChild(d)
+        d.showModal()
+      })
+      await dialogTap()
+      assert.equal(await page.evaluate(() => window.__dialogClicks), 1, 'the first tap in a native dialog acts while controls are hidden')
+      await page.evaluate(() => document.getElementById('nativeTestDialog').close())
+      await wakeCard()
+      await page.locator('#practiceMode .practice-topbar').waitFor({ state: 'visible' })
+      await page.evaluate(() => document.getElementById('nativeTestDialog').showModal())
+      await page.clock.fastForward(5000)
+      assert.equal(await page.locator('#practiceMode .practice-topbar').isVisible(), true, 'controls do not fade behind a native dialog')
+      await dialogTap()
+      assert.equal(await page.evaluate(() => window.__dialogClicks), 2)
+      await page.evaluate(() => document.getElementById('nativeTestDialog').remove())
+      await hide()
       // Selecting card text deliberately wakes Search. Clear that selection
       // before testing navigation gestures, which should leave chrome hidden.
       await page.locator('#practiceMode .practice-front').evaluate(node => {

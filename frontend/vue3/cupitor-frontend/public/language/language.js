@@ -24250,6 +24250,9 @@ function openPracticeMode(opts) {
     const card = $p.find('.practice-card')[0]
     if (card && window.Observer) {
       const INTERACTIVE = '.practice-edit-box, button, textarea, input, select, a, [contenteditable]'
+      // The full-width timestamp button is a button, but a swipe along it
+      // still turns the card; a plain tap on it still seeks.
+      const SWIPE_FROM = '.study-srt-timestamp'
       const THRESH = 55          // px: a drag this far sideways navigates
       const FLICK = 20           // px: a quick flick only needs to go this far
       const FLICK_SPEED = 400    // px/s: 40 px in a tenth of a second
@@ -24269,7 +24272,7 @@ function openPracticeMode(opts) {
         // Events are handled as they come: a drag update deferred to the next
         // frame could land after the release and leave the card off-centre.
         debounce: false,
-        ignoreCheck: (e) => /down|start/.test(e.type) && !!e.target?.closest?.(INTERACTIVE),
+        ignoreCheck: (e) => /down|start/.test(e.type) && !!e.target?.closest?.(INTERACTIVE) && !e.target.closest(SWIPE_FROM),
         dragMinimum: SLOP,
         onPress: (self) => {
           horizontal = false

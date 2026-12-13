@@ -36,7 +36,7 @@ export function installStudyChrome() {
   const controls = '#recPlayingBanner,#recPlayingTransport,#recPlayingMinimizeBtn,#recPlayingCloseBtn,#practiceMode .practice-topbar,#practiceMode .practice-nav,#practiceMode .practice-ctx-ctrl,#practiceMode .practice-rec-bar,#practiceAudio,#recPlayingAudio,#studyMediaDivider';
   const blocked = () => {
     if (selectionSearch?.hasSelection() || pointer || body.classList.contains('study-resizing')) return true;
-    if ([...document.querySelectorAll('.ui-dialog:not(.behind-study-view),#mediaControlPanel,#practiceMode .practice-info-panel,#practiceMode .practice-settings-panel,#recPlayingBanner.rec-pb-expanded')].some(shown)) return true;
+    if ([...document.querySelectorAll('.ui-dialog:not(.behind-study-view),dialog[open],#mediaControlPanel,#practiceMode .practice-info-panel,#practiceMode .practice-settings-panel,#recPlayingBanner.rec-pb-expanded')].some(shown)) return true;
     if (document.querySelector('#practiceMode .prec-toggle.on')) return true;
     const focus = document.activeElement;
     // Native speed/volume menus live in closed browser controls (or a
@@ -74,7 +74,7 @@ export function installStudyChrome() {
   window.addEventListener('resize', coverVideo);
   if (window.visualViewport) window.visualViewport.addEventListener('resize', coverVideo);
   document.addEventListener('pointerdown', event => {
-    if (!view || event.button !== 0 || event.target.closest('.ui-dialog')) return;
+    if (!view || event.button !== 0 || event.target.closest('.ui-dialog, dialog[open]')) return;
     keyboard = false;
     // Desktop users must be able to select/copy a manual card even after
     // the transport controls have faded. Consuming the first mouse click as

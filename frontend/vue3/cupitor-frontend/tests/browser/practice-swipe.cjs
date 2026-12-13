@@ -104,6 +104,37 @@ async function check(browser) {
     await swipe(steps(8, -200, 0), { fx: (b.x + b.width / 2 - r.x) / r.width, fy: (b.y + b.height / 2 - r.y) / r.height })
     assert.equal(await idx(), at, 'a touch that starts on a button does not change the card')
 
+    // The timestamp is a full-width button, yet a swipe along it turns the
+    // card without seeking; a plain tap on it still seeks.
+    await page.evaluate(() => {
+      const face = document.querySelector('#practiceMode .practice-front-face')
+      face.querySelector('.swipe-test-btn')?.remove()
+      face.querySelectorAll('.practice-line:has(.study-srt-timestamp)').forEach(n => n.remove())
+      face.insertAdjacentHTML('afterbegin', '<div class="practice-line"><button type="button" class="study-srt-timestamp" style="display:block;width:100%;height:60px">[0:01-0:03]</button></div>')
+      window.__tsClicks = 0
+      face.querySelector('.study-srt-timestamp').addEventListener('click', () => { window.__tsClicks++ })
+    })
+    const ts = await page.locator('.study-srt-timestamp').boundingBox()
+    const tsAt = { fx: (ts.x + ts.width / 2 - r.x) / r.width, fy: (ts.y + ts.height / 2 - r.y) / r.height }
+    at = await idx()
+    await swipe(steps(8, -200, 0), tsAt)
+    assert.equal(await idx(), at + 1, 'a swipe that starts on the timestamp changes the card')
+    assert.equal(await page.evaluate(() => window.__tsClicks), 0, 'a swipe on the timestamp does not seek')
+    await page.evaluate(() => {
+      const face = document.querySelector('#practiceMode .practice-front-face')
+      face.querySelectorAll('.practice-line:has(.study-srt-timestamp)').forEach(n => n.remove())
+      face.insertAdjacentHTML('afterbegin', '<div class="practice-line"><button type="button" class="study-srt-timestamp" style="display:block;width:100%;height:60px">[0:01-0:03]</button></div>')
+      window.__tsClicks = 0
+      face.querySelector('.study-srt-timestamp').addEventListener('click', () => { window.__tsClicks++ })
+    })
+    const ts2 = await page.locator('.study-srt-timestamp').boundingBox()
+    const r2 = await page.locator('#practiceMode .practice-card').boundingBox()
+    at = await idx()
+    await page.touchscreen.tap(ts2.x + ts2.width / 2, ts2.y + ts2.height / 2)
+    await page.waitForTimeout(300)
+    assert.equal(await page.evaluate(() => window.__tsClicks), 1, 'a plain tap on the timestamp still seeks')
+    assert.equal(await idx(), at, 'a plain tap on the timestamp does not change the card')
+
     // Closing Practice ends the handler; opening again makes exactly one.
     assert.equal(await page.evaluate(() => window.Observer.getAll().length), 1, 'one swipe handler while open')
     await page.evaluate(() => window.closePracticeMode && window.closePracticeMode())
