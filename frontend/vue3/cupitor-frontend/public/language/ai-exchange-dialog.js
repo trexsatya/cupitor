@@ -91,9 +91,9 @@ export function buildAiExchange({ container, dialog, providers, type, scope, cop
   // Playlists and the like: as many as the learner has.
   makeSearchable(scopeSelect, { parent: dialog })
 
-  const downloadButton = button('Download for AI', 'ai-exchange-download')
+  const downloadButton = button('Download file', 'ai-exchange-download')
   downloadButton.hidden = !canSave
-  const copyButton = button(canSave ? 'Copy instead' : 'Copy for AI', 'ai-exchange-copy')
+  const copyButton = button(canSave ? 'Copy the text instead' : 'Copy the text', 'ai-exchange-copy')
   const copyBox = element('textarea', '', 'ai-exchange-copy-text')
   copyBox.readOnly = true
   copyBox.hidden = true

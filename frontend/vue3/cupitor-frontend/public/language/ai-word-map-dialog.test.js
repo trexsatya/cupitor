@@ -87,7 +87,7 @@ test('with nothing ticked there is nothing to hand over', async () => {
   await setJob('grow', false)
   await setJob('fix', false)
   await click($('.ai-word-map-step-head', step(2)))
-  expect(visible(buttonNamed('Download for AI'))).toBe(false)
+  expect(visible(buttonNamed('Download file'))).toBe(false)
   expect(visible($('.ai-word-map-tick-one'))).toBe(true)
   expect($('.ai-word-map-tick-one').textContent).toBe('Tick at least one thing for the AI to do, or say what you want under "Anything else?".')
 })
@@ -102,7 +102,7 @@ test('given nothing ticked, when you write what you want under Anything else, th
   await flush()
   await click($('.ai-word-map-step-head', step(2)))
   expect(visible($('.ai-word-map-tick-one'))).toBe(false)
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const file = lastFile(app)
   expect(file.env.scope).toEqual({ map: 'Cooking', jobs: [], request: 'add the opposite of each verb' })
   expect(file.env.instructions.join(' ')).toContain('If "scope.jobs" is empty, do only what "scope.request" asks.')
@@ -116,20 +116,20 @@ test('given nothing ticked, when you write what you want under Anything else, th
 
 test('a part is downloaded with its lines, stays the same until applied, and Skip moves on', async () => {
   const { app } = await open()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const first = lastFile(app)
   expect(first.name).toBe('Cooking - word map edit 1 of 2.json')
   expect(first.env.material).toHaveLength(150)
   expect(first.env.material[0]).toBe('(food 0)|food0|')
-  expect(statusText()).toBe('Saved "Cooking - word map edit 1 of 2.json". Attach it in your AI chat with the message above.')
+  expect(statusText()).toBe('Saved "Cooking - word map edit 1 of 2.json". Attach it in your AI chat with the message below.')
   expect($('textarea.ai-word-map-message').value)
     .toBe('Please edit my word map "Cooking" by following the instructions in the attached file. Reply with a file if you can.')
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   expect(lastFile(app).env.material).toEqual(first.env.material)
   expect(lastFile(app).env.exportId).not.toBe(first.env.exportId)
   await click(buttonNamed('Skip to the next part'))
   expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   expect(lastFile(app).env.material).toEqual(lines('food', 160).slice(150))
 })
 
@@ -140,7 +140,7 @@ test('without growing, the whole map goes in one file with no lines, no parts an
   expect(titleOf(2)).toBe('Give it to your AI')
   expect(visible(buttonNamed('Skip to the next part'))).toBe(false)
   $('input.ai-word-map-request').value = 'add the past tense'
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const file = lastFile(app)
   expect(file.name).toBe('Cooking - word map edit.json')
   expect(file.env.scope).toEqual({ map: 'Cooking', jobs: ['fix', 'tidy'], request: 'add the past tense' })
@@ -150,7 +150,7 @@ test('without growing, the whole map goes in one file with no lines, no parts an
 
 test('the downloaded file and an answer for another map are refused', async () => {
   const { app } = await open()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await paste(lastFile(app).text)
   expect(statusText()).toBe("This is the file you gave the AI, not its answer. Paste the AI's answer, or import the file it made.")
   await paste(answerFor({ scope: { map: 'Travel' }, exportId: 'unknown' }, GOOD))
@@ -160,7 +160,7 @@ test('the downloaded file and an answer for another map are refused', async () =
 
 test('a good answer is shown in groups, and unticking a new word takes its connection with it', async () => {
   const { app } = await open()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await paste(answerFor(lastFile(app).env, GOOD))
   expect(isOpen(4)).toBe(true)
   expect($('.ai-word-map-answer-note').textContent).toBe('This is the answer for part 1.')
@@ -175,7 +175,7 @@ test('a good answer is shown in groups, and unticking a new word takes its conne
 
 test('Apply puts the changes into the map, finishes the part, and the same answer then offers nothing', async () => {
   const { app } = await open()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const answer = answerFor(lastFile(app).env, GOOD)
   await paste(answer)
   await click(buttonNamed('Apply 4 changes'))
@@ -196,7 +196,7 @@ test('Apply puts the changes into the map, finishes the part, and the same answe
 
 test('when the map does not take the changes, nothing else changes', async () => {
   const { app } = await open(makeApp({ apply: jest.fn(() => false) }))
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await paste(answerFor(lastFile(app).env, GOOD))
   await click(buttonNamed('Apply 4 changes'))
   expect(statusText()).toBe('Could not apply the changes. Close this window, finish what you are doing in the map, and try again.')
@@ -207,8 +207,8 @@ test('when the map does not take the changes, nothing else changes', async () =>
 test('where files cannot be saved, the file is copied with the message, and a blocked copy shows the text', async () => {
   const app = makeApp({ saveFile: null, copyText: jest.fn(async () => false) })
   await open(app)
-  expect(visible(buttonNamed('Download for AI'))).toBe(false)
-  await click(buttonNamed('Copy for AI'))
+  expect(visible(buttonNamed('Download file'))).toBe(false)
+  await click(buttonNamed('Copy the text'))
   const box = $('textarea.ai-word-map-copy-text')
   expect(visible(box)).toBe(true)
   expect(box.value.startsWith('Please edit my word map "Cooking" by following the instructions in the text below. Reply with a file if you can.\n\n{'))
@@ -219,7 +219,7 @@ test('where files cannot be saved, the file is copied with the message, and a bl
 
 test('Start from the beginning goes back to part 1, and choices are remembered for the map', async () => {
   const { app } = await open()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await click(buttonNamed('Skip to the next part'))
   expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
   await click(buttonNamed('Start from the beginning'))
@@ -245,7 +245,7 @@ test('with no categories to grow from, growing is off and says why', async () =>
 
 test('no visible words name the file format or its fields', async () => {
   const { app, dialog } = await open()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await paste(answerFor(lastFile(app).env, { ...GOOD, edges: [...GOOD.edges, { from: 'zzz', to: 'n1' }] }))
   const words = dialog.textContent
   expect(words).not.toMatch(/\b(cues?|scope|snapshot|clash)\b/i)
@@ -255,7 +255,7 @@ test('no visible words name the file format or its fields', async () => {
 test('when growing is finished, step 2 says how to give the AI the other jobs', async () => {
   await open(makeApp({ vocabulary: () => ({ Verbs: ['(cook)|laga mat|'] }) }))
   await click($('.ai-word-map-step-head', step(2)))
-  expect(visible(buttonNamed('Download for AI'))).toBe(false)
+  expect(visible(buttonNamed('Download file'))).toBe(false)
   expect($('.ai-word-map-done').textContent).toBe('Every word in Verbs is already in this map.')
   expect(visible($('.ai-word-map-untick-grow'))).toBe(true)
   expect($('.ai-word-map-untick-grow').textContent).toBe('To have the AI work on the map without new words, untick "Grow it with words from" in step 1.')

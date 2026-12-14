@@ -87,8 +87,8 @@ test('downloading twice gives the same words, and Skip moves to the next part', 
   category.value = 'Food'
   category.dispatchEvent(new Event('change', { bubbles: true }))
   await flush()
-  await click(buttonNamed('Download for AI'))
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
+  await click(buttonNamed('Download file'))
   expect(app.saveFile).toHaveBeenCalledTimes(2)
   const cuesOf = call => envelopeOf(call[0]).cues.map(c => c.cue)
   expect(cuesOf(app.saveFile.mock.calls[0])).toEqual(cuesOf(app.saveFile.mock.calls[1]))
@@ -101,7 +101,7 @@ test('downloading twice gives the same words, and Skip moves to the next part', 
 test('a checked answer shows its groups, with Please check unticked and open', async () => {
   const { app } = await open()
   await chooseAll()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await checkAnswer(answerFor(app, [
     { cue: 'food 1', hints: ['ทำอาหาร', 'tham aahaan'] },
     { cue: 'food 0', hints: ['y'] },
@@ -126,7 +126,7 @@ test('a checked answer shows its groups, with Please check unticked and open', a
 test('saving sends the ticked hints and moves on to the next part', async () => {
   const { app } = await open()
   await chooseAll()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await checkAnswer(answerFor(app, [
     { cue: 'food 1', hints: ['a'] },
     { cue: 'food 0', hints: ['y'] },
@@ -152,7 +152,7 @@ test('an answer for a part of another category switches step 1 to it', async () 
   category.value = 'Verbs'
   category.dispatchEvent(new Event('change', { bubbles: true }))
   await flush()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const answer = answerFor(app, [{ cue: 'cook', hints: ['ทำอาหาร'] }])
   category.value = 'Food'
   category.dispatchEvent(new Event('change', { bubbles: true }))
@@ -164,11 +164,11 @@ test('an answer for a part of another category switches step 1 to it', async () 
   expect($('button.ai-hints-save').textContent).toBe('Save 1 hint')
 })
 
-test('without file saving only Copy for AI shows', async () => {
+test('without file saving only Copy the text shows', async () => {
   const { app } = await open(makeApp({ saveFile: null, copyText: jest.fn(async () => false) }))
-  expect(buttonNamed('Download for AI').hidden).toBe(true)
-  expect(buttonNamed('Copy instead')).toBeUndefined()
-  await click(buttonNamed('Copy for AI'))
+  expect(buttonNamed('Download file').hidden).toBe(true)
+  expect(buttonNamed('Copy the text instead')).toBeUndefined()
+  await click(buttonNamed('Copy the text'))
   const box = $('textarea.ai-hints-copy-text')
   expect(box.hidden).toBe(false)
   expect(box.value.startsWith('Please add Thai hints by following the instructions in the text below.')).toBe(true)
@@ -199,7 +199,7 @@ test('Another language… adds a language by name or code, and refuses English',
 test('the window never shows technical words', async () => {
   const { app, dialog } = await open()
   await chooseAll()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await checkAnswer(answerFor(app, [{ cue: 'food 1', hints: ['a'] }, { cue: 'food 0', hints: ['y'] }, { cue: 'cook', hints: ['z'] }, { cue: 'nope', hints: ['q'] }]))
   const text = $$('*', dialog).filter(node => node.tagName !== 'TEXTAREA' && node.tagName !== 'STYLE')
     .flatMap(node => [...node.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent)).join(' ')
@@ -210,7 +210,7 @@ test('the window never shows technical words', async () => {
 test('a reload resumes at the same part', async () => {
   const app = makeApp()
   const first = await open(app)
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await click(buttonNamed('Skip to the next part'))
   expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
   first.dialog.close()
@@ -221,7 +221,7 @@ test('a reload resumes at the same part', async () => {
 test('an answer with no changes finishes its part', async () => {
   const { app } = await open()
   await chooseAll()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await checkAnswer(answerFor(app, []))
   expect($('.ai-hints-status').textContent).toBe("The AI didn't change anything in this part.")
   expect(titleOf(2)).toBe('Give part 2 of 2 to your AI')
@@ -230,9 +230,9 @@ test('an answer with no changes finishes its part', async () => {
   expect($('p.ai-hints-progress').textContent).toBe('Thai hints · All categories · 1 of 2 parts saved')
 })
 
-test('Copy instead copies even when files can be saved', async () => {
+test('Copy the text instead copies even when files can be saved', async () => {
   const { app } = await open()
-  await click(buttonNamed('Copy instead'))
+  await click(buttonNamed('Copy the text instead'))
   expect(app.copyText).toHaveBeenCalledTimes(1)
   expect(app.copyText.mock.calls[0][0].startsWith('Please add Thai hints by following the instructions in the text below.')).toBe(true)
   expect(app.saveFile).not.toHaveBeenCalled()
@@ -240,12 +240,12 @@ test('Copy instead copies even when files can be saved', async () => {
 
 test('step 2 stays open after a download or a blocked copy', async () => {
   const { app } = await open()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   expect(step(2).querySelector('.ai-hints-step-body').hidden).toBe(false)
   expect(step(3).querySelector('.ai-hints-step-body').hidden).toBe(true)
   expect(isOpen(2)).toBe(true)
   app.copyText.mockResolvedValueOnce(false)
-  await click(buttonNamed('Copy instead'))
+  await click(buttonNamed('Copy the text instead'))
   const box = $('textarea.ai-hints-copy-text')
   expect(box.hidden).toBe(false)
   expect(isOpen(2)).toBe(true)
@@ -257,21 +257,21 @@ test('nothing is exported, skipped or checked until the language has loaded', as
   const app = makeApp({ prepare: jest.fn(() => new Promise(resolve => { finish = resolve })) })
   const { dialog } = await open(app)
   $('textarea.ai-hints-answer').value = '{}'
-  for (const name of ['Download for AI', 'Skip to the next part', 'Check the answer']) await click(buttonNamed(name))
+  for (const name of ['Download file', 'Skip to the next part', 'Check the answer']) await click(buttonNamed(name))
   expect(app.saveFile).not.toHaveBeenCalled()
   expect(app.store.getItem('hints-progress')).toBeNull()
   expect($('.ai-hints-status').textContent).toBe('')
-  expect($('.ai-exchange-copy-row', step(2)).hidden).toBe(true)
+  expect($('.ai-hints-handover', step(2)).hidden).toBe(true)
   finish()
   await flush()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   expect(app.saveFile).toHaveBeenCalledTimes(1)
   expect(dialog.isConnected).toBe(true)
 })
 
 test('an answer for another hint language switches to it and keeps the pasted text', async () => {
   const { app } = await open(makeApp({ languages: ['th', 'bn'] }))
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const answer = answerFor(app, [{ cue: 'food 1', hints: ['a'] }])
   const language = $('select.ai-hints-language')
   language.value = 'bn'
@@ -305,7 +305,7 @@ test('the Done text uses singular forms for one word', async () => {
   category.value = 'Food'
   category.dispatchEvent(new Event('change', { bubbles: true }))
   await flush()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await checkAnswer(answerFor(app, []))
   expect($('.ai-hints-note:not([hidden])', step(2)).textContent).toBe('Done: 0 of 1 word in Food now has Thai hints. 1 still has none.')
   expect($('p.ai-hints-progress').textContent).toBe('Thai hints · Food · 1 of 1 part saved')
@@ -335,7 +335,7 @@ test('rows show forms as learners read them, without markers', async () => {
   category.value = 'Weather'
   category.dispatchEvent(new Event('change', { bubbles: true }))
   await flush()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await checkAnswer(answerFor(app, [{ cue: 'hail', hints: ['x'] }, { cue: 'go on', hints: ['y'] },
     { cue: 'take care', hints: ['a'] }, { cue: 'take', hints: ['b'] }, { cue: 'parse', hints: ['c'] }, { cue: 'odd', hints: ['d'] }]))
   const titles = $$('.ai-hints-groups .ai-exchange-line').map(node => node.textContent).filter(text => text.includes('—'))
@@ -351,7 +351,7 @@ test('a reload opens on the last category and choice', async () => {
   category.value = 'Food'
   category.dispatchEvent(new Event('change', { bubbles: true }))
   await chooseAll()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   document.getElementById('aiHintsDialog').close()
   await open(app)
   expect($('select.ai-hints-category').value).toBe('Food')
@@ -362,7 +362,7 @@ test('a reload opens on the last category and choice', async () => {
 test("the learner's own part file is not taken for the AI's answer", async () => {
   const { app } = await open()
   await chooseAll()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const file = app.saveFile.mock.calls.at(-1)[0]
   await checkAnswer(file)
   expect($('.ai-hints-status').textContent).toBe("This is the part you gave the AI, not its answer. Paste the AI's answer, or import the file it made.")
@@ -375,20 +375,46 @@ test("the learner's own part file is not taken for the AI's answer", async () =>
 test('an answer where nothing can be used says so and leaves the part open', async () => {
   const { app } = await open()
   await chooseAll()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   await checkAnswer(answerFor(app, [{ cue: 'not a word', hints: ['x'] }]))
   expect($('.ai-hints-status').textContent).toBe("None of the AI's answer could be used. Give the AI this part again.")
   expect($('p.ai-hints-progress').textContent).toBe('Thai hints · All categories · 0 of 2 parts saved')
   expect(titleOf(2)).toBe('Give part 1 of 2 to your AI')
 })
 
-test('Copy message copies the message the box shows in the installed app', async () => {
-  const { app } = await open(makeApp({ saveFile: null }))
-  await click(buttonNamed('Copy for AI'))
-  await click(buttonNamed('Copy message'))
-  const shown = $('textarea.ai-hints-message').value
-  expect(shown).toContain('the text below')
-  expect(app.copyText).toHaveBeenLastCalledWith(shown)
+test('in the installed app part 2 is not shown, because the copied text already starts with the message', async () => {
+  await open(makeApp({ saveFile: null }))
+  const parts = $$('.ai-hints-handover li')
+  expect(parts.map(li => li.hidden)).toEqual([false, true])
+  expect($('.ai-hints-handover').classList.contains('ai-handover-single')).toBe(true)
+  await click(buttonNamed('Copy the text'))
+  expect(parts.map(li => li.hidden)).toEqual([false, true])
+})
+
+test('after a copy part 2 gives way to a note, and a download brings it back', async () => {
+  await open()
+  const [give, send] = $$('.ai-hints-handover li')
+  const note = $('.ai-handover-note', give)
+  expect([send.hidden, note.hidden]).toEqual([false, true])
+  await click(buttonNamed('Copy the text instead'))
+  expect([send.hidden, note.hidden, note.textContent]).toEqual([true, false, 'The message is at the top of the copied text.'])
+  await click(buttonNamed('Download file'))
+  expect([send.hidden, note.hidden]).toEqual([false, true])
+})
+
+test('a blocked copy keeps part 2', async () => {
+  await open(makeApp({ copyText: jest.fn(async () => false) }))
+  await click(buttonNamed('Copy the text instead'))
+  const [, send] = $$('.ai-hints-handover li')
+  expect(send.hidden).toBe(false)
+})
+
+test('Skip shows only when there is more than one part', async () => {
+  await open()
+  expect(buttonNamed('Skip to the next part').hidden).toBe(false)
+  document.body.innerHTML = ''
+  await open(makeApp({ vocabulary: () => ({ Verbs: ['(cook)|laga mat|', '(eat)|ata|'] }) }))
+  expect(buttonNamed('Skip to the next part').hidden).toBe(true)
 })
 
 describe('hints marked for review', () => {

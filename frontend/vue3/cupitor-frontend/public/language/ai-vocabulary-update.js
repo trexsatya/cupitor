@@ -127,9 +127,9 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
   const tickOne = element('p', 'Tick at least one thing for the AI to do.', `${PREFIX}-note ${PREFIX}-tick-one`)
   const doneNote = element('p', '', `${PREFIX}-note ${PREFIX}-done`)
   const againButton = button('', `${PREFIX}-again ai-steps-wide`)
-  const { row: actions, download: downloadButton, copy: copyButton, message: messageButton, skip: skipButton, messageBox, copyBox } =
+  const { box: handOverBox, download: downloadButton, copy: copyButton, message: messageButton, skip: skipButton, messageBox, copyBox, reset: resetHandOver, copied: copiedHandOver, setSingleFile } =
     handOverControls({ prefix: PREFIX, canSave })
-  steps[1].body.append(tickOne, tickLine, tickLanguage, doneNote, againButton, actions, messageBox, copyBox)
+  steps[1].body.append(tickOne, tickLine, tickLanguage, doneNote, againButton, handOverBox)
 
   // Step 3
   const { fileInput, answerBox, row: answerRow, note: answerNote } = answerControls({ prefix: PREFIX, setStatus, onCheck: checkAnswer })
@@ -257,9 +257,10 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
       tickLine.hidden = ticked.length > 0
       tickLanguage.hidden = chosen.length > 0
       const canHandOver = ticked.length > 0 && chosen.length > 0
-      actions.hidden = messageBox.hidden = !canHandOver
-      if (!canHandOver) copyBox.hidden = true
+      handOverBox.hidden = !canHandOver
+      if (!canHandOver) resetHandOver()
       skipButton.hidden = true
+      setSingleFile(true)
       messageBox.value = hintCheckMessage({ copied: !canSave })
       progressLine.textContent = `Hints · ${plural(data.waiting.length, 'line', 'lines')} waiting`
       return
@@ -277,9 +278,10 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
         againButton.hidden = false
       }
     }
-    actions.hidden = messageBox.hidden = !canHandOver
-    if (!canHandOver) copyBox.hidden = true
-    skipButton.hidden = false
+    handOverBox.hidden = !canHandOver
+    if (!canHandOver) resetHandOver()
+    skipButton.hidden = !plan || plan.total < 2
+    setSingleFile(false)
     messageBox.value = vocabularyUpdateMessage({ category, copied: !canSave })
     if (current) steps[1].title.textContent = `Give part ${current.number} of ${plan.total} to your AI`
     steps[1].summary.textContent = current?.handedOut ? `Part ${current.number} of ${plan.total} ${canSave ? 'downloaded' : 'copied'}` : ''
@@ -299,14 +301,14 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
     remember()
     clearAnswer()
     setStatus('')
-    copyBox.hidden = true
+    resetHandOver()
     hintCheckButton.hidden = true
     redraw()
   }
   function hintsChanged() {
     clearAnswer()
     setStatus('')
-    copyBox.hidden = true
+    resetHandOver()
     redraw()
   }
   for (const value of ['lines', 'hints']) {
@@ -343,13 +345,14 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
 
   // Step 2: each hand-over is made from the vocabulary as it is now.
   async function deliver(file, message, copied) {
-    copyBox.hidden = true
+    resetHandOver()
     copyBox.value = ''
     if (copied) {
       const body = `${message(true)}\n\n${file.text}`
       copyBox.value = body
       const ok = await app.copyText(body)
       copyBox.hidden = !!ok
+      copiedHandOver(ok)
       setStatus(ok ? 'Copied. Paste it into your AI chat.' : 'Your browser blocked copying. Select the text below and copy it.')
       return true
     }
@@ -359,7 +362,7 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
       setStatus(error.message || 'Could not save the file.')
       return false
     }
-    setStatus(`Saved "${file.fileName}". Attach it in your AI chat with the message above.`)
+    setStatus(`Saved "${file.fileName}". Attach it in your AI chat with the message below.`)
     return true
   }
 
@@ -399,7 +402,7 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
     if (!plan?.current) return
     data.scopes[key] = setPartStatus(sp, plan.current, 'skipped')
     writeData()
-    copyBox.hidden = true
+    resetHandOver()
     setStatus('')
     redraw()
   })
@@ -576,7 +579,7 @@ export function buildVocabularyUpdate({ dialog, container, app }) {
     categories = updateCategories(vocabulary)
     if (!categories.includes(category)) category = categories[0] || ''
     clearAnswer()
-    copyBox.hidden = true
+    resetHandOver()
     redraw()
     // With every line checked, Update is back on Lines.
     openStep(checkingHints && !data.waiting.length ? 1 : 2)

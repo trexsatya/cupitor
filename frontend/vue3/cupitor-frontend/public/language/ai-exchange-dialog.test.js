@@ -37,11 +37,11 @@ test('review shows counts, default ticks, escaped text and applies only ticked e
   apply.click()
   expect(p.apply.mock.calls[0][1].filter(e => e.ticked).map(e => e.kind)).toEqual(['added', 'changed', 'removed'])
 })
-test('Download for AI saves the file and says what to do with it', () => {
+test('Download file saves the file and says what to do with it', () => {
   const saveFile = jest.fn()
   const d = build({ providers: [provider()], type: 'playlist', scope: 'P', copyText: async () => true, saveFile })
   const download = d.querySelector('button.ai-exchange-download')
-  expect(download.textContent).toBe('Download for AI')
+  expect(download.textContent).toBe('Download file')
   download.click()
   expect(saveFile).toHaveBeenCalledWith('FILE', 'P - Cupitor playlist.json')
   expect(d.querySelector('[role=status]').textContent).toBe(
@@ -50,7 +50,7 @@ test('Download for AI saves the file and says what to do with it', () => {
 test('where files cannot be saved, copying is the only way to hand the content over', () => {
   const d = build({ providers: [provider()], type: 'playlist', scope: 'P', copyText: async () => true, saveFile: null })
   expect(d.querySelector('button.ai-exchange-download').hidden).toBe(true)
-  expect(d.querySelector('button.ai-exchange-copy').textContent).toBe('Copy for AI')
+  expect(d.querySelector('button.ai-exchange-copy').textContent).toBe('Copy the text')
   expect(d.querySelector('.ai-exchange-help').textContent.startsWith('Copy the content and paste it in your AI chat')).toBe(true)
 })
 test('a file that cannot be prepared or saved is reported', () => {
@@ -63,11 +63,11 @@ test('a file that cannot be prepared or saved is reported', () => {
   e.querySelector('button.ai-exchange-download').click()
   expect(e.querySelector('[role=status]').textContent).toBe('Could not save the file.')
 })
-test('Copy instead copies the same text; a blocked clipboard shows it in a read-only box', async () => {
+test('Copy the text instead copies the same text; a blocked clipboard shows it in a read-only box', async () => {
   const copyText = jest.fn(async () => false)
   const d = build({ providers: [provider()], type: 'playlist', scope: 'P', copyText, saveFile: jest.fn() })
   const copy = d.querySelector('button.ai-exchange-copy')
-  expect(copy.textContent).toBe('Copy instead')
+  expect(copy.textContent).toBe('Copy the text instead')
   copy.click(); await Promise.resolve(); await Promise.resolve()
   expect(copyText).toHaveBeenCalledWith('FILE')
   const box = d.querySelector('textarea.ai-exchange-copy-text')

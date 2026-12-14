@@ -45,7 +45,7 @@ async function verify(browser,width){
   assert(g.scroll<=g.width+1,JSON.stringify(g))
  }
  const download=async()=>{
-  const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download for AI',exact:true}).click()])
+  const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download file',exact:true}).click()])
   return {name:file.suggestedFilename(),json:JSON.parse(fs.readFileSync(await file.path(),'utf8'))}
  }
  // The wand sits in Add to Vocabulary, beside Ask AI to write vocabulary.
@@ -105,7 +105,7 @@ async function verify(browser,width){
   const first=await download()
   assert.equal(first.name,'Weather - Thai hints 1 of 1.json')
   assert.deepEqual(first.json.cues.map(c=>c.cue),['hail verb','hail','pastures'])
-  assert.equal(await status(),'Saved "Weather - Thai hints 1 of 1.json". Attach it in your AI chat with the message above.')
+  assert.equal(await status(),'Saved "Weather - Thai hints 1 of 1.json". Attach it in your AI chat with the message below.')
   const second=await download()
   assert.deepEqual(second.json.cues.map(c=>c.cue),['hail verb','hail','pastures'])
   await shot('downloaded')

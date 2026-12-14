@@ -38,7 +38,7 @@ async function verify(browser,width){
   assert(g.scroll<=g.width+1,JSON.stringify(g))
  }
  const download=async()=>{
-  const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download for AI',exact:true}).click()])
+  const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download file',exact:true}).click()])
   return {name:file.suggestedFilename(),json:JSON.parse(fs.readFileSync(await file.path(),'utf8'))}
  }
  const pending=()=>page.evaluate(()=>{
@@ -88,13 +88,16 @@ async function verify(browser,width){
   assert.deepEqual(file.json.videos[0].lines.map(l=>l.id),['testVideo01:1','testVideo01:2','testVideo01:3','testVideo01:4'])
   assert.deepEqual(file.json.videos[0].lines[0],{id:'testVideo01:1',text:BEFORE})
   assert.equal(file.json.videos[0].lines[1].context,true)
-  assert.equal(await status(),`Saved "${file.name}". Attach it in your AI chat with the message above.`)
+  assert.equal(await status(),`Saved "${file.name}". Attach it in your AI chat with the message below.`)
 
   // 4. Copy puts the message and the file on the clipboard.
-  await dlg.getByRole('button',{name:'Copy instead',exact:true}).click()
+  await dlg.getByRole('button',{name:'Copy the text instead',exact:true}).click()
   await page.waitForFunction(()=>window.__copied.length>0)
   assert.match(await page.evaluate(()=>window.__copied.at(-1)),/^Please correct the misheard words[\s\S]*"cupitor": "subtitle-refine"/)
   assert.equal(await status(),'Copied. Paste it into your AI chat.')
+  // The copied text starts with the message, so part 2 gives way to a note.
+  assert.equal(await dlg.locator('.ai-refine-handover li').nth(1).isHidden(),true)
+  assert.equal(await dlg.locator('.ai-handover-note').innerText(),'The message is at the top of the copied text.')
   await shot('handed-over')
 
   // 5. Paste the answer. The clip line and a context line are offered; an unknown id and text that would break the file are not.

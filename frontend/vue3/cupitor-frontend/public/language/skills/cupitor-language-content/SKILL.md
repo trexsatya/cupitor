@@ -41,7 +41,7 @@ Example requests:
 
 - "I'm learning Swedish. Give me 15 vocabulary lines about cooking."
 - "Make a Spanish playlist about ordering food in a restaurant."
-- "Here is my playlist file from **Download for AI**. Add an English
+- "Here is my playlist file from **Download file**. Add an English
   translation to every clip."
 - "Make a word map around the Swedish word *laga mat*."
 - "Here are my vocabulary lines. Write Hindi hint mappings for them."
@@ -82,7 +82,7 @@ Example requests:
 | Updating existing vocabulary | One JSON block with only the lines to change, move, merge or split | **Add to Vocabulary → Ask AI to write vocabulary → Update**: download the file for the AI, then bring its answer back |
 | Playlist of video clips | Vocabulary lines for a new category | **Add to Vocabulary**, then **Playlists → From Category** |
 | Playlist of flashcards | One playlist JSON block of new cards | **Playlists → Ask AI to create or edit a playlist → Create**: import the file or the pasted reply |
-| Editing an existing playlist | One JSON block with only the cards to add, change or remove | **Playlists → Ask AI to create or edit a playlist → Edit**: **Download for AI**, attach the file, then **Import file…** with the AI's file or paste its reply and **Review changes**, then **Apply** |
+| Editing an existing playlist | One JSON block with only the cards to add, change or remove | **Playlists → Ask AI to create or edit a playlist → Edit**: **Download file**, attach the file, then **Import file…** with the AI's file or paste its reply and **Review changes**, then **Apply** |
 | Word map | One JSON object | **Word maps → Edit → More → JSON → Import as new map** |
 | Editing an existing word map | One JSON block with only the words and connections to add, change or remove | **Word maps → More → Edit with AI**: download the file for the AI, then bring its answer back |
 | Hint mappings | Lines for a hint file | A file in the learner's GitHub data repository |
@@ -263,11 +263,15 @@ four steps.
    passes the learner's own request to the AI. **More options** has **Lines
    in each part** (50, 100 or 150) and **Start from the beginning**.
 2. **Give it to your AI.** The step reads **Give part 1 of 3 to your AI**.
-   Press **Download for AI**, then **Copy message**, and send that message
-   with the file attached. Or press **Copy instead** and paste it into the
-   chat; the copied text already holds the message. Downloading again gives
-   the same part until its answer is saved. **Skip to the next part** moves
-   on without this one.
+   Step 2 has two numbered parts. **Give the AI this part** has **Download
+   file** or **Copy the text instead**. **Send it with this message** has
+   the message and **Copy message**; send that message with the file
+   attached. After **Copy the text instead** copies, the copied text already
+   starts with the message, so part 2 gives way to a line saying so. Where
+   the device can't save files, the only button is **Copy the text** and
+   part 2 is not shown. Downloading again gives the same part until its
+   answer is saved. **Skip to the next part** (shown when there is more
+   than one part) moves on without this one.
 3. **Bring back the AI's answer.** Press **Import file…** for the AI's file,
    or paste its whole reply, then press **Check the answer**.
 4. **Check and save.** The changes are in groups: **Changed lines**, **Moved
@@ -499,10 +503,10 @@ so before anything is applied.
 The learner starts in the app:
 
 1. Open **Ask AI to create or edit a playlist**, switch to **Edit**, choose
-   the playlist and press **Download for AI**.
+   the playlist and press **Download file**.
    The app saves a file named like `Restaurant - Cupitor playlist.json`.
-   **Copy instead** copies the same text. Where the device can't save files,
-   the only button is **Copy for AI**. If copying is
+   **Copy the text instead** copies the same text. Where the device can't
+   save files, the only button is **Copy the text**. If copying is
    blocked, the text appears in a box: press **Select all** and copy it.
 2. Attach the file in the chat (or paste the copied text) and say what to
    change.
@@ -712,11 +716,15 @@ or Edit mode. The window has four steps.
    **Anything else?** passes the learner's own request to the AI. **More
    options** has **Start from the beginning**.
 2. **Give it to your AI.** When growing, the step reads **Give part 1 of 3
-   to your AI**. Press **Download for AI**, then **Copy message**, and send
-   that message with the file attached. Or press **Copy instead** and paste
-   it into the chat; the copied text already holds the message. Downloading
-   again gives the same part until its answer is applied. **Skip to the next
-   part** moves on without this one.
+   to your AI**. The step has two numbered parts. **Give the AI this part**
+   (**Give the AI this file** without growing) has **Download file** or **Copy the text instead**. **Send it with this message** has
+   the message and **Copy message**; send that message with the file
+   attached. After **Copy the text instead** copies, the copied text already
+   starts with the message, so part 2 gives way to a line saying so. Where
+   the device can't save files, the only button is **Copy the text** and
+   part 2 is not shown. Downloading again gives the same part until its
+   answer is applied. **Skip to the next part** (shown when there is more
+   than one part) moves on without this one.
 3. **Bring back the AI's answer.** Press **Import file…** for the AI's file,
    or paste its whole reply, then press **Check the answer**.
 4. **Check and apply.** The changes are in groups: **New words**, **Changed
@@ -846,10 +854,14 @@ window has four steps.
    missing hints** for words with no hints yet, or **Check and fix all
    hints** to have the AI look at every word. **More options** sets how many
    words go in each part and has **Start from the beginning**.
-2. **Give part 1 of 3 to your AI.** Press **Download for AI**, then **Copy
-   message**, and send that message with the file attached. Or press **Copy
-   instead** and paste it into the chat; the copied text already holds the
-   message. Downloading again gives the same words. **Skip to the next part** moves on without this one. When every
+2. **Give part 1 of 3 to your AI.** Part 1 of the step, **Give the AI this
+   part**, has **Download file** or **Copy the text instead**. Part 2, **Send
+   it with this message**, has the message and **Copy message**. After a
+   copy the copied text already starts with the message, so part 2 gives way
+   to a line saying so. Where the device can't save files, the only button
+   is **Copy the text** and part 2 is not shown. Downloading again gives the
+   same words. **Skip to the next part** (shown when there is more than one
+   part) moves on without this one. When every
    part is done, the step shows a **Done** line, with **Try those N again**
    for words that were not saved.
 3. **Bring back the AI's answer.** Press **Import file…** for the AI's file,
@@ -955,9 +967,9 @@ The learner starts it in one of two places:
   edit a playlist**. It takes every clip of one playlist: the open one at
   first, and the learner can choose another of their own in the first step.
 
-The window has four steps: what the AI will fix, **Download for AI** (or
-**Copy instead**; where the device can't save files, the button is
-**Copy for AI**), **Import file…** or paste the AI's reply and press **Check
+The window has four steps: what the AI will fix, **Download file** (or
+**Copy the text instead**; where the device can't save files, the button is
+**Copy the text**), **Import file…** or paste the AI's reply and press **Check
 the answer**, then a list of each line as "before → after" with a tick box.
 **Keep N ticked lines** saves them on this device, and **Sync** sends them
 under "Subtitle edits". Videos from another user's library are read-only and

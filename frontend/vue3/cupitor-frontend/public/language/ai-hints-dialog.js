@@ -108,9 +108,9 @@ export function openAiHintsDialog(app) {
   const everyWord = element('p', '', 'ai-hints-note')
   const doneNote = element('p', '', 'ai-hints-note')
   const againButton = button('', 'ai-hints-again ai-steps-wide')
-  const { row: actions, download: downloadButton, copy: copyButton, message: messageButton, skip: skipButton, messageBox, copyBox } =
+  const { box: handOverBox, download: downloadButton, copy: copyButton, message: messageButton, skip: skipButton, messageBox, copyBox, reset: resetHandOver, copied: copiedHandOver } =
     handOverControls({ prefix: PREFIX, canSave })
-  steps[1].body.append(everyWord, doneNote, againButton, actions, messageBox, copyBox)
+  steps[1].body.append(everyWord, doneNote, againButton, handOverBox)
 
   // Step 3
   const { fileInput, fileButton, answerBox, checkButton, row: answerRow, note: answerNote } =
@@ -184,10 +184,11 @@ export function openAiHintsDialog(app) {
     const doneText = `Done: ${words.length - left} of ${plural(words.length, 'word', 'words')} in ${sentenceCategory()} now ${words.length === 1 ? 'has' : 'have'} ${name} hints. ${left} still ${left === 1 ? 'has' : 'have'} none.`
     steps[1].title.textContent = current ? `Give part ${current.number} of ${plan.total} to your AI` : 'Give the words to your AI'
     steps[1].summary.textContent = current && current.handedOut ? `Part ${current.number} of ${plan.total} ${canSave ? 'downloaded' : 'copied'}` : ''
-    actions.hidden = messageBox.hidden = !current
+    handOverBox.hidden = !current
+    skipButton.hidden = plan.total < 2
     everyWord.hidden = doneNote.hidden = againButton.hidden = true
     if (!current) {
-      copyBox.hidden = true
+      resetHandOver()
       if (!words.length) {
         everyWord.textContent = reviewing() ? `No words are marked for review. ${NOTHING_MARKED}` : 'There are no words to give the AI here.'
         everyWord.hidden = false
@@ -215,7 +216,7 @@ export function openAiHintsDialog(app) {
     if (ready) drawStep2()
     else {
       progressLine.textContent = ''
-      actions.hidden = messageBox.hidden = everyWord.hidden = doneNote.hidden = againButton.hidden = true
+      handOverBox.hidden = everyWord.hidden = doneNote.hidden = againButton.hidden = true
     }
   }
 
@@ -238,7 +239,7 @@ export function openAiHintsDialog(app) {
     if (keepAnswer) clearResult()
     else clearAnswer()
     setStatus('')
-    copyBox.hidden = true
+    resetHandOver()
     if (reviewing() && !markedWordCount()) {
       mode = 'missing'
       fillPickers()
@@ -265,7 +266,7 @@ export function openAiHintsDialog(app) {
     writeData()
     clearAnswer()
     setStatus('')
-    copyBox.hidden = true
+    resetHandOver()
     redraw()
   }
 
@@ -325,13 +326,14 @@ export function openAiHintsDialog(app) {
       number: current.number, total: plan.total, words: current.keys.map(k => byKey.get(k)).filter(Boolean),
       hintsOf: k => app.hintsOf(code, k),
     })
-    copyBox.hidden = true
+    resetHandOver()
     copyBox.value = ''
     if (copied) {
       const text = `${hintsMessage({ languageName: langName(code), copied: true })}\n\n${file.text}`
       copyBox.value = text
       const ok = await app.copyText(text)
       copyBox.hidden = !!ok
+      copiedHandOver(ok)
       setStatus(ok ? 'Copied. Paste it into your AI chat.' : 'Your browser blocked copying. Select the text below and copy it.')
     } else {
       try {
@@ -340,7 +342,7 @@ export function openAiHintsDialog(app) {
         setStatus(error.message || 'Could not save the file.')
         return
       }
-      setStatus(`Saved "${file.fileName}". Attach it in your AI chat with the message above.`)
+      setStatus(`Saved "${file.fileName}". Attach it in your AI chat with the message below.`)
     }
     data.scopes[key] = recordExport(sp, current, file.exportId, file.items)
     writeData()
@@ -360,7 +362,7 @@ export function openAiHintsDialog(app) {
     if (!plan.current) return
     data.scopes[key] = setPartStatus(sp, plan.current, 'skipped')
     writeData()
-    copyBox.hidden = true
+    resetHandOver()
     setStatus('')
     drawStep2()
   })
@@ -524,7 +526,7 @@ export function openAiHintsDialog(app) {
     }
     setBusy(false)
     clearAnswer()
-    copyBox.hidden = true
+    resetHandOver()
     redraw()
     openStep(2)
     setStatus(saveMessage(langName(code), count))

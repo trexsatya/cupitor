@@ -2445,8 +2445,114 @@ body.practice-mode #srtLoadingBanner {
     font-size: 0.9rem;
     overflow-wrap: anywhere;
 }
+/* The hand-over: two numbered parts, then Skip on its own line. */
+.ai-steps :is(.ai-handover, .ai-handover-part)[hidden] {
+    display: none;
+}
+.ai-steps .ai-handover-parts {
+    display: grid;
+    gap: 12px;
+    margin: 8px 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: handover;
+}
+.ai-steps .ai-handover-part {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    counter-increment: handover;
+}
+.ai-steps .ai-handover-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.4;
+}
+.ai-steps .ai-handover-single .ai-handover-heading::before {
+    display: none;
+}
+.ai-steps .ai-handover-note {
+    margin: 0;
+    font-size: 0.9rem;
+}
+.ai-steps .ai-handover-note[hidden] {
+    display: none;
+}
+.ai-steps .ai-handover-heading::before {
+    content: counter(handover);
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.5em;
+    height: 1.5em;
+    border-radius: 50%;
+    background: #17694f;
+    color: #fff;
+    font-size: 0.85rem;
+}
+.ai-steps .ai-handover-part .ai-exchange-copy-row {
+    align-items: center;
+    gap: 8px;
+}
+.ai-steps .ai-handover-part .ai-exchange-copy-row > button {
+    flex: none;
+    width: auto;
+}
+.ai-steps .ai-handover-part textarea {
+    margin: 0;
+}
+.ai-steps .ai-handover-part > button {
+    justify-self: start;
+}
+.ai-steps .ai-handover-primary {
+    border-color: #17694f;
+    background: #17694f;
+    color: #fff;
+}
+.ai-steps .ai-handover-primary:hover {
+    border-color: #10553f;
+    background: #10553f;
+}
+.ai-steps .ai-handover-link {
+    border-color: transparent;
+    background: none;
+    color: #17694f;
+    text-decoration: underline;
+}
+.ai-steps .ai-handover-link:hover {
+    background: rgb(23 105 79 / 10%);
+    border-color: transparent;
+}
+.ai-steps .ai-handover-primary:disabled,
+.ai-steps .ai-handover-link:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.ai-steps .ai-handover-primary:disabled:hover {
+    border-color: #17694f;
+    background: #17694f;
+}
+.ai-steps .ai-handover-link:disabled:hover {
+    background: none;
+}
+.ai-steps .ai-handover-skip {
+    display: block;
+    margin: 12px 0 0 auto;
+}
 @media (max-width: 699px) {
-    .ai-steps .ai-exchange-copy-row > button,
+    .ai-steps .ai-handover-part .ai-exchange-copy-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .ai-steps .ai-handover-or {
+        text-align: center;
+    }
+    .ai-steps .ai-handover-part > button,
     .ai-steps .ai-steps-wide {
         width: 100%;
     }

@@ -67,9 +67,9 @@ async function verify(browser,width){
   assert.deepEqual(scopes,['Directions'])
   assert.equal(await dialog.locator('select.ai-exchange-scope').inputValue(),'Directions')
 
-  // 2. Download for AI saves the playlist as a JSON file whose rules come first.
+  // 2. Download file saves the playlist as a JSON file whose rules come first.
   const [download]=await Promise.all([page.waitForEvent('download'),
-   dialog.getByRole('button',{name:'Download for AI',exact:true}).click()])
+   dialog.getByRole('button',{name:'Download file',exact:true}).click()])
   assert.equal(download.suggestedFilename(),'Directions - Cupitor playlist.json')
   const file=JSON.parse(fs.readFileSync(await download.path(),'utf8'))
   assert.equal(Object.keys(file)[0],'instructions')
@@ -81,8 +81,8 @@ async function verify(browser,width){
   fs.mkdirSync(shots,{recursive:true})
   await page.screenshot({path:path.join(shots,`ai-exchange-download-${width}.png`)})
 
-  // 3. Copy instead, with the clipboard blocked, shows the same file text in a read-only box.
-  await dialog.getByRole('button',{name:'Copy instead',exact:true}).click()
+  // 3. Copy the text instead, with the clipboard blocked, shows the same file text in a read-only box.
+  await dialog.getByRole('button',{name:'Copy the text instead',exact:true}).click()
   const box=dialog.locator('textarea.ai-exchange-copy-text')
   await box.waitFor({state:'visible'})
   assert.equal(await box.evaluate(el=>el.readOnly),true)
@@ -158,16 +158,16 @@ async function verify(browser,width){
   await page.evaluate(()=>{window.AccountBridge={postMessage(){}};window.openAskAi('playlist')})
   await openEdit()
   assert.equal(await dialog.locator('button.ai-exchange-download').isHidden(),true)
-  assert.equal(await dialog.locator('button.ai-exchange-copy').innerText(),'Copy for AI')
+  assert.equal(await dialog.locator('button.ai-exchange-copy').innerText(),'Copy the text')
   await page.screenshot({path:path.join(shots,`ai-exchange-in-app-${width}.png`)})
   await ask.locator('button.ask-ai-done').click()
   await ask.waitFor({state:'detached'})
 
-  // 9. An app with a save bridge offers Download for AI, saved by its own save dialog.
+  // 9. An app with a save bridge offers Download file, saved by its own save dialog.
   await page.evaluate(()=>{window.__saved=[];window.FileSaveBridge={postMessage(m){const r=JSON.parse(m);window.__saved.push(r);setTimeout(()=>window.cupitorFileSaved(r.id,'saved'),10)}};window.openAskAi('playlist')})
   await openEdit()
-  assert.equal(await dialog.locator('button.ai-exchange-copy').innerText(),'Copy instead')
-  await dialog.getByRole('button',{name:'Download for AI',exact:true}).click()
+  assert.equal(await dialog.locator('button.ai-exchange-copy').innerText(),'Copy the text instead')
+  await dialog.getByRole('button',{name:'Download file',exact:true}).click()
   await page.waitForFunction(()=>window.__saved.length===1)
   const saved=await page.evaluate(()=>window.__saved[0])
   assert.equal(saved.name,'Bulk cards - Cupitor playlist.json')

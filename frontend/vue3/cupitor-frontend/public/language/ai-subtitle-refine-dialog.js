@@ -58,9 +58,9 @@ export function openAiSubtitleRefineDialog(app) {
 
   // Step 2
   const note = element('p', '', 'ai-refine-note')
-  const { row: actions, download: downloadButton, copy: copyButton, message: messageButton, skip: skipButton, messageBox, copyBox } =
+  const { box: handOverBox, download: downloadButton, copy: copyButton, message: messageButton, skip: skipButton, messageBox, copyBox, reset: resetHandOver, copied: copiedHandOver } =
     handOverControls({ prefix: PREFIX, canSave })
-  steps[1].body.append(note, actions, messageBox, copyBox)
+  steps[1].body.append(note, handOverBox)
 
   // Step 3
   const { fileInput, fileButton, answerBox, checkButton, row: answerRow, note: answerNote } =
@@ -106,7 +106,7 @@ export function openAiSubtitleRefineDialog(app) {
     checkButton.disabled = fileButton.disabled = !ready
     if (!ready) {
       countLine.textContent = 'Loading subtitles…'
-      actions.hidden = messageBox.hidden = note.hidden = true
+      handOverBox.hidden = note.hidden = true
       steps[0].summary.textContent = ''
       return
     }
@@ -119,7 +119,7 @@ export function openAiSubtitleRefineDialog(app) {
     const part = currentPart()
     steps[1].title.textContent = part ? `Give part ${part.number} of ${parts.length} to your AI` : 'Give the lines to your AI'
     steps[1].summary.textContent = part && handedOut === part.number ? `Part ${part.number} of ${parts.length} ${canSave ? 'downloaded' : 'copied'}` : ''
-    actions.hidden = messageBox.hidden = !part
+    handOverBox.hidden = !part
     skipButton.hidden = !part || parts.length < 2
     note.hidden = !!part || !parts.length
     note.textContent = parts.length && !part ? 'Done: the AI has looked at every part.' : ''
@@ -132,13 +132,14 @@ export function openAiSubtitleRefineDialog(app) {
     const part = currentPart()
     if (!ready || !part) return
     const file = exportRefinePart({ language: app.language, languageName: app.languageName, replyLanguage: app.replyLanguage?.(), scopeName: scope, part, total: parts.length })
-    copyBox.hidden = true
+    resetHandOver()
     copyBox.value = ''
     if (copied) {
       const text = `${refineMessage({ copied: true })}\n\n${file.text}`
       copyBox.value = text
       const ok = await app.copyText(text)
       copyBox.hidden = !!ok
+      copiedHandOver(ok)
       setStatus(ok ? 'Copied. Paste it into your AI chat.' : 'Your browser blocked copying. Select the text below and copy it.')
     } else {
       try {
@@ -147,7 +148,7 @@ export function openAiSubtitleRefineDialog(app) {
         setStatus(error.message || 'Could not save the file.')
         return
       }
-      setStatus(`Saved "${file.fileName}". Attach it in your AI chat with the message above.`)
+      setStatus(`Saved "${file.fileName}". Attach it in your AI chat with the message below.`)
     }
     rememberExport(app.store, app.snapshotKey, { exportId: file.exportId, type: 'subtitle-refine', items: file.items })
     handedOut = part.number
@@ -166,7 +167,7 @@ export function openAiSubtitleRefineDialog(app) {
     const part = currentPart()
     if (!ready || !part) return
     finished.add(part.number)
-    copyBox.hidden = true
+    resetHandOver()
     setStatus('')
     draw()
   })
@@ -265,7 +266,7 @@ export function openAiSubtitleRefineDialog(app) {
     // A part with a line that could not be saved stays open.
     if (kept && !failed && number != null) finished.add(number)
     clearAnswer()
-    copyBox.hidden = true
+    resetHandOver()
     draw()
     openStep(2)
     setStatus(keptMessage(kept, failed))
@@ -289,7 +290,7 @@ export function openAiSubtitleRefineDialog(app) {
     readOnlyVideos = missingClips = 0
     handedOut = null
     ready = false
-    copyBox.hidden = true
+    resetHandOver()
     clearAnswer()
     setStatus('')
     draw()

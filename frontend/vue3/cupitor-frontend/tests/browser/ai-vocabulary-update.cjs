@@ -54,7 +54,7 @@ async function verify(browser,width){
  }
  const download=async()=>{
   if(await step(2).locator('.ai-vocabulary-update-step-body').isHidden())await step(2).locator('button.ai-vocabulary-update-step-head').click()
-  const [file]=await Promise.all([page.waitForEvent('download'),upd.getByRole('button',{name:'Download for AI',exact:true}).click()])
+  const [file]=await Promise.all([page.waitForEvent('download'),upd.getByRole('button',{name:'Download file',exact:true}).click()])
   return {name:file.suggestedFilename(),json:JSON.parse(fs.readFileSync(await file.path(),'utf8'))}
  }
  const checkAnswer=async value=>{

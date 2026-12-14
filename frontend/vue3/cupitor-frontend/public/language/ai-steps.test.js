@@ -68,14 +68,30 @@ test('Escape is ignored while busy, and closing removes the window', () => {
   expect(document.getElementById('stepsTest')).toBeNull()
 })
 
-test('the hand-over row copies instead where files can be saved, and only copies where they cannot', () => {
+test('the hand-over has two numbered parts then Skip, and copying becomes the main button where files cannot be saved', () => {
   const saving = handOverControls({ prefix: 'p', canSave: true })
-  expect([saving.download.hidden, saving.copy.textContent]).toEqual([false, 'Copy instead'])
+  expect([saving.download.hidden, saving.download.textContent, saving.copy.textContent]).toEqual([false, 'Download file', 'Copy the text instead'])
+  expect(saving.row.textContent).toBe('Download fileorCopy the text instead')
   const copying = handOverControls({ prefix: 'p', canSave: false })
-  expect([copying.download.hidden, copying.copy.textContent]).toEqual([true, 'Copy for AI'])
+  expect([copying.download.hidden, copying.copy.textContent]).toEqual([true, 'Copy the text'])
+  expect(copying.row.textContent).not.toContain('or')
   expect([copying.copyBox.readOnly, copying.copyBox.hidden, copying.messageBox.readOnly]).toEqual([true, true, true])
   expect(copying.copyBox.classList.contains('p-copy-text')).toBe(true)
-  expect([...copying.row.children]).toEqual([copying.download, copying.copy, copying.message, copying.skip])
+  const [give, send] = copying.box.querySelectorAll('ol > li')
+  expect([...give.children]).toEqual([give.firstChild, copying.row, give.querySelector('.ai-handover-note'), copying.copyBox])
+  expect([give.firstChild.tagName, give.firstChild.textContent]).toEqual(['H4', 'Give the AI this part'])
+  copying.setSingleFile(true)
+  expect(give.firstChild.textContent).toBe('Give the AI this file')
+  expect(send.hidden).toBe(true)
+  const savingSend = saving.box.querySelectorAll('ol > li')[1]
+  expect(savingSend.hidden).toBe(false)
+  saving.copied(true)
+  expect(savingSend.hidden).toBe(true)
+  saving.reset()
+  expect(savingSend.hidden).toBe(false)
+  expect([...send.children].slice(1)).toEqual([copying.messageBox, copying.message])
+  expect([send.firstChild.tagName, send.firstChild.textContent]).toEqual(['H4', 'Send it with this message'])
+  expect(copying.box.lastElementChild).toBe(copying.skip)
 })
 
 test('groups draw in order, skip empty ones, and keep boxes in step with entries', () => {

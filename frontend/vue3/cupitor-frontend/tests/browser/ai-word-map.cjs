@@ -88,12 +88,12 @@ async function verify(browser,width){
 
   // 3. The file holds only the Weather lines the map doesn't have.
   await step(2).locator('button.ai-word-map-step-head').click()
-  const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download for AI',exact:true}).click()])
+  const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download file',exact:true}).click()])
   assert.equal(file.suggestedFilename(),'Väder - word map edit 1 of 1.json')
   const json=JSON.parse(fs.readFileSync(await file.path(),'utf8'))
   assert.deepEqual(json.material,['(hail verb)|hagla|','(pastures)|hagar|'])
   assert.equal(json.map.nodes.length,2)
-  assert.equal(await status(),'Saved "Väder - word map edit 1 of 1.json". Attach it in your AI chat with the message above.')
+  assert.equal(await status(),'Saved "Väder - word map edit 1 of 1.json". Attach it in your AI chat with the message below.')
   await fits()
   await shot('step2')
 
@@ -140,19 +140,25 @@ async function verify(browser,width){
   const words=await maps.locator('.wm-viewport [data-node]').evaluateAll(nodes=>nodes.map(node=>node.textContent.trim()))
   assert.deepEqual(words.sort(),['hagar','hagel','hagla','väder'])
 
-  // Inside the installed app, Download for AI saves through the app's save dialog.
+  // Inside the installed app, Download file saves through the app's save dialog.
   if(await dlg.count())await close()
-  await page.evaluate(()=>{window.AccountBridge={postMessage(){}};window.__saved=[];window.FileSaveBridge={postMessage(m){const r=JSON.parse(m);window.__saved.push(r);setTimeout(()=>window.cupitorFileSaved(r.id,'saved'),10)}}})
+  await page.evaluate(()=>{window.AccountBridge={postMessage(){}}})
+  await openEdit()
+  // Without a save bridge, copying is the only hand-off, and part 2 is not shown.
+  assert.deepEqual(await dlg.locator('.ai-word-map-handover').evaluate(box=>[box.classList.contains('ai-handover-single'),box.querySelectorAll('li')[1].hidden]),[true,true])
+  await close()
+  await page.evaluate(()=>{window.__saved=[];window.FileSaveBridge={postMessage(m){const r=JSON.parse(m);window.__saved.push(r);setTimeout(()=>window.cupitorFileSaved(r.id,'saved'),10)}}})
   await openEdit()
   // Weather has no new words left for the map, so the AI only fixes it.
   await step(1).locator('button.ai-word-map-step-head').click()
   await dlg.locator('input[name="ai-word-map-job"][value="grow"]').uncheck()
   await dlg.locator('input[name="ai-word-map-job"][value="fix"]').check()
   await step(2).locator('button.ai-word-map-step-head').click()
-  await dlg.getByRole('button',{name:'Download for AI',exact:true}).click()
+  await dlg.getByRole('button',{name:'Download file',exact:true}).click()
   await page.waitForFunction(()=>window.__saved.length===1)
   const saved=await page.evaluate(()=>window.__saved[0])
   assert.match(saved.name,/^Väder - word map edit.*\.json$/)
+  assert.equal(await dlg.locator('.ai-word-map-handover li').nth(1).evaluate(li=>li.hidden),false)
   assert.equal(Array.isArray(JSON.parse(saved.text).map.nodes),true)
   await shot('in-app-save')
 

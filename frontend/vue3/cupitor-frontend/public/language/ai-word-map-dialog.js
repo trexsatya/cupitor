@@ -110,10 +110,10 @@ export function openAiWordMapDialog(app) {
   const untickGrow = element('p', 'To have the AI work on the map without new words, untick "Grow it with words from" in step 1.',
     'ai-word-map-note ai-word-map-untick-grow')
   const againButton = button('', 'ai-word-map-again ai-steps-wide')
-  const { row: actions, download: downloadButton, copy: copyButton, message: messageButton, skip: skipButton, messageBox, copyBox } =
+  const { box: handOverBox, download: downloadButton, copy: copyButton, message: messageButton, skip: skipButton, messageBox, copyBox, reset: resetHandOver, copied: copiedHandOver, setSingleFile } =
     handOverControls({ prefix: PREFIX, canSave })
   messageBox.value = wordMapMessage({ mapName, copied: !canSave })
-  steps[1].body.append(tickOne, doneNote, untickGrow, againButton, actions, messageBox, copyBox)
+  steps[1].body.append(tickOne, doneNote, untickGrow, againButton, handOverBox)
 
   // Step 3
   const { fileInput, answerBox, row: answerRow, note: answerNote } = answerControls({ prefix: PREFIX, setStatus, onCheck: checkAnswer })
@@ -191,9 +191,10 @@ export function openAiWordMapDialog(app) {
         againButton.hidden = false
       }
     }
-    actions.hidden = messageBox.hidden = !canHandOver
-    if (!canHandOver) copyBox.hidden = true
-    skipButton.hidden = !growing()
+    handOverBox.hidden = !canHandOver
+    if (!canHandOver) resetHandOver()
+    skipButton.hidden = !growing() || plan.total < 2
+    setSingleFile(!growing())
     steps[1].title.textContent = current ? `Give part ${current.number} of ${plan.total} to your AI` : 'Give it to your AI'
     const done = canSave ? 'downloaded' : 'copied'
     steps[1].summary.textContent = current?.handedOut ? `Part ${current.number} of ${plan.total} ${done}`
@@ -213,7 +214,7 @@ export function openAiWordMapDialog(app) {
     writeData()
     clearAnswer()
     setStatus('')
-    copyBox.hidden = true
+    resetHandOver()
     redraw()
   }
   for (const job of JOBS) {
@@ -248,13 +249,14 @@ export function openAiWordMapDialog(app) {
     }
     const file = exportWordMap({ language: app.studyLanguage, replyLanguage: app.replyLanguage?.(), map, jobs, category, maxNewWords, request: requestInput.value, part, parts,
       material: lines })
-    copyBox.hidden = true
+    resetHandOver()
     copyBox.value = ''
     if (copied) {
       const text = `${wordMapMessage({ mapName, copied: true })}\n\n${file.text}`
       copyBox.value = text
       const ok = await app.copyText(text)
       copyBox.hidden = !!ok
+      copiedHandOver(ok)
       setStatus(ok ? 'Copied. Paste it into your AI chat.' : 'Your browser blocked copying. Select the text below and copy it.')
     } else {
       try {
@@ -263,7 +265,7 @@ export function openAiWordMapDialog(app) {
         setStatus(error.message || 'Could not save the file.')
         return
       }
-      setStatus(`Saved "${file.fileName}". Attach it in your AI chat with the message above.`)
+      setStatus(`Saved "${file.fileName}". Attach it in your AI chat with the message below.`)
     }
     if (growing()) data.scopes[key] = openPart(sp, plan.current)
     data = recordMapExport(data, { exportId: file.exportId, mapId, mapName, category: growing() ? category : '', part, jobs: [...jobs], maxNewWords,
@@ -285,7 +287,7 @@ export function openAiWordMapDialog(app) {
     if (!plan?.current) return
     data.scopes[key] = setPartStatus(sp, plan.current, 'skipped')
     writeData()
-    copyBox.hidden = true
+    resetHandOver()
     setStatus('')
     redraw()
   })
@@ -421,7 +423,7 @@ export function openAiWordMapDialog(app) {
     }
     finishPart(found)
     clearAnswer()
-    copyBox.hidden = true
+    resetHandOver()
     redraw()
     openStep(2)
     setStatus(`Applied ${plural(count, 'change', 'changes')} to "${mapName}". Press Save map to keep them, then Sync.`)

@@ -85,22 +85,22 @@ test('step 1 offers the categories with lines, all five jobs ticked, and the spl
 test('an empty vocabulary says there is nothing to update', () => {
   open(makeApp({ vocabulary: () => ({}) }))
   expect(visible($('.ai-vocabulary-update-no-lines'))).toBe(true)
-  expect(visible(buttonNamed('Download for AI'))).toBe(false)
+  expect(visible(buttonNamed('Download file'))).toBe(false)
 })
 
 test('downloading gives part 1 with related lines, and again gives the same part until it is saved', async () => {
   const { app } = open()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const { name, env } = lastFile(app)
   expect(name).toBe('Sleep and rest - vocabulary edit 1 of 3.json')
   expect(env.lines).toHaveLength(100)
   expect(env.lines[0]).toEqual({ id: '00000001', category: 'Sleep and rest', line: '(sova 0)|sova0|' })
   expect(env.related).toEqual([{ id: '00000215', category: 'Life', line: '(wake)|sova0|vakna|' }])
   expect(env.categories).toEqual(['Sleep and rest', 'Life'])
-  expect(statusText()).toBe('Saved "Sleep and rest - vocabulary edit 1 of 3.json". Attach it in your AI chat with the message above.')
+  expect(statusText()).toBe('Saved "Sleep and rest - vocabulary edit 1 of 3.json". Attach it in your AI chat with the message below.')
   expect(text('.ai-vocabulary-update-step-title', step(2))).toBe('Give part 1 of 3 to your AI')
   expect($('.ai-vocabulary-update-message').value).toBe('Please improve my vocabulary in "Sleep and rest" by following the instructions in the attached file. Reply with a file if you can.')
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   expect(lastFile(app).env.scope.part).toBe(1)
   expect(isOpen(2)).toBe(true)
 })
@@ -108,8 +108,8 @@ test('downloading gives part 1 with related lines, and again gives the same part
 test('copying puts the message and the file in one text, where files cannot be saved', async () => {
   const app = makeApp({ saveFile: null })
   open(app)
-  expect(visible(buttonNamed('Download for AI'))).toBe(false)
-  await click(buttonNamed('Copy for AI'))
+  expect(visible(buttonNamed('Download file'))).toBe(false)
+  await click(buttonNamed('Copy the text'))
   const copied = app.copyText.mock.calls.at(-1)[0]
   expect(copied.startsWith('Please improve my vocabulary in "Sleep and rest" by following the instructions in the text below.')).toBe(true)
   expect(statusText()).toBe('Copied. Paste it into your AI chat.')
@@ -117,7 +117,7 @@ test('copying puts the message and the file in one text, where files cannot be s
 
 test('an answer that repeats every line says nothing changed and marks the part saved', async () => {
   const { app } = open()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const { env } = lastFile(app)
   await paste(answerFor(env, env.lines.map(line => ({ id: line.id, line: line.line }))))
   expect(statusText()).toBe("The AI didn't change anything in these lines.")
@@ -129,7 +129,7 @@ test('Save hands only ticked rows to the page, then says what it saved and offer
   const app = makeApp({ save: jest.fn(async () => ({ waiting: [{ id: 'entry-00000001aa', category: 'Sleep and rest', before: '(sova 0)|sova0|',
     line: '(sleep 0)|sova0|', hints: { fr: ['dormir'] } }] })) })
   open(app)
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const { env } = lastFile(app)
   await paste(answerFor(env, [{ id: env.lines[0].id, line: '(sleep 0)|sova0|' }, { id: env.lines[1].id, category: 'Nowhere' }, { id: 'zzzzzzzz', line: '(x)|yy|' }]))
   expect(isOpen(4)).toBe(true)
@@ -151,7 +151,7 @@ test('row notes are read after the page has loaded the hints they need, and a fa
   const app = makeApp({ prepareNotes: jest.fn(async () => { loaded = true }),
     notes: jest.fn((id, kind) => (loaded && kind === 'checking' ? 'Its hints in French will need checking.' : '')) })
   open(app)
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const { env } = lastFile(app)
   const answer = answerFor(env, [{ id: env.lines[0].id, line: '(sleep 0)|sova0|' }, { id: env.lines[1].id, line: '(sova 1)|sova1|sover1|' }])
   await paste(answer)
@@ -166,7 +166,7 @@ test('row notes are read after the page has loaded the hints they need, and a fa
 test('a failed save keeps the rows and says why', async () => {
   const app = makeApp({ save: jest.fn(async () => { throw new Error('Could not save') }) })
   open(app)
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const { env } = lastFile(app)
   await paste(answerFor(env, [{ id: env.lines[0].id, line: '(sova 0)|sova0|sover0|' }]))
   await click(buttonNamed('Save 1 change'))
@@ -189,7 +189,7 @@ test('Skip, Try those again and Start from the beginning work as in the word map
   await click(buttonNamed('Skip to the next part'))
   expect(text('.ai-vocabulary-update-done')).toBe('Done: the AI has looked at all 214 lines in Sleep and rest.')
   await click(buttonNamed('Try those 214 again'))
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   expect(lastFile(app).env.scope).toMatchObject({ part: 1, parts: 3 })
   await click(buttonNamed('Start from the beginning'))
   expect(window.confirm).toHaveBeenCalledWith('Start Sleep and rest from the beginning? Changes you saved stay.')
@@ -212,7 +212,7 @@ test('changing the category, jobs or size redraws the split line and remembers t
   }
   await flush()
   expect($('.ai-vocabulary-update-tick-one').hidden).toBe(false)
-  expect(buttonNamed('Download for AI').closest('.ai-exchange-copy-row').hidden).toBe(true)
+  expect(buttonNamed('Download file').closest('.ai-vocabulary-update-handover').hidden).toBe(true)
   const select = $('.ai-vocabulary-update-category')
   select.value = 'Life'
   select.dispatchEvent(new Event('change'))
@@ -223,7 +223,7 @@ test('changing the category, jobs or size redraws the split line and remembers t
 
 test('no screen text says cue, scope, snapshot, clash or JSON', async () => {
   const { app, container } = open()
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const { env } = lastFile(app)
   await paste(answerFor(env, [{ id: env.lines[0].id, line: '(sleep 0)|sova0|' }, { id: env.lines[2].id, mergeInto: env.lines[3].id },
     { splitFrom: env.lines[4].id, line: '(other)|sovit|' }, { id: env.lines[5].id, category: 'Life' }]))
@@ -293,7 +293,7 @@ test('a hint checked elsewhere after downloading waits for a tick', async () => 
   const app = seeded([waitingItem(1)], { waitsIn: jest.fn(() => (frChecked ? ['hi'] : ['fr', 'hi'])) })
   open(app)
   await chooseKind('hints')
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const { env } = lastFile(app)
   frChecked = true
   await paste(hintAnswer(env, [{ id: env.lines[0].id, hints: { fr: ['dormir tôt'], hi: ['सोना 1'] } }]))
@@ -306,7 +306,7 @@ test('Check their hints with AI picks Hints with those lines and opens step 2', 
   const app = makeApp({ save: jest.fn(async () => ({ waiting: [waitingItem(1)] })), waitsIn: jest.fn(() => ['fr', 'hi']) })
   app.store.setItem('vocab-progress', JSON.stringify({ version: 1, scopes: {}, exports: [], last: {}, waiting: [waitingItem(5)] }))
   open(app)
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const { env } = lastFile(app)
   await paste(answerFor(env, [{ id: env.lines[0].id, line: '(sleep 0)|sova0|' }]))
   await click(buttonNamed('Save 1 change'))
@@ -323,7 +323,7 @@ test('the hint file holds at most 50 ticked lines and only the ticked languages'
   await chooseKind('hints')
   await untick([$('.ai-vocabulary-update-language input[value="hi"]')])
   expect(text('.ai-vocabulary-update-hint-split')).toBe('The AI gets 50 lines at a time, up to 50.')
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const { name, env } = lastFile(app)
   expect(name).toBe('Vocabulary - hint check.json')
   expect(env.lines).toHaveLength(50)
@@ -340,7 +340,7 @@ test('saving hints hands ticked rows to the page and drops checked lines from th
   const app = seeded([waitingItem(1)], { waitsIn: jest.fn(() => (checked ? [] : ['fr', 'hi'])), saveHints: jest.fn(async () => { checked = true }) })
   open(app)
   await chooseKind('hints')
-  await click(buttonNamed('Download for AI'))
+  await click(buttonNamed('Download file'))
   const { env } = lastFile(app)
   await paste(hintAnswer(env, [{ id: env.lines[0].id, hints: { fr: ['dormir tôt'], hi: ['सोना 1'] } }]))
   expect($$('.ai-vocabulary-update-group').map(section => section.dataset.group)).toEqual(['changed', 'same'])

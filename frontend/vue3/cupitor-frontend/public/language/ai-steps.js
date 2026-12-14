@@ -110,26 +110,61 @@ export function stepSections({ dialog, prefix, titles }) {
   return { nodes, steps, openStep, status, setStatus, progressLine, setBusy, isBusy: () => busy }
 }
 
-// Download or copy the file for the AI, and copy the message to send with it.
-// Where files can't be saved (the installed app's web view), copying is the
-// only way.
+// The hand-over: part 1 gives the AI the file, part 2 is the message to send
+// with it, then Skip. Where files can't be saved (the installed app's web
+// view) copying is the only way: the copied text already starts with the
+// message, so part 1 is the only step. Where files can be saved, a successful
+// copy also hides part 2. Hiding `box` hides everything.
+//   reset()        part 2 back as the start shows it, copy box and note hidden
+//   copied(ok)     after a copy: on success part 2 gives way to the note
+//   setSingleFile  part 1 says "file" instead of "part"
 export function handOverControls({ prefix, canSave }) {
-  const download = button('Download for AI', part(prefix, 'download'))
+  const download = button('Download file', `${part(prefix, 'download')} ai-handover-primary`)
   download.hidden = !canSave
-  const copy = button(canSave ? 'Copy instead' : 'Copy for AI', part(prefix, 'copy'))
-  const message = button('Copy message', part(prefix, 'copy-message'))
-  const skip = button('Skip to the next part', part(prefix, 'skip'))
+  const copy = button(canSave ? 'Copy the text instead' : 'Copy the text', part(prefix, 'copy'))
+  copy.classList.add(canSave ? 'ai-handover-link' : 'ai-handover-primary')
   const copyBox = element('textarea', '', part(prefix, 'copy-text'))
   copyBox.readOnly = true
   copyBox.hidden = true
   copyBox.setAttribute('aria-label', 'Text to copy for your AI tool')
+  const row = element('div', '', 'ai-exchange-copy-row')
+  row.append(download)
+  if (canSave) row.append(element('span', 'or', 'ai-handover-or'))
+  row.append(copy)
+  const copiedNote = element('p', 'The message is at the top of the copied text.', 'ai-handover-note')
+  copiedNote.hidden = true
+
   const messageBox = element('textarea', '', part(prefix, 'message'))
   messageBox.readOnly = true
   messageBox.rows = 3
   messageBox.setAttribute('aria-label', 'Message for your AI chat')
-  const row = element('div', '', 'ai-exchange-copy-row')
-  row.append(download, copy, message, skip)
-  return { row, download, copy, message, skip, messageBox, copyBox }
+  const message = button('Copy message', part(prefix, 'copy-message'))
+  const skip = button('Skip to the next part', `${part(prefix, 'skip')} ai-handover-skip`)
+
+  const giveHeading = element('h4', 'Give the AI this part', 'ai-handover-heading')
+  const give = element('li', '', 'ai-handover-part')
+  give.append(giveHeading, row, copiedNote, copyBox)
+  const send = element('li', '', 'ai-handover-part')
+  send.append(element('h4', 'Send it with this message', 'ai-handover-heading'), messageBox, message)
+  send.hidden = !canSave
+  const parts = element('ol', '', 'ai-handover-parts')
+  parts.append(give, send)
+  const box = element('div', '', `ai-handover ${part(prefix, 'handover')}`)
+  if (!canSave) box.classList.add('ai-handover-single')
+  box.append(parts, skip)
+
+  const reset = () => {
+    copyBox.hidden = true
+    copiedNote.hidden = true
+    send.hidden = !canSave
+  }
+  const copied = ok => {
+    if (!canSave) return
+    send.hidden = !!ok
+    copiedNote.hidden = !ok
+  }
+  const setSingleFile = single => { giveHeading.textContent = single ? 'Give the AI this file' : 'Give the AI this part' }
+  return { box, row, download, copy, message, skip, messageBox, copyBox, reset, copied, setSingleFile }
 }
 
 // The AI's answer, pasted or imported from its file.
