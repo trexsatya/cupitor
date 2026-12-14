@@ -117,7 +117,7 @@ async function verify(browser){
 
   // When the part is exported, Then it holds exactly the marked words with their category.
   await dlg.locator('section.ai-hints-step[data-step="2"] button.ai-hints-step-head').click()
-  const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download for AI',exact:true}).click()])
+  const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download file',exact:true}).click()])
   assert.equal(file.suggestedFilename(),'Marked for review - Thai hints 1 of 1.json')
   const exported=JSON.parse(fs.readFileSync(await file.path(),'utf8'))
   assert.deepEqual(exported.cues.map(c=>[c.cue,c.categories,c.hints]),[['hail verb',['Weather'],['ลูกเห็บตก']],['hail',['Weather'],['ลูกเห็บ','luuk hep']]])

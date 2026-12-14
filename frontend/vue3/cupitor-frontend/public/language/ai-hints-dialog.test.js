@@ -455,7 +455,7 @@ describe('hints marked for review', () => {
     const app = reviewApp()
     await open(app)
     await chooseReview()
-    await click(buttonNamed('Download for AI'))
+    await click(buttonNamed('Download file'))
     const file = envelopeOf(app.saveFile.mock.calls[0][0])
     expect(file.scope).toMatchObject({ category: null, cues: 'review' })
     expect(file.cues.map(c => [c.cue, c.categories])).toEqual([['food 3', ['Food', 'Other']], ['cook', ['Verbs']]])
@@ -467,7 +467,7 @@ describe('hints marked for review', () => {
     const app = reviewApp([...marks, { key: 'food 5', category: 'Food' }])
     await open(app)
     await chooseReview()
-    await click(buttonNamed('Download for AI'))
+    await click(buttonNamed('Download file'))
     await checkAnswer(answerFor(app, [{ cue: 'food 3', hints: ['a'] }, { cue: 'cook', hints: ['b'] }]))
     const untick = $$('input[type="checkbox"]').find(box => box.closest('li').textContent.includes('cook'))
     untick.checked = false
@@ -484,7 +484,7 @@ describe('hints marked for review', () => {
       const app = reviewApp(three)
       await open(app)
       await chooseReview()
-      await click(buttonNamed('Download for AI'))
+      await click(buttonNamed('Download file'))
       return app
     }
     const untick = text => {
@@ -537,7 +537,7 @@ describe('hints marked for review', () => {
     const app = reviewApp()
     await open(app)
     await chooseReview()
-    await click(buttonNamed('Download for AI'))
+    await click(buttonNamed('Download file'))
     expect($('p.ai-hints-progress').textContent).toBe('Thai hints · Marked words · 0 of 1 part saved')
     document.getElementById('aiHintsDialog').close()
     app.store.setItem('review-list', JSON.stringify({ version: 1, byHintLanguage: { th: [...marks, { key: 'food 7', category: 'Food' }] } }))
