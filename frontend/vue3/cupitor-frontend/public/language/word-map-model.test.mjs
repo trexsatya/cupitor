@@ -131,3 +131,11 @@ test('nested folder paths normalize and survive portable maps without changing l
   for (const folder of ['a//b', '../a', 'a/..', 'a\\b', 42])
     assert.throws(() => readMap({...sample(), folder}), /folder path/)
 })
+
+test('the shared flag is kept when it is a boolean and left out otherwise', () => {
+  assert.equal(readMap({ ...emptyMap('A'), shared: false }).shared, false)
+  assert.equal(readMap({ ...emptyMap('A'), shared: true }).shared, true)
+  assert.equal('shared' in readMap(emptyMap('A')), false)
+  assert.equal('shared' in readMap({ ...emptyMap('A'), shared: 'no' }), false)
+  assert.equal(readMap(JSON.stringify(readMap({ ...emptyMap('A'), shared: false }))).shared, false)
+})

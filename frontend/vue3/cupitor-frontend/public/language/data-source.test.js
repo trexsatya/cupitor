@@ -138,11 +138,12 @@ describe('sources by account', () => {
 
 describe('state read from localStorage (configure(null))', () => {
   afterEach(() => { localStorage.clear(); configure(null) })
-  test('no account record (legacy owner): writeTarget is the owner repo', () => {
+  test('no account record, even with a token on the device: a guest, nothing to write to, the owner is read', () => {
     localStorage.clear()
+    localStorage.setItem('cupitor:ghToken', 'ghp_x')
     configure(null)
-    expect(writeTarget()).toEqual({ owner: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages' })
-    expect(hasOther()).toBe(false)
+    expect(() => writeTarget()).toThrow(NoSelfRepoError)
+    expect(hasOther()).toBe(true)
   })
   test('explicit guest record: writeTarget throws, other is the owner', () => {
     saveGuest(localStorage)
@@ -832,6 +833,7 @@ describe('fetchSelfJson (own files only)', () => {
       for (const change of [() => configure(owner), () => configure({ ...alice, repo: 'different' }),
         () => saveGuest(), () => window.history.replaceState({}, '', '?lang=spanish')]) {
         localStorage.clear()
+        localStorage.setItem('cupitor:account', JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main' }))
         window.history.replaceState({}, '', '/')
         configure(alice)
         let release

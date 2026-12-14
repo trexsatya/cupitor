@@ -1,6 +1,7 @@
 import {
   ACCOUNT_KEY, OWNER, loadAccount, saveAccount, clearAccount, saveGuest,
   normalizeUser, defaultOther, sources, scopedKey, storageOwner, GUEST_STORAGE_OWNER,
+  setOwners, parseOwners, ownerFor, ownerEntryOf, isOwnerLogin, isOwnerHere, isOwnerOf,
 } from './account-state.js'
 
 function memStorage(init = {}) {
@@ -12,18 +13,32 @@ function memStorage(init = {}) {
   }
 }
 
-const LEGACY = { login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null, legacy: true }
+// A stored token does not make an account: only the record does.
+const TOKEN_REMEMBER_KEY = 'cupitor:ghToken'
+const withToken = (init = {}) => memStorage({ [TOKEN_REMEMBER_KEY]: 'ghp_x', ...init })
+const OWNER_REC = () => memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages' }) })
+const GUEST_NO_RECORD = { login: null, repo: null, branch: null, other: { login: 'trexsatya', name: 'Satya', repo: 'trexsatya.github.io', branch: 'gh-pages' } }
 const GUEST_REC = () => memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: null, repo: null, branch: null }) })
 
 describe('loadAccount', () => {
-  test('nothing stored → legacy owner (self is the owner repo, no other)', () => {
-    expect(loadAccount(memStorage())).toEqual(LEGACY)
+  test('nothing stored, even with a token on the device → a guest until the boot check adopts the login', () => {
+    expect(loadAccount(withToken())).toEqual(GUEST_NO_RECORD)
+    expect(loadAccount(withToken()).legacy).toBeUndefined()
   })
-  test('garbage stored → legacy owner', () => {
-    expect(loadAccount(memStorage({ [ACCOUNT_KEY]: '{nope' }))).toEqual(LEGACY)
-    expect(loadAccount(memStorage({ [ACCOUNT_KEY]: '[]' }))).toEqual(LEGACY)
-    expect(loadAccount(memStorage({ [ACCOUNT_KEY]: 'null' }))).toEqual(LEGACY)
-    expect(loadAccount(memStorage({ [ACCOUNT_KEY]: '42' }))).toEqual(LEGACY)
+  test('nothing stored and no token → a guest reading the owner of the page language', () => {
+    expect(loadAccount(memStorage())).toEqual(GUEST_NO_RECORD)
+    expect(sources(loadAccount(memStorage()))).toEqual({ self: null, other: { owner: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages' } })
+    setOwners({ german: { login: 'anna', name: 'Anna', repo: 'anna-data', branch: 'main' } })
+    try {
+      expect(loadAccount(memStorage(), 'german')).toEqual({ login: null, repo: null, branch: null,
+        other: { login: 'anna', name: 'Anna', repo: 'anna-data', branch: 'main' } })
+    } finally { setOwners(null) }
+  })
+  test('garbage stored → treated as no record', () => {
+    for (const raw of ['{nope', '[]', 'null', '42']) {
+      expect(loadAccount(withToken({ [ACCOUNT_KEY]: raw }))).toEqual(GUEST_NO_RECORD)
+      expect(loadAccount(memStorage({ [ACCOUNT_KEY]: raw }))).toEqual(GUEST_NO_RECORD)
+    }
   })
   test('an explicit guest record → guest with trexsatya as the other source', () => {
     expect(loadAccount(GUEST_REC())).toEqual({
@@ -50,34 +65,33 @@ describe('loadAccount', () => {
   test('saveGuest returns false when storage throws', () => {
     expect(saveGuest({ getItem: () => null, setItem: () => { throw new Error('quota') }, removeItem() {} })).toBe(false)
   })
-  test('saving the legacy state persists a plain owner record', () => {
+  test('saving the no-record guest persists a guest record', () => {
     const s = memStorage()
     saveAccount(loadAccount(s), s)
-    expect(JSON.parse(s.getItem(ACCOUNT_KEY))).toEqual({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null })
-    expect(loadAccount(s).legacy).toBeUndefined()
+    expect(JSON.parse(s.getItem(ACCOUNT_KEY))).toEqual({ login: null, repo: null, branch: null })
   })
   test('a signed-in record round-trips', () => {
     const s = memStorage()
-    saveAccount({ login: 'alice', repo: 'cupitor-data', branch: 'main',
+    saveAccount({ login: 'alice', repo: 'cupitor-data', branch: 'main', otherChosen: true,
       other: { login: 'trexsatya', name: 'Satya', repo: 'trexsatya.github.io', branch: 'gh-pages' } }, s)
-    expect(loadAccount(s)).toEqual({ login: 'alice', repo: 'cupitor-data', branch: 'main',
+    expect(loadAccount(s)).toEqual({ login: 'alice', repo: 'cupitor-data', branch: 'main', otherChosen: true,
       other: { login: 'trexsatya', name: 'Satya', repo: 'trexsatya.github.io', branch: 'gh-pages' } })
   })
   test('other: null stored means "none"; a missing other means the default', () => {
-    expect(loadAccount(memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: null }) })).other).toBeNull()
-    expect(loadAccount(memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main' }) })).other.login).toBe('trexsatya')
+    expect(loadAccount(memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: null, otherChosen: true }) })).other).toBeNull()
+    expect(loadAccount(memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: null }) })).other.login).toBe('trexsatya')
     expect(loadAccount(memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages' }) })).other).toBeNull()
   })
   test('other equal to self is dropped; a repo without a branch is no repo', () => {
-    expect(loadAccount(memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: { login: 'alice', repo: 'cupitor-data', branch: 'main' } }) })).other).toBeNull()
+    expect(loadAccount(memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main', otherChosen: true, other: { login: 'alice', repo: 'cupitor-data', branch: 'main' } }) })).other).toBeNull()
     const r = loadAccount(memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'cupitor-data' }) }))
     expect(r.repo).toBeNull(); expect(r.branch).toBeNull(); expect(r.login).toBe('alice')
   })
-  test('clearAccount removes the record, which reads back as legacy owner', () => {
-    const s = memStorage()
+  test('clearAccount removes the record, which reads back as a guest', () => {
+    const s = withToken()
     saveAccount({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: null }, s)
     clearAccount(s)
-    expect(loadAccount(s)).toEqual(LEGACY)
+    expect(loadAccount(s)).toEqual(GUEST_NO_RECORD)
   })
 })
 
@@ -131,9 +145,9 @@ describe('sources', () => {
     expect(sources(loadAccount(GUEST_REC()))).toEqual({
       self: null, other: { owner: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages' } })
   })
-  test('no record (legacy owner): self is the owner repo, other none', () => {
-    expect(sources(loadAccount(memStorage()))).toEqual({
-      self: { owner: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages' }, other: null })
+  test('no record, even with a token: no self, the owner is the other', () => {
+    expect(sources(loadAccount(withToken()))).toEqual({
+      self: null, other: { owner: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages' } })
   })
   test('signed in with a repo: self is the repo', () => {
     expect(sources({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: null })).toEqual({
@@ -146,7 +160,8 @@ describe('sources', () => {
 
 describe('scopedKey', () => {
   test('only an explicit owner keeps the plain key; an unidentified visitor uses guest storage', () => {
-    expect(scopedKey('cupitor:recordings', loadAccount(memStorage()))).toBe('cupitor:recordings@~guest')
+    expect(scopedKey('cupitor:recordings', loadAccount(withToken()))).toBe('cupitor:recordings@~guest')
+    expect(scopedKey('cupitor:recordings', loadAccount(OWNER_REC()))).toBe('cupitor:recordings')
     expect(scopedKey('cupitor:recordings', { login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null })).toBe('cupitor:recordings')
     expect(scopedKey('cupitor:recordings', loadAccount(memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages' }) })))).toBe('cupitor:recordings')
     expect(scopedKey('cupitor:recordings', { login: 'alice', repo: null, branch: null, other: null })).toBe('cupitor:recordings@alice')
@@ -159,7 +174,8 @@ describe('scopedKey', () => {
     // A GitHub user literally called "guest" is not the guest.
     expect(scopedKey('k', { login: 'guest', repo: null, branch: null, other: null })).toBe('k@guest')
     // The legacy library default does not establish the visitor's identity.
-    expect(loadAccount(memStorage()).legacy).toBe(true)
+    expect(loadAccount(withToken()).legacy).toBeUndefined()
+    expect(storageOwner(loadAccount(withToken()))).toBe(GUEST_STORAGE_OWNER)
     expect(storageOwner(loadAccount(memStorage()))).toBe(GUEST_STORAGE_OWNER)
   })
   test('the owner in any case keeps the plain key; other logins are lowercased in the suffix', () => {
@@ -232,7 +248,7 @@ describe('storage robustness', () => {
     const desc = Object.getOwnPropertyDescriptor(window, 'localStorage')
     Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new Error('SecurityError') } })
     try {
-      expect(loadAccount()).toEqual(LEGACY)
+      expect(loadAccount()).toEqual(GUEST_NO_RECORD)
       expect(saveGuest()).toBe(false)
       expect(saveAccount({ login: 'alice', repo: null, branch: null, other: null })).toBe(false)
       expect(clearAccount()).toBe(false)
@@ -247,17 +263,22 @@ describe('stored other', () => {
   const load = rec => loadAccount(memStorage({ [ACCOUNT_KEY]: JSON.stringify(rec) }))
   const base = { login: 'alice', repo: 'cupitor-data', branch: 'main' }
   test('present but invalid falls back to the default for the login', () => {
-    expect(load({ ...base, other: 'bob' }).other).toEqual({ ...OWNER })
-    expect(load({ ...base, other: { login: 'bob' } }).other).toEqual({ ...OWNER })
-    expect(load({ ...base, other: { login: 'b/ob', repo: 'x' } }).other).toEqual({ ...OWNER })
-    expect(load({ ...base, other: [] }).other).toEqual({ ...OWNER })
-    expect(load({ login: 'trexsatya', other: 'bob' }).other).toBeNull()
+    const chosen = { ...base, otherChosen: true }
+    expect(load({ ...chosen, other: 'bob' }).other).toEqual({ ...OWNER })
+    expect(load({ ...chosen, other: { login: 'bob' } }).other).toEqual({ ...OWNER })
+    expect(load({ ...chosen, other: { login: 'b/ob', repo: 'x' } }).other).toEqual({ ...OWNER })
+    expect(load({ ...chosen, other: [] }).other).toEqual({ ...OWNER })
+    expect(load({ login: 'trexsatya', otherChosen: true, other: 'bob' }).other).toBeNull()
+  })
+  test('without otherChosen a stored other is not used', () => {
+    expect(load({ ...base, other: { login: 'bob', repo: 'cupitor-data' } }).other).toEqual({ ...OWNER })
+    expect(load({ ...base, other: null }).other).toEqual({ ...OWNER })
   })
   test('explicit null stays "none"', () => {
-    expect(load({ ...base, other: null }).other).toBeNull()
+    expect(load({ ...base, other: null, otherChosen: true }).other).toBeNull()
   })
   test('a valid other is kept, normalized', () => {
-    expect(load({ ...base, other: { login: 'bob', repo: 'cupitor-data' } }).other)
+    expect(load({ ...base, otherChosen: true, other: { login: 'bob', repo: 'cupitor-data' } }).other)
       .toEqual({ login: 'bob', name: 'bob', repo: 'cupitor-data', branch: 'main' })
   })
 })
@@ -269,7 +290,7 @@ describe('case-insensitive logins', () => {
     expect(load({ login: 'TREXSATYA' }).other).toBeNull()
   })
   test('other equal to self in another case is dropped', () => {
-    expect(load({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: { login: 'ALICE', repo: 'cupitor-data' } }).other).toBeNull()
+    expect(load({ login: 'alice', repo: 'cupitor-data', branch: 'main', otherChosen: true, other: { login: 'ALICE', repo: 'cupitor-data' } }).other).toBeNull()
     expect(sources({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: { login: 'Alice', repo: 'cupitor-data', branch: 'main' } }).other).toBeNull()
   })
 })
@@ -310,9 +331,9 @@ describe('sources — more states', () => {
   })
   test('saveAccount normalizes other (and drops an invalid one to none)', () => {
     const s = memStorage()
-    saveAccount({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: { login: 'bob', repo: 'cupitor-data', extra: 1 } }, s)
+    saveAccount({ login: 'alice', repo: 'cupitor-data', branch: 'main', otherChosen: true, other: { login: 'bob', repo: 'cupitor-data', extra: 1 } }, s)
     expect(JSON.parse(s.getItem(ACCOUNT_KEY)).other).toEqual({ login: 'bob', name: 'bob', repo: 'cupitor-data', branch: 'main' })
-    saveAccount({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: { login: 'bob' } }, s)
+    saveAccount({ login: 'alice', repo: 'cupitor-data', branch: 'main', otherChosen: true, other: { login: 'bob' } }, s)
     expect(JSON.parse(s.getItem(ACCOUNT_KEY)).other).toBeNull()
   })
 })
@@ -321,7 +342,7 @@ describe('missingRepo (a recorded data repo that cannot be found)', () => {
   const rec = v => memStorage({ [ACCOUNT_KEY]: JSON.stringify(v) })
   test('kept across save and load; the user has no self, so writes are blocked', () => {
     const s = memStorage()
-    const state = { login: 'alice', repo: null, branch: null, other: null, missingRepo: { repo: 'my-data', branch: 'dev' } }
+    const state = { login: 'alice', repo: null, branch: null, other: null, otherChosen: true, missingRepo: { repo: 'my-data', branch: 'dev' } }
     expect(saveAccount(state, s)).toBe(true)
     expect(loadAccount(s)).toEqual(state)
     expect(sources(loadAccount(s)).self).toBeNull()
@@ -353,4 +374,89 @@ test('stores only valid shared-library exclusions and keeps legacy all-on defaul
   expect(loadAccount(storage).otherData).toEqual({ playlists: false, wordMaps: false })
   expect(saveAccount({ ...state, otherData: {} }, storage)).toBe(true)
   expect(loadAccount(storage).otherData).toBeUndefined()
+})
+
+describe('owners per language', () => {
+  const ANNA = { login: 'anna', name: 'Anna', repo: 'cupitor-data', branch: 'main' }
+  const signedIn = (login, extra = {}) => memStorage({
+    [ACCOUNT_KEY]: JSON.stringify({ login, repo: 'cupitor-data', branch: 'main', ...extra }),
+  })
+  afterEach(() => setOwners(null))
+
+  test('given no config, then every language is owned by the built-in owner', () => {
+    expect(ownerFor('swedish')).toEqual(OWNER)
+    expect(ownerFor('german')).toEqual(OWNER)
+  })
+
+  test('given a config owner for german, then only german has that owner', () => {
+    setOwners({ german: ANNA })
+    expect(ownerFor('german')).toEqual(ANNA)
+    expect(ownerFor('swedish')).toEqual(OWNER)
+  })
+
+  test('given invalid entries and keys, then parseOwners drops them', () => {
+    expect(parseOwners({
+      german: ANNA, french: { login: 'bad login', repo: 'x' }, Spanish: ANNA, '../x': ANNA, thai: 'nope',
+    })).toEqual({ german: ANNA })
+    expect(parseOwners(null)).toEqual({})
+    expect(parseOwners([ANNA])).toEqual({})
+  })
+
+  test('given a config owner, then isOwnerLogin and ownerEntryOf know both owners', () => {
+    setOwners({ german: ANNA })
+    expect(isOwnerLogin('ANNA')).toBe(true)
+    expect(isOwnerLogin('trexsatya')).toBe(true)
+    expect(isOwnerLogin('bob')).toBe(false)
+    expect(ownerEntryOf('anna')).toEqual(ANNA)
+    expect(ownerEntryOf('bob')).toBeNull()
+  })
+
+  test('given the page language, then isOwnerHere is true only for that language owner', () => {
+    setOwners({ german: ANNA })
+    const anna = loadAccount(signedIn('anna'), 'german')
+    expect(isOwnerHere(anna, 'german')).toBe(true)
+    expect(isOwnerHere(anna, 'swedish')).toBe(false)
+    expect(isOwnerHere(loadAccount(signedIn('trexsatya'), 'swedish'), 'swedish')).toBe(true)
+    expect(isOwnerHere(loadAccount(signedIn('trexsatya'), 'german'), 'german')).toBe(false)
+    expect(isOwnerHere(loadAccount(memStorage(), 'swedish'), 'swedish')).toBe(false)
+    expect(isOwnerHere(loadAccount(GUEST_REC(), 'swedish'), 'swedish')).toBe(false)
+    expect(isOwnerOf('anna', 'german')).toBe(true)
+  })
+
+  test('given a language, then the default other is the owner of that language, none for the owner', () => {
+    setOwners({ german: ANNA })
+    expect(defaultOther('bob', 'german')).toEqual(ANNA)
+    expect(defaultOther('bob', 'swedish')).toEqual(OWNER)
+    expect(defaultOther('anna', 'german')).toBeNull()
+    expect(defaultOther('anna', 'swedish')).toEqual(OWNER)
+    expect(defaultOther(null, 'german')).toEqual(ANNA)
+  })
+
+  test('given no stored other, then it is worked out per language and never saved', () => {
+    setOwners({ german: ANNA })
+    const s = signedIn('bob')
+    expect(loadAccount(s, 'german').other).toEqual(ANNA)
+    expect(loadAccount(s, 'swedish').other).toEqual(OWNER)
+    saveAccount(loadAccount(s, 'german'), s)
+    expect(JSON.parse(s.getItem(ACCOUNT_KEY))).not.toHaveProperty('other')
+    expect(loadAccount(s, 'swedish').other).toEqual(OWNER)
+  })
+
+  test('given a chosen other, including none, then it is stored and respected on every language', () => {
+    setOwners({ german: ANNA })
+    const chosen = { login: 'carol', name: 'Carol', repo: 'c', branch: 'main' }
+    const s = signedIn('bob')
+    saveAccount({ ...loadAccount(s, 'german'), other: chosen, otherChosen: true }, s)
+    expect(loadAccount(s, 'german').other).toEqual(chosen)
+    expect(loadAccount(s, 'swedish').other).toEqual(chosen)
+    saveAccount({ ...loadAccount(s, 'german'), other: null, otherChosen: true }, s)
+    expect(JSON.parse(s.getItem(ACCOUNT_KEY)).other).toBeNull()
+    expect(loadAccount(s, 'german').other).toBeNull()
+  })
+
+  test('given a config owner with their own repo and no record repo, then sources uses the config repo', () => {
+    setOwners({ german: { login: 'anna', name: 'Anna', repo: 'anna-data', branch: 'trunk' } })
+    const s = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'anna', repo: null, branch: null }) })
+    expect(sources(loadAccount(s, 'german')).self).toEqual({ owner: 'anna', repo: 'anna-data', branch: 'trunk' })
+  })
 })

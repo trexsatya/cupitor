@@ -137,3 +137,13 @@ describe('summarizePlaylistChange', () => {
     expect(summarizePlaylistChange(b, null).state).toBe('deleted')
   })
 })
+
+describe('mergePlaylist3 keeps sharing fields', () => {
+  test('given virtual playlists changed on both sides, then folder and shared survive and the newer flag wins', () => {
+    const base = { virtual: true, members: ['A'], createdAt: 1, updatedAt: 1, folder: 'F', shared: true }
+    const local = { ...base, shared: false, updatedAt: 5 }
+    const remote = { ...base, members: ['A', 'B'], updatedAt: 3 }
+    const { playlist } = mergePlaylist3(base, local, remote)
+    expect(playlist).toMatchObject({ virtual: true, folder: 'F', shared: false, members: expect.arrayContaining(['A', 'B']) })
+  })
+})

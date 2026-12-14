@@ -193,7 +193,7 @@ export function readMap(value) {
   if (data.folder != null && data.folder !== '' && (!folder || folder.length > 200))
     throw Error('Use a folder path such as Swedish/People, without empty parts, “.” or “..”.')
   return { version: 1, id: str(data.id) || newId(), name: data.name.slice(0, 200),
-    ...(folder ? { folder } : {}), nodes, edges }
+    ...(folder ? { folder } : {}), ...(typeof data.shared === 'boolean' ? { shared: data.shared } : {}), nodes, edges }
 }
 export function keepNodeOnCanvas(node) {
   const halfWidth = Math.max(80, nodeWidth(node) / 2)

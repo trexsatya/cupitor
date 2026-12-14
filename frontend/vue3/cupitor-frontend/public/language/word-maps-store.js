@@ -50,7 +50,8 @@ export async function splitWordMaps(maps) {
     const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
     const path = `word-maps/${hash}.json`
     files.set(path, text)
-    root.maps.push({ id: map.id, path })
+    // A map marked not shared says so here too, so a reader of the list alone (the stats job) can tell.
+    root.maps.push({ id: map.id, path, ...(map.shared === false ? { shared: false } : {}) })
   }
   return { root, files }
 }

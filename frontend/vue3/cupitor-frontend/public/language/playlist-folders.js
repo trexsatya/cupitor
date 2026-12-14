@@ -26,6 +26,7 @@ export function mergeFolderCatalog(...catalogs) {
     const path = folderPath(raw)
     if (!path || !entry || !Number.isFinite(entry.updatedAt)) continue
     const next = {updatedAt:entry.updatedAt, deleted:!!entry.deleted}, old = out[path]
+    if (typeof entry.shared === 'boolean') next.shared = entry.shared
     if (!old || next.updatedAt > old.updatedAt || (next.updatedAt === old.updatedAt && next.deleted)) out[path] = next
   }
   return out
@@ -46,7 +47,9 @@ export function folderPaths(playlists, catalog = {}) {
     return left.length-right.length
   })
 }
-export function folderChange(playlists, catalog, {from = null, name, parent = '', remove = false}, now = Date.now()) {
+// `shared` (true or false) is the sharing flag of a new folder; a moved folder
+// keeps its own.
+export function folderChange(playlists, catalog, {from = null, name, parent = '', remove = false, shared}, now = Date.now()) {
   const paths = folderPaths(playlists, catalog)
   if (remove && !from) throw new Error('Choose a folder to delete.')
   if (parent && !paths.includes(parent)) throw new Error('Choose an existing parent folder.')
@@ -62,7 +65,10 @@ export function folderChange(playlists, catalog, {from = null, name, parent = ''
   const changed = from ? paths.filter(p=>inFolder(p,from)) : ['']
   for (const old of changed) {
     if (old && old !== target) next[old] = {updatedAt:timestamp,deleted:true}
-    if (!remove) next[target + (from ? old.slice(from.length) : '')] = {updatedAt:timestamp,deleted:false}
+    if (!remove) {
+      const flag = from ? catalog[old]?.shared : shared
+      next[target + (from ? old.slice(from.length) : '')] = {updatedAt:timestamp,deleted:false, ...(typeof flag === 'boolean' ? {shared:flag} : {})}
+    }
   }
   if (!remove && from && target !== from) for (const [key,p] of affected) collection[key] = {...p,folder:target + folderPath(p.folder).slice(from.length),updatedAt:timestamp}
   return {playlists:collection,catalog:next,path:remove ? parentFolder(from) : target}

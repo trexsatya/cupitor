@@ -1,9 +1,9 @@
-import { USERS_CACHE_KEY, OWNER, ACCOUNT_KEY, loadAccount } from './account-state.js'
+import { USERS_CACHE_KEY, APP_CONFIG_CACHE_KEY, OWNER, ACCOUNT_KEY, loadAccount, setOwners, sources, scopedKey } from './account-state.js'
 import {
   parseUsers, cachedUsers, fetchUsers, ownerEntry, USERS_RAW_URL,
   MAX_USERS, MAX_USERS_BYTES, fetchLogin, adoptLogin, defaultGh,
   ensureDataRepo, SetupError, listingStatus, ensureListing, runSetup,
-  parseUserStats, parseAppConfig, DEFAULT_SYNC_REMINDER_DAYS,
+  parseUserStats, parseAppConfig, fetchAppConfig, DEFAULT_SYNC_REMINDER_DAYS,
   TOKEN_SESSION_KEY, TOKEN_REMEMBER_KEY, GUEST_SINCE_KEY, UNAUTHORIZED_AT_KEY, storedToken, rememberToken, forgetToken, applyStoredToken,
   signInWithToken, signOut, reconcileLogin, installUnauthorizedHandler, carryGuestCaptures,
 } from './account.js'
@@ -284,15 +284,15 @@ describe('adoptLogin', () => {
       .toEqual({ login: 'bob', repo: null, branch: null, other: ownerEntry() })
   })
   test('the same login signing in again keeps its chosen other and repo name', async () => {
-    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'my-data', branch: 'main', other: null }) })
+    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'my-data', branch: 'main', otherChosen: true, other: null }) })
     const gh = fakeGh({ 'GET /repos/alice/my-data/contents/cupitor.json': { sha: 's' } })
-    expect(await adoptLogin({ login: 'alice' }, { gh, storage })).toEqual({ login: 'alice', repo: 'my-data', branch: 'main', other: null })
+    expect(await adoptLogin({ login: 'alice' }, { gh, storage })).toEqual({ login: 'alice', repo: 'my-data', branch: 'main', other: null, otherChosen: true })
   })
   test('"same login" ignores case, and a kept repo is checked on its own branch', async () => {
     const bob = { login: 'bob', name: 'Bob', repo: 'cupitor-data', branch: 'main' }
-    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'ALICE', repo: 'my-data', branch: 'dev', other: bob }) })
+    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'ALICE', repo: 'my-data', branch: 'dev', otherChosen: true, other: bob }) })
     const gh = fakeGh({ 'GET /repos/alice/my-data/contents/cupitor.json': { sha: 's' } })
-    expect(await adoptLogin({ login: 'alice' }, { gh, storage })).toEqual({ login: 'alice', repo: 'my-data', branch: 'dev', other: bob })
+    expect(await adoptLogin({ login: 'alice' }, { gh, storage })).toEqual({ login: 'alice', repo: 'my-data', branch: 'dev', other: bob, otherChosen: true })
     expect(gh.calls).toEqual(['GET /repos/alice/my-data/contents/cupitor.json?ref=dev'])
   })
   test('an other chosen while the repo check is in flight is kept', async () => {
@@ -300,30 +300,30 @@ describe('adoptLogin', () => {
     const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: null }) })
     const gh = fakeGh({
       'GET /repos/alice/cupitor-data/contents/cupitor.json': () => {
-        storage.setItem(ACCOUNT_KEY, JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main', other: bob }))
+        storage.setItem(ACCOUNT_KEY, JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main', otherChosen: true, other: bob }))
         return { sha: 's' }
       },
     })
     expect((await adoptLogin({ login: 'alice' }, { gh, storage })).other).toEqual(bob)
   })
   test('a recorded repo that has no marker is reported missing, never swapped for another repo', async () => {
-    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'my-data', branch: 'dev', other: null }) })
+    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: 'my-data', branch: 'dev', otherChosen: true, other: null }) })
     // cupitor-data exists too, but a 404 may only mean "private now": no switching.
     const gh = fakeGh({ 'GET /repos/alice/cupitor-data/contents/cupitor.json': { sha: 's' } })
     const state = await adoptLogin({ login: 'alice' }, { gh, storage })
-    expect(state).toEqual({ login: 'alice', repo: null, branch: null, other: null, missingRepo: { repo: 'my-data', branch: 'dev' } })
+    expect(state).toEqual({ login: 'alice', repo: null, branch: null, other: null, otherChosen: true, missingRepo: { repo: 'my-data', branch: 'dev' } })
     expect(gh.calls).toEqual(['GET /repos/alice/my-data/contents/cupitor.json?ref=dev'])
     // Kept across a reload, and it is "no self": writes stay blocked.
     expect(loadAccount(storage)).toEqual(state)
   })
   test('a missing repo is checked again on the next sign-in and comes back when visible', async () => {
-    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: null, branch: null, other: null, missingRepo: { repo: 'my-data', branch: 'dev' } }) })
+    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: null, branch: null, otherChosen: true, other: null, missingRepo: { repo: 'my-data', branch: 'dev' } }) })
     const still = fakeGh({})
     expect((await adoptLogin({ login: 'ALICE' }, { gh: still, storage })).missingRepo).toEqual({ repo: 'my-data', branch: 'dev' })
     expect(still.calls).toEqual(['GET /repos/ALICE/my-data/contents/cupitor.json?ref=dev'])
     const back = fakeGh({ 'GET /repos/alice/my-data/contents/cupitor.json': { sha: 's' } })
     const state = await adoptLogin({ login: 'alice' }, { gh: back, storage })
-    expect(state).toEqual({ login: 'alice', repo: 'my-data', branch: 'dev', other: null })
+    expect(state).toEqual({ login: 'alice', repo: 'my-data', branch: 'dev', other: null, otherChosen: true })
     expect(loadAccount(storage).missingRepo).toBeUndefined()
   })
   test('no recorded repo and no cupitor-data: no repo, nothing reported missing', async () => {
@@ -1063,10 +1063,10 @@ describe('runSetup', () => {
   })
 
   test('the same login (any case) keeps its chosen other; the login is stored as given', async () => {
-    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: null, branch: null, other: BOB }) })
+    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', repo: null, branch: null, otherChosen: true, other: BOB }) })
     await run(ready('Alice'), storage, { login: 'Alice' })
     expect(loadAccount(storage)).toMatchObject({ login: 'Alice', repo: 'cupitor-data', other: BOB })
-    const none = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', other: null }) })
+    const none = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'alice', otherChosen: true, other: null }) })
     await run(ready(), none)
     expect(loadAccount(none).other).toBeNull()
   })
@@ -1120,7 +1120,7 @@ describe('runSetup', () => {
   })
 
   test('the owner keeps a chosen other and ignores a repo name', async () => {
-    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'trexsatya', other: BOB }) })
+    const storage = memStorage({ [ACCOUNT_KEY]: JSON.stringify({ login: 'trexsatya', otherChosen: true, other: BOB }) })
     const gh = fakeGh({})
     const out = await runSetup({ login: 'trexsatya', repoName: 'cupitor-data', gh, storage })
     expect(gh.calls).toEqual([])
@@ -1244,11 +1244,11 @@ describe('signInWithToken', () => {
   })
 
   test('an account record that cannot be saved is an error, and the token is not kept', async () => {
-    const s = storages(); const u = fakeGhUtils(); const storage = brokenStorage({}, ACCOUNT_KEY)
+    const s = storages(); const u = fakeGhUtils(); const storage = brokenStorage({ [TOKEN_REMEMBER_KEY]: 'ghp_x' }, ACCOUNT_KEY) // the owner's device: a token, no record
     const gh = fakeGh({ 'GET /user': { login: 'alice' }, ...ALICE_MARKER })
     await expect(signInWithToken('ghp_ok', { remember: true, gh, ghUtils: u, storages: s, storage })).rejects.toThrow(/could not save/)
     expect(u.token).toBeNull(); expect(storedToken(s)).toBeNull()
-    expect(loadAccount(storage).legacy).toBe(true)
+    expect(loadAccount(storage).login).toBeNull()
   })
 
   test('a token the browser cannot keep is an error before anything is recorded', async () => {
@@ -1295,11 +1295,10 @@ describe('signOut and the 401 handler', () => {
     expect(storage.getItem(GUEST_SINCE_KEY)).toBe('500')
   })
 
-  test('the legacy owner (no record) signs out to an explicit guest', () => {
-    const storage = memStorage()
-    expect(signOut({ ghUtils: fakeGhUtils(), storages: storages(), storage })).toBe(true)
+  test('a device with no record is a guest already: signing out changes nothing', () => {
+    const storage = memStorage({ [TOKEN_REMEMBER_KEY]: 'ghp_x' })
+    expect(signOut({ ghUtils: fakeGhUtils(), storages: storages(), storage })).toBe(false)
     expect(loadAccount(storage)).toMatchObject({ login: null })
-    expect(loadAccount(storage).legacy).toBeUndefined()
   })
 
   test('a guest record that cannot be written → false (the caller must not reload)', () => {
@@ -1391,7 +1390,7 @@ describe('reconcileLogin (boot)', () => {
   })
 
   test('no token source never downgrades an account: no_token, record untouched, every boot', async () => {
-    for (const rec of [undefined, ALICE_REC, JSON.stringify({ login: 'trexsatya' }), JSON.stringify({ login: 'bob' })]) {
+    for (const rec of [ALICE_REC, JSON.stringify({ login: 'trexsatya' }), JSON.stringify({ login: 'bob' })]) {
       const storage = memStorage(rec ? { [ACCOUNT_KEY]: rec } : {})
       const before = storage.dump(); const gh = fakeGh({})
       for (let boot = 0; boot < 2; boot++) {
@@ -1410,21 +1409,68 @@ describe('reconcileLogin (boot)', () => {
     expect(loadAccount(storage).login).toBe('alice'); expect(storedToken(tab1)).toBe('ghp_alice')
   })
 
-  test('confirming the legacy owner reloads from guest storage into the owner scope', async () => {
+  test('in the app with no record and no page token, the device is a guest, not the owner', () => {
+    global.GitHubProxy = {}
+    try {
+      const state = loadAccount(memStorage())
+      expect(state.legacy).toBeUndefined()
+      expect(state.login).toBeNull()
+      expect(sources(state).self).toBeNull()
+    } finally { delete global.GitHubProxy }
+  })
+
+  test('in the app the owner starts as a guest; the check adopts the owner login and reloads once', async () => {
+    global.GitHubProxy = {}
+    try {
+      const storage = memStorage()
+      const gh = fakeGh({ 'GET /user': { login: 'trexsatya' } })
+      expect(await reconcileLogin({ gh, ghUtils: fakeGhUtils(), storages: storages(), storage, bridgeAvailable: true })).toBe('reload')
+      expect(loadAccount(storage)).toMatchObject({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages' })
+      expect(await reconcileLogin({ gh, ghUtils: fakeGhUtils(), storages: storages(), storage, bridgeAvailable: true })).toBe('ok')
+    } finally { delete global.GitHubProxy }
+  })
+
+  test('in the app a learner with no token stays a guest when the check cannot complete', async () => {
+    const storage = memStorage()
+    expect(await reconcileLogin({ gh: fakeGh({ 'GET /user': err(502) }), ghUtils: fakeGhUtils(), storages: storages(), storage, bridgeAvailable: true })).toBe('unchecked')
+    expect(loadAccount(storage).login).toBeNull()
+  })
+
+  test('no record and a token: a guest until the check adopts the owner login, then it reloads once into the owner scope', async () => {
     const gh = fakeGh({ 'GET /user': { login: 'trexsatya' } })
     for (const opts of [{ bridgeAvailable: true, ghUtils: fakeGhUtils() }, { bridgeAvailable: false, ghUtils: fakeGhUtils('ghp_prompted') }]) {
-      const storage = memStorage()
+      const storage = memStorage({ [TOKEN_REMEMBER_KEY]: 'ghp_x' })
+      expect(loadAccount(storage).login).toBeNull()
       expect(await reconcileLogin({ gh, storages: storages(), storage, ...opts })).toBe('reload')
       expect(loadAccount(storage)).toEqual({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null })
+      expect(scopedKey('k', loadAccount(storage))).toBe('k')
+      // Booting again changes nothing: no reload loop.
+      for (let boot = 0; boot < 3; boot++) expect(await reconcileLogin({ gh, storages: storages(), storage, ...opts })).toBe('ok')
     }
   })
 
-  test('the legacy owner keeps saving when the check cannot complete', async () => {
+  test('no record and a token of a non-owner: a guest, then it adopts that user', async () => {
+    const storage = memStorage()
+    const gh = fakeGh({ 'GET /user': { login: 'alice' }, ...ALICE_MARKER })
+    expect(loadAccount(storage).login).toBeNull()
+    expect(await reconcileLogin({ gh, ghUtils: fakeGhUtils('ghp_a'), storages: storages(), storage, bridgeAvailable: false })).toBe('reload')
+    expect(loadAccount(storage)).toMatchObject({ login: 'alice', repo: 'cupitor-data' })
+    expect(await reconcileLogin({ gh, ghUtils: fakeGhUtils('ghp_a'), storages: storages(), storage, bridgeAvailable: false })).toBe('ok')
+  })
+
+  test('guest captures carry over to the adopted login', async () => {
+    const storage = memStorage({ 'cupitor:capturedSubtitles@~guest': '[{"id":1}]' })
+    const gh = fakeGh({ 'GET /user': { login: 'alice' }, ...ALICE_MARKER })
+    await reconcileLogin({ gh, ghUtils: fakeGhUtils('ghp_a'), storages: storages(), storage, bridgeAvailable: false })
+    expect(storage.getItem('cupitor:capturedSubtitles@alice')).toBe('[{"id":1}]')
+  })
+
+  test('a guest stays a guest when the check cannot complete', async () => {
     for (const fail of [err(502), err(403, 'rate limit'), new Error('GitHubProxy timeout')]) {
-      const storage = memStorage()
+      const storage = memStorage({ [TOKEN_REMEMBER_KEY]: 'ghp_x' })
       expect(await reconcileLogin({ gh: fakeGh({ 'GET /user': fail }), ghUtils: fakeGhUtils(), storages: storages(), storage, bridgeAvailable: true })).toBe('unchecked')
-      expect(loadAccount(storage).legacy).toBe(true)
-      expect(storage.dump()).toEqual({})
+      expect(loadAccount(storage).login).toBeNull()
+      expect(storage.dump()).toEqual({ [TOKEN_REMEMBER_KEY]: 'ghp_x' })
     }
   })
 
@@ -1465,9 +1511,9 @@ describe('reconcileLogin (boot)', () => {
   })
 
   test('a 401 sign-out at boot leaves the same mark as the 401 handler, so the next page says why', async () => {
-    for (const rec of [ALICE_REC, null]) { // a login, and the legacy owner (no record)
+    for (const rec of [ALICE_REC]) {
       const s = storages(); const u = fakeGhUtils(); rememberToken('ghp_old', false, s)
-      const storage = memStorage(rec ? { [ACCOUNT_KEY]: rec } : {})
+      const storage = memStorage(rec ? { [ACCOUNT_KEY]: rec } : { [TOKEN_REMEMBER_KEY]: 'ghp_old' })
       expect(await reconcileLogin({ gh: fakeGh({ 'GET /user': err(401) }), ghUtils: u, storages: s, storage, bridgeAvailable: false, now: () => 4242 })).toBe('reload')
       expect(s.session.getItem(UNAUTHORIZED_AT_KEY)).toBe('4242')
     }
@@ -1600,11 +1646,60 @@ describe('user stats and shared settings', () => {
 
   test('given config.json, then the intro video is an https link or empty', () => {
     expect(parseAppConfig('{"introVideoUrl": " https://youtu.be/abc "}')).toEqual({
-      syncReminderDays: DEFAULT_SYNC_REMINDER_DAYS, introVideoUrl: 'https://youtu.be/abc',
+      syncReminderDays: DEFAULT_SYNC_REMINDER_DAYS, introVideoUrl: 'https://youtu.be/abc', owners: {},
     })
     for (const text of [null, '{}', '{"introVideoUrl": "http://youtu.be/abc"}',
       '{"introVideoUrl": "javascript:alert(1)"}', '{"introVideoUrl": 5}', '{"introVideoUrl": "not a url"}']) {
       expect(parseAppConfig(text).introVideoUrl).toBe('')
     }
+  })
+})
+
+describe('config owners', () => {
+  const config = owners => JSON.stringify({ owners })
+  const anna = { login: 'anna', name: 'Anna', repo: 'cupitor-data', branch: 'main' }
+  afterEach(() => setOwners(null))
+
+  test('given config.json owners, then valid ones are kept per language and invalid ones dropped', () => {
+    expect(parseAppConfig(config({ german: anna, swedish: { login: 'x y', repo: 'r' }, 'Not Key': anna })).owners)
+      .toEqual({ german: anna })
+    for (const text of [null, '{}', '{"owners": []}', '{"owners": 3}', 'not json']) expect(parseAppConfig(text).owners).toEqual({})
+  })
+
+  test('given a 200 answer that is not a JSON object, then the cache keeps the previous good config', async () => {
+    const good = config({ german: anna })
+    const storage = memStorage({ [APP_CONFIG_CACHE_KEY]: good })
+    for (const bad of ['<html>oops</html>', '[]', 'null', '42']) {
+      const got = await fetchAppConfig({ fetchFn: async () => textRes(200, bad), storage, sleep: noSleep })
+      expect(got.owners).toEqual({ german: anna })
+      expect(storage.getItem(APP_CONFIG_CACHE_KEY)).toBe(good)
+    }
+    await fetchAppConfig({ fetchFn: async () => textRes(200, config({})), storage, sleep: noSleep })
+    expect(storage.getItem(APP_CONFIG_CACHE_KEY)).toBe(config({}))
+  })
+
+  test('given a config owner, then the users list pins that owner and ignores a list entry for them', () => {
+    setOwners({ german: anna })
+    const users = parseUsers(JSON.stringify([{ login: 'anna', repo: 'other-repo' }, { login: 'bob', repo: 'bob-data' }]))
+    expect(users.map(u => u.login)).toEqual(['trexsatya', 'anna', 'bob'])
+    expect(users[1]).toEqual(anna)
+  })
+
+  test('given an owner of another language signs in, then their repo is the config repo and no other is stored', async () => {
+    setOwners({ german: { ...anna, repo: 'anna-data' } })
+    const storage = memStorage()
+    const state = await adoptLogin({ login: 'anna' }, { gh: {}, storage })
+    expect(state.repo).toBe('anna-data')
+    expect(JSON.parse(storage.getItem(ACCOUNT_KEY))).not.toHaveProperty('other')
+  })
+
+  test('given a regular user signs in, then no default other is stored but the default is read', async () => {
+    setOwners({ german: anna })
+    const storage = memStorage()
+    const gh = fakeGh({ 'GET /repos/alice/cupitor-data/contents/cupitor.json': { sha: 's' } })
+    await adoptLogin({ login: 'alice' }, { gh, storage })
+    expect(JSON.parse(storage.getItem(ACCOUNT_KEY))).not.toHaveProperty('other')
+    expect(loadAccount(storage, 'german').other).toEqual(anna)
+    expect(loadAccount(storage, 'swedish').other).toEqual(OWNER)
   })
 })

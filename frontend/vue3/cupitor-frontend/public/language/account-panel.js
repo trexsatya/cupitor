@@ -11,7 +11,7 @@
 // loads.
 
 import {
-  OWNER, OTHER_DATA_KEYS, loadAccount, saveAccount, sameLogin, isOwnerLogin, normalizeOtherData,
+  ownerFor, ownerEntryOf, OTHER_DATA_KEYS, loadAccount, saveAccount, sameLogin, isOwnerLogin, normalizeOtherData,
 } from './account-state.js'
 import { langFromLocation, layerStats } from './data-source.js'
 import { fetchSubtitleCaptureWordCount } from './subtitle-capture-words.js'
@@ -23,13 +23,11 @@ import {
 import {
   appBridgeAvailable, installAckListener, requestAppSignIn, requestAppSignOut, requestAppStatus,
 } from './account-bridge.js'
-import { ownerName } from './owner-label.js'
 import { makeSearchable } from './searchable-select.js'
 
 export const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo&description=Cupitor'
 export const SETUP_REPO_MSG = 'Set up your repo to save changes.'
 export const NO_TOKEN_MSG = 'Paste your GitHub token to save.'
-export const VISITOR_MSG = 'Sign in to save changes.'
 export const UNCHECKED_MSG = "Couldn't check your sign-in with GitHub. Saving may fail until it can be checked."
 export const SIGNED_OUT_MSG = 'You were signed out because GitHub no longer accepts your sign-in. Your unsaved edits stay on this device.'
 
@@ -131,7 +129,7 @@ export function pickOther(users, state, login) {
 
 function statusOf(state) {
   if (!state.login) return 'guest'
-  if (state.legacy || isOwnerLogin(state.login)) return 'owner'
+  if (isOwnerLogin(state.login)) return 'owner'
   if (state.repo) return 'ready'
   return state.missingRepo ? 'missing-repo' : 'no-repo'
 }
@@ -178,22 +176,14 @@ export function accountPanelVM({
   const status = statusOf(state)
   const login = state.login
   const noToken = !inApp && reconcile === 'no_token' && status !== 'guest'
-  // A device with no account record counts as the owner's (legacy), so a
-  // stranger's fresh browser lands here too. With no token and outside the
-  // app nothing marks it as the owner's, so it is shown as a visitor reading
-  // the owner's library. Display only: the record stays legacy.
-  const visitor = !!state.legacy && noToken
   const lines = []
-  if (visitor) {
-    lines.push(`Not signed in. Reading ${ownerName(OWNER.login, null, users) || OWNER.login}'s library.`)
-  } else if (status === 'guest') {
+  if (status === 'guest') {
     lines.push('You are not signed in.')
     lines.push(state.other ? `You are reading ${state.other.name}'s library. Sign in to save your own changes.`
       : 'Sign in to save your own changes.')
   } else if (status === 'owner') {
-    lines.push(state.legacy
-      ? `This device saves to ${OWNER.login}/${OWNER.repo}. The sign-in has not been checked yet.`
-      : `Signed in as ${login} (owner). Changes save to ${OWNER.login}/${OWNER.repo}.`)
+    const entry = ownerEntryOf(login) || ownerFor(langFromLocation())
+    lines.push(`Signed in as ${login} (owner). Changes save to ${entry.login}/${entry.repo}.`)
   } else if (status === 'ready') {
     lines.push(`Signed in as ${login}. Changes save to ${login}/${state.repo} (${state.branch}).`)
     lines.push(listing ? (LISTING_LINES[listing] || LISTING_LINES.error) : 'Checking whether you are listed...')
@@ -204,13 +194,12 @@ export function accountPanelVM({
     lines.push(`Your data repo ${login}/${state.missingRepo.repo} can't be found (deleted, renamed or made private).`)
     lines.push('If it is private, sign out and sign in again, and approve access to your repos.')
   }
-  if (noToken && !visitor) lines.push(NO_TOKEN_MSG)
+  if (noToken) lines.push(NO_TOKEN_MSG)
   if (reconcile === 'unchecked' && status !== 'guest') lines.push(UNCHECKED_MSG)
   if (signedOutRecently && status === 'guest') lines.push(SIGNED_OUT_MSG)
 
   let banner = null
   if (signedOutRecently && status === 'guest') banner = SIGNED_OUT_MSG
-  else if (visitor) banner = VISITOR_MSG
   else if (noToken) banner = NO_TOKEN_MSG
   else if (status === 'guest' || status === 'no-repo') banner = SETUP_REPO_MSG
   else if (status === 'missing-repo') banner = "Your data repo can't be found. Set it up again to save changes."
@@ -262,8 +251,6 @@ export function accountPanelVM({
     notices: otherNoticesOf(state, null, notices),
     otherOptions,
     otherData: normalizeOtherData(state.otherData),
-    // A visitor already reads the owner's library and cannot add another.
-    showOtherPicker: !visitor,
     userSortOptions: USER_SORTS.map(o => ({ ...o, selected: o.value === userSort })),
     showUserSort: !!userStats,
     setupSteps,
@@ -278,7 +265,7 @@ export function accountPanelVM({
     appSignInWorks: !!bridge,
     // Inside the app without the bridge a local sign-out would be undone
     // at the next load (the app keeps its token), so it is not offered.
-    showSignOut: status !== 'guest' && !visitor && (!inApp || !!bridge),
+    showSignOut: status !== 'guest' && (!inApp || !!bridge),
     tokenUrl: TOKEN_URL,
     busy: !!busy || running,
   }
@@ -315,7 +302,7 @@ function freshUi() {
 export const DISMISSED_BANNERS_KEY = 'cupitor:dismissedBanners'
 // Only these invitations stay closed across loads. Warnings (signed out by
 // GitHub, repo not found, sign-in not checked) close for this page view only.
-export const DISMISSIBLE_FOR_GOOD = [VISITOR_MSG, SETUP_REPO_MSG, NO_TOKEN_MSG]
+export const DISMISSIBLE_FOR_GOOD = [SETUP_REPO_MSG, NO_TOKEN_MSG]
 const MAX_DISMISSED = 20
 
 export function bannerKey(status, banner) {
@@ -472,7 +459,7 @@ export function renderAccountPanel() {
     if (vm.showSetup) $s.append($('<p></p>').append(btn('acctSetup', vm.setupLabel, vm.busy)))
     $root.append($s)
   }
-  if (vm.showOtherPicker) {
+  {
     const savedLogin = vm.otherOptions.find(option => option.selected)?.value || ''
     const draft = ui.otherDraft || { login: savedLogin, data: vm.otherData }
     const $sel = $('<select id="acctOther"></select>').prop('disabled', vm.busy)
@@ -639,7 +626,7 @@ async function doSignOut() {
   try { const s = D.session(); if (s) s.setItem(SIGNED_OUT_BY_USER_KEY, String(D.now())) } catch (_) {}
   D.signOut()
   const after = D.loadAccount()
-  if (after.legacy || after.login) {
+  if (after.login) {
     setBusy(false, "Couldn't save the sign-out on this device. Allow site data for this page and try again.")
     return
   }
@@ -692,8 +679,11 @@ function applyOtherSelection() {
   const state = D.loadAccount()
   const pick = pickOther(currentUsers(), state, login)
   if (pick === undefined) { ui.otherDraft = null; renderAccountPanel(); return }
-  const { legacy, otherData, ...rest } = state // eslint-disable-line no-unused-vars
-  const next = { ...rest, other: pick }
+  const { otherData, ...rest } = state // eslint-disable-line no-unused-vars
+  // Only a changed library picker makes the choice explicit; a change to the
+  // data checkboxes alone keeps the library as it was (default or chosen).
+  const next = { ...rest }
+  if (!sameLogin(login, state.other?.login || '') && (login || state.other)) { next.other = pick; next.otherChosen = true }
   const selection = normalizeOtherData(data)
   if (Object.keys(selection).length) next.otherData = selection
   if (!D.saveAccount(next)) {
@@ -768,7 +758,7 @@ export function openAccountDialog(message = null) {
     }
   }).catch(() => {})
   const state = D.loadAccount()
-  if (state.login && state.repo && !state.legacy && !isOwnerLogin(state.login)) {
+  if (state.login && state.repo && !isOwnerLogin(state.login)) {
     Promise.resolve().then(() => D.listingStatus({ login: state.login }))
       .then(s => { ui.listing = s }, () => { ui.listing = 'error' })
       .then(() => renderAccountPanel())
@@ -832,8 +822,6 @@ export async function bootAccount() {
   }
   if (r === 'reload') { D.reload(); return r }
   ui.reconcile = r
-  // A legacy record may have been written as-is ('ok'): not a change to
-  // reload for when the panel closes.
   ui.bootState = snapshot()
   renderAccountPanel()
   return r

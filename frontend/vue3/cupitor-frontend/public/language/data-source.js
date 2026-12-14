@@ -182,7 +182,7 @@ export async function fetchSelfJson(path, {
 } = {}) {
   let url, context, account
   try {
-    if (state().legacy || !hasSelf()) return fallback
+    if (!hasSelf()) return fallback
     context = captureSourceContext(lang)
     account = configuredIdentity(loadAccount())
     url = readUrl('self', path, lang) + query

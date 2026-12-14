@@ -1,14 +1,13 @@
 import { loadAccount, scopedKey, storageOwner } from './account-state.js'
 import { captureSourceContext, hasSelf, langFromLocation } from './data-source.js'
 
-// A missing account record identifies the legacy shared library, not the
-// person using this device. Never use its owner's personal log or local key.
+// A guest (also a device with no account record) has its own log key, never the owner's.
 export function practiceLogLocalKey(language, account = loadAccount()) {
   return scopedKey(`cupitor:practiceLog:${language}`, account)
 }
 
 const identity = account => JSON.stringify([
-  !!account.legacy, storageOwner(account), account.repo?.toLowerCase(), account.branch,
+  storageOwner(account), account.repo?.toLowerCase(), account.branch,
 ])
 
 export function capturePracticeLogSession(language = langFromLocation()) {
@@ -16,7 +15,7 @@ export function capturePracticeLogSession(language = langFromLocation()) {
   const context = captureSourceContext(language)
   return Object.freeze({
     key: practiceLogLocalKey(language, account),
-    remote: !account.legacy && hasSelf(),
+    remote: hasSelf(),
     assertCurrent() {
       context.assertCurrent()
       if (identity(loadAccount()) !== initial)

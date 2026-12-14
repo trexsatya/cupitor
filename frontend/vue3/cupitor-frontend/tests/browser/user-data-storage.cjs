@@ -123,7 +123,7 @@ async function check(browser, mobile) {
 
     // A changed destination starts with its own store. Returning to the
     // original source restores its current IndexedDB snapshot.
-    await page.evaluate(()=>localStorage.setItem('cupitor:account',JSON.stringify({login:null,other:{login:'other-user',repo:'different-data',branch:'main'}})))
+    await page.evaluate(()=>localStorage.setItem('cupitor:account',JSON.stringify({login:null,otherChosen:true,other:{login:'other-user',repo:'different-data',branch:'main'}})))
     await load()
     assert.equal(await page.evaluate(()=>!!window._recordings.Legacy),false)
     await page.evaluate(()=>localStorage.setItem('cupitor:account',JSON.stringify({login:null})))

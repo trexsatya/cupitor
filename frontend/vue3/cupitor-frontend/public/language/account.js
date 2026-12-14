@@ -6,8 +6,9 @@
 // Pure: fetch and storage are injected so jest can drive them.
 
 import {
-  OWNER, USERS_REPO, USERS_CACHE_KEY, DATA_REPO, TEMPLATE_REPO,
+  OWNER, USERS_REPO, USERS_CACHE_KEY, APP_CONFIG_CACHE_KEY, DATA_REPO, TEMPLATE_REPO,
   normalizeUser, isOwnerLogin, sameLogin, isValidLogin, isValidRepo, cleanName, defaultOther,
+  ownerEntryOf, currentOwners, parseOwners,
   loadAccount, saveAccount, saveGuest, sources, storageOwner, scopedKey,
 } from './account-state.js'
 import { fetchWithRetry } from './net.js'
@@ -33,12 +34,22 @@ export function ownerEntry() { return { ...OWNER } }
 
 // ---- users list ----
 
-// A list of raw entries → the owner first, then each valid entry once
-// (first one wins, logins compared ignoring case). The owner's own entry in
-// the list is ignored: theirs is OWNER.
+// The entries that always come from the code or the config: OWNER, then the
+// owner of each language, each login once.
+function pinnedOwners() {
+  const pinned = [ownerEntry()]
+  for (const entry of Object.values(currentOwners())) {
+    if (!pinned.some(p => sameLogin(p.login, entry.login))) pinned.push({ ...entry })
+  }
+  return pinned
+}
+
+// A list of raw entries → the owners first, then each valid entry once
+// (first one wins, logins compared ignoring case). An owner's own entry in
+// the list is ignored: theirs comes from the code or the config.
 function cleanUsers(list) {
-  const seen = new Set([OWNER.login.toLowerCase()])
-  const users = [ownerEntry()]
+  const users = pinnedOwners()
+  const seen = new Set(users.map(u => u.login.toLowerCase()))
   for (const raw of list) {
     if (users.length >= MAX_USERS) break
     const u = normalizeUser(raw)
@@ -118,7 +129,7 @@ export async function fetchUsers({
 export const USER_STATS_URL = `https://raw.githubusercontent.com/${OWNER.login}/${USERS_REPO}/main/stats.json`
 export const APP_CONFIG_URL = `https://raw.githubusercontent.com/${OWNER.login}/${USERS_REPO}/main/config.json`
 export const USER_STATS_CACHE_KEY = 'cupitor:userStats'
-export const APP_CONFIG_CACHE_KEY = 'cupitor:appConfig'
+export { APP_CONFIG_CACHE_KEY }
 export const DEFAULT_SYNC_REMINDER_DAYS = 10
 
 const count = v => (Number.isInteger(v) && v >= 0 ? v : 0)
@@ -138,12 +149,14 @@ export function parseUserStats(text) {
   return out
 }
 
-async function fetchCachedText(url, cacheKey, { fetchFn, storage, tries = 2, timeoutMs = 10000, sleep } = {}) {
+// `valid(text)` false counts as a failed fetch: the cached text is used and not replaced.
+async function fetchCachedText(url, cacheKey, { fetchFn, storage, tries = 2, timeoutMs = 10000, sleep, valid } = {}) {
   const s = store(storage)
   try {
     if (!fetchFn) throw new Error('no fetch')
     const r = await fetchWithRetry(url, { tries, timeoutMs }, { fetch: fetchFn, sleep })
     const text = await r.text()
+    if (valid && !valid(text)) throw new Error('unusable response')
     return { text, save: () => { try { if (s) s.setItem(cacheKey, text) } catch (_) {} } }
   } catch (_) {
     try { const text = s ? s.getItem(cacheKey) : null; return text ? { text, save: () => {} } : null } catch (_) { return null }
@@ -163,20 +176,23 @@ function httpsUrl(value) {
   try { return new URL(value.trim()).protocol === 'https:' ? value.trim() : '' } catch (_) { return '' }
 }
 
-// config.json text → { syncReminderDays, introVideoUrl }; anything missing or
-// invalid uses its default. introVideoUrl ('' when unset) is the video behind
-// "Tell me about this app" → "Watch a video".
+// config.json text → { syncReminderDays, introVideoUrl, owners }; anything
+// missing or invalid uses its default. introVideoUrl ('' when unset) is the
+// video behind "Tell me about this app" → "Watch a video". owners is
+// { languageKey: { login, name, repo, branch } } with the invalid entries
+// dropped ({} when none).
 export function parseAppConfig(text) {
   let v = null
   try { v = JSON.parse(text) } catch (_) {}
   const days = v && Number.isInteger(v.syncReminderDays) && v.syncReminderDays >= 1 && v.syncReminderDays <= 365
     ? v.syncReminderDays : DEFAULT_SYNC_REMINDER_DAYS
-  return { syncReminderDays: days, introVideoUrl: httpsUrl(v && v.introVideoUrl) }
+  return { syncReminderDays: days, introVideoUrl: httpsUrl(v && v.introVideoUrl), owners: parseOwners(v && v.owners) }
 }
 
 // Shared settings; defaults when they cannot be read. Never throws.
-export async function fetchAppConfig({ fetchFn = (typeof fetch !== 'undefined' ? fetch : null), storage, sleep } = {}) {
-  const got = await fetchCachedText(APP_CONFIG_URL, APP_CONFIG_CACHE_KEY, { fetchFn, storage, sleep })
+export async function fetchAppConfig({ fetchFn = (typeof fetch !== 'undefined' ? fetch : null), storage, sleep, tries, timeoutMs } = {}) {
+  const isObject = text => { try { const v = JSON.parse(text); return !!v && typeof v === 'object' && !Array.isArray(v) } catch (_) { return false } }
+  const got = await fetchCachedText(APP_CONFIG_URL, APP_CONFIG_CACHE_KEY, { fetchFn, storage, sleep, tries, timeoutMs, valid: isObject })
   if (got) got.save()
   return parseAppConfig(got ? got.text : null)
 }
@@ -259,10 +275,11 @@ export async function adoptLogin(me, { gh = defaultGh(), storage } = {}) {
   const login = me && me.login
   if (!isValidLogin(login)) throw new Error('account: adoptLogin needs a valid login')
   const prev = loadAccount(storage)
-  const same = !prev.legacy && sameLogin(prev.login, login)
+  const same = sameLogin(prev.login, login)
   let repo = null, branch = null, missingRepo = null
-  if (isOwnerLogin(login)) {
-    repo = OWNER.repo; branch = OWNER.branch
+  const ownerRepo = ownerEntryOf(login)
+  if (ownerRepo) {
+    repo = ownerRepo.repo; branch = ownerRepo.branch
   } else {
     const recorded = !same ? null
       : prev.repo ? { repo: prev.repo, branch: prev.branch }
@@ -278,12 +295,17 @@ export async function adoptLogin(me, { gh = defaultGh(), storage } = {}) {
   // Re-read after the network call: the other may have been changed (e.g.
   // in another tab) while the check was in flight.
   const cur = loadAccount(storage)
-  const other = !cur.legacy && sameLogin(cur.login, login) ? cur.other : defaultOther(login)
-  const next = { login, repo, branch, other }
-  if (!cur.legacy && sameLogin(cur.login, login) && cur.otherData) next.otherData = cur.otherData
+  // Only a chosen other is kept; the default is worked out on every read.
+  const keepsOther = sameLogin(cur.login, login) && cur.otherChosen === true
+  const next = { login, repo, branch }
+  if (keepsOther) { next.other = cur.other; next.otherChosen = true }
+  if (sameLogin(cur.login, login) && cur.otherData) next.otherData = cur.otherData
   if (missingRepo) next.missingRepo = missingRepo
   const saved = saveAccount(next, storage) ? loadAccount(storage) : null
-  if (!saved || saved.legacy) return { ...next, other: other ? normalizeUser(other) : null }
+  if (!saved) {
+    const other = keepsOther ? cur.other : defaultOther(login)
+    return { ...next, other: other ? normalizeUser(other) : null }
+  }
   return saved
 }
 
@@ -337,9 +359,10 @@ export async function ensureDataRepo({
   if (!isValidLogin(login)) throw new SetupError('repo', 'bad_login', 'Sign in before setting up a repo.')
   if (!isValidRepo(repoName)) throw new SetupError('repo', 'bad_name', 'That repo name cannot be used. Use letters, digits, ".", "-" or "_".')
   report('repo', 'checking')
-  if (isOwnerLogin(login)) {
+  const ownerRepo = ownerEntryOf(login)
+  if (ownerRepo) {
     report('repo', 'done')
-    return { repo: OWNER.repo, branch: OWNER.branch, created: false }
+    return { repo: ownerRepo.repo, branch: ownerRepo.branch, created: false }
   }
   try {
     const github = gh || defaultGh()
@@ -653,7 +676,7 @@ export async function ensureListing({
 // `repoName`, else the repo recorded for this login (not a missingRepo:
 // pass its name as repoName to set that one up again), else cupitor-data. The record gets the repo as soon as it exists, before the
 // listing step, so a listing failure leaves the user able to write. The
-// same login (ignoring case, never the legacy record) keeps its chosen
+// same login (ignoring case) keeps its chosen
 // other; anyone else gets the default. The owner goes through both steps
 // with no network call and records the owner repo. Throws SetupError:
 // step 'repo' or 'listing' from the steps, or step 'repo' code 'not_saved'
@@ -663,17 +686,18 @@ export async function runSetup({
   login, name, repoName, visibility = 'private', gh, storage, sleep = defaultSleep, now = Date.now, report = () => {},
 } = {}) {
   const prev = loadAccount(storage)
-  const samePrev = isValidLogin(login) && !prev.legacy && sameLogin(prev.login, login)
+  const samePrev = isValidLogin(login) && sameLogin(prev.login, login)
   const wanted = isOwnerLogin(login) ? undefined : repoName || (samePrev && prev.repo) || DATA_REPO
   const r = await ensureDataRepo({ login, repoName: wanted, visibility, gh, sleep, now, report })
   // Re-read after the network calls: the other may have been changed (e.g.
   // in another tab) meanwhile.
   const cur = loadAccount(storage)
-  const same = !cur.legacy && sameLogin(cur.login, login)
-  const state = { login, repo: r.repo, branch: r.branch, other: same ? cur.other : defaultOther(login) }
+  const same = sameLogin(cur.login, login)
+  const state = { login, repo: r.repo, branch: r.branch }
+  if (same && cur.otherChosen === true) { state.other = cur.other; state.otherChosen = true }
   if (same && cur.otherData) state.otherData = cur.otherData
   const kept = saveAccount(state, storage) ? loadAccount(storage) : null
-  if (!kept || kept.legacy || kept.login !== login || kept.repo !== r.repo || kept.branch !== r.branch) {
+  if (!kept || kept.login !== login || kept.repo !== r.repo || kept.branch !== r.branch) {
     throw new SetupError('repo', 'not_saved',
       `${login}/${r.repo} is ready, but this browser could not save your account. Allow site data for this page and retry.`)
   }
@@ -788,7 +812,7 @@ export function carryGuestCaptures(login, { storage } = {}) {
 // is recorded, and the error is thrown: "did not accept" for a 401, the
 // GitHub error otherwise, or one saying the browser could not keep the
 // token or the account. Only a stored token can be put back: one that was
-// in memory only (e.g. typed into the legacy PAT prompt, never stored) is
+// in memory only (e.g. typed into the PAT prompt, never stored) is
 // gone after a failed sign-in, and GitHubUtils is left without a token.
 export async function signInWithToken(token, {
   remember = false, gh, ghUtils = defaultGhUtils(), storages = defaultStorages(), storage,
@@ -810,10 +834,10 @@ export async function signInWithToken(token, {
     }
     await adoptLogin(me, { gh: api, storage })
     const saved = loadAccount(storage)
-    if (saved.legacy || !sameLogin(saved.login, me.login)) {
+    if (!sameLogin(saved.login, me.login)) {
       throw new Error(`GitHub knows you as ${me.login}, but this browser could not save your account. Allow site data for this page and try again.`)
     }
-    if (!prev.legacy && !prev.login) carryGuestCaptures(me.login, { storage })
+    if (!prev.login) carryGuestCaptures(me.login, { storage })
     return saved
   } catch (e) {
     restoreTokens(storages, before)
@@ -826,7 +850,7 @@ export async function signInWithToken(token, {
 }
 
 // Back to guest: forgets the browser's token and writes the explicit guest
-// record (never removes it: no record reads as the legacy owner). Pending-
+// record (never removes it). Pending-
 // edit keys are per owner and stay where they are, so the same person
 // signing in again finds their unsent edits. Returns true when the record
 // changed (the caller reloads), false when it was a guest already or the
@@ -835,7 +859,7 @@ export function signOut({ ghUtils = defaultGhUtils(), storages = defaultStorages
   if (ghUtils) ghUtils.clearGHToken()
   forgetToken(storages)
   const was = loadAccount(storage)
-  if (!was.legacy && !was.login) return false
+  if (!was.login) return false
   if (!saveGuest(storage)) return false
   writeKey(store(storage), GUEST_SINCE_KEY, String(now()))
   return true
@@ -889,25 +913,25 @@ const sameView = (a, b) =>
 //   'reload'    the record changed; boot again with the new sources and keys
 //   'ok'        the record already matches (a guest with no token is 'ok')
 //   'no_token'  a browser with no token at all (none stored or in memory)
-//               and a record that is not a guest (legacy owner, owner or
-//               any login). Nothing is asked or changed — e.g. a second tab
-//               without the first tab's session token. Saving would hit the
-//               legacy PAT prompt or a 401: show "Paste your GitHub token
-//               to save".
+//               and a record that is not a guest (owner or any login).
+//               Nothing is asked or changed — e.g. a second tab without the
+//               first tab's session token. Saving would hit the PAT prompt
+//               or a 401: show "Paste your GitHub token to save".
 //   'unchecked' GitHub could not be asked (network, rate limit, proxy
 //               timeout), the record could not be written, or the 401
 //               handler signed out in this tab under a minute ago
 //               (UNAUTHORIZED_AT_KEY; the login is not adopted again yet).
-//               The current record stays, so the legacy owner keeps saving
-// Only a 401 from GET /user signs out here. A legacy owner (no record) is
-// resolved when the check completes: to the login's record, or on a 401 to
-// the explicit guest record. That sign-out sets the same UNAUTHORIZED_AT_KEY
+//               The current record stays; a guest stays a guest.
+// Only a 401 from GET /user signs out here. A guest (no record, or a guest
+// record) with a token becomes the login's account when the check completes;
+// that is the only way a token becomes an account. On a 401 it is the explicit
+// guest record. That sign-out sets the same UNAUTHORIZED_AT_KEY
 // mark as the 401 handler, so the reloaded page says why.
 export async function reconcileLogin({
   gh, ghUtils = defaultGhUtils(), storages = defaultStorages(), storage, bridgeAvailable = inApp(), now = Date.now,
 } = {}) {
   const state = loadAccount(storage)
-  const guest = !state.legacy && !state.login
+  const guest = !state.login
   const toGuest = () => {
     const changed = signOut({ ghUtils, storages, storage, now })
     if (guest) return 'ok'
@@ -923,11 +947,11 @@ export async function reconcileLogin({
     let me
     try { me = await fetchLogin(api) } catch (_) { return 'unchecked' }
     if (!me) return toGuest()
-    if (!state.legacy && sameLogin(me.login, state.login)) return 'ok'
+    if (sameLogin(me.login, state.login)) return 'ok'
     if (recentlyRefused(storages, now)) return 'unchecked'
     try { await adoptLogin(me, { gh: api, storage }) } catch (_) { return 'unchecked' }
     const saved = loadAccount(storage)
-    if (saved.legacy || !sameLogin(saved.login, me.login)) return 'unchecked'
+    if (!sameLogin(saved.login, me.login)) return 'unchecked'
     if (guest) carryGuestCaptures(me.login, { storage })
     return sameView(state, saved) ? 'ok' : 'reload'
   } finally {

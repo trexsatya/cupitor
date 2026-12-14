@@ -57,6 +57,8 @@ async function checkMultilingualVocabulary(browser, mobile) {
     '#Food, Drink, kitchen, Eating\n(drink)|dricka|dricker|drack|druckit|\n(sip)|smutta|smuttar|\n' +
     '#Objects\n(chair)|stol|stolar|\n#Phrases\n(greeting)|ha en bra dag|\n#Other verbs\n(sip)|sippa|\n(reduce)|reducera|\n' +
     '#Cooking\n(sizzle)|fräsa|\n(onion)|lök|\n(med)|irrelevantmed|\n(och)|irrelevantoch|\n'
+  // Editing hints needs the owner's own repo, so this is the owner's signed-in device.
+  await page.addInitScript(() => localStorage.setItem('cupitor:account', JSON.stringify({login:'trexsatya',repo:'trexsatya.github.io',branch:'gh-pages',other:null})))
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/*', route => {
     const pathname = new URL(route.request().url()).pathname

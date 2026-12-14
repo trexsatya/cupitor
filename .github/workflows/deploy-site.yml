@@ -221,6 +221,7 @@ jobs:
           node tests/browser/subtitle-edit-playlist-items.cjs
           node tests/browser/app-file-save.cjs
           node tests/browser/other-word-maps.cjs
+          node tests/browser/owner-sharing.cjs
           node tests/browser/practice-swipe.cjs
           node tests/browser/context-buttons.cjs
           node tests/browser/playlist-dialog-height.cjs

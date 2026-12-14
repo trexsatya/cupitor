@@ -28,7 +28,11 @@ async function check(browser, mobile) {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   page.on('dialog', dialog => dialog.accept())
-  await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
+  // The owner's signed-in device: the test saves subtitle edits to the owner repo.
+  await page.addInitScript(() => {
+    window.dontConfirmOnRefresh = true
+    localStorage.setItem('cupitor:account', JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null }))
+  })
   await page.route('**/*', async route => {
     const url = new URL(route.request().url()), method = route.request().method(), file = decodeURIComponent(url.pathname)
     if (url.hostname === 'api.github.com') {

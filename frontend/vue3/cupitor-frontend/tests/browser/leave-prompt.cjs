@@ -13,6 +13,8 @@ const { serveFixtures } = require('./language-dialogs.cjs')
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
     const prompts = []
     page.on('dialog', dialog => { prompts.push(dialog.type()); dialog.accept() })
+    // The owner's signed-in device, which can add to its own vocabulary.
+    await page.addInitScript(() => localStorage.setItem('cupitor:account', JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null })))
     await page.route('**/*', serveFixtures)
     await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
     await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))

@@ -85,7 +85,7 @@ export function hostBridge(postMessage) {
     onImport: () => ask({ type: 'import' }),
   }
 }
-export function openWordMaps({ storage = localStorage, storageKey, onLookup, vocabulary = [], onExport, onImport, onAskAi, onEditWithAi, sync, focus, otherMaps }) {
+export function openWordMaps({ storage = localStorage, storageKey, onLookup, vocabulary = [], onExport, onImport, onAskAi, onEditWithAi, sync, focus, otherMaps, canShare = false }) {
   const existing = document.querySelector('#wordMapsDialog')
   if (existing) {
     if (existing.dataset.scope === storageKey) {
@@ -102,6 +102,8 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
   const dialog = el('dialog', null, 'word-maps')
   dialog.id = 'wordMapsDialog'
   dialog.dataset.scope = storageKey
+  // Read by the page to know whether leaving or reloading would lose a map.
+  dialog.hasUnsavedMap = () => hasDraft()
   dialog.setAttribute('aria-label', 'Word maps')
   let maps = [],
     map = null,
@@ -234,6 +236,21 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
   const moveMap = button('Move map', () => {})
   moveMap.type = 'submit'
   folderForm.append(folderLabel, moveMap, el('small', 'Use / for subfolders. Leave blank for Unfiled. Folders appear when they contain maps.'), folderOptions)
+  // The owner of the language chooses whether other learners see this map.
+  const shareLabel = el('label', null, 'wm-share'), shareBox = el('input'),
+    shareHelp = el('small', 'Hidden from other learners. The files are still public.', 'wm-share-help')
+  shareBox.type = 'checkbox'
+  shareBox.id = 'wordMapShared'
+  shareLabel.append(shareBox, ' Shared with other learners')
+  shareBox.onchange = () => {
+    commit(() => { map.shared = shareBox.checked })
+    refreshShare()
+  }
+  function refreshShare() {
+    shareBox.checked = map.shared !== false
+    shareHelp.hidden = shareBox.checked
+  }
+  if (canShare) folderForm.append(shareLabel, shareHelp)
   folderForm.onsubmit = event => {
     event.preventDefault()
     const raw = folderInput.value.trim(), path = folderPath(raw)
@@ -297,7 +314,9 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     try {
       const imported = readMap(script.value)
       commit(() => {
-        map = { ...imported, id: map.id }
+        // The sharing flag is set with the checkbox, not by pasted JSON.
+        const { shared, ...pasted } = imported // eslint-disable-line no-unused-vars
+        map = { ...pasted, id: map.id, ...(map.shared === undefined ? {} : { shared: map.shared }) }
         folderInput.value = map.folder || ''
       })
       closeMapJson()
@@ -522,6 +541,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
       b.dataset.mapId = item.id
       b.setAttribute('aria-current', item.id === map.id ? 'true' : 'false')
       b.append(el('strong', item.name), el('small', item.folder || 'Unfiled'))
+      if (canShare && item.shared === false) b.append(el('small', 'Not shared', 'wm-not-shared'))
       mapList.append(b)
     }
     appendPages(mapList,shown.length,libraryPage,'maps',next=>{libraryPage=next;renderLibrary()})
@@ -545,6 +565,7 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     }
     folderOptions.replaceChildren(...paths.slice(0,200).map(path => new Option(path)))
     folderForm.hidden = !editing()
+    if (canShare) refreshShare()
   }
   function appendPages(parent,count,page,label,change) {
     if(count<=LIBRARY_PAGE_SIZE)return
@@ -1305,6 +1326,12 @@ export function openWordMaps({ storage = localStorage, storageKey, onLookup, voc
     details()
   }
   function activate(value, { draft = false } = {}) {
+    // A new map starts as not shared for the owner of the language; nobody else writes the flag.
+    if (draft && value) {
+      value = { ...value }
+      if (canShare) value.shared = false
+      else delete value.shared
+    }
     searchFocus = null
     searchNodes.clear()
     name.classList.remove('wm-search-title')

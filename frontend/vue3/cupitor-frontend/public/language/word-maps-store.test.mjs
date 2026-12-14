@@ -214,3 +214,19 @@ test('with no word maps file on GitHub, the store reads null: Discard refuses an
   await f.sync.pull(f.get, f.adopt)
   assert.deepEqual(f.local.map(m => m.id), ['a'])
 })
+
+test('the index lists shared:false for hidden maps only, the part keeps it too, and both read back', async () => {
+  const hidden = readMap({ ...emptyMap('Hidden'), id: 'h', shared: false })
+  const shown = readMap({ ...emptyMap('Shown'), id: 's', shared: true })
+  const plain = map('p')
+  const { root, files } = await splitWordMaps([hidden, shown, plain])
+  assert.deepEqual(root.maps.map(entry => entry.shared), [false, undefined, undefined])
+  assert.deepEqual(root.maps.map(entry => 'shared' in entry), [true, false, false])
+  assert.equal(JSON.parse(files.get(root.maps[0].path)).shared, false)
+  assert.equal(parseWordMapsRoot(JSON.stringify(root)).maps[0].shared, false)
+  const read = await readWordMaps(root, async path => files.get(path))
+  assert.deepEqual(read.map(m => m.shared), [false, true, undefined])
+  // An index without the field (older files) reads the same.
+  const old = { ...root, maps: root.maps.map(({ id, path }) => ({ id, path })) }
+  assert.deepEqual((await readWordMaps(old, async path => files.get(path))).map(m => m.shared), [false, true, undefined])
+})

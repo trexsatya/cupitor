@@ -274,7 +274,8 @@ function _adoptAsSelfEntry(link, name, source) {
   const sub = window.allSubtitles && window.allSubtitles[link]
   if (sub) { sub.readOnly = false; delete sub._parsedSv; delete sub._parsedEn }
 }
-import { scopedKey as _scopedKey, loadAccount as _loadAccount } from './account-state.js';
+import { scopedKey as _scopedKey, loadAccount as _loadAccount, isOwnerHere as _isOwnerHere, isOwnerOf as _isOwnerOf } from './account-state.js';
+import { visibleToReaders, newSharedFlag, setFolderShared } from './shared-visibility.js';
 import { buildAiExchange } from './ai-exchange-dialog.js';
 import { openAiHintsDialog } from './ai-hints-dialog.js';
 import { lineCueWords } from './ai-hints-parts.js';
@@ -369,6 +370,7 @@ import {
 } from './manual-search.js';
 import { wordMapStorageKey, readSearchMaps, findWordMaps, renderWordMapResultsHtml } from './word-map-search.js';
 import { loadOtherWordMaps, cachedOtherWordMaps } from './other-word-maps.js';
+import { ownersReady, setOwnersHooks } from './owners-sync.js';
 import {
   MUSIC_MODES as REC_MUSIC_MODES,
   MUSIC_VOL_WITH_AUDIO,
@@ -638,8 +640,28 @@ function _hasUnsavedOpenWork() {
     return $d.hasClass('ui-dialog-content') && ($d.dialog('isOpen') || _isDialogMinimized(id))
   }
   if (open('manualEntryEditor') || open('richCardEditor')) return true
+  // A recording in progress, and a word map with changes not saved yet.
+  if (window._recording?.state === 'recording') return true
+  if (document.getElementById('wordMapsDialog')?.hasUnsavedMap?.()) return true
   return open('addToVocabularyDialog') && !!String($('#vocabularySegmentTextarea').val() || '').trim()
 }
+// The owners of the languages changed while work was open, so the page was not
+// reloaded. The person decides when.
+function _showLibraryChangedNotice() {
+  if (document.getElementById('libraryChangedNotice')) return
+  const bar = document.createElement('div')
+  bar.id = 'libraryChangedNotice'
+  bar.setAttribute('role', 'status')
+  const text = document.createElement('span')
+  text.textContent = 'The library for this language changed. Reload to see it.'
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = 'Reload'
+  button.addEventListener('click', () => window.location.reload())
+  bar.append(text, button)
+  document.body.append(bar)
+}
+setOwnersHooks({ hasUnsavedWork: _hasUnsavedOpenWork, notify: _showLibraryChangedNotice })
 window.addEventListener('beforeunload', event => {
   let unsaved = false
   try { unsaved = _hasUnsavedOpenWork() } catch (_) {}
@@ -14057,7 +14079,7 @@ function _wordMapHits(term) {
   const own = findWordMaps(readSearchMaps(wordMapStorageKey(), _userData), term)
   const other = cachedOtherWordMaps()
   if (other) return [...own, ...findWordMaps(other, term)]
-  loadOtherWordMaps().then(maps => { if (maps.length) _renderWordMapSearchResults() }, () => {})
+  ownersReady().then(() => loadOtherWordMaps()).then(maps => { if (maps.length) _renderWordMapSearchResults() }, () => {})
   return own
 }
 function _renderWordMapSearchResults() {
@@ -14326,7 +14348,7 @@ async function _readRecordingsFile(who, path, fresh = false) {
 // Playlist parts already read in this page, for every source and language.
 const _recordingsParts = new Map()
 
-async function _readRecordingsCollection(who, fresh = false) {
+async function _readRecordingsCollection(who, fresh = false, onFolders = null) {
   const context = _dsCaptureSourceContext()
   const result = await loadRecordingsFiles(readPartsOnce(async (path, retryFresh) => {
     context.assertCurrent()
@@ -14336,6 +14358,7 @@ async function _readRecordingsCollection(who, fresh = false) {
   }, _recordingsParts), {
     onMetadata: (root, retried) => {
       context.assertCurrent()
+      if (who === 'other') onFolders?.(mergeFolderCatalog(root.folders))
       if (who !== 'self') return
       const state = _playlistFolderState()
       state.catalog = mergeFolderCatalog(state.catalog, root.folders)
@@ -14513,14 +14536,18 @@ function _adoptRecordings(persistable) {
 // shapes their entries so a malformed file cannot break the dialog, and
 // drops their device-only keys (notification list, app playlist id).
 async function _loadOtherRecordings() {
+  await ownersReady()
   if (!_dsHasOtherData('playlists')) return
-  let coll = null
+  let coll = null, folders = {}
   try {
-    coll = await _readRecordingsCollection('other')
+    coll = await _readRecordingsCollection('other', false, catalog => { folders = catalog })
     if (!coll) {
       await _dsCheckOtherRepo(_dsNotice)
       return
     }
+    // What the owner of the language marked as not shared stays out of sight,
+    // also when it sits in a not shared folder. Only the owner's marks count.
+    if (_isOwnerOf(_dsSource('other')?.owner)) coll = visibleToReaders(coll, folders)
   } catch (e) {
     _dsNotice(`Could not load the other user's playlists: ${e && e.message}`)
     return
@@ -14764,6 +14791,17 @@ function selectRecording(name) {
   return true
 }
 
+// A playlist the owner of the language makes on purpose (New, Duplicate, Virtual,
+// Random, Category) starts as not shared. Playlists the page makes by itself
+// (the Default one) carry no flag, so they never override a shared one from the repo.
+function _newPlaylistShared() {
+  try { return newSharedFlag(_isOwnerHere(_loadAccount())) } catch (_) { return {} }
+}
+// The sharing flag of a playlist that is rebuilt in place, else a new one's.
+function _keptShared(prev) {
+  return prev ? (typeof prev.shared === 'boolean' ? { shared: prev.shared } : {}) : _newPlaylistShared()
+}
+
 // A new playlist goes into `folder` when given ("" is Unfiled), else into the
 // folder being browsed in Playlists.
 function createRecording(name, { folder } = {}) {
@@ -14774,7 +14812,7 @@ function createRecording(name, { folder } = {}) {
     return false
   }
   const place = typeof folder === 'string' ? folderPath(folder) : (playlistBrowserState(_playlistFolderKey()).folder || '')
-  window._recordings[name] = { items: {}, folder:place, createdAt: Date.now(), updatedAt: Date.now() }
+  window._recordings[name] = { items: {}, folder:place, createdAt: Date.now(), updatedAt: Date.now(), ..._newPlaylistShared() }
   selectRecording(name)
   return true
 }
@@ -14840,7 +14878,8 @@ function createRandomFromAllPlaylist({ count = 50 } = {}) {
     folder:prev ? folderPath(prev.folder) : (playlistBrowserState(_playlistFolderKey()).folder || ''),
     createdAt: (prev && prev.createdAt) || Date.now(),
     updatedAt: Date.now(),
-    random: true
+    random: true,
+    ..._keptShared(prev)
   }
   selectRecording(RANDOM_REC_NAME)
   return true
@@ -15049,7 +15088,8 @@ function _openRandomBuilderDialog() {
       folder:prev ? folderPath(prev.folder) : (playlistBrowserState(_playlistFolderKey()).folder || ''),
       createdAt: (prev && prev.createdAt) || Date.now(),
       updatedAt: Date.now(),
-      random: true
+      random: true,
+      ..._keptShared(prev)
     }
     selectRecording(targetName)
     try { $d.dialog('close') } catch (_) {}
@@ -15316,7 +15356,8 @@ function _openCategoryPlaylistDialog() {
       vocabCategory: cat,
       folder:prev ? folderPath(prev.folder) : (playlistBrowserState(_playlistFolderKey()).folder || ''),
       createdAt: (prev && prev.createdAt) || Date.now(),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      ..._keptShared(prev)
     }
     selectRecording(name)
     try { $d.dialog('close') } catch (_) {}
@@ -16050,7 +16091,8 @@ function createVirtualRecording(name, members) {
     members: valid,
     folder:playlistBrowserState(_playlistFolderKey()).folder || '',
     createdAt: Date.now(),
-    updatedAt: Date.now()
+    updatedAt: Date.now(),
+    ..._newPlaylistShared()
   }
   selectRecording(name)
   return true
@@ -16200,12 +16242,13 @@ function duplicateRecording(name, newName) {
       virtual: true,
       members,
       createdAt: Date.now(),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      ..._newPlaylistShared()
     }
   } else {
     // Deep clone so the copy doesn't share array refs with the source.
     const copy = JSON.parse(JSON.stringify(window._recordings[name].items || {}))
-    window._recordings[newName] = { items: copy, createdAt: Date.now(), updatedAt: Date.now() }
+    window._recordings[newName] = { items: copy, createdAt: Date.now(), updatedAt: Date.now(), ..._newPlaylistShared() }
   }
   window._recordings[newName].folder = folderPath(window._recordings[name].folder)
   selectRecording(newName)
@@ -19519,14 +19562,26 @@ function _openPlaylistFolderEditor(from = null, parent = '') {
   const $name = $('<input type="text" aria-label="Folder name" autocomplete="off">').val(from ? from.split('/').at(-1) : '')
   const $parent = _folderSelect(from ? from.split('/').slice(0,-1).join('/') : parent)
   $dialog.append($('<label>').text('Folder name').append($name),$('<label>').text('Parent folder').append($parent))
+  // The owner of the language chooses what other learners see. A new folder starts as not shared.
+  const owner = _isOwnerHere(_loadAccount())
+  const wasShared = from ? _playlistFolderState().catalog[from]?.shared !== false : false
+  const $shared = $('<input type="checkbox" id="folderShared">').prop('checked', wasShared)
+  if (owner) {
+    const $note = $('<small class="pl-share-row">').text('Hidden from other learners. The files are still public.')
+    $shared.on('change', () => $note.prop('hidden', $shared.prop('checked')))
+    $note.prop('hidden', wasShared)
+    $dialog.append($('<label class="pl-share-row">').append($shared, ' Shared with other learners'), $note)
+  }
   // Playlist folders: as many as the learner made.
   makeSearchable($parent[0], { parent: $dialog[0] })
   const $error = $('<p class="pl-form-error" role="alert">').appendTo($dialog)
   const save = () => {
     try {
-      const result = folderChange(window._recordings,_playlistFolderState().catalog,{from,name:$name.val(),parent:$parent.val()})
+      const result = folderChange(window._recordings,_playlistFolderState().catalog,{from,name:$name.val(),parent:$parent.val(),...(owner && !from ? {shared:$shared.prop('checked')} : {})})
       window._recordings = result.playlists
-      _playlistFolderState().catalog = result.catalog
+      _playlistFolderState().catalog = owner && from && $shared.prop('checked') !== wasShared
+        ? setFolderShared(result.catalog, result.path, $shared.prop('checked'))
+        : result.catalog
       playlistBrowserState(_playlistFolderKey()).folder = result.path
       _persistPlaylistFolders(); _saveRecording()
       $dialog.dialog('close'); openRecordingReviewDialog()
@@ -19563,7 +19618,7 @@ function _mountPlaylistLibrary($dialog) {
   $dialog.find('#playlistBrowserPanel').on('toggle', function () { if(this.isConnected)playlistBrowserState(_playlistFolderKey()).detailsOpen=this.open })
   mountPlaylistBrowser($dialog.find('#playlistBrowser')[0],{
     playlists:window._recordings,catalog:_playlistFolderState().catalog,currentName:window._recording.currentName,
-    scope:_playlistFolderKey(),count:_recordingItemCountByName,
+    scope:_playlistFolderKey(),count:_recordingItemCountByName,showSharing:_isOwnerHere(_loadAccount()),
     onSelect:name=>{_collapsePlaylistBrowser();if(selectRecording(name))openRecordingReviewDialog()},
     onNew:()=>{const name=prompt('Name for the new playlist:');if(name&&createRecording(name)){_collapsePlaylistBrowser();openRecordingReviewDialog()}},
     onCreate:parent=>_openPlaylistFolderEditor(null,parent),onEdit:from=>_openPlaylistFolderEditor(from),
@@ -19579,6 +19634,12 @@ function _mountPlaylistLibrary($dialog) {
     }
   })
   $dialog.off('click','#playlistMove').on('click','#playlistMove',()=>_openPlaylistMove(window._recording.currentName))
+  $dialog.off('change','#playlistShared').on('change','#playlistShared',function(){
+    const playlist=window._recordings[window._recording.currentName]
+    if(!playlist||playlist.readOnly||playlist.external||!_isOwnerHere(_loadAccount()))return
+    playlist.shared=this.checked;playlist.updatedAt=Date.now();_saveRecording()
+    openRecordingReviewDialog()
+  })
 }
 
 function openRecordingReviewDialog() {
@@ -19638,6 +19699,12 @@ function openRecordingReviewDialog() {
     if(previousFolders)browserState.foldersOpen=previousFolders.open
   }
   let html = '<details id="playlistBrowserPanel"' + (browserState.detailsOpen === false ? '' : ' open') + '><summary>Browse playlists</summary><div id="playlistBrowser"></div></details><div class="pl-details-heading"><span>Selected playlist</span><strong>' + _.escape(currentName) + '</strong><small>' + _.escape(folderPath(window._recordings[currentName]?.folder) || 'Unfiled') + '</small></div>'
+  // The owner of the language chooses whether other learners see this playlist.
+  if (_isOwnerHere(_loadAccount()) && !isReadOnlyCurrent && !window._recordings[currentName]?.external) {
+    const shared = window._recordings[currentName]?.shared !== false
+    html += '<div class="pl-share-row"><label><input type="checkbox" id="playlistShared"' + (shared ? ' checked' : '') + '> Shared with other learners</label>' +
+      (shared ? '' : '<small>Hidden from other learners. The files are still public.</small>') + '</div>'
+  }
   // ── Header: switch / create / new-virtual / rename / duplicate / delete ──
   html += `<div class="rec-rec-header" style="margin-bottom:10px;padding:6px 6px 8px;border-bottom:1px solid #ddd;display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
     <label style="font-size:12px;color:#555;">Playlist:</label>
@@ -26940,6 +27007,8 @@ $(function () {
   // browser token in GitHubUtils before its first await, so GitHubUtils
   // calls from here on carry it. A failure here must not stop the page.
   try { _initAccountPanel() } catch (e) { console.warn('[account] panel init failed', e) }
+  // The owners per language, fresh from config.json, before the other library is read.
+  ownersReady()
   try {
     _bootAccount().catch(e => console.warn('[account] boot check failed', e)).finally(_practiceLogAccountChecked)
   } catch (e) { console.warn('[account] boot check failed', e); _practiceLogAccountChecked() }

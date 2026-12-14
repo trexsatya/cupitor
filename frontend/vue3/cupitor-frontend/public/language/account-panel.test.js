@@ -2,7 +2,7 @@ import jq from 'jquery'
 import {
   accountPanelVM, setupErrorText, appSignInErrorText, tokenErrorText, otherNoticesOf, pickOther,
   renderAccountPanel, initAccountPanel, openAccountDialog, showSetupPrompt, bootAccount,
-  __setAccountPanelDeps, SETUP_REPO_MSG, NO_TOKEN_MSG, VISITOR_MSG, SIGNED_OUT_MSG, TOKEN_URL,
+  __setAccountPanelDeps, SETUP_REPO_MSG, NO_TOKEN_MSG, SIGNED_OUT_MSG, TOKEN_URL,
   SETUP_CLOSE_LOCK_MS, SETUP_RUNNING_MSG, SIGNED_OUT_BY_USER_KEY,
   bannerKey, bannerVisible, DISMISSED_BANNERS_KEY, DISMISSIBLE_FOR_GOOD,
 } from './account-panel.js'
@@ -19,7 +19,6 @@ const aliceReady = { login: 'alice', repo: 'cupitor-data', branch: 'main', other
 const aliceNoRepo = { login: 'alice', repo: null, branch: null, other: owner }
 const aliceMissing = { ...aliceNoRepo, missingRepo: { repo: 'my-data', branch: 'main' } }
 const ownerState = { login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null }
-const legacy = { ...ownerState, legacy: true }
 
 const text = vm => vm.lines.join(' ')
 
@@ -64,11 +63,6 @@ describe('accountPanelVM: states', () => {
     expect(vm.showTokenForm).toBe(false)
     expect(vm.otherOptions.map(o => o.value)).toEqual(['', 'alice', 'bob'])
     expect(vm.otherOptions[0].selected).toBe(true)
-  })
-  test('legacy owner: says the sign-in is not checked', () => {
-    const vm = accountPanelVM({ state: legacy, users })
-    expect(vm.status).toBe('owner')
-    expect(text(vm)).toMatch(/not been checked/)
   })
   test('signed in without a repo: setup offered, writes-blocked banner, self not offered', () => {
     const vm = accountPanelVM({ state: aliceNoRepo, users })
@@ -129,35 +123,12 @@ describe('accountPanelVM: boot check', () => {
       expect(text(vm)).toMatch(/Paste your GitHub token to save/)
     }
   })
-  test("legacy record with 'no_token' in a browser (a fresh visitor): shown as not signed in", () => {
-    const vm = accountPanelVM({ state: legacy, users, reconcile: 'no_token' })
-    expect(vm.status).toBe('owner')
-    expect(vm.lines).toEqual(["Not signed in. Reading Satya's library."])
-    expect(vm.banner).toBe(VISITOR_MSG)
-    expect(vm.showTokenForm).toBe(true)
-    expect(vm.showSetup).toBe(false)
+  test('a guest (also a device with no record) reads the owner library and can pick another', () => {
+    const vm = accountPanelVM({ state: { login: null, repo: null, branch: null, other: owner }, users, reconcile: 'ok' })
+    expect(vm.status).toBe('guest')
+    expect(vm.lines).toEqual(['You are not signed in.', "You are reading Satya's library. Sign in to save your own changes."])
     expect(vm.showSignOut).toBe(false)
-    expect(vm.showOtherPicker).toBe(false)
-  })
-  test('the "Also load data from" picker shows for everyone but a visitor', () => {
-    expect(accountPanelVM({ state: legacy, users, reconcile: 'ok' }).showOtherPicker).toBe(true)
-    expect(accountPanelVM({ state: legacy, users, reconcile: 'no_token', inApp: true }).showOtherPicker).toBe(true)
-  })
-  test('the visitor line names the owner by login when the users list has no name for them', () => {
-    const vm = accountPanelVM({ state: legacy, users: [{ login: 'trexsatya', repo: 'trexsatya.github.io' }], reconcile: 'no_token' })
-    expect(vm.lines).toEqual(["Not signed in. Reading trexsatya's library."])
-  })
-  test('legacy record with a token, or in the app, keeps the owner text', () => {
-    for (const args of [{ reconcile: 'ok' }, { reconcile: null }, { reconcile: 'no_token', inApp: true }]) {
-      const vm = accountPanelVM({ state: legacy, users, ...args })
-      expect(vm.lines).toEqual(['This device saves to trexsatya/trexsatya.github.io. The sign-in has not been checked yet.'])
-      expect(vm.banner).toBeNull()
-      expect(vm.showTokenForm).toBe(false)
-      expect(vm.showSignOut).toBe(true)
-    }
-    const unchecked = accountPanelVM({ state: legacy, users, reconcile: 'unchecked' })
-    expect(text(unchecked)).toMatch(/not been checked/)
-    expect(unchecked.banner).toMatch(/Couldn't check your sign-in/)
+    expect(vm.otherOptions.length).toBeGreaterThan(1)
   })
   test("'no_token' never shows a token form in the app", () => {
     const vm = accountPanelVM({ state: aliceReady, users, inApp: true, reconcile: 'no_token' })
@@ -339,7 +310,6 @@ describe('render', () => {
 })
 
 describe('closing the banner', () => {
-  const visitorReconcile = () => setup({ state: legacy, reconcileLogin: jest.fn(async () => 'no_token') })
   const shown = () => jq('#accountBanner').css('display') !== 'none'
   // A later page load: fresh panel state, same localStorage.
   const reload = (opts) => { const r = setup(opts); initAccountPanel(); return r }
@@ -353,7 +323,7 @@ describe('closing the banner', () => {
     expect(bannerVisible(SETUP_REPO_MSG, k, [k])).toBe(false)
     expect(bannerVisible(SETUP_REPO_MSG, k, [bannerKey('no-repo', SETUP_REPO_MSG)])).toBe(true)
     expect(bannerVisible(SETUP_REPO_MSG, k, null)).toBe(true)
-    expect(DISMISSIBLE_FOR_GOOD).toEqual(expect.arrayContaining([VISITOR_MSG, SETUP_REPO_MSG, NO_TOKEN_MSG]))
+    expect(DISMISSIBLE_FOR_GOOD).toEqual(expect.arrayContaining([SETUP_REPO_MSG, NO_TOKEN_MSG]))
     expect(DISMISSIBLE_FOR_GOOD).not.toContain(SIGNED_OUT_MSG)
   })
 
@@ -379,19 +349,6 @@ describe('closing the banner', () => {
     jq('#accountBannerClose').trigger('click')
     expect(JSON.parse(window.localStorage.getItem(DISMISSED_BANNERS_KEY))).toEqual([`guest|${SETUP_REPO_MSG}`])
     reload()
-    expect(shown()).toBe(false)
-  })
-
-  test('a closed visitor prompt stays hidden across loads', async () => {
-    visitorReconcile()
-    initAccountPanel()
-    await bootAccount()
-    expect(jq('#accountBanner').text()).toContain(VISITOR_MSG)
-    jq('#accountBannerClose').trigger('click')
-    expect(shown()).toBe(false)
-    setup({ state: legacy, reconcileLogin: jest.fn(async () => 'no_token') })
-    initAccountPanel()
-    await bootAccount()
     expect(shown()).toBe(false)
   })
 
@@ -604,7 +561,7 @@ describe('actions', () => {
     initAccountPanel(); openAccountDialog()
     jq('#acctOther').val('bob').trigger('change')
     jq('#acctApplyOther').trigger('click')
-    expect(deps.saveAccount).toHaveBeenCalledWith({ ...aliceReady, other: bob })
+    expect(deps.saveAccount).toHaveBeenCalledWith({ ...aliceReady, other: bob, otherChosen: true })
     expect(deps.reload).toHaveBeenCalledTimes(1)
     // Reloading: the panel takes no further changes.
     jq('#acctOther').prop('disabled', false).val('').trigger('change')
@@ -613,15 +570,15 @@ describe('actions', () => {
     initAccountPanel(); openAccountDialog()
     jq('#acctOther').val('').trigger('change')
     jq('#acctApplyOther').trigger('click')
-    expect(again.saveAccount).toHaveBeenCalledWith({ ...aliceReady, other: null })
+    expect(again.saveAccount).toHaveBeenCalledWith({ ...aliceReady, other: null, otherChosen: true })
     expect(again.reload).toHaveBeenCalledTimes(1)
   })
-  test('a legacy owner picking saves a plain record (no legacy flag)', () => {
-    const { deps } = setup({ state: legacy })
+  test('an owner picking saves a plain record', () => {
+    const { deps } = setup({ state: ownerState })
     initAccountPanel(); openAccountDialog()
     jq('#acctOther').val('alice').trigger('change')
     jq('#acctApplyOther').trigger('click')
-    expect(deps.saveAccount).toHaveBeenCalledWith({ ...ownerState, other: alice })
+    expect(deps.saveAccount).toHaveBeenCalledWith({ ...ownerState, other: alice, otherChosen: true })
   })
   test('picking: a save that fails shows a message, no reload', () => {
     const { deps } = setup({ state: aliceReady })
@@ -647,6 +604,21 @@ describe('actions', () => {
     jq('#acctApplyOther').trigger('click')
     expect(deps.saveAccount).toHaveBeenCalledWith({ ...aliceReady, otherData: { playlists: false } })
     expect(deps.reload).toHaveBeenCalledTimes(1)
+  })
+  test.each([['a library', { ...aliceReady, otherChosen: true }]])(
+    'given a chosen %s, when only the data boxes change, then the choice is kept as it was', (_, chosen) => {
+      const { deps } = setup({ state: chosen })
+      initAccountPanel(); openAccountDialog()
+      jq('.acct-other-data input[value="playlists"]').prop('checked', false).trigger('change')
+      jq('#acctApplyOther').trigger('click')
+      expect(deps.saveAccount).toHaveBeenCalledWith({ ...chosen, otherData: { playlists: false } })
+    })
+  test('given the default library, when only the data boxes change, then no choice is recorded', () => {
+    const { deps } = setup({ state: aliceReady })
+    initAccountPanel(); openAccountDialog()
+    jq('.acct-other-data input[value="vocabulary"]').prop('checked', false).trigger('change')
+    jq('#acctApplyOther').trigger('click')
+    expect(deps.saveAccount.mock.calls[0][0]).not.toHaveProperty('otherChosen')
   })
   test('setup: progress shown per step, reload at the end', async () => {
     const { deps } = setup({ state: aliceNoRepo })
@@ -843,12 +815,6 @@ describe('bootAccount', () => {
     expect(await bootAccount()).toBe('no_token')
     expect(jq('#accountBanner').text()).toContain(NO_TOKEN_MSG)
     expect(deps.reload).not.toHaveBeenCalled()
-    const fresh = setup({ state: legacy })
-    fresh.deps.reconcileLogin.mockResolvedValue('no_token')
-    expect(await bootAccount()).toBe('no_token')
-    expect(jq('#accountBanner').text()).toContain(VISITOR_MSG)
-    expect(jq('#accountBanner').text()).not.toContain(NO_TOKEN_MSG)
-    expect(fresh.deps.saveAccount).not.toHaveBeenCalled()
     setup({ state: aliceReady }).deps.reconcileLogin.mockRejectedValue(new Error('x'))
     jest.spyOn(console, 'warn').mockImplementation(() => {})
     expect(await bootAccount()).toBe('unchecked')

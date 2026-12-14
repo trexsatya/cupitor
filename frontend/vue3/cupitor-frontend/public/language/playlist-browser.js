@@ -1,5 +1,6 @@
 import {folderPaths, folderPath, parentFolder, inFolder, playlistMatches} from './playlist-folders.js'
 import {askAiButton} from './ask-ai.js'
+import {isHiddenForReaders, isFolderHidden} from './shared-visibility.js'
 const states = new Map()
 const node = (tag, cls, text) => { const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el }
 export function playlistBrowserState(scope) {
@@ -7,7 +8,7 @@ export function playlistBrowserState(scope) {
   return states.get(scope)
 }
 export function mountPlaylistBrowser(host, opts) {
-  const {playlists,catalog,currentName,count,onSelect,onNew,onCreate,onEdit,onDelete,onAskAi,onRefine,scope} = opts
+  const {playlists,catalog,currentName,count,onSelect,onNew,onCreate,onEdit,onDelete,onAskAi,onRefine,scope,showSharing=false} = opts
   const state=playlistBrowserState(scope), paths=folderPaths(playlists,catalog)
   if (state.folder && !paths.includes(state.folder)) state.folder=null
   host.className='playlist-browser';host.replaceChildren()
@@ -42,7 +43,9 @@ export function mountPlaylistBrowser(host, opts) {
     button.setAttribute('aria-current',state.folder===path?'location':'false')
     if(path)button.title=path
     if(path)button.style.setProperty('--folder-depth',String(Math.min(8,path.split('/').length-1)))
-    button.append(node('span','pl-folder-name',text),node('span','pl-count',String(number)))
+    button.append(node('span','pl-folder-name',text))
+    if(showSharing&&path&&isFolderHidden(path,catalog))button.append(node('span','pl-not-shared','Not shared'))
+    button.append(node('span','pl-count',String(number)))
     button.onclick=()=>go(path);return button
   }
   function draw(){
@@ -75,7 +78,9 @@ export function mountPlaylistBrowser(host, opts) {
       const kind=p.readOnly?'Shared · read only':p.external?'From the app':p.virtual?'Virtual playlist':'Playlist'
       body.append(node('small',null,(folderPath(p.folder)||'Unfiled')+' · '+kind))
       const total=count(name)
-      row.append(body,node('span','pl-count',total+' '+(total===1?'card':'cards')),node('span','pl-row-arrow','›'));row.onclick=()=>onSelect(name);list.append(row)
+      row.append(body)
+      if(showSharing&&isHiddenForReaders(p,catalog))row.append(node('span','pl-not-shared','Not shared'))
+      row.append(node('span','pl-count',total+' '+(total===1?'card':'cards')),node('span','pl-row-arrow','›'));row.onclick=()=>onSelect(name);list.append(row)
     }
     if(!list.children.length){const empty=node('div','pl-browser-empty');empty.append(node('strong',null,state.query||state.type!=='all'?'No matching playlists':'This folder is empty'),node('p',null,state.query||state.type!=='all'?'Try another filter or choose All playlists.':'Create a playlist here, or move an existing playlist into this folder.'));list.append(empty)}
   }

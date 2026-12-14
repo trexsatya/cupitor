@@ -558,6 +558,8 @@
 .word-maps .wm-library-map { display: flex; flex-direction: column; gap: 4px; width: 100%; margin-bottom: 6px; padding: 10px; text-align: left; overflow-wrap: anywhere; }
 .word-maps .wm-library-map[aria-current='true'] { border-color: #1769c2; background: #f1f6fe; }
 .wm-library-map strong { font-size: 14px; }
+.wm-library-map .wm-not-shared { align-self: flex-start; padding: 1px 7px; border-radius: 10px; background: #fff3e0; color: #8a4b00; border: 1px solid #f0c98a; }
+.wm-folder-form .wm-share { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .wm-library-map small { font-size: 11px; color: #64748b; }
 .wm-folder-form { border-top: 1px solid #e5eaf0; padding-top: 12px; margin-top: 12px; display: grid; gap: 8px; }
 .wm-folder-form label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }

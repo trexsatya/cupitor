@@ -572,3 +572,46 @@ describe('copyForPlaylist', () => {
     expect(copyForPlaylist(items, clip, newId)).toEqual(clip)
   })
 })
+
+describe('an automatically made Default playlist', () => {
+  test('given a remote Default without the flag and a newer fresh local Default, then the merge has no shared:false', () => {
+    const remote = { Default: { items: { a: { b: [{ id: 1 }] } }, createdAt: 1, updatedAt: 5 } }
+    const local = { Default: { items: {}, createdAt: 100, updatedAt: 100 } }
+    const merged = mergeRecordingCollections(local, remote)
+    expect(merged.Default).not.toHaveProperty('shared')
+    expect(merged.Default.items.a.b).toHaveLength(1)
+  })
+  test('given a remote Default marked shared, then a fresh local Default does not hide it', () => {
+    const remote = { Default: { items: {}, createdAt: 1, updatedAt: 5, shared: true } }
+    const local = { Default: { items: {}, createdAt: 100, updatedAt: 100 } }
+    expect(mergeRecordingCollections(local, remote).Default.shared).toBe(true)
+  })
+})
+
+describe('virtual playlists keep their other fields in the two-way merge', () => {
+  const virtual = extra => ({ virtual: true, members: ['A'], createdAt: 1, ...extra })
+  test('given two virtual copies with a folder and shared:false, then both are kept', () => {
+    const local = { V: virtual({ updatedAt: 9, folder: 'F', shared: false }) }
+    const remote = { V: virtual({ members: ['B'], updatedAt: 5, folder: 'F', shared: false }) }
+    const merged = mergeRecordingCollections(local, remote).V
+    expect(merged).toMatchObject({ virtual: true, folder: 'F', shared: false, updatedAt: 9, createdAt: 1 })
+    expect(merged.members).toEqual(['A', 'B'])
+  })
+  test('given different flags, then the newer side wins', () => {
+    const local = { V: virtual({ updatedAt: 3, shared: false }) }
+    const remote = { V: virtual({ updatedAt: 8, shared: true }) }
+    expect(mergeRecordingCollections(local, remote).V.shared).toBe(true)
+    expect(mergeRecordingCollections(remote, local).V.shared).toBe(true)
+  })
+  test('given a field only on the older virtual copy, then it is kept', () => {
+    const local = { V: virtual({ updatedAt: 9 }) }
+    const remote = { V: virtual({ updatedAt: 5, folder: 'F', shared: false }) }
+    expect(mergeRecordingCollections(local, remote).V).toMatchObject({ folder: 'F', shared: false })
+    expect(mergeRecordingCollections(remote, local).V).toMatchObject({ folder: 'F', shared: false })
+  })
+  test('given an older non-virtual copy, then its items do not move onto the virtual playlist', () => {
+    const local = { V: virtual({ updatedAt: 9 }) }
+    const remote = { V: { items: { s: { w: [{ id: 'x' }] } }, createdAt: 1, updatedAt: 5 } }
+    expect(mergeRecordingCollections(local, remote).V.items).toBeUndefined()
+  })
+})

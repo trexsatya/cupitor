@@ -4,6 +4,7 @@ import { configure } from './data-source.js'
 import { emptyMap, readMap } from './word-map-model.js'
 import { splitWordMaps, OTHER_MAP_PREFIX } from './word-maps-store.js'
 import { loadOtherWordMaps, cachedOtherWordMaps, resetOtherWordMaps } from './other-word-maps.js'
+import { setOwners } from './account-state.js'
 
 const other = { login: 'bob', name: 'Bob', repo: 'bob-data', branch: 'main' }
 const account = (extra = {}) => ({ login: 'alice', repo: 'cupitor-data', branch: 'main', other, ...extra })
@@ -105,4 +106,23 @@ test('a switch of account while loading rejects the old load', async () => {
   configure(account({ other: { ...other, login: 'carol', repo: 'carol-data' } }))
   release()
   await assert.rejects(pending, e => e.code === 'stale-data-source')
+})
+
+test('maps the owner of the language marked as not shared are left out', async () => {
+  setOwners({ swedish: other })
+  try {
+    const hidden = readMap({ ...emptyMap('Hidden'), id: 'h', shared: false })
+    const shown = readMap({ ...emptyMap('Shown'), id: 's', shared: true })
+    const plain = map('p', 'Plain')
+    const s = server(await splitFiles([hidden, shown, plain]))
+    const maps = await loadOtherWordMaps({ fetchFn: s.fetchFn })
+    assert.deepEqual(maps.map(m => m.id), [OTHER_MAP_PREFIX + 's', OTHER_MAP_PREFIX + 'p'])
+  } finally { setOwners(null) }
+})
+
+test('a not shared mark from someone who does not own the language is ignored', async () => {
+  const hidden = readMap({ ...emptyMap('Hidden'), id: 'h', shared: false })
+  const s = server(await splitFiles([hidden]))
+  const maps = await loadOtherWordMaps({ fetchFn: s.fetchFn })
+  assert.deepEqual(maps.map(m => m.id), [OTHER_MAP_PREFIX + 'h'])
 })

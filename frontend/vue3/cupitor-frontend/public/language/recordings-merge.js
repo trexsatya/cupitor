@@ -217,7 +217,12 @@ export function mergeRecordingCollections(localColl, remoteColl, nowFn = Date.no
         ;[].concat(newer.members || [], older.virtual ? (older.members || []) : []).forEach(m => {
           if (m && !seen.has(m)) { seen.add(m); members.push(m) }
         })
+        // Both sides' other fields (folder, shared, ...) come along, the
+        // newer side winning, as for other playlists. A non-virtual older
+        // side adds nothing: its items don't belong on a virtual playlist.
         out[name] = {
+          ...(older.virtual ? older : {}),
+          ...newer,
           virtual: true,
           members,
           createdAt: Math.min(a.createdAt || nowFn(), b.createdAt || nowFn()),

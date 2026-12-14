@@ -31,7 +31,7 @@ async function check(browser, mobile) {
   try {
     await page.addInitScript(() => {
       window.dontConfirmOnRefresh = true
-      localStorage.setItem('cupitor:account', JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main',
+      localStorage.setItem('cupitor:account', JSON.stringify({ login: 'alice', repo: 'cupitor-data', branch: 'main', otherChosen: true,
         other: { login: 'bob', name: 'Bob', repo: 'cupitor-data', branch: 'main' } }))
     })
     const requested = []
