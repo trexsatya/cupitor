@@ -8650,11 +8650,20 @@ async function renderLines(id, url, preferred = null) {
   // Clamp toLineIndex to the file's last index so a default-context window
   // (or repeated "+" clicks) that overshoots doesn't crash on getSub() →
   // undefined.end.ordinal.
+  let dataLastIdx = 0, dataFirstIdx = 1
   if (subtitleFile && subtitleFile.data && subtitleFile.data.length) {
     const lastIdx = subtitleFile.data.reduce((m, it) => Math.max(m, it.index), 0)
+    dataLastIdx = lastIdx
+    dataFirstIdx = subtitleFile.data.reduce((m, it) => Math.min(m, it.index), Infinity)
     if (toLineIndex > lastIdx) toLineIndex = lastIdx
     if (fromLineIndex > lastIdx) fromLineIndex = lastIdx
   }
+  // The file's last line: a context-only result holds just the fetched
+  // window, so only its recorded lastIndex says where the file ends.
+  const fileLastIdx = lastIndex || (original[key]._contextOnly ? 0 : dataLastIdx)
+  // Likewise its first line: SRT numbering starts at 1, but a full file
+  // may start later.
+  const fileFirstIdx = original[key]._contextOnly ? 1 : Math.max(1, dataFirstIdx)
 
   // Expand initial search-result snippets until there are enough words on
   // either side of the match, sharing Practice's contiguous subtitle limits.
@@ -8762,11 +8771,25 @@ async function renderLines(id, url, preferred = null) {
     ? `<span class="info owner-label" style="font-size:12px;color:#666;white-space:nowrap;" title="From ${_.escape(ownerLabel.replace(/^🔒 /, ''))}'s library (read-only)">${_.escape(ownerLabel)}</span>`
     : ''
 
+  // A context button with nothing to do is shown disabled: no line before
+  // the first one or after the file's last one, and the matched line stays.
+  const hasMatch = Number.isFinite(matchLineIndex)
+  const ctxButton = (cls, label, enabled, idle) => enabled
+    ? `<span class="${cls} btn" role="button" title="${label}" aria-label="${label}">${cls.startsWith('add') ? ' + ' : ' - '}</span>`
+    : `<span class="${cls} btn ctx-btn-disabled" role="button" aria-disabled="true" title="${idle}" aria-label="${label}">${cls.startsWith('add') ? ' + ' : ' - '}</span>`
+  const addPrevBtn = ctxButton('add-prev-btn', 'Show one more line before', fromLineIndex > fileFirstIdx, 'No earlier lines')
+  const removeNextBtn = ctxButton('remove-next-btn', 'Show one line less before',
+    hasMatch ? fromLineIndex < matchLineIndex : fromLineIndex < toLineIndex, 'No line before the match to hide')
+  const removePrevBtn = ctxButton('remove-prev-btn', 'Show one line less after',
+    hasMatch ? toLineIndex > matchLineIndex : toLineIndex > fromLineIndex, 'No line after the match to hide')
+  const addNextBtn = ctxButton('add-next-btn', 'Show one more line after',
+    !fileLastIdx || toLineIndex < fileLastIdx, 'No later lines')
+
   let html = `
 <hr>
 <div class="buttons" style="text-align: center;">
-  <span class="add-prev-btn btn" > + </span>
-  <span class="remove-next-btn btn"> - </span>
+  ${addPrevBtn}
+  ${removeNextBtn}
 
   <span class="play-btn-container" style="text-align: center;" data-id="${eId}" data-url="${eUrl}" data-source="${_.escape(subtitleFile.source || '')}" data-time-start="${timeStart}" data-time-end="${timeEnd}" data-match-line-index="${Number.isFinite(matchLineIndex) ? matchLineIndex : ''}">
      <button type="button" class="info btn collapse-sub-lines" aria-label="Toggle subtitle lines" aria-expanded="true" title="Show or hide subtitle lines"><i class="fas fa-chevron-down" aria-hidden="true"></i></button>
@@ -8777,8 +8800,8 @@ async function renderLines(id, url, preferred = null) {
   <span class="capture-btn btn" title="Add this match to the current recording">●</span>
   ${readOnly ? '' : `<span class="translate-lines-btn btn" data-id="${eId}" data-url="${eUrl}" title="Translate the visible lines to ${_.escape(_vocabularyLanguageName(translationLanguage))}">🌐</span>`}
   <span style="float: right;">
-    <span class="remove-prev-btn btn" > - </span>
-    <span class="add-next-btn btn"> + </span>
+    ${removePrevBtn}
+    ${addNextBtn}
   </span>
 </div>
 
@@ -8870,16 +8893,16 @@ async function renderLines(id, url, preferred = null) {
       _markCapturedButtons()
     } catch (_) {}
   }
-  $($container).find('.add-prev-btn').click(e => {
+  $($container).find('.add-prev-btn:not(.ctx-btn-disabled)').click(e => {
     changeIndices(''+id, fromLineIndex - 1, toLineIndex); renderLines(''+id, ''+url).then(_syncOnWindowChange).catch(error => $container.append($('<p role="alert"></p>').text('Context could not be loaded: ' + error.message)));
   })
-  $($container).find('.remove-next-btn').click(e => {
+  $($container).find('.remove-next-btn:not(.ctx-btn-disabled)').click(e => {
     changeIndices(''+id, fromLineIndex + 1, toLineIndex); renderLines(''+id, ''+url).then(_syncOnWindowChange).catch(error => $container.append($('<p role="alert"></p>').text('Context could not be loaded: ' + error.message)));
   })
-  $($container).find('.remove-prev-btn').click(e => {
+  $($container).find('.remove-prev-btn:not(.ctx-btn-disabled)').click(e => {
     changeIndices(''+id, fromLineIndex, toLineIndex - 1); renderLines(''+id, ''+url).then(_syncOnWindowChange).catch(error => $container.append($('<p role="alert"></p>').text('Context could not be loaded: ' + error.message)));
   })
-  $($container).find('.add-next-btn').click(e => {
+  $($container).find('.add-next-btn:not(.ctx-btn-disabled)').click(e => {
     changeIndices(''+id, fromLineIndex, toLineIndex + 1); renderLines(''+id, ''+url).then(_syncOnWindowChange).catch(error => $container.append($('<p role="alert"></p>').text('Context could not be loaded: ' + error.message)));
   })
 
@@ -20096,7 +20119,11 @@ function openRecordingReviewDialog() {
     title: 'Playlists',
     dialogClass: 'playlist-library-dialog',
     width: Math.min(1000, $(window).width() - 24),
-    height: Math.min(820, $(window).height() - 48),
+    // The shared dialog limit (dialog-scrolling.js) fits this to the visible
+    // screen and follows it as it resizes. A height measured here would stay
+    // at whatever the screen was when the dialog opened, e.g. with the
+    // keyboard of the card editor still closing.
+    height: 820,
     modal: false,
     autoOpen: true,
     // No drag/resize: the global dialogopen handler pins the position anyway,
@@ -24229,8 +24256,18 @@ function openPracticeMode(opts) {
     $p.on('click', '.practice-play', () => playPracticeClip())
     $p.on('click', '.practice-speed', cyclePracticePlaybackRate)
     $p.on('click', '.practice-speeds-save', _savePracticeSpeeds)
-    $p.on('click', '.practice-ctx-before', () => { window._practiceCtxBefore++; _renderPracticeCard() })
-    $p.on('click', '.practice-ctx-after',  () => { window._practiceCtxAfter++;  _renderPracticeCard() })
+    // One more line than is shown: the word-count minimum can already show
+    // more lines than the counter asks for, and a tap must still add one.
+    $p.on('click', '.practice-ctx-before', () => {
+      const shown = $p.data('practiceContext')?.shown
+      window._practiceCtxBefore = Math.max((window._practiceCtxBefore || 0) + 1, shown ? shown.before + 1 : 0)
+      _renderPracticeCard()
+    })
+    $p.on('click', '.practice-ctx-after', () => {
+      const shown = $p.data('practiceContext')?.shown
+      window._practiceCtxAfter = Math.max((window._practiceCtxAfter || 0) + 1, shown ? shown.after + 1 : 0)
+      _renderPracticeCard()
+    })
     $p.on('click', '.practice-ctx-reset',  () => { window._practiceCtxBefore = 0; window._practiceCtxAfter = 0; _renderPracticeCard() })
     $p.on('click', '.practice-ctx-refine', () => { const it = $p.data('item'); if (it) openAiSubtitleRefine({ items: [it], scopeName: it.word ? `Card ${it.word}` : 'This card' }) })
     // Edit a subtitle line via #practiceLineEditDialog (a jQuery UI dialog —
@@ -26073,6 +26110,9 @@ async function _renderPracticeCard() {
   // The other user's cards cannot be changed (the handlers refuse too).
   $p.find('.practice-replace, .practice-delete').toggle(!_isReadOnlyPlaylist(it._recName))
   $p.find('.practice-ctx-ctrl').show()
+  // Until this card's lines load, nothing is known to expand, and a tap must
+  // not use the previous card's line counts.
+  _setPracticeContextButtons($p, null)
   // Like the line editors, not on the other user's videos.
   $p.find('.practice-ctx-refine').toggle(!_isReadOnlyLink(it.id))
   $p.find('.practice-play, .practice-speed').show()
@@ -26108,6 +26148,7 @@ async function _renderPracticeCard() {
 
   const rows = await _practiceCardLines(it, window._practiceCtxBefore || 0, window._practiceCtxAfter || 0)
   if (!window._practiceActive || renderToken !== _practiceRenderToken) return
+  _setPracticeContextButtons($p, rows && rows.length ? rows.context : null)
   if (!rows || !rows.length) {
     $p.find('.practice-front').html('<div class="practice-loading">(subtitle text unavailable)</div>')
     return
@@ -26386,6 +26427,18 @@ async function _cuePracticeVideo(it, request) {
   } catch (e) { console.warn('practice: cue video failed', e) }
 }
 
+// ↑＋ / ↓＋ are disabled when there is no further line to show on that side,
+// ↺ when nothing has been added. `context` is null when the card has no
+// subtitle lines at all.
+function _setPracticeContextButtons($p, context) {
+  $p.data('practiceContext', context || null)
+  const added = (window._practiceCtxBefore || 0) > 0 || (window._practiceCtxAfter || 0) > 0
+  const set = (cls, enabled, idle, active) => $p.find(cls).prop('disabled', !enabled).attr('title', enabled ? active : idle)
+  set('.practice-ctx-before', !!context?.more.before, 'No earlier line to show', 'Show one more line before')
+  set('.practice-ctx-after', !!context?.more.after, 'No later line to show', 'Show one more line after')
+  set('.practice-ctx-reset', added, 'No added lines to reset', 'Reset to the matched line only')
+}
+
 // Matched line ± context, in both languages, keyed off the source SRT
 // (whose line index is what the recorder stamps as item.lineIndex).
 async function _practiceCardLines(it, before, after) {
@@ -26408,8 +26461,15 @@ async function _practiceCardLines(it, before, after) {
   // from distant moments together, so the line next to this one in the file
   // can be minutes away in the video — putting it on the card would show text
   // the playback never gets to.
-  const { from, to } = _wordContextLineWindow(src, matchPos, before || 0, after || 0,
-    { word: it.word, minWordsAround: _minWordsAround(), gapThreshold: _clipGapThresholdSec() })
+  const windowOpts = { word: it.word, minWordsAround: _minWordsAround(), gapThreshold: _clipGapThresholdSec() }
+  const { from, to } = _wordContextLineWindow(src, matchPos, before || 0, after || 0, windowOpts)
+  // One more line is there to show when asking for it widens the window: not
+  // past the file's ends, nor across a gap the clip cannot play over.
+  const shown = { before: matchPos - from, after: to - matchPos }
+  const more = {
+    before: _wordContextLineWindow(src, matchPos, shown.before + 1, after || 0, windowOpts).from < from,
+    after: _wordContextLineWindow(src, matchPos, before || 0, shown.after + 1, windowOpts).to > to,
+  }
   const rows = []
   for (let i = from; i <= to; i++) {
     const line = src[i]
@@ -26426,6 +26486,8 @@ async function _practiceCardLines(it, before, after) {
       targetLanguage: translation?.language
     })
   }
+  // Lines shown on each side, and whether one more is there to show.
+  rows.context = { shown, more }
   return rows
 }
 

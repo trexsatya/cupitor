@@ -217,16 +217,20 @@ async function checkStudyChrome(browser) {
       await hide()
       assert.equal(await page.locator('#practiceMode .practice-rec-bar').isVisible(), false, 'disabled speakover stays hidden')
       assert.equal(await page.locator('#practiceMode .practice-play').isVisible(), false, 'Play fades when Speak over is disabled')
+      // The card is the file's first line: ↑＋ has nothing to show, ↓＋ does.
       for (const selector of ['.practice-ctx-before', '.practice-ctx-after']) {
         const button = page.locator('#practiceMode ' + selector)
         assert.equal(await button.isVisible(), true, 'context controls stay visible without Speak over')
-        const counter = selector.endsWith('before') ? '_practiceCtxBefore' : '_practiceCtxAfter'
-        const previous = await page.evaluate(key => window[key], counter)
-        if (mobile) await button.tap(); else await button.click()
-        assert.equal(await page.evaluate(key => window[key], counter), previous + 1, 'context expands on the first tap')
-        assert.equal(await page.locator('#practiceMode .practice-topbar').isVisible(), false, 'context buttons do not wake chrome')
-        await hide()
       }
+      assert.equal(await page.locator('#practiceMode .practice-ctx-before').isDisabled(), true, 'no line before the first one')
+      const after = page.locator('#practiceMode .practice-ctx-after')
+      const lines = () => page.locator('#practiceMode .practice-front .practice-line').count()
+      const previous = await lines()
+      if (mobile) await after.tap(); else await after.click()
+      await page.waitForFunction(n => document.querySelectorAll('#practiceMode .practice-front .practice-line').length === n + 1, previous)
+      assert.equal(await lines(), previous + 1, 'context expands on the first tap')
+      assert.equal(await page.locator('#practiceMode .practice-topbar').isVisible(), false, 'context buttons do not wake chrome')
+      await hide()
       await wakeCard()
       await page.locator('#practiceMode .practice-settings').click()
       await speakover.check()

@@ -221,6 +221,8 @@ jobs:
           node tests/browser/app-file-save.cjs
           node tests/browser/other-word-maps.cjs
           node tests/browser/practice-swipe.cjs
+          node tests/browser/context-buttons.cjs
+          node tests/browser/playlist-dialog-height.cjs
           node tests/browser/rich-card-colors.cjs
           node tests/browser/rich-card-paragraph.cjs
           node tests/browser/recorded-searches-scroll.cjs --huge

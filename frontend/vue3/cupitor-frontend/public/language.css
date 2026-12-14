@@ -1991,6 +1991,13 @@ body.practice-mode #srtLoadingBanner {
     float: left;
 }
 
+.add-prev-btn.ctx-btn-disabled, .remove-next-btn.ctx-btn-disabled,
+.add-next-btn.ctx-btn-disabled, .remove-prev-btn.ctx-btn-disabled {
+    cursor: default;
+    opacity: 0.35;
+    background-color: transparent;
+}
+
 .secondary-line a {
     color: grey;
 }
@@ -3902,6 +3909,7 @@ body.practice-manual #practiceMode .practice-card {
     cursor: pointer;
 }
 #practiceMode .practice-ctx-ctrl button:hover { background: rgba(255,255,255,0.18); }
+#practiceMode .practice-ctx-ctrl button:disabled { opacity: 0.35; cursor: default; background: rgba(255,255,255,0.08); }
 /* Subtitle lines within the card — matched line emphasised, context dimmed. */
 #practiceMode .practice-line {
     display: flex;
