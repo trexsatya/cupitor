@@ -1,5 +1,5 @@
-import { DEFAULT_PART_SIZE, PART_SIZES, findPartExport, hintCategories, hintWords, planParts, readHintsProgress, recordExport,
-  setPartStatus, startRound } from './ai-hints-parts.js'
+import { DEFAULT_PART_SIZE, PART_SIZES, findPartExport, hintCategories, hintWords, lineCueWords, planParts, readHintsProgress, recordExport,
+  reviewProgress, setPartStatus, startRound } from './ai-hints-parts.js'
 
 const fresh = () => ({ round: 1, only: null, parts: [] })
 const words = keys => keys.map(key => ({ key, cue: key, category: 'C', lines: [`(${key})|x|`] }))
@@ -78,4 +78,29 @@ test('the last category and choice are kept when valid and dropped when not', ()
   expect(readHintsProgress(store({ ...base, last: { category: 'Food', mode: 'all' } }), 'k').last).toEqual({ category: 'Food', mode: 'all' })
   expect(readHintsProgress(store({ ...base, last: { category: 3, mode: 'all' } }), 'k')).toEqual(base)
   expect(readHintsProgress(store({ ...base, last: { category: 'Food', mode: 'x' } }), 'k')).toEqual(base)
+})
+
+test('a line gives its hint words without separators or empty cues', () => {
+  expect(lineCueWords('(Cook, make food)|laga mat|')).toEqual([{ cue: 'Cook', key: 'cook' }, { cue: 'make food', key: 'make food' }])
+  expect(lineCueWords('(--kitchen--)')).toEqual([])
+})
+
+test('review mode plans parts for the given words like all mode', () => {
+  const plan = planParts(words(['a', 'b', 'c']), fresh(), { size: 2, mode: 'review', hasHints: () => true })
+  expect(plan.current.keys).toEqual(['a', 'b'])
+  expect(plan.total).toBe(2)
+})
+
+test('the last choice may be the review mode', () => {
+  const store = value => ({ getItem: () => JSON.stringify(value) })
+  const base = { version: 1, size: DEFAULT_PART_SIZE, scopes: {} }
+  expect(readHintsProgress(store({ ...base, last: { category: 'Food', mode: 'review' } }), 'k').last).toEqual({ category: 'Food', mode: 'review' })
+})
+
+test('progress for marked words starts again only when the marked words change', () => {
+  const progress = reviewProgress({ round: 0, parts: [] }, ['b', 'a'])
+  const worked = setPartStatus(progress, { number: 1, keys: ['a'] }, 'skipped')
+  expect(reviewProgress(worked, ['a', 'b'])).toBe(worked)
+  expect(reviewProgress(worked, ['a'])).toEqual({ round: 0, parts: [], list: JSON.stringify(['a']) })
+  expect(startRound(worked, ['a']).list).toBe(worked.list)
 })

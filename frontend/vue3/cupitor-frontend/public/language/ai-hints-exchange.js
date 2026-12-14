@@ -30,6 +30,9 @@ export function hintsInstructions({ language, hintLanguage, languageName, scope,
     aiReplyLanguageLine(replyLanguage, 'the hints'),
     `Hints are ${languageName} words a learner might type to find the vocabulary line. Write them in ${languageName}'s own script, plus a Latin-letter spelling when ${languageName} is not written in Latin letters.`,
     '"lines" shows the vocabulary lines that use each cue, so you can tell which meaning is meant. Don\'t change them.',
+    ...(scope?.cues === 'review'
+      ? ['"categories" names the vocabulary categories the learner marked each cue in. The learner asked you to check these cues\' current hints and fix the wrong ones. Don\'t change "categories". Leave out the cues whose hints are already right; they count as checked.']
+      : []),
     `Reply with this JSON, as a .json file to download if you can create files, otherwise in one code block: ${header.slice(0, -1)},"cues":[…]}`,
     'In "cues", list only the cues you add hints to or change, as {"cue":"…","hints":["…"]}. "hints" is the cue\'s complete new list, so keep the hints that are right. Cues you leave out keep their hints.',
     'To clear a cue\'s wrong hints without new ones, write "hints": [].',
@@ -48,12 +51,12 @@ export function exportHintsPart({ language, hintLanguage, languageName, replyLan
   const items = new Map(words.map(w => [w.key, cleanHints(hintsOf(w.key))]))
   const envelope = {
     cupitor: 'hints', version: 1, language, hintLanguage, scope, exportId,
-    cues: words.map(w => ({ cue: w.cue, hints: hintsOf(w.key), lines: w.lines })),
+    cues: words.map(w => ({ cue: w.cue, hints: hintsOf(w.key), lines: w.lines, ...(mode === 'review' ? { categories: w.categories } : {}) })),
   }
   const instructions = hintsInstructions({ language, hintLanguage, languageName, scope, exportId, replyLanguage })
   return {
     exportId,
-    fileName: safeFileName(`${category || 'All categories'} - ${languageName} hints ${number} of ${total}`) + '.json',
+    fileName: safeFileName(`${mode === 'review' ? 'Marked for review' : category || 'All categories'} - ${languageName} hints ${number} of ${total}`) + '.json',
     text: exchangeFileText(instructions, envelope),
     items,
   }

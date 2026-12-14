@@ -83,3 +83,48 @@ test('reviewing an unchanged translation still records approval for this languag
   await submit(form)
   expect(save).toHaveBeenCalledWith(['पीना', 'peena'], [])
 })
+
+describe('Mark for AI review', () => {
+  const reviewOptions = (marked = false) => ({ review: { marked, set: jest.fn(async () => {}) } })
+  const markButton = text => [...document.querySelectorAll('#vocabularyMeaningEditor button')].find(b => b.textContent === text)
+
+  test('has no button without a review list', () => {
+    openEditor()
+    expect(markButton('Mark for AI review')).toBeUndefined()
+  })
+
+  test('marks the line and closes without saving anything else', async () => {
+    const options = reviewOptions()
+    const { save } = openEditor(options)
+    expect(document.querySelector('#vocabularyMeaningEditor').textContent).toContain("Adds this line's hints to a list you can send from Ask AI to write hints.")
+    markButton('Mark for AI review').click()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(options.review.set).toHaveBeenCalledWith(true)
+    expect(save).not.toHaveBeenCalled()
+    expect(document.getElementById('vocabularyMeaningEditor')).toBeNull()
+  })
+
+  test('is disabled with a reason while there are unsaved changes', () => {
+    const { form } = openEditor(reviewOptions())
+    const input = form.querySelector('input')
+    input.value = 'x'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(markButton('Mark for AI review').disabled).toBe(true)
+    expect(markButton('Mark for AI review').title).toBe('Save or cancel your changes first')
+    input.value = 'पीना | peena'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(markButton('Mark for AI review').disabled).toBe(false)
+  })
+
+  test('offers Unmark when the line is already marked', async () => {
+    const options = reviewOptions(true)
+    openEditor(options)
+    expect(document.querySelector('#vocabularyMeaningEditor').textContent).toContain('Marked for AI review.')
+    expect(markButton('Mark for AI review')).toBeUndefined()
+    markButton('Unmark').click()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(options.review.set).toHaveBeenCalledWith(false)
+  })
+})

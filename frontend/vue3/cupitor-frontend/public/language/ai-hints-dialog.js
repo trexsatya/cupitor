@@ -4,7 +4,8 @@
 import { findJsonObjects } from './ai-exchange.js'
 import { hintsMessage, exportHintsPart, hintsPatch, readHintsAnswer, reviewHints, saveMessage } from './ai-hints-exchange.js'
 import { DEFAULT_PART_SIZE, PART_SIZES, findPartExport, hintCategories, hintWords, planParts, progressScope, readHintsProgress,
-  recordExport, setPartStatus, startRound, writeHintsProgress } from './ai-hints-parts.js'
+  recordExport, reviewProgress, setPartStatus, startRound, writeHintsProgress } from './ai-hints-parts.js'
+import { markedCategories, readReviewList, removeKeys, writeReviewList } from './ai-hints-review-list.js'
 import { answerControls, button, element, field, handOverControls, option, plural, reviewGroups, stepsWindow } from './ai-steps.js'
 import { canonicalHintLanguage } from './vocabulary-hints.js'
 import { stripBracketHints, stripExpansionMarkers } from './vocab-search.js'
@@ -24,7 +25,8 @@ const GROUPS = [
   ['check', 'Please check', '', true],
   ['unusable', "Couldn't use", '', false],
 ]
-const MODE_LABELS = { missing: 'Fill in missing hints', all: 'Check and fix all hints' }
+const MODE_LABELS = { missing: 'Fill in missing hints', all: 'Check and fix all hints', review: 'Hints marked for review' }
+const NOTHING_MARKED = 'Mark lines in Edit vocabulary hints first.'
 
 const isEnglish = code => code === 'en' || code.startsWith('en-')
 // A form as learners read it, without bracket hints or expansion markers.
@@ -48,9 +50,19 @@ export function openAiHintsDialog(app) {
     mode = last.mode
   }
   const langName = value => app.languageName(value)
-  const categoryName = () => category || 'All categories'
+  const reviewing = () => mode === 'review'
+  // The marked words come from any category, so the category choice does not apply to them.
+  const scopeCategory = () => (reviewing() ? '' : category)
+  const categoryName = () => (reviewing() ? 'Marked words' : category || 'All categories')
   // Mid-sentence the missing category reads in lower case.
-  const sentenceCategory = () => category || 'all categories'
+  const sentenceCategory = () => (reviewing() ? 'the marked words' : category || 'all categories')
+  // Word key -> categories it was marked in, for the chosen hint language.
+  const marks = () => markedCategories(readReviewList(app.store, app.reviewKey), code)
+  function markedWordCount() {
+    const marked = marks()
+    return hintWords(app.vocabulary()).filter(word => marked.has(word.key)).length
+  }
+  if (reviewing() && !markedWordCount()) mode = 'missing'
 
   const titles = ['What should the AI do?', 'Give the words to your AI', "Bring back the AI's answer", 'Check and save']
   const frame = stepsWindow({ id: DIALOG_ID, prefix: PREFIX, heading: 'Ask AI to write hints', titles })
@@ -67,16 +79,20 @@ export function openAiHintsDialog(app) {
   names.append(...HINT_LANGUAGE_CODES.map(value => option(langName(value), '')))
   const categorySelect = element('select', '', 'ai-hints-category')
   const modeBox = element('div', '', 'ai-hints-modes')
+  const modeLabels = {}
   const modeInputs = Object.entries(MODE_LABELS).map(([value, label]) => {
     const input = element('input')
     input.type = 'radio'
     input.name = 'ai-hints-mode'
     input.value = value
     const wrap = element('label', '', 'ai-hints-mode')
-    wrap.append(input, element('span', label))
+    modeLabels[value] = element('span', label)
+    wrap.append(input, modeLabels[value])
     modeBox.append(wrap)
     return input
   })
+  const reviewInput = modeInputs.find(input => input.value === 'review')
+  const reviewNote = element('p', NOTHING_MARKED, 'ai-hints-note ai-hints-review-note')
   const countLine = element('p', '', 'ai-hints-count')
   const splitLine = element('p', '', 'ai-hints-split')
   const sizeSelect = element('select', '', 'ai-hints-size')
@@ -86,7 +102,7 @@ export function openAiHintsDialog(app) {
   more.append(element('summary', 'More options'), field('Words in each part', sizeSelect), restartButton)
   const pickers = element('div', '', 'ai-exchange-pickers')
   pickers.append(field('Hints in', languageSelect), field('Words from', categorySelect))
-  steps[0].body.append(pickers, otherInput, names, modeBox, countLine, splitLine, more)
+  steps[0].body.append(pickers, otherInput, names, modeBox, reviewNote, countLine, splitLine, more)
 
   // Step 2
   const everyWord = element('p', '', 'ai-hints-note')
@@ -111,9 +127,14 @@ export function openAiHintsDialog(app) {
   const hasHints = key => app.hintsOf(code, key).length > 0
 
   function compute() {
-    const words = hintWords(app.vocabulary(), { category })
-    const key = progressScope({ hintLanguage: code, category, mode })
-    const sp = data.scopes[key] || { round: 0, parts: [] }
+    let words = hintWords(app.vocabulary(), { category: scopeCategory() })
+    if (reviewing()) {
+      const marked = marks()
+      words = words.filter(word => marked.has(word.key)).map(word => ({ ...word, categories: marked.get(word.key) }))
+    }
+    const key = progressScope({ hintLanguage: code, category: scopeCategory(), mode })
+    const stored = data.scopes[key] || { round: 0, parts: [] }
+    const sp = reviewing() ? reviewProgress(stored, words.map(word => word.key)) : stored
     const plan = planParts(words, sp, { size: data.size, mode, hasHints })
     return { words, key, sp, plan }
   }
@@ -136,6 +157,11 @@ export function openAiHintsDialog(app) {
 
   function drawStep1() {
     const name = langName(code)
+    const markedCount = markedWordCount()
+    modeLabels.review.textContent = `${MODE_LABELS.review} (${markedCount})`
+    reviewInput.disabled = !markedCount
+    reviewNote.hidden = markedCount > 0
+    categorySelect.disabled = reviewing()
     steps[0].summary.textContent = ready ? `${name} · ${categoryName()} · ${MODE_LABELS[mode]}` : ''
     if (!ready) {
       countLine.textContent = loadFailed ? '' : `Loading ${name} hints…`
@@ -145,7 +171,8 @@ export function openAiHintsDialog(app) {
     const { words, plan } = compute()
     const missing = words.filter(word => !hasHints(word.key)).length
     const all = plural(words.length, 'word', 'words')
-    countLine.textContent = mode === 'missing' ? `${plural(missing, 'word has', 'words have')} no ${name} hints` : all
+    if (reviewing()) countLine.textContent = `${plural(words.length, 'word is', 'words are')} marked for review, from any category`
+    else countLine.textContent = mode === 'missing' ? `${plural(missing, 'word has', 'words have')} no ${name} hints` : all
     splitLine.textContent = plan.total ? `The AI gets them in ${plural(plan.total, 'part', 'parts')} of up to ${data.size} words.` : ''
   }
 
@@ -162,7 +189,7 @@ export function openAiHintsDialog(app) {
     if (!current) {
       copyBox.hidden = true
       if (!words.length) {
-        everyWord.textContent = 'There are no words to give the AI here.'
+        everyWord.textContent = reviewing() ? `No words are marked for review. ${NOTHING_MARKED}` : 'There are no words to give the AI here.'
         everyWord.hidden = false
       } else if (mode === 'missing' && !sp.parts.length) {
         everyWord.textContent = `Every word in ${sentenceCategory()} has ${name} hints. Choose Check and fix all hints to have the AI look them over.`
@@ -198,6 +225,7 @@ export function openAiHintsDialog(app) {
     categorySelect.replaceChildren(option('', 'All categories'), ...categories.map(value => option(value, value)))
     categorySelect.value = category
     for (const input of modeInputs) input.checked = input.value === mode
+    categorySelect.disabled = reviewing()
     sizeSelect.value = String(data.size)
     languageSelect.value = code
   }
@@ -211,6 +239,10 @@ export function openAiHintsDialog(app) {
     else clearAnswer()
     setStatus('')
     copyBox.hidden = true
+    if (reviewing() && !markedWordCount()) {
+      mode = 'missing'
+      fillPickers()
+    }
     redraw()
     try {
       await app.prepare(code)
@@ -276,7 +308,7 @@ export function openAiHintsDialog(app) {
   })
   restartButton.addEventListener('click', () => {
     if (!ready || !window.confirm(`Start ${langName(code)} hints for ${sentenceCategory()} from the beginning? Hints you saved stay.`)) return
-    delete data.scopes[progressScope({ hintLanguage: code, category, mode })]
+    delete data.scopes[progressScope({ hintLanguage: code, category: scopeCategory(), mode })]
     writeData()
     stepOneChanged()
   })
@@ -289,7 +321,7 @@ export function openAiHintsDialog(app) {
     if (!current) return
     const byKey = new Map(words.map(word => [word.key, word]))
     const file = exportHintsPart({
-      language: app.studyLanguage, hintLanguage: code, languageName: langName(code), replyLanguage: app.replyLanguage?.(), category, mode,
+      language: app.studyLanguage, hintLanguage: code, languageName: langName(code), replyLanguage: app.replyLanguage?.(), category: scopeCategory(), mode,
       number: current.number, total: plan.total, words: current.keys.map(k => byKey.get(k)).filter(Boolean),
       hintsOf: k => app.hintsOf(code, k),
     })
@@ -362,9 +394,9 @@ export function openAiHintsDialog(app) {
     if (found) {
       // The part may belong to another language, category or mode than the pickers show.
       const [wantedLanguage, wantedCategory, wantedMode] = JSON.parse(found.scope)
-      if (wantedLanguage !== code || wantedCategory !== category || wantedMode !== mode) {
+      if (wantedLanguage !== code || wantedCategory !== scopeCategory() || wantedMode !== mode) {
         const otherLanguage = wantedLanguage !== code
-        category = wantedCategory
+        if (wantedMode !== 'review') category = wantedCategory
         mode = wantedMode
         data.last = { category, mode }
         writeData()
@@ -404,6 +436,7 @@ export function openAiHintsDialog(app) {
       if (found) {
         data.scopes[found.scope] = setPartStatus(data.scopes[found.scope], found.part, 'saved', { retry: [] })
         writeData()
+        if (reviewing()) takeOffList([], found)
         clearAnswer()
         redraw()
         openStep(2)
@@ -418,6 +451,18 @@ export function openAiHintsDialog(app) {
     }
     setStatus('')
     openStep(4)
+  }
+
+  // Marked words the AI has checked leave the list. For an answer to a part we gave out,
+  // that is every marked word of the part, because the AI leaves out the cues it finds right;
+  // only words the learner unticked or the app couldn't use stay. Otherwise it is the ticked rows.
+  function takeOffList(entries, found) {
+    const marked = marks()
+    const held = new Set(entries.filter(entry => !entry.ticked || entry.group === 'unusable').map(entry => entry.key))
+    const reviewed = found
+      ? found.part.keys.filter(key => !held.has(key))
+      : entries.filter(entry => entry.ticked && entry.group !== 'unusable').map(entry => entry.key)
+    writeReviewList(app.store, app.reviewKey, removeKeys(readReviewList(app.store, app.reviewKey), code, reviewed.filter(key => marked.has(key))))
   }
 
   // Step 4
@@ -471,6 +516,7 @@ export function openAiHintsDialog(app) {
         data.scopes[found.scope] = setPartStatus(data.scopes[found.scope], found.part, 'saved', { retry })
         writeData()
       }
+      if (reviewing()) takeOffList(entries, found)
     } catch (error) {
       setBusy(false)
       setStatus(error.message || 'Could not save the hints.')

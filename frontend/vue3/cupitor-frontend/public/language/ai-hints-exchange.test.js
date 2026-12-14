@@ -162,3 +162,17 @@ test('given Hindi hints and Hindi replies, when the rules are written, then noth
   expect(rules.join('\n')).toContain('Hindi hints')
   expect(rules.join('\n')).not.toMatch(/not in Hindi|instead of Hindi/)
 })
+
+test('a review part names the categories of each cue and the file says what to do', () => {
+  const part = exportHintsPart({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', category: '', mode: 'review', number: 1, total: 1,
+    words: [{ key: 'cook', cue: 'cook', lines: ['(cook)|laga mat|'], categories: ['Food', 'Verbs'] }], hintsOf: () => ['ทำอาหาร'] })
+  const file = JSON.parse(part.text)
+  expect(file.cues).toEqual([{ cue: 'cook', hints: ['ทำอาหาร'], lines: ['(cook)|laga mat|'], categories: ['Food', 'Verbs'] }])
+  expect(file.scope.cues).toBe('review')
+  expect(file.instructions.some(line => line.startsWith('"categories"') && line.includes('Leave out the cues whose hints are already right; they count as checked.'))).toBe(true)
+  expect(part.fileName).toBe('Marked for review - Thai hints 1 of 1.json')
+  const plain = JSON.parse(exportHintsPart({ language: 'swedish', hintLanguage: 'th', languageName: 'Thai', category: 'Food', mode: 'all', number: 1, total: 1,
+    words: [{ key: 'cook', cue: 'cook', lines: [], categories: ['Food'] }], hintsOf: () => [] }).text)
+  expect(plain.cues[0]).not.toHaveProperty('categories')
+  expect(plain.instructions.some(line => line.startsWith('"categories"'))).toBe(false)
+})

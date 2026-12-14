@@ -4,19 +4,28 @@ export const PART_SIZES = [50, 100, 150, 300]
 export const DEFAULT_PART_SIZE = 150
 
 export const SKIPPED_CATEGORIES = new Set(['expansions', 'Expansions', '_expansions', '__empty__'])
+export const MODES = ['missing', 'all', 'review']
 const LINES_PER_WORD = 2
 const EXPORTS_KEPT = 2
+
+// The English hint words of one vocabulary line: [{ cue, key }].
+export function lineCueWords(line) {
+  const words = []
+  for (const cue of vocabularyLineParts(line).hints) {
+    // Separator lines look like "(--kitchen--)".
+    if (cue.startsWith('--')) continue
+    const key = normalizeHint(cue, 'en')
+    if (key) words.push({ cue, key })
+  }
+  return words
+}
 
 export function hintWords(vocabulary, { category = '' } = {}) {
   const byKey = new Map()
   for (const [name, lines] of Object.entries(vocabulary || {})) {
     if (SKIPPED_CATEGORIES.has(name) || (category && name !== category)) continue
     for (const line of lines) {
-      for (const cue of vocabularyLineParts(line).hints) {
-        // Separator lines look like "(--kitchen--)".
-        if (cue.startsWith('--')) continue
-        const key = normalizeHint(cue, 'en')
-        if (!key) continue
+      for (const { cue, key } of lineCueWords(line)) {
         const word = byKey.get(key) || { key, cue, category: name, lines: [] }
         byKey.set(key, word)
         if (word.lines.length < LINES_PER_WORD && !word.lines.includes(line)) word.lines.push(line)
@@ -86,7 +95,14 @@ export function setPartStatus(progress, part, status, { retry = [] } = {}) {
 }
 
 export function startRound(progress, keys) {
-  return { round: progress.round + 1, only: [...keys], parts: [] }
+  return { ...progress, round: progress.round + 1, only: [...keys], parts: [] }
+}
+
+// Progress for the marked words follows the list: when the marked words change,
+// the old parts no longer fit, so the work starts again from the list as it is.
+export function reviewProgress(progress, keys) {
+  const list = JSON.stringify([...keys].sort())
+  return progress.list === list ? progress : { round: 0, parts: [], list }
 }
 
 export function findPartExport(data, exportId) {
@@ -109,7 +125,7 @@ export function readHintsProgress(store, key) {
     const record = { version: 1, size: PART_SIZES.includes(data.size) ? data.size : DEFAULT_PART_SIZE, scopes: data.scopes }
     // The last category and choice, so the window opens where the learner left off.
     const last = data.last
-    if (last && typeof last.category === 'string' && (last.mode === 'missing' || last.mode === 'all')) {
+    if (last && typeof last.category === 'string' && MODES.includes(last.mode)) {
       record.last = { category: last.category, mode: last.mode }
     }
     return record

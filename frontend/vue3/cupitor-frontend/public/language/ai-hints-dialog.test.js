@@ -390,3 +390,141 @@ test('Copy message copies the message the box shows in the installed app', async
   expect(shown).toContain('the text below')
   expect(app.copyText).toHaveBeenLastCalledWith(shown)
 })
+
+describe('hints marked for review', () => {
+  const marks = [{ key: 'cook', category: 'Verbs' }, { key: 'food 3', category: 'Food' }, { key: 'food 3', category: 'Other' }, { key: 'gone', category: 'Food' }]
+  const listOf = app => JSON.parse(app.store.getItem('review-list')).byHintLanguage.th
+  const reviewApp = (list = marks) => {
+    const app = makeApp({ reviewKey: 'review-list' })
+    app.store.setItem('review-list', JSON.stringify({ version: 1, byHintLanguage: { th: list } }))
+    return app
+  }
+  const chooseReview = async () => {
+    const input = $('input[name="ai-hints-mode"][value="review"]')
+    input.checked = true
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await flush()
+  }
+  const reviewInput = () => $('input[name="ai-hints-mode"][value="review"]')
+
+  test('the mode is off with a note when nothing is marked', async () => {
+    await open(makeApp({ reviewKey: 'review-list' }))
+    expect(reviewInput().disabled).toBe(true)
+    expect(reviewInput().parentElement.textContent).toBe('Hints marked for review (0)')
+    expect($('.ai-hints-review-note').hidden).toBe(false)
+    expect($('.ai-hints-review-note').textContent).toBe('Mark lines in Edit vocabulary hints first.')
+  })
+
+  test('the count is the marked words still in the vocabulary, and the category does not apply', async () => {
+    const { dialog } = await open(reviewApp())
+    expect(reviewInput().parentElement.textContent).toBe('Hints marked for review (2)')
+    expect($('.ai-hints-review-note').hidden).toBe(true)
+    await chooseReview()
+    expect($('select.ai-hints-category').disabled).toBe(true)
+    expect($('.ai-hints-count', dialog).textContent).toBe('2 words are marked for review, from any category')
+    expect($('.ai-hints-progress').textContent).toBe('Thai hints · Marked words · 0 of 1 part saved')
+  })
+
+  test('the exported part holds exactly the marked words, each with every category it was marked in', async () => {
+    const app = reviewApp()
+    await open(app)
+    await chooseReview()
+    await click(buttonNamed('Download for AI'))
+    const file = envelopeOf(app.saveFile.mock.calls[0][0])
+    expect(file.scope).toMatchObject({ category: null, cues: 'review' })
+    expect(file.cues.map(c => [c.cue, c.categories])).toEqual([['food 3', ['Food', 'Other']], ['cook', ['Verbs']]])
+    expect(file.cues.every(c => c.lines.length > 0)).toBe(true)
+    expect(app.saveFile.mock.calls[0][1]).toBe('Marked for review - Thai hints 1 of 1.json')
+  })
+
+  test('saving takes the part off the list; an unticked word and words outside the vocabulary stay', async () => {
+    const app = reviewApp([...marks, { key: 'food 5', category: 'Food' }])
+    await open(app)
+    await chooseReview()
+    await click(buttonNamed('Download for AI'))
+    await checkAnswer(answerFor(app, [{ cue: 'food 3', hints: ['a'] }, { cue: 'cook', hints: ['b'] }]))
+    const untick = $$('input[type="checkbox"]').find(box => box.closest('li').textContent.includes('cook'))
+    untick.checked = false
+    untick.dispatchEvent(new Event('change', { bubbles: true }))
+    await click($('button.ai-hints-save'))
+    expect(app.save).toHaveBeenCalledWith('th', { sharedHints: { th: { 'food 3': ['a'] } } })
+    expect(listOf(app).map(e => e.key).sort()).toEqual(['cook', 'gone'])
+    expect(reviewInput().parentElement.textContent).toBe('Hints marked for review (1)')
+  })
+
+  describe('words the AI finds right', () => {
+    const three = [{ key: 'food 1', category: 'Food' }, { key: 'food 2', category: 'Food' }, { key: 'cook', category: 'Verbs' }]
+    const start = async () => {
+      const app = reviewApp(three)
+      await open(app)
+      await chooseReview()
+      await click(buttonNamed('Download for AI'))
+      return app
+    }
+    const untick = text => {
+      const box = $$('input[type="checkbox"]').find(b => b.closest('li').textContent.includes(text))
+      box.checked = false
+      box.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+
+    test('changing one of three marked words takes all three off the list', async () => {
+      const app = await start()
+      await checkAnswer(answerFor(app, [{ cue: 'cook', hints: ['b'] }]))
+      await click($('button.ai-hints-save'))
+      expect(app.save).toHaveBeenCalledWith('th', { sharedHints: { th: { cook: ['b'] } } })
+      expect(listOf(app)).toBeUndefined()
+      expect(reviewInput().parentElement.textContent).toBe('Hints marked for review (0)')
+    })
+
+    test('an answer that changes nothing takes every word of the part off the list', async () => {
+      const app = await start()
+      await checkAnswer(answerFor(app, []))
+      expect(app.save).not.toHaveBeenCalled()
+      expect(listOf(app)).toBeUndefined()
+    })
+
+    test('an unticked word stays marked', async () => {
+      const app = await start()
+      await checkAnswer(answerFor(app, [{ cue: 'food 1', hints: ['a'] }, { cue: 'cook', hints: ['b'] }]))
+      untick('cook')
+      await click($('button.ai-hints-save'))
+      expect(listOf(app).map(e => e.key)).toEqual(['cook'])
+    })
+
+    test('a word the app could not use stays marked', async () => {
+      const app = await start()
+      await checkAnswer(answerFor(app, [{ cue: 'food 1', hints: ['a|b'] }, { cue: 'cook', hints: ['b'] }]))
+      await click($('button.ai-hints-save'))
+      expect(listOf(app).map(e => e.key)).toEqual(['food 1'])
+    })
+
+    test('an answer not matched to a part only clears its ticked rows', async () => {
+      const app = await start()
+      const env = envelopeOf(app.saveFile.mock.calls.at(-1)[0])
+      await checkAnswer(JSON.stringify({ cupitor: 'hints', version: 1, language: 'swedish', hintLanguage: 'th', scope: env.scope, exportId: 'unknown', cues: [{ cue: 'cook', hints: ['b'] }] }))
+      await click($('button.ai-hints-save'))
+      expect(listOf(app).map(e => e.key)).toEqual(['food 1', 'food 2'])
+    })
+  })
+
+  test('progress follows the list: marking more words starts the parts again', async () => {
+    const app = reviewApp()
+    await open(app)
+    await chooseReview()
+    await click(buttonNamed('Download for AI'))
+    expect($('p.ai-hints-progress').textContent).toBe('Thai hints · Marked words · 0 of 1 part saved')
+    document.getElementById('aiHintsDialog').close()
+    app.store.setItem('review-list', JSON.stringify({ version: 1, byHintLanguage: { th: [...marks, { key: 'food 7', category: 'Food' }] } }))
+    await open(app)
+    expect($('p.ai-hints-split').textContent).toBe('The AI gets them in 1 part of up to 150 words.')
+    expect(titleOf(2)).toBe('Give part 1 of 1 to your AI')
+    expect(isOpen(2)).toBe(false)
+  })
+
+  test('the window falls back to filling in hints when the remembered review mode has no words', async () => {
+    const app = makeApp({ reviewKey: 'review-list' })
+    app.store.setItem('hints-progress', JSON.stringify({ version: 1, size: 150, scopes: {}, last: { category: '', mode: 'review' } }))
+    await open(app)
+    expect($('input[name="ai-hints-mode"][value="missing"]').checked).toBe(true)
+  })
+})

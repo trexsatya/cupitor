@@ -277,6 +277,8 @@ function _adoptAsSelfEntry(link, name, source) {
 import { scopedKey as _scopedKey, loadAccount as _loadAccount } from './account-state.js';
 import { buildAiExchange } from './ai-exchange-dialog.js';
 import { openAiHintsDialog } from './ai-hints-dialog.js';
+import { lineCueWords } from './ai-hints-parts.js';
+import { addMarks, hasAnyMark, readReviewList, removeMarks, writeReviewList } from './ai-hints-review-list.js';
 import { openAiSubtitleRefineDialog } from './ai-subtitle-refine-dialog.js';
 import { openAiWordMapDialog } from './ai-word-map-dialog.js';
 import { buildVocabularyUpdate } from './ai-vocabulary-update.js';
@@ -4205,6 +4207,8 @@ async function _copyOtherVocabularyToMine() {
 }
 window.cupitorCopyOtherVocabulary = _copyOtherVocabularyToMine
 
+const _aiHintsReviewKey = () => _scopedKey(`cupitor:aiHints:review:${_dsLangFromLocation()}`)
+
 async function _editVocabularyMatch(match) {
   if (!_requireSelf()) return
   const context = _dsCaptureSourceContext()
@@ -4226,7 +4230,18 @@ async function _editVocabularyMatch(match) {
   const translations = _sharedHintTranslations.get(lookup)
   const sharedHints = english ? [] : [...new Map(cues.map(cue => [normalizeHint(cue, 'en'), cue])).values()]
     .map(cue => ({ cue, hints: sharedVocabularyHints(_vocabularyCatalog, lookup, translations, cue) }))
+  // The line's hint words go on the AI review list for this hint language, each with the line's category.
+  const marks = english ? [] : lineCueWords(row.line).map(({ key }) => ({ key, category: row.category, entryId: row.entryId || row.line }))
+  const reviewKey = _aiHintsReviewKey()
+  const reviewList = () => readReviewList(_userData, reviewKey)
   openVocabularyEditor({
+    review: marks.length ? {
+      marked: hasAnyMark(reviewList(), lookup, marks),
+      async set(marked) {
+        writeReviewList(_userData, reviewKey, marked ? addMarks(reviewList(), lookup, marks) : removeMarks(reviewList(), lookup, marks))
+        await _userData.flush()
+      },
+    } : undefined,
     row, language, lookup, hints, sharedHints, needsReview: !english && needsReview, hasOverride: !!group?.hintOverrides?.[lookup],
     languageName: _vocabularyLanguageName,
     async save(nextHints, sharedChanges) {
@@ -27450,7 +27465,7 @@ async function openAiHints() {
     vocabulary: _ownVocabulary, prepare: _prepareHintLanguage,
     hintsOf: (code, key) => sharedVocabularyHints(_vocabularyCatalog, code, _sharedHintTranslations.get(code), key),
     overrides: _hintOverrideCounts,
-    store: _userData, progressKey: _scopedKey(`cupitor:aiHints:progress:${_dsLangFromLocation()}`),
+    store: _userData, progressKey: _scopedKey(`cupitor:aiHints:progress:${_dsLangFromLocation()}`), reviewKey: _aiHintsReviewKey(),
     saveFile: _fileSaver('application/json'),
     copyText: _copyForAi, save: _saveAiHints,
   })
