@@ -1,4 +1,4 @@
-import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, createTapSession, linesFromBarChords } from './chord-track.js'
+import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, createTapSession, linesFromBarChords, recentChords, importChordLines } from './chord-track.js'
 
 const SRT = '1\n00:00:00,000 --> 00:00:05,000\nAm\n\n2\n00:00:05,000 --> 00:00:10,000\nG\n'
 
@@ -67,4 +67,32 @@ describe('linesFromBarChords', () => {
   test('merges equal chords', () => expect(linesFromBarChords([0, 2, 4, 6], ['C', 'C', 'G'])).toEqual([{ start: 0, end: 4, text: 'C' }, { start: 4, end: 6, text: 'G' }]))
   test('skips null chords and does not merge across them', () =>
     expect(linesFromBarChords([0, 2, 4, 6], ['C', null, 'C'])).toEqual([{ start: 0, end: 2, text: 'C' }, { start: 4, end: 6, text: 'C' }]))
+})
+
+describe('recentChords', () => {
+  test('newest first, no repeats', () => expect(recentChords(['C', 'G', 'Am'], 'G')).toEqual(['G', 'C', 'Am']))
+  test('keeps at most 8', () => {
+    const list = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+    expect(recentChords(list, 'Dm')).toEqual(['Dm', 'A', 'B', 'C', 'D', 'E', 'F', 'G'])
+  })
+  test('ignores blank', () => expect(recentChords(['C'], '  ')).toEqual(['C']))
+  test('trims', () => expect(recentChords([], ' Am7 ')).toEqual(['Am7']))
+})
+
+describe('importChordLines', () => {
+  const file = '1\n00:00:00,000 --> 00:00:04,000\nC\n\n2\n00:00:04,000 --> 00:00:09,000\nF\n\n3\n00:00:10,000 --> 00:00:12,000\nG\n\n4\n00:00:12,000 --> 00:00:15,500\nAm\n'
+  test('keeps entries at or after the last line end, renumbered', () => {
+    const r = importChordLines(file, SRT)
+    expect(r.skipped).toBe(2)
+    expect(r.lines).toEqual([
+      { index: 3, start: 10, end: 12, text: 'G' },
+      { index: 4, start: 12, end: 15.5, text: 'Am' },
+    ])
+  })
+  test('empty track starts at 1 and skips nothing', () => {
+    const r = importChordLines(file, '')
+    expect(r.skipped).toBe(0)
+    expect(r.lines.map(l => l.index)).toEqual([1, 2, 3, 4])
+  })
+  test('not an srt gives no lines', () => expect(importChordLines('hello', SRT)).toEqual({ lines: [], skipped: 0 }))
 })

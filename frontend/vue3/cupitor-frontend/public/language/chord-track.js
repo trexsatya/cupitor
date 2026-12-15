@@ -69,3 +69,23 @@ export function linesFromBarChords(barTimes, chords) {
   })
   return out
 }
+
+// The chords used last, newest first, for the quick buttons.
+export function recentChords(list, chord, max = 8) {
+  const c = String(chord == null ? '' : chord).trim()
+  if (!c) return list.slice(0, max)
+  return [c, ...list.filter(x => x !== c)].slice(0, max)
+}
+
+// An imported .srt: keep entries starting at or after the end of the existing
+// track, number them after the last existing line, and count what was skipped.
+export function importChordLines(importedSrt, rawSrt) {
+  const floor = lastLineEnd(rawSrt)
+  const entries = parseSrtEntries(importedSrt || '')
+  const kept = entries.filter(e => srtTimeToSeconds(e.start) >= floor)
+  const first = nextLineNumber(rawSrt)
+  return {
+    lines: kept.map((e, i) => ({ index: first + i, start: srtTimeToSeconds(e.start), end: srtTimeToSeconds(e.end), text: e.text })),
+    skipped: entries.length - kept.length,
+  }
+}

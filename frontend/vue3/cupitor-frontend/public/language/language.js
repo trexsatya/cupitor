@@ -16,6 +16,7 @@ const _userData = await userDataReady();
 import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
 import { songFromOembed, chordCaptureDetail } from './music-song.js';
+import { createTapSession, recentChords, importChordLines } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
@@ -13178,7 +13179,7 @@ function isLocalhost() {
   return window.location.hostname === 'localhost'
 }
 
-$('#addSongBtn').toggle(isMusicSubject(getLangFromUrl().definition))
+$('#addSongBtn, #chordTools').toggle(isMusicSubject(getLangFromUrl().definition))
 if (isLocalhost()) {
   $('#saveRevisionBtn').show()
 }
@@ -21538,7 +21539,12 @@ async function _saveChordLines(link, lines) {
     _newSongs.delete(link)
   } else {
     for (const l of lines) await _saveSubtitleEdit(link, 'music', l.index, l.text, { start: l.start, end: l.end })
-    await flushPendingSrtEdits()
+    // Only the chord file is sent; other unreviewed subtitle edits stay queued.
+    const path = _srtPathFor(link, 'music')
+    const queued = path && _loadPendingSrtEdits()[path]
+    if (!queued) return false
+    const result = await flushPendingSrtEdits({ [path]: queued })
+    if (result && result.committed === false) return false
   }
   _chordLinesFor = null
   _practiceChordVideo = null
@@ -21549,6 +21555,105 @@ async function _saveChordLines(link, lines) {
   return true
 }
 window._saveChordLines = _saveChordLines
+
+// Music: tap along to write a chord track, or import one from a file.
+let _tap = null // { link, session, chord }
+const _TAP_RECENT_KEY = 'cupitor:recentChords'
+function _tapMessage(text) { $('#chordToolsMsg').text(text || '') }
+function _tapRecent() {
+  try { return JSON.parse(localStorage.getItem(_TAP_RECENT_KEY) || '[]').filter(x => typeof x === 'string') } catch (_) { return [] }
+}
+function _tapRenderRecent() {
+  const $box = $('#tapRecent').empty()
+  _tapRecent().forEach(chord => $('<button type="button" class="lang-tool-btn"></button>').text(chord).appendTo($box)
+    .on('click', function () { $('#tapChord').val(chord); this.blur(); $('#tapChord').trigger('focus') }))
+}
+async function _chordRawText(link) {
+  const doc = await _restoreSubtitleDocument(link)
+  return (doc && doc.sv) || ''
+}
+function _chordSaveError(error) {
+  _tapMessage("Couldn't save the chords. " + ((error && error.message) || 'Try again.'))
+}
+function _tapStop() {
+  _tap = null
+  $('#tapPanel').hide()
+  $('#tapChordsBtn').show()
+}
+async function startTapAlong() {
+  const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
+  if (!link) return _tapMessage('Play a song first.')
+  if (!_requireSelf()) return
+  let raw
+  try { raw = await _chordRawText(link) } catch (error) { return _chordSaveError(error) }
+  _tap = { link, session: createTapSession(raw), count: 0 }
+  _tapMessage('')
+  $('#tapChordsBtn').hide()
+  _tapRenderRecent()
+  $('#tapCount').text('0 chords tapped')
+  $('#tapPanel').show()
+  $('#tapChord').trigger('focus')
+}
+window.startTapAlong = startTapAlong
+function tapChordNow() {
+  if (!_tap) return
+  const chord = String($('#tapChord').val() || '').trim()
+  if (!chord) return _tapMessage('Type a chord first.')
+  const result = _tap.session.tap(getCurrentTime() || 0, chord)
+  if (!result.ok) return _tapMessage(result.reason)
+  _tap.count++
+  _tapMessage('')
+  $('#tapCount').text(_tap.count + (_tap.count === 1 ? ' chord tapped' : ' chords tapped'))
+  localStorage.setItem(_TAP_RECENT_KEY, JSON.stringify(recentChords(_tapRecent(), chord)))
+  _tapRenderRecent()
+}
+window.tapChordNow = tapChordNow
+async function finishTapAlong() {
+  if (!_tap) return
+  const { link, session } = _tap
+  const lines = session.finish(getCurrentTime() || 0)
+  if (!lines.length) { _tapStop(); return _tapMessage('No chords were tapped.') }
+  $('#tapDoneBtn').prop('disabled', true)
+  try {
+    if (await _saveChordLines(link, lines)) { _tapStop(); _tapMessage(`Saved ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}.`) }
+    else _tapMessage("Couldn't save the chords. Nothing was changed on GitHub.")
+  } catch (error) { _chordSaveError(error) } finally { $('#tapDoneBtn').prop('disabled', false) }
+}
+window.finishTapAlong = finishTapAlong
+function cancelTapAlong() { _tapStop(); _tapMessage('') }
+window.cancelTapAlong = cancelTapAlong
+async function importChordFile(file) {
+  const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
+  if (!file || !link || !_requireSelf()) return
+  try {
+    const { lines, skipped } = importChordLines(await readLocalSubtitleText(file), await _chordRawText(link))
+    if (!lines.length) return _tapMessage(skipped ? `Nothing to add. All ${skipped} lines start before the end of the chord track.` : 'No chords found in that file.')
+    const ok = await _saveChordLines(link, lines)
+    if (!ok) return _tapMessage("Couldn't save the chords. Nothing was changed on GitHub.")
+    _tapMessage(`Added ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}.` + (skipped ? ` Skipped ${skipped} that start before the end of the chord track.` : ''))
+  } catch (error) { _chordSaveError(error) }
+}
+$('#importChordsInput').on('change', async function () {
+  const file = this.files && this.files[0]
+  this.value = ''
+  await importChordFile(file)
+})
+// Space taps only while tap mode is on, and not while typing anywhere but the chord box.
+function _tapSpace(e) {
+  if (!_tap || e.key !== ' ' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return false
+  const t = e.target
+  if (t && t.id !== 'tapChord' && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false
+  return true
+}
+window.addEventListener('keydown', e => {
+  if (!_tapSpace(e)) return
+  e.preventDefault(); e.stopPropagation()
+  if (!e.repeat) tapChordNow()
+}, true)
+window.addEventListener('keyup', e => {
+  if (!_tapSpace(e)) return
+  e.preventDefault(); e.stopPropagation()
+}, true)
 
 // A track the user never named shows as its bare video id. Once the player
 // has actually loaded it we can do better, for free.

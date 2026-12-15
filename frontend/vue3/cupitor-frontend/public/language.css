@@ -7064,3 +7064,11 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 #practiceMode .practice-chord-now .chord { font-size: 2.4em; font-weight: 700; }
 #practiceMode .practice-chord-next { margin-left: 1em; font-size: 1.2em; opacity: 0.6; }
 #practiceMode .practice-chord-next .chord { margin: 0 0.3em; }
+
+/* Music: tap along and import */
+.chord-tools { text-align: center; margin: 0.5em 0; }
+#tapPanel { margin-top: 0.5em; }
+#tapChord { width: 10em; font-size: 1.2em; }
+#tapRecent { margin: 0.4em 0; }
+#tapRecent .lang-tool-btn { margin: 0 0.2em; }
+#chordToolsMsg { margin-top: 0.4em; min-height: 1.2em; }

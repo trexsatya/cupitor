@@ -891,6 +891,20 @@
             <br>
             <div id="subtitle-timestamp" style="font-size: 0.8em; color: #888; font-family: monospace;"></div>
             <div id="chordTrack" class="chord-track" style="display: none;"><div id="chordNow"></div><div id="chordNext"></div></div>
+            <div id="chordTools" class="chord-tools" style="display: none;">
+                <button type="button" id="tapChordsBtn" class="lang-tool-btn" onclick="startTapAlong()">Tap chords</button>
+                <button type="button" id="importChordsBtn" class="lang-tool-btn" onclick="$('#importChordsInput').click()">Import chords (.srt)</button>
+                <input type="file" id="importChordsInput" accept=".srt" style="display: none;">
+                <div id="tapPanel" style="display: none;">
+                    <input type="text" id="tapChord" placeholder="Chord, e.g. Am7" autocomplete="off" aria-label="Chord">
+                    <button type="button" class="lang-tool-btn" onclick="tapChordNow()">Tap (Space)</button>
+                    <button type="button" id="tapDoneBtn" class="lang-tool-btn" onclick="finishTapAlong()">Done</button>
+                    <button type="button" class="lang-tool-btn" onclick="cancelTapAlong()">Cancel</button>
+                    <div id="tapRecent"></div>
+                    <div id="tapCount"></div>
+                </div>
+                <div id="chordToolsMsg" role="status"></div>
+            </div>
             <div id="sv-sub" style="font-size: large;"></div>
             <br>
             <br>
