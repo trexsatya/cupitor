@@ -16972,12 +16972,23 @@ function _haveAudioBridge() { return !!(window.AudioBridge && typeof window.Audi
 const _browserSpeakOver = createBrowserSpeakOverRecorder(window)
 function _haveSpeakOverRecorder() { return _haveAudioBridge() || browserRecordingAvailable(window) }
 function _isSpeakOverAudioUrl(url) { return typeof url === 'string' && (/^webrec:\/\//.test(url) || _isAudioMediaUrl(url)) }
+const _MUSIC_HEADPHONES_HINT_KEY = 'cupitor:music:headphonesHint'
+function _musicRecording() { return isMusicSubject(getLangFromUrl().definition) }
+// One-time note for the first music take; null once shown (or if storage fails).
+function _musicHeadphonesHint() {
+  try {
+    if (localStorage.getItem(_MUSIC_HEADPHONES_HINT_KEY)) return null
+    localStorage.setItem(_MUSIC_HEADPHONES_HINT_KEY, '1')
+  } catch (_) { return null }
+  return "Use headphones, so the song doesn't leak into your recording."
+}
 function _speakOverAudioRpc(op, payload) {
   if (_haveAudioBridge()) {
-    return _audioRpc(op, op === 'recordStart' ? { ...payload, speakOver: true } : payload)
+    const { music, ...bridgePayload } = payload || {}
+    return _audioRpc(op, op === 'recordStart' ? { ...bridgePayload, speakOver: true } : payload)
   }
   switch (op) {
-    case 'recordStart': return _browserSpeakOver.start(payload?.id)
+    case 'recordStart': return _browserSpeakOver.start(payload?.id, { music: !!payload?.music })
     case 'recordStop': return _browserSpeakOver.stop()
     case 'recordCancel': return _browserSpeakOver.cancel()
     case 'load': return _browserSpeakOver.load(payload?.url)
@@ -25616,9 +25627,10 @@ async function _pracRecStart() {
     return
   }
   const id = 'prec_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
-  let url
+  let url, music
   try {
-    url = await _speakOverAudioRpc('recordStart', { id })
+    music = _musicRecording()
+    url = await _speakOverAudioRpc('recordStart', music ? { id, music } : { id })
     if (!url) throw new Error('start-failed')
   } catch (e) {
     if (current()) {
@@ -25765,7 +25777,8 @@ async function _pracRecLoopStart() {
     if (!current()) return false
     if (permission === 'denied') throw new Error('Microphone permission denied')
     const id = 'precloop_' + Date.now().toString(36) + '_' + token
-    const url = await _speakOverAudioRpc('recordStart', { id })
+    const music = _musicRecording()
+    const url = await _speakOverAudioRpc('recordStart', music ? { id, music } : { id })
     if (!current()) {
       if (url) _deleteSpeakOverAudio(url)
       return false
@@ -25783,7 +25796,7 @@ async function _pracRecLoopStart() {
     // Opening the microphone can pause the media while the recorder takes
     // focus. Reassert loop playback after startup without rewinding the clip.
     if (!st.loopGap) _pracRecPlayVideo()
-    _renderPracticeRecBar()
+    _renderPracticeRecBar(music ? _musicHeadphonesHint() : undefined)
     return true
   } catch (error) {
     if (current()) {

@@ -26,6 +26,7 @@ function fixture(options = {}) {
     _practiceSpeakOverShown:()=>true, _pracRecNow:()=>10,
     _pracRecTakeOverPlayhead(){}, _pracRecPauseVideo(){}, _practiceSessionTimeout:{ensure(){}},
     _pracRecLoopClearAudio(){}, _pracRecLoopStop(){},
+    _musicRecording:()=>false, _musicHeadphonesHint:()=>null,
     _renderPracticeRecBar:note=>notes.push({phase:context._pracRec?.phase,note}),
     ensureMicPermissionViaBridge:()=>{ permissionChecks++; return options.permission || Promise.resolve('granted') },
     _audioRpc:(op, payload)=>{
