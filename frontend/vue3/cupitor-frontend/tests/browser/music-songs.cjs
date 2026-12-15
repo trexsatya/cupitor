@@ -33,6 +33,7 @@ async function main() {
     await page.evaluate(() => { window.prompt = () => 'https://www.youtube.com/watch?v=brandNew001' })
     await page.locator('#headerAddSongBtn').click()
     await page.locator('#songsAddNew').click()
+    await page.locator('#songsAddYoutube').click()
     await page.waitForFunction(() => window.mediaBeingPlayed?.link === 'brandNew001' && document.body.classList.contains('youtube-media-mode'))
 
     // The main search box finds songs by title.

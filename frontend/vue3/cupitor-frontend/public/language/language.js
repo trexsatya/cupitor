@@ -22,7 +22,7 @@ import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.j
 import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
 import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
 import { createSongMedia } from './song-media.js';
-import { isLocalSongLink, songFromLocalLink, localSongLink, findLocalSong, createLocalFileList } from './local-song.js';
+import { isLocalSongLink, songFromLocalLink, localSongLink, localSongKey, localSongStemKey, findLocalSong, createLocalFileList, LOCAL_SONG_TAG } from './local-song.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -7450,7 +7450,9 @@ async function _openLocalSongFiles(files) {
   _localSongFiles.add(files)
   const mediaFile = files.find(file => /\.(mp3|wav|mp4)$/i.test(file.name))
   if (!mediaFile) return
-  const link = findLocalSong(window.srts, mediaFile.name)?.link || localSongLink(mediaFile.name)
+  await _openLocalSong(findLocalSong(window.srts, mediaFile.name)?.link || localSongLink(mediaFile.name), mediaFile)
+}
+async function _openLocalSong(link, mediaFile) {
   _localMediaSelection = {mediaFile, subtitleFile: null, englishFile: null, files: [mediaFile], link}
   await playNewMedia(link, 'local', mediaFile)
 }
@@ -22113,7 +22115,37 @@ window.addSongFromLink = addSongFromLink
 async function _playSong(id) {
   const $settings = $('#settingsPanel')
   if ($settings.hasClass('ui-dialog-content') && $settings.dialog('isOpen')) $settings.dialog('close')
+  if (isLocalSongLink(id)) {
+    const file = _localSongFiles.fileFor(id)
+    if (file) return _openLocalSong(id, file)
+    return _promptForLocalSong(id)
+  }
   await playNewMedia(id, 'link')
+}
+// A local song whose file was not picked this session (a reload empties the
+// list): ask for the file. A wrong file keeps the prompt open.
+function _promptForLocalSong(link) {
+  const stem = link.slice('local:'.length)
+  let $d = $('#localSongPrompt')
+  if (!$d.length) {
+    $d = $('<div id="localSongPrompt"></div>').appendTo('body')
+    $('<p class="local-song-prompt-text"></p>').appendTo($d)
+    const $in = $('<input type="file" class="local-file-input" accept="audio/*,video/*,.mp3,.wav,.mp4" aria-label="Pick the song file">').appendTo($d)
+    $('<button type="button" class="lang-tool-btn" id="localSongPickBtn">Pick file</button>').on('click', () => $in.trigger('click')).appendTo($d)
+  }
+  const $text = $d.find('.local-song-prompt-text').text(`Pick ${stem} (MP3, WAV or MP4) to open this song`)
+  $d.find('input[type=file]').off('change').on('change', async function () {
+    const file = Array.from(this.files || [])[0]
+    this.value = ''
+    if (!file) return
+    // The stem is compared as a stem: it is never stripped like a file name.
+    if (localSongKey(file.name) !== localSongStemKey(stem)) { $text.text(`That is ${file.name}; this song needs ${stem}.`); return }
+    _localSongFiles.add([file])
+    $d.dialog('close')
+    await _openLocalSong(link, file)
+  })
+  if (!$d.hasClass('ui-dialog-content')) $d.dialog({ title: 'Open song', modal: true, autoOpen: false, width: Math.min(420, $(window).width() - 20), draggable: false, resizable: false })
+  if (!$d.dialog('isOpen')) $d.dialog('open')
 }
 // The songs that match `query`, as buttons in `$box`; one click opens a song.
 function _renderSongList($box, query, onPick) {
@@ -22124,8 +22156,12 @@ function _renderSongList($box, query, onPick) {
     return
   }
   songs.forEach(song => {
-    const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link)
-      .text(songTitle(song) + (song.readOnly ? ' (other library)' : '')).appendTo($box)
+    const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link).appendTo($box)
+    const title = songTitle(song) + (song.readOnly ? ' (other library)' : '')
+    if (isLocalSongLink(song.link)) {
+      $('<span class="song-title"></span>').text(title).appendTo($b)
+      $('<span class="song-tag"></span>').text(LOCAL_SONG_TAG).appendTo($b)
+    } else $b.text(title)
     $b.on('click', () => onPick(song.link))
   })
 }
@@ -22141,8 +22177,13 @@ function openSongsDialog() {
   const draw = () => _renderSongList($list, $filter.val(), pick)
   $filter.on('input', draw)
   draw()
+  const $choices = $('<div class="song-add-choices" hidden></div>').appendTo($d)
   $('<button type="button" id="songsAddNew" class="lang-tool-btn"></button>').text('Add a new song')
-    .on('click', () => { $d.dialog('close'); addSongFromLink() }).appendTo($d)
+    .on('click', () => { $choices.prop('hidden', !$choices.prop('hidden')) }).insertBefore($choices)
+  $('<button type="button" id="songsAddYoutube" class="lang-tool-btn">YouTube link</button>')
+    .on('click', () => { $d.dialog('close'); addSongFromLink() }).appendTo($choices)
+  $('<button type="button" id="songsAddFile" class="lang-tool-btn">File on this device</button>')
+    .on('click', () => { $d.dialog('close'); $('#localFiles').trigger('click') }).appendTo($choices)
   $d.dialog({ title: 'Songs', modal: true, width: Math.min(480, $(window).width() - 20), draggable: false, resizable: false })
 }
 window.openSongsDialog = openSongsDialog

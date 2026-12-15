@@ -7371,6 +7371,10 @@ body.music-subject :is(
 #songsDialog .song-filter { box-sizing: border-box; width: 100%; margin-bottom: 8px; padding: 6px 8px; }
 .song-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
 .song-list .song-row { text-align: left; white-space: normal; }
+.song-list .song-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.song-list .song-tag { flex: none; font-size: 0.8em; padding: 1px 6px; border-radius: 8px; background: #e6efe9; color: #3f5a4a; }
+.song-add-choices { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+#localSongPrompt .local-song-prompt-text { margin: 0 0 10px; }
 .song-list-empty { margin: 8px 0; color: #607267; }
 #songsDialog #songsAddNew { margin-top: 10px; }
 
