@@ -7126,6 +7126,11 @@ function _placeChordRow(on) {
   else document.getElementById('subtitle-timestamp')?.after(track, tools)
   row.hidden = !on
 }
+// The name shown for a video: its index entry, else (a song added this
+// session) the title YouTube gave, else its id.
+function _mediaTitle(link) {
+  return window.srts?.find(it => it.link === link)?.name || _newSongs.get(link)?.videoTitle || link
+}
 function _youtubeMediaLayout(on) {
   document.body.classList.toggle('youtube-media-mode', on)
   _placeChordRow(on)
@@ -7464,7 +7469,7 @@ async function playNewMedia(link, source, mediaFile, autoPlay = true) {
   if (source === 'local') _renderLocalSubtitleStatus(preferred)
   else if (window.mediaBeingPlayed?.link === link && source === 'link') {
     _getLocalCaptionPanel().load(sv, en, getLangFromUrl().code, preferred)
-    $('#youtubeMediaName').text(window.srts?.find(it => it.link === link)?.name || link)
+    $('#youtubeMediaName').text(_mediaTitle(link))
   }
 
   $('#currentMedia').text(`${source === 'local' && mediaFile ? mediaFile.name : link}, ${source}`)
@@ -11380,7 +11385,7 @@ async function loadYoutubeVideo(videoId, {
     window.mediaBeingPlayed = {link:videoId, source:'link'}
     _youtubeMediaLayout(true)
     hideMediaRelatedContainer()
-    $('#youtubeMediaName').text(window.srts?.find(it => it.link === videoId)?.name || videoId)
+    $('#youtubeMediaName').text(_mediaTitle(videoId))
     _getLocalCaptionPanel().load(null, null, getLangFromUrl().code)
     if (loadCaptions) {
       Promise.all([getSubtitlesForLink(videoId, 'link'), _loadPreferredSubtitleTrack(videoId)])
@@ -13217,7 +13222,7 @@ function isLocalhost() {
   return window.location.hostname === 'localhost'
 }
 
-$('#addSongBtn, #chordTools').toggle(isMusicSubject(getLangFromUrl().definition))
+$('#addSongBtn, #headerAddSongBtn, #mobileAddSongBtn, #chordTools').toggle(isMusicSubject(getLangFromUrl().definition))
 if (isLocalhost()) {
   $('#saveRevisionBtn').show()
 }
@@ -21601,6 +21606,9 @@ async function addSongFromLink() {
   if (!(window.srts || []).some(s => s && s.link === id)) {
     _newSongs.set(id, songFromOembed(id, await _fetchYouTubeOembed(media.url)))
   }
+  // Settings (where the button can be) would stay open over the song.
+  const $settings = $('#settingsPanel')
+  if ($settings.hasClass('ui-dialog-content') && $settings.dialog('isOpen')) $settings.dialog('close')
   await playNewMedia(id, 'link')
 }
 window.addSongFromLink = addSongFromLink

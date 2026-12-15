@@ -23,8 +23,10 @@ definition in `public/language/language-config.js` says `false`. The check is
 
 ## Adding a song
 
-Choose **Add song** and paste a YouTube link. The app reads the title and
-channel from YouTube and opens the video. If YouTube does not answer, the
+Choose **Add song** in the header, next to Playlists (on a phone it is in the
+bottom bar; Settings has the same button), and paste a YouTube link. The app
+reads the title and channel from YouTube, shows the title above the player, and
+opens the video. Settings closes if it was open. If YouTube does not answer, the
 video id is used as the name. If the song is already in the library, it just
 opens.
 
