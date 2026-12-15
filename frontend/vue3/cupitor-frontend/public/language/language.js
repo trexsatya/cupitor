@@ -21735,6 +21735,12 @@ async function finishTapAlong() {
 }
 window.finishTapAlong = finishTapAlong
 function cancelTapAlong() { _tapStop(); _tapMessage('') }
+// Opening a study view ends tap mode: its taps are not saved.
+function _endTapModeForStudy() {
+  if (!_tap) return
+  _tapStop()
+  _tapMessage('Tap mode ended. Nothing was saved.')
+}
 window.cancelTapAlong = cancelTapAlong
 // Make a clip of the song that is playing and add it to a playlist.
 function _makeMusicClip(range, emptyMessage) {
@@ -21793,8 +21799,10 @@ $('#importChordsInput').on('change', async function () {
   await importChordFile(file)
 })
 // Space taps only while tap mode is on, and not while typing anywhere but the chord box.
+// A study view (Practice or playlist playback) owns Space.
 function _tapSpace(e) {
   if (!_tap || e.key !== ' ' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return false
+  if (window._practiceActive || window._playingRecording) return false
   const t = e.target
   if (t && t.id !== 'tapChord' && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false
   return true
@@ -22882,6 +22890,7 @@ async function playRecording(opts) {
   $('body').addClass('rec-playing').removeClass('rec-paused rec-playing-minimized')
 
   window._playingRecording = true
+  _endTapModeForStudy()
   _playerSessionTimeout.start(settings.studySessionTimeoutMinutes)
   _setOpenView('player')
   // Paint the pill as paused when we started that way, or it shows a pause
@@ -24084,6 +24093,7 @@ function openPracticeMode(opts) {
   // return, so a refused open cannot change the flag of the one on screen.
   window._practiceSingle = !!opts.single
   window._practiceActive = true
+  _endTapModeForStudy()
   _practiceSessionTimeout.start(window._appSettings.studySessionTimeoutMinutes)
   _setOpenView('practice')
   // Any dialog left open before this covered the screen would be behind it.

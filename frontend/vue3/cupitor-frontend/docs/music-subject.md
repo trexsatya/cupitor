@@ -52,6 +52,8 @@ You can make a chord track in three ways:
 - **Tap chords.** Play the song, type or pick a chord, and press **Tap**
   (or Space) at each change. Each tap ends the last chord and starts the next.
   The chords you used last appear as quick buttons. Press **Done** to save.
+  Tap mode ends without saving if another song plays, Practice opens or a
+  playlist starts playing.
 - **Import chords (.srt).** Pick an `.srt` file of chords.
 - **Line editor.** Change a single line with the usual subtitle line editor.
 
