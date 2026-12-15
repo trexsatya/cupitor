@@ -7089,6 +7089,12 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 .notation-panel .notation-controls[hidden], .notation-panel .notation-msg[hidden], .notation-panel .notation-empty[hidden] { display: none; }
 .notation-panel button { min-height: 30px; padding: 4px 10px; border: none; border-radius: 16px; color: #f5f5f5; background: #304b69; cursor: pointer; }
 .notation-panel .notation-tempo { width: 4.5em; }
+.notation-panel .notation-fill-box[hidden], .notation-panel .notation-fill-note[hidden], .notation-panel .notation-fill-error[hidden] { display: none; }
+.notation-panel button:disabled { opacity: .5; cursor: not-allowed; }
+.notation-panel .notation-fill-box { margin-top: 6px; padding: 6px; border: 1px solid #ccc; border-radius: 8px; }
+.notation-panel .notation-fill-list { max-height: 20vh; overflow: auto; margin: 0 0 6px; padding-left: 1.2em; }
+.notation-panel .notation-fill-time { color: #666; }
+.notation-panel .notation-fill-error { color: #b3261e; margin-bottom: 6px; }
 .notation-panel .notation-msg, .notation-panel .notation-empty { padding: 8px; }
 .notation-panel .notation-change-box[hidden], .notation-panel .notation-library[hidden], .notation-panel .notation-source-msg[hidden], .notation-panel .notation-open-score[hidden] { display: none; }
 .notation-panel .notation-source-controls { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }

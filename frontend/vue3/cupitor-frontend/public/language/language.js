@@ -16,7 +16,7 @@ const _userData = await userDataReady();
 import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
 import { songFromOembed, chordCaptureDetail } from './music-song.js';
-import { createTapSession, recentChords, importChordLines, prepareChordAppend } from './chord-track.js';
+import { createTapSession, recentChords, importChordLines, prepareChordAppend, lastLineEnd } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { clipLabel, clipRangeOfLines, clipRangeFromHere } from './music-clip.js';
 import { createNotationPanel } from './notation-panel.js';
@@ -24913,6 +24913,26 @@ function _isMusicClipCard(it) {
 function _isMusicVideoCard(it) {
   return !!it && isMusicSubject(getLangFromUrl().definition) && _isManualItem(it) && _cardHasVideoLink(it)
 }
+// The video a music card is linked to; its chord track belongs to that video.
+function _cardVideoId(it) {
+  if (!it) return null
+  if (it.mediaKind === 'youtube' && it.mediaVideoId) return it.mediaVideoId
+  const media = _parseMediaUrl(it.mediaUrl)
+  return media && media.kind === 'youtube' ? media.id : null
+}
+// Fill chords from the score: the end of the clip video's chord track, and the save.
+const _notationChordDeps = {
+  getChordFloor: async (card) => {
+    const id = _cardVideoId(card)
+    if (!id) throw new Error('This clip has no video.')
+    return lastLineEnd(await _chordRawText(id))
+  },
+  saveChordLines: (card, lines) => {
+    const id = _cardVideoId(card)
+    if (!id) throw new Error('This clip has no video.')
+    return _saveChordLines(id, lines)
+  },
+}
 function _notationSaver(getCard) {
   return () => {
     // The panel already updated the card it shows; copy the timing onto the
@@ -24946,6 +24966,7 @@ function _syncPlayerNotation() {
       muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
       onTimingChange: _notationSaver(() => _notationPlayerCard),
       onNotationChange: _notationReplacer(() => _notationPlayerCard),
+      ..._notationChordDeps,
     })
   }
   _notationPlayerCard = it
@@ -24963,6 +24984,7 @@ function _syncPracticeNotation(it) {
       muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
       onTimingChange: _notationSaver(() => _notationPracticeCard),
       onNotationChange: _notationReplacer(() => _notationPracticeCard),
+      ..._notationChordDeps,
     })
     // The card sits below the panel, so it follows the panel's height.
     if (typeof ResizeObserver === 'function') {

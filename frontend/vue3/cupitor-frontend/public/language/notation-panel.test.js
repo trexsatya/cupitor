@@ -548,3 +548,92 @@ test('loadToneLibrary resolves when Tone exists and rejects when the script fail
   const win = { document: { createElement: () => ({}), head: { appendChild: (sc) => sc.onerror() } } }
   await expect(fresh(win)).rejects.toThrow()
 })
+
+describe('Fill chords from score', () => {
+  const withHarm = xml.replace(/<measure number="(\d)">/g, (m, n) => `${m}<harmony><root><root-step>${'CFGA'[n - 1]}</root-step></root><kind>major</kind></harmony>`)
+  function fillSetup({ floor = 0, anchor = 10, save = jest.fn().mockResolvedValue(true), getChordFloor } = {}) {
+    const s = setup({ card: { notation: { xml: withHarm, source: 'import', timing: { anchor, bpm: 60, marks: [] } } } })
+    s.save = save
+    s.floor = { v: floor }
+    s.el.remove()
+    const el = document.createElement('div'); document.body.appendChild(el)
+    s.el = el
+    s.panel = createNotationPanel(el, {
+      getVideoTime: () => 0, seekVideo: jest.fn(), onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(),
+      makeRenderer: () => s.r, loadTone: () => Promise.resolve(),
+      getChordFloor: getChordFloor || (async () => s.floor.v), saveChordLines: save,
+    })
+    return s
+  }
+  const btn = (s) => s.el.querySelector('.notation-fill')
+
+  test('hidden when the host gives no chord deps', async () => {
+    const s = setup(); s.panel.show(s.card); await flush()
+    expect(btn(s).hidden).toBe(true)
+  })
+  test('disabled with a reason until bar 1 is set', async () => {
+    const s = fillSetup({ anchor: null }); s.panel.show(s.card); await flush()
+    expect(btn(s).disabled).toBe(true)
+    expect(btn(s).title).toBe('Set bar 1 first.')
+  })
+  test('disabled when the clip starts before the last chord, enabled at the end of it', async () => {
+    const s = fillSetup({ floor: 10.5 }); s.panel.show(s.card); await flush()
+    expect(btn(s).disabled).toBe(true)
+    expect(btn(s).title).toBe('This clip starts before the last chord. Chords are only added after it.')
+    s.floor.v = 10; s.panel.show(s.card); await flush()
+    expect(btn(s).disabled).toBe(false)
+  })
+  test('disabled when the chord track cannot be read', async () => {
+    const s = fillSetup({ getChordFloor: async () => { throw new Error('x') } }); s.panel.show(s.card); await flush()
+    expect(btn(s).disabled).toBe(true)
+    expect(btn(s).title).toBe("Couldn't read the chord track.")
+  })
+  test('setting bar 1 enables it', async () => {
+    const s = fillSetup({ anchor: null }); s.panel.show(s.card); await flush()
+    s.time.t = 4; click(s.el, '.notation-bar1'); await flush()
+    expect(btn(s).disabled).toBe(false)
+  })
+  test('click lists the proposed lines; Cancel closes; Save sends them', async () => {
+    const s = fillSetup({ anchor: 65 }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    const rows = Array.from(s.el.querySelectorAll('.notation-fill-list li')).map((li) => li.textContent)
+    expect(rows).toEqual(['1:05 C', '1:09 F', '1:13 G', '1:17 A'])
+    click(s.el, '.notation-fill-cancel')
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(true)
+    expect(s.save).not.toHaveBeenCalled()
+    btn(s).click(); await flush()
+    click(s.el, '.notation-fill-save'); await flush()
+    expect(s.save).toHaveBeenCalledWith(s.card, [
+      { start: 65, end: 69, text: 'C' }, { start: 69, end: 73, text: 'F' }, { start: 73, end: 77, text: 'G' }, { start: 77, end: 81, text: 'A' },
+    ])
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(true)
+    expect(s.el.querySelector('.notation-fill-note').textContent).toBe('Saved 4 chords.')
+  })
+  test('Save is disabled while saving and a failure shows the plain message', async () => {
+    let fail
+    const save = jest.fn(() => new Promise((_, rej) => { fail = rej }))
+    const s = fillSetup({ save }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    const saveBtn = s.el.querySelector('.notation-fill-save')
+    saveBtn.click()
+    expect(saveBtn.disabled).toBe(true)
+    saveBtn.click()
+    expect(save).toHaveBeenCalledTimes(1)
+    fail(new Error('The chord track already runs until 0:05.')); await flush()
+    expect(s.el.querySelector('.notation-fill-error').textContent).toBe("Couldn't save the chords. The chord track already runs until 0:05.")
+    expect(saveBtn.disabled).toBe(false)
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(false)
+  })
+  test('a save that returns false shows a message and keeps the list', async () => {
+    const s = fillSetup({ save: jest.fn().mockResolvedValue(false) }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    click(s.el, '.notation-fill-save'); await flush()
+    expect(s.el.querySelector('.notation-fill-error').textContent).toBe("Couldn't save the chords. Try again.")
+  })
+  test('a score without chords says so', async () => {
+    const s = fillSetup(); s.card.notation.xml = xml; s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(true)
+    expect(s.el.querySelector('.notation-fill-note').textContent).toBe('No chords found in this score.')
+  })
+})

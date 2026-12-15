@@ -4,7 +4,9 @@
 import { createMusicRenderer } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
-import { playedBars, positionAt, addMark, readTempo, noteOnsets, landingBeat, DEFAULT_BPM } from './clip-notation.js'
+import {
+  playedBars, positionAt, addMark, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM,
+} from './clip-notation.js'
 
 const OSMD_SRC = '/vendor/opensheetmusicdisplay.min.js'
 const TONE_SRC = '/vendor/tone.js'
@@ -17,6 +19,11 @@ const RENDER_MSG = "This score couldn't be shown."
 const TONE_MSG = "Couldn't load the sound player."
 const TAP_MSG = 'Tap Play notation again to start the sound.'
 const EMPTY_MSG = 'This score has no notes to play.'
+const FILL_NO_ANCHOR = 'Set bar 1 first.'
+const FILL_TOO_EARLY = 'This clip starts before the last chord. Chords are only added after it.'
+const FILL_NO_TRACK = "Couldn't read the chord track."
+const FILL_NONE = 'No chords found in this score.'
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 let _loading = null
 export function loadNotationLibrary(win = window) {
@@ -58,7 +65,7 @@ function button(doc, cls, text, title) {
 }
 
 export function createNotationPanel(el, {
-  getVideoTime, seekVideo, onTimingChange, onNotationChange,
+  getVideoTime, seekVideo, onTimingChange, onNotationChange, getChordFloor, saveChordLines,
   confirm: ask = (m) => (el.ownerDocument.defaultView || window).confirm(m), loadIndex, fetchJson,
   loadLibrary = loadNotationLibrary, makeRenderer = createMusicRenderer,
   pauseVideo, muteVideo, loadTone = loadToneLibrary, makePlayer = createMusicPlayer, buildSchedule = buildScheduleFromMusicXml,
@@ -100,13 +107,22 @@ export function createNotationPanel(el, {
   const muteBox = doc.createElement('input'); muteBox.type = 'checkbox'; muteBox.className = 'notation-mute'
   muteLabel.append(muteBox, ' Mute video')
   const change = button(doc, 'notation-change', 'Change notation…')
+  const fillBtn = button(doc, 'notation-fill', 'Fill chords from score')
+  fillBtn.hidden = !(getChordFloor && saveChordLines)
+  const fillNote = doc.createElement('span'); fillNote.className = 'notation-fill-note'; fillNote.hidden = true
   const openScore = doc.createElement('a'); openScore.className = 'notation-open-score'; openScore.textContent = 'Open in score'
   openScore.target = '_blank'; openScore.rel = 'noopener'; openScore.hidden = true
-  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, change, openScore)
+  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, change, fillBtn, fillNote, openScore)
   const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
   const changeControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
   changeBox.append(changeControls.el)
-  el.append(msg, empty, score, controls, changeBox)
+  const fillBox = doc.createElement('div'); fillBox.className = 'notation-fill-box'; fillBox.hidden = true
+  const fillList = doc.createElement('ul'); fillList.className = 'notation-fill-list'
+  const fillErr = doc.createElement('div'); fillErr.className = 'notation-fill-error'; fillErr.hidden = true
+  const fillSave = button(doc, 'notation-fill-save', 'Save')
+  const fillCancel = button(doc, 'notation-fill-cancel', 'Cancel')
+  fillBox.append(fillList, fillErr, fillSave, fillCancel)
+  el.append(msg, empty, score, controls, fillBox, changeBox)
 
   let card = null, xml = '', timing = null, bars = [], onsets = []
   // One renderer per score, kept for the last MAX_CACHED scores. A renderer
@@ -225,6 +241,68 @@ export function createNotationPanel(el, {
     timing = next; lastKey = null
     if (card && card.notation) card.notation.timing = next
     if (onTimingChange) onTimingChange(next)
+    refreshFill()
+  }
+
+  // Fill chords from the score: offered only when bar 1 is set and the clip
+  // starts at or after the end of the chord track. Always checked fresh.
+  let fillSeq = 0, fillLines = null, saving = false
+  async function fillState() {
+    if (!timing || !Number.isFinite(timing.anchor) || !bars.length) return { ok: false, why: FILL_NO_ANCHOR }
+    let floor
+    try { floor = Number(await getChordFloor(card)) } catch (_) { return { ok: false, why: FILL_NO_TRACK } }
+    if (!Number.isFinite(floor)) return { ok: false, why: FILL_NO_TRACK }
+    const first = barStartTimes(timing, bars)[0]
+    if (!(first >= floor)) return { ok: false, why: FILL_TOO_EARLY }
+    return { ok: true }
+  }
+  function closeFill() { fillSeq++; fillLines = null; fillBox.hidden = true; fillErr.hidden = true; fillList.innerHTML = '' }
+  async function refreshFill() {
+    if (!getChordFloor || !saveChordLines) return
+    const mine = ++fillSeq
+    const st = await fillState()
+    if (mine !== fillSeq || destroyed) return
+    fillBtn.disabled = !st.ok
+    fillBtn.title = st.ok ? 'Add the score\'s chords to this song\'s chord track' : st.why
+  }
+  async function openFill() {
+    if (fillBtn.disabled || saving) return
+    const mine = ++fillSeq
+    const st = await fillState()
+    if (mine !== fillSeq || destroyed) return
+    fillBtn.disabled = !st.ok; fillBtn.title = st.ok ? fillBtn.title : st.why
+    if (!st.ok) return
+    let lines
+    try { lines = chordLinesFromScore(xml, timing, bars) } catch (_) { lines = [] }
+    fillNote.hidden = true
+    if (!lines.length) { fillNote.textContent = FILL_NONE; fillNote.hidden = false; return }
+    fillLines = lines
+    fillList.innerHTML = ''
+    for (const l of lines) {
+      const li = doc.createElement('li')
+      const t = doc.createElement('span'); t.className = 'notation-fill-time'; t.textContent = mmss(l.start)
+      const c = doc.createElement('span'); c.className = 'notation-fill-chord'; c.textContent = l.text
+      li.append(t, ' ', c)
+      fillList.appendChild(li)
+    }
+    fillErr.hidden = true; fillSave.disabled = false; fillBox.hidden = false
+  }
+  async function doFillSave() {
+    if (!fillLines || saving) return
+    const lines = fillLines
+    saving = true; fillSave.disabled = true; fillErr.hidden = true
+    let ok = false, reason = ''
+    try { ok = !!(await saveChordLines(card, lines.map((l) => ({ start: l.start, end: l.end, text: l.text })))) } catch (e) { reason = (e && e.message) || '' }
+    saving = false
+    if (destroyed) return
+    if (ok) {
+      closeFill()
+      fillNote.textContent = `Saved ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}.`; fillNote.hidden = false
+      refreshFill()
+    } else {
+      fillSave.disabled = false
+      fillErr.textContent = "Couldn't save the chords. " + (reason || 'Try again.'); fillErr.hidden = false
+    }
   }
 
   async function render() {
@@ -276,14 +354,14 @@ export function createNotationPanel(el, {
   function show(next) {
     // Practice may pass a fresh copy of the same card; its notation is shared.
     const sameCard = next === card || (!!next && !!card && !!next.notation && next.notation === card.notation)
-    if (!sameCard) stopPlayback()
+    if (!sameCard) { stopPlayback(); closeFill(); fillNote.hidden = true }
     card = next || null
     el.hidden = false
     const n = card && card.notation
     openScore.hidden = true
     if (!n || typeof n.xml !== 'string' || !n.xml) {
       stopPlayback(); token++; deactivate(); xml = ''; bars = []; onsets = []; timing = null
-      setMsg(''); empty.hidden = false; controls.hidden = true; changeBox.hidden = true
+      setMsg(''); empty.hidden = false; controls.hidden = true; changeBox.hidden = true; closeFill()
       return
     }
     empty.hidden = true; controls.hidden = false
@@ -302,15 +380,16 @@ export function createNotationPanel(el, {
       marks: Array.isArray(base.marks) ? base.marks : [],
     }
     tempo.value = String(timing.bpm)
-    if (n.xml !== xml) stopPlayback()
-    if (n.xml === xml && (ready || loading || msg.hidden === false)) { relayout(cache.get(xml)); return }
+    if (n.xml !== xml) { stopPlayback(); closeFill(); fillNote.hidden = true }
+    if (n.xml === xml && (ready || loading || msg.hidden === false)) { relayout(cache.get(xml)); refreshFill(); return }
     xml = n.xml
     try { bars = playedBars(xml) } catch (_) { bars = [] }
     try { onsets = noteOnsets(xml) } catch (_) { onsets = [] }
+    refreshFill()
     render()
   }
 
-  function hide() { el.hidden = true; stopPlayback(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
+  function hide() { el.hidden = true; closeFill(); stopPlayback(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
 
   function followScroll() {
     const host = cache.get(xml) && cache.get(xml).host
@@ -364,6 +443,9 @@ export function createNotationPanel(el, {
   })
   playBtn.addEventListener('click', () => { if (playing || pending) stopPlayback(); else startPlayback() })
   muteBox.addEventListener('change', setMute)
+  fillBtn.addEventListener('click', openFill)
+  fillSave.addEventListener('click', doFillSave)
+  fillCancel.addEventListener('click', closeFill)
   change.addEventListener('click', () => { changeBox.hidden = !changeBox.hidden })
   retry.addEventListener('click', () => { if (xml) render() })
   // Un-hiding the panel (or a parent), minimize/restore and window resizes all
@@ -372,7 +454,7 @@ export function createNotationPanel(el, {
   if (ro) ro.observe(score)
 
   function destroy() {
-    destroyed = true; token++
+    destroyed = true; token++; fillSeq++
     stopPlayback()
     if (ro) ro.disconnect()
     deactivate()

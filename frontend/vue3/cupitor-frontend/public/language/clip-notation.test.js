@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, checkMusicXml, readTempo, playedBars, barStartTimes, positionAt, addMark, noteOnsets, landingBeat,
+  MAX_NOTATION_BYTES, checkMusicXml, readTempo, playedBars, barStartTimes, positionAt, addMark, noteOnsets, landingBeat, chordsByWrittenBar, chordLinesFromScore,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -153,4 +153,67 @@ describe('noteOnsets and landingBeat', () => {
     expect(landingBeat(on, 99)).toBe(12)
   })
   test('no onsets for bad xml', () => { expect(noteOnsets('nope')).toEqual([]) })
+})
+
+
+describe('chordsByWrittenBar', () => {
+  const kinds = fx('harmony-kinds.musicxml')
+  test('reads root, alteration, kind and bass; first harmony per bar', () => {
+    expect(chordsByWrittenBar(kinds)).toEqual(['C#m7', 'Bb7/D', 'Esus4', 'Fmaj7', 'Gdim', 'Aaug'])
+  })
+  test('bad xml gives nothing', () => { expect(chordsByWrittenBar('nope')).toEqual([]) })
+
+  const bar = (n, h) => `<measure number="${n}">${n === 1 ? '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>' : ''}${h || ''}<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note></measure>`
+  const hc = '<harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>'
+  const wrap = (m) => `<score-partwise version="3.1"><part-list><score-part id="P1"/></part-list><part id="P1">${m}</part></score-partwise>`
+
+  test('pickup: harmony is indexed by position, not by the printed number', () => {
+    const xml = wrap(`<measure number="0" implicit="yes"><attributes><divisions>1</divisions></attributes><note><rest/><duration>1</duration></note></measure>`
+      + `<measure number="1">${hc.replace('>C<', '>A<')}<note><rest/><duration>4</duration></note></measure>`)
+    expect(chordsByWrittenBar(xml)).toEqual([null, 'A'])
+  })
+
+  describe('guess for bars without harmony', () => {
+    beforeAll(() => { global.$ = global.jQuery = require('jquery') })
+    afterAll(() => { delete global.$; delete global.jQuery })
+    const notes = (a, b, c) => [a, b, c].map((s) => `<note><pitch><step>${s}</step><octave>4</octave></pitch><duration>1</duration></note>`).join('')
+    test('written harmony wins and other bars are guessed', () => {
+      const xml = wrap(`<measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${hc.replace('>C<', '>F<')}${notes('C', 'E', 'G')}<note><rest/><duration>1</duration></note></measure>`
+        + `<measure number="2">${notes('C', 'E', 'G')}<note><rest/><duration>1</duration></note></measure>`)
+      const out = chordsByWrittenBar(xml)
+      expect(out[0]).toBe('F')
+      expect(out[1]).toBe('C')
+    })
+    test('a failing guess leaves null', () => {
+      const saved = global.$
+      global.$ = undefined
+      try {
+        expect(chordsByWrittenBar(wrap(bar(1)))).toEqual([null])
+      } finally { global.$ = saved }
+    })
+  })
+})
+
+describe('chordLinesFromScore', () => {
+  const withHarm = (name) => `<harmony><root><root-step>${name}</root-step></root><kind>major</kind></harmony>`
+  const rep = fx('repeat.musicxml').replace(/(<measure number="(\d)">)/g, (m, a, n) => a + withHarm(['C', 'F', 'G'][n - 1]))
+  test('one line per played bar run with repeats unfolded', () => {
+    const bars = playedBars(rep)
+    expect(bars.map((b) => b.written)).toEqual([0, 1, 0, 1, 2])
+    const lines = chordLinesFromScore(rep, { anchor: 10, bpm: 60, marks: [] }, bars)
+    expect(lines).toEqual([
+      { start: 10, end: 14, text: 'C' }, { start: 14, end: 18, text: 'F' },
+      { start: 18, end: 22, text: 'C' }, { start: 22, end: 26, text: 'F' }, { start: 26, end: 30, text: 'G' },
+    ])
+  })
+  test('equal neighbours merge', () => {
+    const xml = fx('harmony-kinds.musicxml').replace(/<harmony>.*?<\/harmony>/gs, '<harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>')
+    const bars = playedBars(xml)
+    const lines = chordLinesFromScore(xml, { anchor: 0, bpm: 60, marks: [] }, bars)
+    expect(lines).toEqual([{ start: 0, end: 24, text: 'C' }])
+  })
+  test('no anchor gives no lines', () => {
+    const xml = fx('harmony-kinds.musicxml')
+    expect(chordLinesFromScore(xml, { anchor: null, bpm: 90, marks: [] }, playedBars(xml))).toEqual([])
+  })
 })

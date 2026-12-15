@@ -1,6 +1,9 @@
 // Clip notation: validate MusicXML, unfold repeats into played bars, and map
 // video time <-> (played bar, beat) <-> the renderer cursor's absolute beat.
 import { parseRepeatStructure, expandRepeats } from '../music-repeats.js'
+import { encodeMusicXml, inferChords } from '../music-encoding.js'
+import { chordDisplayName } from '../music-chords.js'
+import { linesFromBarChords } from './chord-track.js'
 
 export const MAX_NOTATION_BYTES = 200 * 1024
 export const DEFAULT_BPM = 90
@@ -234,4 +237,79 @@ export function addMark(timing, bars, t) {
   const marks = (timing.marks || []).filter((m) => m.bar !== best).concat({ bar: best, t })
   marks.sort((a, b) => a.bar - b.bar)
   return { ...timing, marks }
+}
+
+const KIND_SUFFIX = {
+  major: '', minor: 'm', dominant: '7', 'major-seventh': 'maj7', 'minor-seventh': 'm7',
+  diminished: 'dim', augmented: 'aug', 'suspended-fourth': 'sus4', 'suspended-second': 'sus2',
+  'major-sixth': '6', 'minor-sixth': 'm6', 'half-diminished': 'm7b5', 'diminished-seventh': 'dim7',
+  'augmented-seventh': 'aug7', 'dominant-ninth': '9', 'major-ninth': 'maj9', 'minor-ninth': 'm9',
+  'minor-major': 'm(maj7)', power: '5',
+}
+
+const child = (el, tag) => (el ? Array.from(el.children).find((x) => x.tagName === tag) : null)
+
+function pitchName(step, alter) {
+  const a = Math.round(parseFloat(alter))
+  return step + (a > 0 ? '#'.repeat(a) : a < 0 ? 'b'.repeat(-a) : '')
+}
+
+// The first <harmony> of a measure as a chord name, or null when there is none.
+function harmonyName(measure) {
+  const h = child(measure, 'harmony')
+  const root = child(h, 'root')
+  const step = root && child(root, 'root-step')
+  if (!step || !step.textContent.trim()) return null
+  const kindEl = child(h, 'kind')
+  const kind = kindEl ? kindEl.textContent.trim() : 'major'
+  if (kind === 'none') return 'N.C.'
+  const alter = child(root, 'root-alter')
+  let name = pitchName(step.textContent.trim(), alter ? alter.textContent : 0)
+  name += Object.prototype.hasOwnProperty.call(KIND_SUFFIX, kind) ? KIND_SUFFIX[kind] : (kindEl && kindEl.getAttribute('text')) || ''
+  const bass = child(h, 'bass')
+  const bs = bass && child(bass, 'bass-step')
+  if (bs && bs.textContent.trim()) {
+    const ba = child(bass, 'bass-alter')
+    name += '/' + pitchName(bs.textContent.trim(), ba ? ba.textContent : 0)
+  }
+  return name
+}
+
+// The music app's guess for bars with no <harmony>: first part only and no
+// written harmony, so its bar numbers are the same as the written bars.
+function guessedChords(doc, count) {
+  const out = new Array(count).fill(null)
+  try {
+    const copy = doc.cloneNode(true)
+    const root = copy.documentElement
+    Array.from(root.children).filter((c) => c.tagName === 'part').slice(1).forEach((p) => p.remove())
+    Array.from(copy.getElementsByTagName('harmony')).forEach((h) => h.remove())
+    const encoded = inferChords(encodeMusicXml(new XMLSerializer().serializeToString(copy)))
+    for (const v of encoded.voices || []) {
+      (v.chordSymbol || []).forEach((c, i) => {
+        const m = (v.measureIndex[i] || 0) - 1
+        if (c && m >= 0 && m < count && out[m] == null) out[m] = chordDisplayName(c)
+      })
+    }
+  } catch (_) { /* no guess */ }
+  return out
+}
+
+// Chord names per written bar (index = written measure of the first part).
+// Written harmony wins; bars without it get the music app's guess, or null.
+export function chordsByWrittenBar(xml) {
+  const doc = typeof xml === 'string' ? parse(xml) : null
+  if (!doc) return []
+  const measures = measuresOf(firstPart(doc))
+  const written = measures.map(harmonyName)
+  if (written.every((c) => c != null)) return written
+  const guess = guessedChords(doc, measures.length)
+  return written.map((c, i) => (c != null ? c : guess[i]))
+}
+
+export function chordLinesFromScore(xml, timing, bars) {
+  const times = barStartTimes(timing, bars)
+  if (!times.length) return []
+  const byBar = chordsByWrittenBar(xml)
+  return linesFromBarChords(times, bars.map((b) => byBar[b.written]))
 }
