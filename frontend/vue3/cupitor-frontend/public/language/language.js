@@ -16976,15 +16976,18 @@ const _MUSIC_HEADPHONES_HINT_KEY = 'cupitor:music:headphonesHint'
 function _musicRecording() { return isMusicSubject(getLangFromUrl().definition) }
 // One-time note for the first music take; null once shown (or if storage fails).
 function _musicHeadphonesHint() {
-  try {
-    if (localStorage.getItem(_MUSIC_HEADPHONES_HINT_KEY)) return null
-    localStorage.setItem(_MUSIC_HEADPHONES_HINT_KEY, '1')
-  } catch (_) { return null }
+  try { if (localStorage.getItem(_MUSIC_HEADPHONES_HINT_KEY)) return null } catch (_) { return null }
   return "Use headphones, so the song doesn't leak into your recording."
+}
+// Call once the note was actually on screen.
+function _musicHeadphonesHintShown() {
+  try { localStorage.setItem(_MUSIC_HEADPHONES_HINT_KEY, '1') } catch (_) {}
 }
 function _speakOverAudioRpc(op, payload) {
   if (_haveAudioBridge()) {
-    const { music, ...bridgePayload } = payload || {}
+    // The native bridge never learns about music mode.
+    const bridgePayload = { ...payload }
+    delete bridgePayload.music
     return _audioRpc(op, op === 'recordStart' ? { ...bridgePayload, speakOver: true } : payload)
   }
   switch (op) {
@@ -25428,6 +25431,7 @@ function _renderPracticeRecBar(note) {
   $bar.show()
   _setPracRecBarHeight($bar[0].offsetHeight)
   _watchPracRecBarHeight($bar[0])
+  return true
 }
 
 // The bar also changes size without being re-rendered: hidden while Practice
@@ -25649,7 +25653,8 @@ async function _pracRecStart() {
   st.phase = 'recording'
   st.startedMs = Date.now()
   st.url = url
-  _renderPracticeRecBar()
+  const hint = music ? _musicHeadphonesHint() : null
+  if (_renderPracticeRecBar(hint || undefined) && hint) _musicHeadphonesHintShown()
 }
 
 async function _pracRecStop() {
@@ -25796,7 +25801,8 @@ async function _pracRecLoopStart() {
     // Opening the microphone can pause the media while the recorder takes
     // focus. Reassert loop playback after startup without rewinding the clip.
     if (!st.loopGap) _pracRecPlayVideo()
-    _renderPracticeRecBar(music ? _musicHeadphonesHint() : undefined)
+    const hint = music ? _musicHeadphonesHint() : null
+    if (_renderPracticeRecBar(hint || undefined) && hint) _musicHeadphonesHintShown()
     return true
   } catch (error) {
     if (current()) {

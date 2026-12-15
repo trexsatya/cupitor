@@ -55,7 +55,7 @@ function fixture({ pauseOnRecordStart = false } = {}) {
       if (op === 'recordStop') return 'webrec://take_' + next
       return true
     },
-    _musicRecording:()=>false, _musicHeadphonesHint:()=>null,
+    _musicRecording:()=>false, _musicHeadphonesHint:()=>null, _musicHeadphonesHintShown(){},
     ensureMicPermissionViaBridge:async()=>'unknown',
     spotifyClips:()=>[],
     spotifyPlayer:{},
