@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import fs from 'fs'
 import path from 'path'
-import { createNotationPanel, loadNotationLibrary } from './notation-panel.js'
+import { createNotationPanel, loadNotationLibrary, loadToneLibrary } from './notation-panel.js'
 import { playedBars, positionAt, noteOnsets, landingBeat } from './clip-notation.js'
 
 const xml = fs.readFileSync(path.join(__dirname, 'fixtures/notation/simple-4-4.musicxml'), 'utf8')
@@ -386,4 +386,87 @@ describe('accepting a new score', () => {
     expect(onNotationChange).not.toHaveBeenCalled()
     expect(el.querySelector('.notation-source-msg').textContent).toBe("This score couldn't be shown.")
   })
+})
+
+describe('play notation on its own', () => {
+  function playSetup(extra = {}) {
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), osmd: { cursor: {} } }
+    const time = { t: 11 }
+    const fake = { setSchedule: jest.fn(), play: jest.fn().mockResolvedValue(), stop: jest.fn() }
+    const opts = {}
+    const makePlayer = jest.fn((o) => { Object.assign(opts, o); return fake })
+    const release = jest.fn()
+    const deps = {
+      getVideoTime: () => time.t, seekVideo: jest.fn(), onTimingChange: jest.fn(),
+      loadLibrary: () => Promise.resolve(), makeRenderer: () => r,
+      pauseVideo: jest.fn(), muteVideo: jest.fn(() => release), loadTone: jest.fn().mockResolvedValue(),
+      makePlayer, buildSchedule: jest.fn(() => [{ midi: 60, time: 0, duration: 1 }]), ...extra,
+    }
+    const panel = createNotationPanel(el, deps)
+    const card = { notation: { xml, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } } }
+    return { el, r, time, fake, opts, deps, panel, card, release }
+  }
+
+  test('Play pauses the video, sets the schedule at the timing tempo and plays', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    expect(s.deps.pauseVideo).toHaveBeenCalled()
+    expect(s.deps.buildSchedule).toHaveBeenCalledWith(xml, { tempo: 120 })
+    expect(s.fake.setSchedule).toHaveBeenCalled()
+    expect(s.fake.play).toHaveBeenCalled()
+    expect(s.opts.getCursor()).toBe(s.r.osmd.cursor)
+    expect(s.el.querySelector('.notation-play').textContent).toBe('Stop')
+  })
+
+  test('tick leaves the cursor alone while playing; Stop stops and tick resumes', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.panel.tick()
+    expect(s.r.showCursorAtBeat).not.toHaveBeenCalled()
+    click(s.el, '.notation-play')
+    expect(s.fake.stop).toHaveBeenCalled()
+    expect(s.r.showCursorAtBeat).toHaveBeenCalled()
+    expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
+  })
+
+  test('the natural end gives control back to tick', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.opts.onEnd()
+    expect(s.r.showCursorAtBeat).toHaveBeenCalled()
+    expect(s.fake.stop).not.toHaveBeenCalled()
+  })
+
+  test('Mute video mutes while playing and restores after', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    s.el.querySelector('.notation-mute').checked = true
+    click(s.el, '.notation-play'); await flush()
+    expect(s.deps.muteVideo).toHaveBeenCalledTimes(1)
+    click(s.el, '.notation-play')
+    expect(s.release).toHaveBeenCalled()
+  })
+
+  test('a failing sound player load shows a message and the panel stays usable', async () => {
+    const s = playSetup({ loadTone: jest.fn().mockRejectedValue(new Error('x')) })
+    s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    expect(s.el.querySelector('.notation-msg-text').textContent).toBe("Couldn't load the sound player.")
+    expect(s.fake.play).not.toHaveBeenCalled()
+    s.time.t = 11; s.panel.tick()
+    expect(s.r.showCursorAtBeat).toHaveBeenCalled()
+  })
+
+  test('hiding the panel stops playback', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.panel.hide()
+    expect(s.fake.stop).toHaveBeenCalled()
+  })
+})
+
+test('loadToneLibrary resolves when Tone exists and rejects when the script fails', async () => {
+  await expect(loadToneLibrary({ Tone: {} })).resolves.toBeUndefined()
+  const win = { document: { createElement: () => ({}), head: { appendChild: (sc) => sc.onerror() } } }
+  await expect(loadToneLibrary(win)).rejects.toThrow()
 })

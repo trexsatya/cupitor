@@ -2,16 +2,20 @@
 // as the video plays. The panel owns only its own element; the host wires it to
 // the video and saves the card when the timing changes.
 import { createMusicRenderer } from '../music-render.js'
+import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import { playedBars, positionAt, addMark, readTempo, noteOnsets, landingBeat, DEFAULT_BPM } from './clip-notation.js'
 
 const OSMD_SRC = '/vendor/opensheetmusicdisplay.min.js'
+const TONE_SRC = '/vendor/tone.js'
 const NUDGE = 0.05
 const MAX_CACHED = 3
 const MIN_BPM = 20
 const MAX_BPM = 300
 const LOAD_MSG = "Couldn't load the sheet music viewer. Check your connection."
 const RENDER_MSG = "This score couldn't be shown."
+const TONE_MSG = "Couldn't load the sound player."
+const EMPTY_MSG = 'This score has no notes to play.'
 
 let _loading = null
 export function loadNotationLibrary(win = window) {
@@ -28,6 +32,21 @@ export function loadNotationLibrary(win = window) {
   return _loading
 }
 
+let _loadingTone = null
+export function loadToneLibrary(win = window) {
+  if (win.Tone) return Promise.resolve()
+  if (_loadingTone) return _loadingTone
+  _loadingTone = new Promise((resolve, reject) => {
+    const doc = win.document
+    const sc = doc.createElement('script')
+    sc.src = TONE_SRC
+    sc.onload = () => win.Tone ? resolve() : reject(new Error('Sound player did not load'))
+    sc.onerror = () => reject(new Error('Could not download the sound player'))
+    doc.head.appendChild(sc)
+  }).catch((e) => { _loadingTone = null; throw e })
+  return _loadingTone
+}
+
 function button(doc, cls, text, title) {
   const b = doc.createElement('button')
   b.type = 'button'
@@ -41,6 +60,7 @@ export function createNotationPanel(el, {
   getVideoTime, seekVideo, onTimingChange, onNotationChange,
   confirm: ask = (m) => (el.ownerDocument.defaultView || window).confirm(m), loadIndex, fetchJson,
   loadLibrary = loadNotationLibrary, makeRenderer = createMusicRenderer,
+  pauseVideo, muteVideo, loadTone = loadToneLibrary, makePlayer = createMusicPlayer, buildSchedule = buildScheduleFromMusicXml,
   ResizeObserver: RO = el.ownerDocument.defaultView && el.ownerDocument.defaultView.ResizeObserver,
 } = {}) {
   const doc = el.ownerDocument
@@ -68,10 +88,14 @@ export function createNotationPanel(el, {
   const tempo = doc.createElement('input'); tempo.type = 'number'; tempo.className = 'notation-tempo'
   tempo.min = '20'; tempo.max = '300'; tempo.step = '1'
   tempoLabel.append(tempo)
+  const playBtn = button(doc, 'notation-play', 'Play notation', 'Play the score by itself, from its start, at its own tempo')
+  const muteLabel = doc.createElement('label'); muteLabel.className = 'notation-mute-label'
+  const muteBox = doc.createElement('input'); muteBox.type = 'checkbox'; muteBox.className = 'notation-mute'
+  muteLabel.append(muteBox, ' Mute video')
   const change = button(doc, 'notation-change', 'Change notation…')
   const openScore = doc.createElement('a'); openScore.className = 'notation-open-score'; openScore.textContent = 'Open in score'
   openScore.target = '_blank'; openScore.rel = 'noopener'; openScore.hidden = true
-  controls.append(bar1, back, fwd, tap, clear, tempoLabel, change, openScore)
+  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, change, openScore)
   const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
   const changeControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
   changeBox.append(changeControls.el)
@@ -133,6 +157,53 @@ export function createNotationPanel(el, {
     }
     return e
   }
+  // The score plays on its own, from its start, at its own tempo; it does not
+  // follow the video. While it plays the player moves the cursor and tick()
+  // leaves it alone. Afterwards tick() takes over again.
+  let player = null, playing = false, pending = false, starting = 0, releaseMute = null
+  const setMute = () => {
+    if (releaseMute) { try { releaseMute() } catch (_) {} releaseMute = null }
+    if (playing && muteBox.checked && muteVideo) { try { releaseMute = muteVideo() } catch (_) {} }
+  }
+  function finishPlayback() {
+    starting++
+    playing = false; pending = false; lastKey = null
+    playBtn.textContent = 'Play notation'
+    setMute()
+    tick()
+  }
+  function stopPlayback() {
+    if (!playing && !pending) return
+    const was = playing
+    if (was && player) { try { player.stop() } catch (_) {} }
+    finishPlayback()
+  }
+  async function startPlayback() {
+    if (!ready || !renderer || !timing || !xml) return
+    const mine = ++starting
+    pending = true
+    const myXml = xml
+    if (msg.hidden === false && msgText.textContent !== LOAD_MSG) setMsg('')
+    if (pauseVideo) { try { pauseVideo() } catch (_) {} }
+    try { await loadTone() } catch (_) { if (mine === starting) { pending = false; setMsg(TONE_MSG) } return }
+    if (mine !== starting || destroyed || xml !== myXml) return
+    let schedule
+    try { schedule = buildSchedule(myXml, { tempo: timing.bpm }) } catch (_) { schedule = [] }
+    if (!schedule || !schedule.length) { pending = false; setMsg(EMPTY_MSG); return }
+    try {
+      if (!player) player = makePlayer({ getCursor: () => renderer && renderer.osmd && renderer.osmd.cursor, onEnd: () => { if (playing) finishPlayback() } })
+      player.setSchedule(schedule)
+      playing = true; playBtn.textContent = 'Stop'
+      setMute()
+      await player.play()
+    } catch (_) {
+      if (mine === starting) { playing = false; finishPlayback(); setMsg(TONE_MSG) }
+      return
+    }
+    if (mine === starting) pending = false
+    else { try { player.stop() } catch (_) {} }
+  }
+
   const commit = (next) => {
     timing = next; lastKey = null
     if (card && card.notation) card.notation.timing = next
@@ -191,7 +262,7 @@ export function createNotationPanel(el, {
     const n = card && card.notation
     openScore.hidden = true
     if (!n || typeof n.xml !== 'string' || !n.xml) {
-      token++; deactivate(); xml = ''; bars = []; onsets = []; timing = null
+      stopPlayback(); token++; deactivate(); xml = ''; bars = []; onsets = []; timing = null
       setMsg(''); empty.hidden = false; controls.hidden = true; changeBox.hidden = true
       return
     }
@@ -209,6 +280,7 @@ export function createNotationPanel(el, {
       marks: Array.isArray(base.marks) ? base.marks : [],
     }
     tempo.value = String(timing.bpm)
+    if (n.xml !== xml) stopPlayback()
     if (n.xml === xml && (ready || loading || msg.hidden === false)) { relayout(cache.get(xml)); return }
     xml = n.xml
     try { bars = playedBars(xml) } catch (_) { bars = [] }
@@ -216,7 +288,7 @@ export function createNotationPanel(el, {
     render()
   }
 
-  function hide() { el.hidden = true; if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
+  function hide() { el.hidden = true; stopPlayback(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
 
   function followScroll() {
     const host = cache.get(xml) && cache.get(xml).host
@@ -228,7 +300,7 @@ export function createNotationPanel(el, {
   }
 
   function tick() {
-    if (!ready || !renderer || el.hidden || !timing) return
+    if (!ready || !renderer || el.hidden || !timing || playing) return
     const t = time()
     const pos = Number.isFinite(t) ? positionAt(timing, bars, t) : null
     // Walk the cursor only when it would land somewhere new.
@@ -268,6 +340,8 @@ export function createNotationPanel(el, {
     if (!(v >= MIN_BPM && v <= MAX_BPM)) { tempo.value = String(timing.bpm); return }
     commit({ ...timing, bpm: v })
   })
+  playBtn.addEventListener('click', () => { if (playing || pending) stopPlayback(); else startPlayback() })
+  muteBox.addEventListener('change', setMute)
   change.addEventListener('click', () => { changeBox.hidden = !changeBox.hidden })
   retry.addEventListener('click', () => { if (xml) render() })
   // Un-hiding the panel (or a parent), minimize/restore and window resizes all
@@ -277,6 +351,7 @@ export function createNotationPanel(el, {
 
   function destroy() {
     destroyed = true; token++
+    stopPlayback()
     if (ro) ro.disconnect()
     deactivate()
     Array.from(cache.values()).forEach(discard)

@@ -20,6 +20,7 @@ import { createTapSession, recentChords, importChordLines, prepareChordAppend } 
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { clipLabel, clipRangeOfLines, clipRangeFromHere } from './music-clip.js';
 import { createNotationPanel } from './notation-panel.js';
+import { youtubeMuteHolds } from './youtube-mute.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -24941,6 +24942,8 @@ function _syncPlayerNotation() {
     _notationPlayer = createNotationPanel(el, {
       getVideoTime: () => getCurrentTime(),
       seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
+      pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
+      muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
       onTimingChange: _notationSaver(() => _notationPlayerCard),
       onNotationChange: _notationReplacer(() => _notationPlayerCard),
     })
@@ -24956,6 +24959,8 @@ function _syncPracticeNotation(it) {
     _notationPractice = createNotationPanel(el, {
       getVideoTime: () => window.ytPlayer.getCurrentTime(),
       seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
+      pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
+      muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
       onTimingChange: _notationSaver(() => _notationPracticeCard),
       onNotationChange: _notationReplacer(() => _notationPracticeCard),
     })
