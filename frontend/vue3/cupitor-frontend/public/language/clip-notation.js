@@ -23,7 +23,13 @@ function measuresOf(part) {
 }
 
 function byteLength(s) {
-  return typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(s).length : s.length
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s).length
+  let n = 0
+  for (const ch of s) {
+    const c = ch.codePointAt(0)
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4
+  }
+  return n
 }
 
 export function checkMusicXml(xml) {
@@ -34,10 +40,8 @@ export function checkMusicXml(xml) {
   if (doc.documentElement.tagName !== 'score-partwise') {
     return { ok: false, error: 'Only score-partwise MusicXML is supported.' }
   }
-  const hasBar = Array.from(doc.documentElement.children).some(
-    (c) => c.tagName === 'part' && measuresOf(c).length > 0
-  )
-  if (!hasBar) return { ok: false, error: 'This score has no bars.' }
+  // Same part playedBars reads: the first one.
+  if (!measuresOf(firstPart(doc)).length) return { ok: false, error: 'This score has no bars.' }
   return { ok: true }
 }
 
@@ -67,7 +71,7 @@ const num = (el, tag) => {
 }
 
 // Measure lengths in quarter beats, in document order.
-function measureLengths(measures) {
+function partLengths(measures) {
   let divisions = 1
   let beats = 4
   let beatType = 4
@@ -96,12 +100,22 @@ function measureLengths(measures) {
   })
 }
 
+// Per measure index, the longest length across all parts (as the renderer does).
+function measureLengths(doc) {
+  const parts = Array.from(doc.documentElement.children).filter((c) => c.tagName === 'part')
+  const out = []
+  for (const part of parts) {
+    partLengths(measuresOf(part)).forEach((len, i) => { out[i] = Math.max(out[i] || 0, len) })
+  }
+  return out
+}
+
 export function playedBars(xml) {
   const doc = typeof xml === 'string' ? parse(xml) : null
   if (!doc) return []
   const measures = measuresOf(firstPart(doc))
   if (!measures.length) return []
-  const lengths = measureLengths(measures)
+  const lengths = measureLengths(doc)
   const starts = []
   let acc = 0
   for (const len of lengths) { starts.push(acc); acc += len }
@@ -119,6 +133,7 @@ function knownPoints(timing, bars) {
 
 export function barStartTimes(timing, bars) {
   const n = bars.length
+  if (!Number.isFinite(timing.anchor)) return []
   const times = new Array(n + 1)
   const pts = knownPoints(timing, bars)
   const spb = 60 / (timing.bpm > 0 ? timing.bpm : DEFAULT_BPM)
@@ -150,7 +165,7 @@ export function barStartTimes(timing, bars) {
 }
 
 export function positionAt(timing, bars, t) {
-  if (!bars.length || !(t >= timing.anchor)) return null
+  if (!bars.length || !Number.isFinite(timing.anchor) || !(t >= timing.anchor)) return null
   const times = barStartTimes(timing, bars)
   if (t >= times[bars.length]) return null
   for (let p = 0; p < bars.length; p++) {

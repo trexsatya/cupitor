@@ -56,7 +56,66 @@ describe('playedBars', () => {
   })
 })
 
+const score = (parts) => `<score-partwise>${parts}</score-partwise>`
+const part = (...ms) => `<part id="P">${ms.map((m) => `<measure>${m}</measure>`).join('')}</part>`
+const att = (d, b = 4, bt = 4) => `<attributes><divisions>${d}</divisions><time><beats>${b}</beats><beat-type>${bt}</beat-type></time></attributes>`
+const note = (d, extra = '') => `<note>${extra}<pitch><step>C</step><octave>4</octave></pitch><duration>${d}</duration></note>`
+const lens = (xml) => playedBars(xml).map((b) => b.beats)
+
+describe('measure length rules', () => {
+  test('backup with two voices does not add length', () => {
+    expect(lens(score(part(att(1) + note(2) + note(2) + '<backup><duration>4</duration></backup>' + note(4))))).toEqual([4])
+  })
+  test('chord notes do not advance', () => {
+    expect(lens(score(part(att(1) + note(1) + note(1, '<chord/>') + note(1))))).toEqual([2])
+  })
+  test('forward advances', () => {
+    expect(lens(score(part(att(1) + note(1) + '<forward><duration>2</duration></forward>')))).toEqual([3])
+  })
+  test('grace notes have no duration', () => {
+    const grace = '<note><grace/><pitch><step>D</step><octave>4</octave></pitch></note>'
+    expect(lens(score(part(att(1) + grace + note(2))))).toEqual([2])
+  })
+  test('divisions change mid-score', () => {
+    expect(lens(score(part(att(1) + note(4), att(4) + note(8))))).toEqual([4, 2])
+  })
+  test('empty measure falls back to the time signature', () => {
+    expect(lens(score(part(att(1, 3, 4) + note(3), '', att(1, 6, 8))))).toEqual([3, 3, 3])
+  })
+  test('pickup and repeat together', () => {
+    const rep = (d) => `<barline><repeat direction="${d}"/></barline>`
+    const xml = score(part(att(1) + note(1), rep('forward') + note(4), note(4) + rep('backward'), note(4)))
+    const b = playedBars(xml)
+    expect(b.map((x) => x.written)).toEqual([0, 1, 2, 0, 1, 2, 3].slice(0, 0).concat([0, 1, 2, 1, 2, 3]))
+    expect(b.map((x) => x.startBeat)).toEqual([0, 1, 5, 1, 5, 9])
+  })
+  test('longest part sets the bar length', () => {
+    const xml = score(part(att(1) + note(3), note(4)) + part(att(1) + note(4), note(4)))
+    expect(playedBars(xml).map((b) => [b.beats, b.startBeat])).toEqual([[4, 0], [4, 4]])
+  })
+  test('check and playedBars agree when the first part is empty', () => {
+    const xml = score('<part id="A"/>' + part(note(4)))
+    expect(checkMusicXml(xml).ok).toBe(false)
+    expect(playedBars(xml)).toEqual([])
+  })
+})
+
+describe('size limit counts UTF-8 bytes', () => {
+  test('multibyte text over the limit is refused', () => {
+    const big = '<score-partwise>' + 'é'.repeat(112703) + '</score-partwise>'
+    expect(big.length).toBeLessThan(MAX_NOTATION_BYTES)
+    expect(checkMusicXml(big)).toEqual({ ok: false, error: 'This score is larger than 200 KB.' })
+  })
+})
+
 describe('timing', () => {
+  test('missing anchor gives no position and no times', () => {
+    for (const anchor of [null, undefined, NaN]) {
+      const tm = { anchor, bpm: 90, marks: [] }
+      expect(positionAt(tm, four, 5)).toBeNull()
+      expect(barStartTimes(tm, four)).toEqual([])
+    }
+  })
   const t0 = { anchor: 72.4, bpm: 90, marks: [] }
   test('barStartTimes with only an anchor', () => {
     const t = barStartTimes(t0, four)
