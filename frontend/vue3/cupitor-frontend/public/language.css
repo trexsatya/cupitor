@@ -7064,6 +7064,11 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 #chordNext .chord { margin: 0 0.4em; }
 .chord-unknown { text-decoration: underline dotted; }
 #practiceMode .practice-chords { text-align: center; margin: 0.5em 0; }
+/* A music clip: the clip's own Play button does the playing, and its notes
+   sit under its title. */
+#practiceMode.practice-music-clip .practice-media-link { display: none; }
+#practiceMode .practice-clip-title { font-weight: 600; }
+#practiceMode .practice-clip-notes { margin-top: 0.6em; opacity: 0.9; text-align: left; }
 #practiceMode .practice-chord-now .chord { font-size: 2.4em; font-weight: 700; }
 #practiceMode .practice-chord-next { margin-left: 1em; font-size: 1.2em; opacity: 0.6; }
 #practiceMode .practice-chord-next .chord { margin: 0 0.3em; }

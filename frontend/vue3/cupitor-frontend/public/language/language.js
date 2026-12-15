@@ -18,6 +18,7 @@ import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features
 import { songFromOembed, chordCaptureDetail } from './music-song.js';
 import { createTapSession, recentChords, importChordLines, prepareChordAppend } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
+import { clipLabel, clipRangeOfLines, clipRangeFromHere } from './music-clip.js';
 import { createNotationPanel } from './notation-panel.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
@@ -15340,6 +15341,24 @@ function addManualEntry(playlistName, opts) {
   }
   return it
 }
+// A music clip: a card that links a stretch of a song's video. Its title is
+// the chords in that stretch unless the caller names it.
+function _addMusicClip(playlistName, { videoId, start, end, label, lines, insertIndex } = {}) {
+  const round = n => Math.round(Number(n) * 100) / 100
+  const from = round(start), to = round(end)
+  if (!videoId || !Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return null
+  const title = String(label || '').trim() || clipLabel(lines || chordLinesFrom(window.subtitles), from, to)
+  const card = addManualEntry(playlistName, {
+    source: title, mediaUrl: 'https://www.youtube.com/watch?v=' + videoId, insertIndex })
+  if (!card) return null
+  card.startTimestamp = from
+  card.endTimestamp = to
+  const rec = window._recordings && window._recordings[playlistName]
+  if (rec) rec.updatedAt = Date.now()
+  _saveRecording()
+  return card
+}
+window._addMusicClip = _addMusicClip
 // `card` is the stored card the editor was opened on. Stored data can hold two
 // cards with one id, so the card itself, not its id, says which one to change.
 function updateManualEntry(playlistName, card, patch) {
@@ -17709,6 +17728,11 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
   // Nothing to choose from is not a choice: the picker appears once there is at
   // least one saved track, and the music panel is where tracks are added.
   const showMusic = _musicTracks().length > 0
+  // A music clip has a title and notes where a language card has a question
+  // and an answer.
+  const musicCard = isMusicSubject(getLangFromUrl().definition)
+  const sourceLabel = musicCard ? 'Title' : 'Source'
+  const targetLabel = musicCard ? 'Notes' : 'Target'
   const micBtn = (id) => showStt
     ? `<button type="button" id="${id}" class="mee-mic" title="Dictate">🎤</button>`
     : ''
@@ -17732,16 +17756,16 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
       </div>` : ''
   $d.html(`
     <div class="mee-row">
-      <div class="mee-lbl-row"><label class="mee-lbl" for="meeSource">Source</label>${micBtn('meeSttSource')}${trBtn('meeTrSource', 'source')}${richBtn('meeRichSource')}${trNote('meeTrSourceNote')}</div>
-      <textarea id="meeSource" class="mee-input" rows="2" placeholder="Question, source text, prompt… (HTML allowed)"></textarea>
+      <div class="mee-lbl-row"><label class="mee-lbl" for="meeSource">${sourceLabel}</label>${micBtn('meeSttSource')}${trBtn('meeTrSource', 'source')}${richBtn('meeRichSource')}${trNote('meeTrSourceNote')}</div>
+      <textarea id="meeSource" class="mee-input" rows="2" placeholder="${musicCard ? 'Name of this clip…' : 'Question, source text, prompt… (HTML allowed)'}"></textarea>
       <div id="meeSourcePreview" class="mee-html-preview card-html" style="display:none;"></div>
       </div>
     <div class="mee-swap-row">
       <button type="button" id="meeSwap" class="mee-swap" title="Swap Source and Target — text and recordings change places">⇅<span class="mee-swap-lbl">Swap</span></button>
     </div>
     <div class="mee-row">
-      <div class="mee-lbl-row"><label class="mee-lbl" for="meeTarget">Target</label>${micBtn('meeSttTarget')}${trBtn('meeTrTarget', 'target')}${richBtn('meeRichTarget')}${trNote('meeTrTargetNote')}</div>
-      <textarea id="meeTarget" class="mee-input" rows="2" placeholder="Answer, target text, translation… (HTML allowed)"></textarea>
+      <div class="mee-lbl-row"><label class="mee-lbl" for="meeTarget">${targetLabel}</label>${micBtn('meeSttTarget')}${trBtn('meeTrTarget', 'target')}${richBtn('meeRichTarget')}${trNote('meeTrTargetNote')}</div>
+      <textarea id="meeTarget" class="mee-input" rows="2" placeholder="${musicCard ? 'Notes for this clip…' : 'Answer, target text, translation… (HTML allowed)'}"></textarea>
       <div id="meeTargetPreview" class="mee-html-preview card-html" style="display:none;"></div>
       </div>
     <fieldset class="mee-tts-languages" data-feature="speech">
@@ -17771,6 +17795,8 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
   `)
   const placement = isEdit ? null : _cardPlacement($d, { initial: playlistName,
     onValidity: valid => $d.closest('.ui-dialog').find('.ui-dialog-buttonpane button').first().prop('disabled', !valid) })
+  // Title and notes do not trade places.
+  if (musicCard) $d.find('.mee-swap-row').hide()
   $d.find('#meeSource').val(existing ? existing.source || '' : '')
   $d.find('#meeTarget').val(existing ? existing.target || '' : '')
   const $sourceTts = $d.find('#meeSourceTtsLocale').val(sourceLocale)
@@ -17780,8 +17806,8 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
   const frontIsSource = window._practiceFrontIsSource !== false
   $d.find('#meeSourcePreview').attr('data-practice-face', frontIsSource ? 'front' : 'back')
   $d.find('#meeTargetPreview').attr('data-practice-face', frontIsSource ? 'back' : 'front')
-  $d.find('#meeRichSource').on('click', () => _openRichCardEditor($d.find('#meeSource'), 'Source'))
-  $d.find('#meeRichTarget').on('click', () => _openRichCardEditor($d.find('#meeTarget'), 'Target'))
+  $d.find('#meeRichSource').on('click', () => _openRichCardEditor($d.find('#meeSource'), sourceLabel))
+  $d.find('#meeRichTarget').on('click', () => _openRichCardEditor($d.find('#meeTarget'), targetLabel))
   // A face written as HTML shows how it will look, under its box. Polled
   // rather than wired to 'input': translation, dictation and Swap all write
   // the boxes without firing it.
@@ -21638,6 +21664,40 @@ async function finishTapAlong() {
 window.finishTapAlong = finishTapAlong
 function cancelTapAlong() { _tapStop(); _tapMessage('') }
 window.cancelTapAlong = cancelTapAlong
+// Make a clip of the song that is playing and add it to a playlist.
+function _makeMusicClip(range, emptyMessage) {
+  const videoId = window.mediaBeingPlayed && window.mediaBeingPlayed.link
+  if (!videoId) return _tapMessage('Play a song first.')
+  if (!range || !(range.end > range.start)) return _tapMessage(emptyMessage)
+  if (!_requireSelf()) return
+  _tapMessage('')
+  const names = _captionDestinations()
+  _openCardDestinationDialog('Make a clip', _preferredCardPlaylist(names, ''), at => {
+    const card = _addMusicClip(at.name, { videoId, start: range.start, end: range.end, insertIndex: at.index })
+    if (!card) return false
+    selectRecording(at.name)
+    _updateRecordingUI()
+    _tapMessage(`Clip "${card.source}" added to ${at.name}.`)
+    return true
+  }, names)
+}
+// The chord lines the learner starred make one clip, from the first start to
+// the last end.
+function makeClipFromStarredLines() {
+  const starred = window.starredLines || []
+  if (!starred.length) return _tapMessage('Star some chord lines first.')
+  _makeMusicClip(clipRangeOfLines(window.subtitles, starred), 'The starred lines are not in this song.')
+}
+window.makeClipFromStarredLines = makeClipFromStarredLines
+// From the chord line playing now to a few lines later.
+function makeClipFromHere() {
+  const raw = prompt('Clip from the chord line playing now to how many lines later?', '3')
+  if (raw === null) return
+  const later = Number(String(raw).trim())
+  if (!String(raw).trim() || !Number.isInteger(later) || later < 0 || later > 200) return _tapMessage('Enter a whole number, 0 or more.')
+  _makeMusicClip(clipRangeFromHere(chordLinesFrom(window.subtitles), getCurrentTime() || 0, later), 'There is no chord line here.')
+}
+window.makeClipFromHere = makeClipFromHere
 async function importChordFile(file) {
   const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
   if (!file) return
@@ -24760,6 +24820,8 @@ function togglePracticeDir() {
 function revealPracticeCard() {
   if (_practiceSessionTimeout.blocked) return
   const $p = $('#practiceMode')
+  // A music clip shows its title and notes together; there is nothing to flip.
+  if ($p.hasClass('practice-music-clip')) return
   const mode = (window._appSettings && window._appSettings.practiceRevealMode) || 'flip'
   // In target→source mode the word itself is the answer (hidden until
   // reveal). Once revealed, show it — for any reveal mode.
@@ -24843,6 +24905,11 @@ let _notationPractice = null, _notationPracticeCard = null
 function _isMusicClipCard(it) {
   if (!it || !isMusicSubject(getLangFromUrl().definition)) return false
   return !!it.notation || (_isManualItem(it) && _cardHasVideoLink(it))
+}
+// A music card linked to a song's video: plays its clip, with speed, loop,
+// takes, chords and the score. Its title and notes both stay in view.
+function _isMusicVideoCard(it) {
+  return !!it && isMusicSubject(getLangFromUrl().definition) && _isManualItem(it) && _cardHasVideoLink(it)
 }
 function _notationSaver(getCard) {
   return () => {
@@ -24992,6 +25059,7 @@ async function playPracticeClip(range = null, { retryStall = true, forceLoad = f
   // The visible Play button uses this entry point. Dispatch before creating
   // a YouTube request, which intentionally stops/hides the Spotify session.
   if (spotifyClips(it).length) return _togglePracticePlayback()
+  if (_isMusicVideoCard(it)) return _playPracticeManualVideo(it)
   if (_canSpeakSilentCard(it)) return _togglePracticeTts(it)
   const videoRequest = _newPracticeVideoRequest()
   // Each clip gets a token so a stale stop-watcher (or a card switch mid-load)
@@ -25109,7 +25177,7 @@ function _pracRecKey(it) {
 // can hold the bytes. A manual card already has its own two recordings.
 function _pracRecEligible(it) {
   return !!(it && _haveSpeakOverRecorder() &&
-    (spotifyClips(it).length || (!it.manual && typeof it.timeStart === 'number')))
+    (spotifyClips(it).length || (!it.manual && typeof it.timeStart === 'number') || _isMusicVideoCard(it)))
 }
 
 function _practiceSpeakOverShown() { return window._appSettings.practiceSpeakOver !== false }
@@ -25131,7 +25199,9 @@ function _pracRecBegin(it) {
     key: _pracRecKey(it),
     // The card's clip. Stored capture times until playPracticeClip has worked
     // out the lines the card shows; then those.
-    clipStart: segments[0]?.start ?? (Number(it.timeStart) || 0),
+    clipStart: segments[0]?.start ?? (Number(_isMusicVideoCard(it) ? _manualCardVideo(it)?.timeStart : it.timeStart) || 0),
+    // The video a music clip follows, for its chords and score while it loops.
+    videoId: _isMusicVideoCard(it) ? _manualCardVideo(it)?.id : null,
     clipStop: segments.length ? segments[segments.length - 1].end : null,
     takes: saved.slice(),
     // Files the card points at. Everything else is ours to delete.
@@ -25778,6 +25848,9 @@ function _pracRecWatch() {
     }
     const ct = _pracRecNow()
     if (!Number.isFinite(ct)) return // no clock while Spotify is seeking
+    // The loop and the takes take the playhead from the clip's own watcher,
+    // so a music clip's chords and score follow it from here.
+    if (st.videoId) { _updatePracticeChords(ct, st.videoId); _notationTick() }
     const prev = st.watchPos
     // Tracked even while the video is held, so resuming compares against
     // where it actually is rather than against where it was long ago.
@@ -26003,6 +26076,7 @@ async function _renderPracticeCard() {
   if (!$p.length) return
   const renderToken = ++_practiceRenderToken
   $p.find('.practice-chords').hide()
+  $p.removeClass('practice-music-clip')
   _practiceChordKey = null
   const videoRequest = _newPracticeVideoRequest({ mute: true })
   window._practicePlayPending = null
@@ -26195,6 +26269,13 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
   $p.find('.practice-replace').hide()
   // The other user's cards cannot be changed (the handlers refuse too).
   $p.find('.practice-edit, .practice-delete').toggle(!_isReadOnlyPlaylist(it._recName))
+  const musicClip = _isMusicVideoCard(it)
+  $p.toggleClass('practice-music-clip', musicClip)
+  if (musicClip) {
+    $p.find('.practice-play').show()
+      .attr('title', 'Play this clip').attr('aria-label', 'Play this clip').attr('aria-pressed', 'false')
+    $p.find('.practice-speed').show()
+  }
 
   const frontText = frontIsSource ? (it.source || '') : (it.target || '')
   const backText  = frontIsSource ? (it.target || '') : (it.source || '')
@@ -26202,14 +26283,20 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
   $p.find('.practice-dir').text(frontIsSource ? `${srcCode} → EN` : `EN → ${srcCode}`)
   // The "word" slot becomes a manual badge so the user can see at a glance
   // that this is a typed card vs a captured clip.
-  $p.find('.practice-word').text(spotifyClips(it).length ? 'Spotify clip' : '📝 manual').css('visibility', 'visible')
+  $p.find('.practice-word').text(spotifyClips(it).length ? 'Spotify clip' : musicClip ? '🎵 clip' : '📝 manual').css('visibility', 'visible')
 
   const $front = $p.find('.practice-front').empty()
-  $front.append(_cardTextEl(frontText))
   const $back  = $p.find('.practice-back').hide().empty()
-  $back.append(_cardTextEl(backText))
   const $backFace = $p.find('.practice-back-target').empty()
-  $backFace.append(_cardTextEl(backText))
+  if (musicClip) {
+    // Title, then notes, on the one face. The card starts under the score.
+    if (String(it.source || '').trim()) $front.append(_cardTextEl(it.source).addClass('practice-clip-title'))
+    if (String(it.target || '').trim()) $front.append(_cardTextEl(it.target).addClass('practice-clip-notes'))
+  } else {
+    $front.append(_cardTextEl(frontText))
+    $back.append(_cardTextEl(backText))
+    $backFace.append(_cardTextEl(backText))
+  }
 
   // Optional media link — YouTube cues in the embedded player, anything
   // else opens in a new tab. Appended to the practice-nav row so it sits
@@ -26265,9 +26352,10 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
   }
 
   $p.find('.practice-reveal').show()
-  $p.find('.practice-flipper').toggleClass('flipped', !!window._practiceFlipped)
-  $p.removeClass('reveal-flip reveal-both reveal-hide').addClass(`reveal-${mode}`)
-  if (mode === 'both') { $p.find('.practice-back').show(); $p.find('.practice-reveal').hide() }
+  $p.find('.practice-flipper').toggleClass('flipped', !musicClip && !!window._practiceFlipped)
+  $p.removeClass('reveal-flip reveal-both reveal-hide').addClass(`reveal-${musicClip ? 'both' : mode}`)
+  if (musicClip) $p.find('.practice-reveal').hide()
+  else if (mode === 'both') { $p.find('.practice-back').show(); $p.find('.practice-reveal').hide() }
   $p.data('item', it)
   _updatePracticeSpeedBtn()
   _updatePracticeRestoreCount()
