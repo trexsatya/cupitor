@@ -7053,3 +7053,14 @@ body.no-rareWords [data-feature~="rareWords"],
 body.no-stemming [data-feature~="stemming"],
 body.no-studyCalls [data-feature~="studyCalls"],
 body.no-ai [data-feature~="ai"] { display: none !important; }
+
+/* Music: chord track while playing */
+.chord-track { text-align: center; margin: 1em 0; }
+#chordNow .chord { font-size: 3.5em; font-weight: 700; line-height: 1.2; }
+#chordNext { margin-top: 0.4em; font-size: 1.5em; opacity: 0.6; }
+#chordNext .chord { margin: 0 0.4em; }
+.chord-unknown { text-decoration: underline dotted; }
+#practiceMode .practice-chords { text-align: center; margin: 0.5em 0; }
+#practiceMode .practice-chord-now .chord { font-size: 2.4em; font-weight: 700; }
+#practiceMode .practice-chord-next { margin-left: 1em; font-size: 1.2em; opacity: 0.6; }
+#practiceMode .practice-chord-next .chord { margin: 0 0.3em; }

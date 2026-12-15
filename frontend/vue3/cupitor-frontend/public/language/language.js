@@ -14,7 +14,8 @@ import { userDataReady } from './user-data.js';
 import { capturePracticeLogSession } from './practice-log-session.js';
 const _userData = await userDataReady();
 import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
-import { subjectCan, disabledFeatures } from './subject-features.js';
+import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
+import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -5637,8 +5638,20 @@ function expandSearchResults() {
 }
 
 let lastSub = null
+let _chordLinesFor = null, _chordLines = []
+// Music: the chord track replaces the study line. Redrawn only when the
+// current line changes, like the study line.
+function _renderPlayerChords(currentSub) {
+  if (_chordLinesFor !== window.subtitles) { _chordLinesFor = window.subtitles; _chordLines = chordLinesFrom(window.subtitles) }
+  const html = chordsHtml(chordDisplayModel(_chordLines, currentSub.ts))
+  $('#chordTrack').show()
+  $('#sv-sub').hide()
+  $('#chordNow').html(html.now)
+  $('#chordNext').html(html.next)
+}
 const renderSubtitles = () => {
   const currentSub = window.currentSub
+  if (currentSub && currentSub !== lastSub && isMusicSubject(getLangFromUrl().definition)) _renderPlayerChords(currentSub)
 
   if (currentSub && currentSub !== lastSub) {
     populateWikiLinks(currentSub.sv, $('#sv-sub'), currentSub.index);
@@ -23787,6 +23800,7 @@ function openPracticeMode(opts) {
         <button type="button" class="practice-close" aria-label="Close practice" title="Close">✕</button>
         <button type="button" class="practice-player-btn" aria-label="Switch to Player" title="Play this item">${_studyControlIcon('player', 'Player')}</button>
       </div>
+      <div class="practice-chords" style="display:none;"><span class="practice-chord-now"></span><span class="practice-chord-next"></span></div>
       <div class="practice-info-panel" style="display:none;">
         <div class="practice-info-head"></div>
         <div class="practice-info-meta"></div>
@@ -24616,6 +24630,30 @@ async function _practiceClipRange(it, before, after) {
   return _clipRange([], -1, before, after, fallback)
 }
 
+// Music: show the current and next chords on the Practice card while its
+// video plays. Lines are loaded once per video; the box redraws only when the
+// chord changes.
+let _practiceChordVideo = null, _practiceChordLines = [], _practiceChordKey = null
+function _updatePracticeChords(time, videoId) {
+  const $c = $('#practiceMode .practice-chords')
+  if (!$c.length || !videoId || !isMusicSubject(getLangFromUrl().definition)) return
+  if (_practiceChordVideo !== videoId) {
+    _practiceChordVideo = videoId; _practiceChordLines = []; _practiceChordKey = null
+    _loadSubtitlesForItem({ id: videoId }).then(parsed => {
+      if (_practiceChordVideo === videoId) _practiceChordLines = chordLinesFrom(parsed && parsed.sv)
+    }).catch(() => {})
+    return
+  }
+  const model = chordDisplayModel(_practiceChordLines, time)
+  const key = [model.current, ...model.next].map(c => c ? c.symbol : '').join('|')
+  if (key === _practiceChordKey) return
+  _practiceChordKey = key
+  const html = chordsHtml(model)
+  $c.toggle(!!(html.now || html.next))
+  $c.find('.practice-chord-now').html(html.now)
+  $c.find('.practice-chord-next').html(html.next)
+}
+
 // Poll the YouTube playhead and pause once it passes `stop`. Practice mode runs
 // with syncSubtitle=false, so the global ontimeupdate interval-stopper is
 // inactive — this is the practice-specific equivalent. Cancelled when a newer
@@ -24648,6 +24686,7 @@ function _watchPracticeClipEnd(stop, token, { videoId, start, recover } = {}) {
       }
       if (!player || (videoId && getYoutubeVideoId(player) !== videoId)) return
       const time = player.getCurrentTime()
+      _updatePracticeChords(time, videoId)
       const duration = player.getDuration?.()
       const end = duration > 0 ? Math.min(stop, duration) : stop
       if (time >= end) {
@@ -25694,6 +25733,8 @@ async function _renderPracticeCard() {
   const $p = $('#practiceMode')
   if (!$p.length) return
   const renderToken = ++_practiceRenderToken
+  $p.find('.practice-chords').hide()
+  _practiceChordKey = null
   const videoRequest = _newPracticeVideoRequest({ mute: true })
   window._practicePlayPending = null
   window._practicePlaybackCard = null
