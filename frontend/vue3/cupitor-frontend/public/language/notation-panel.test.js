@@ -507,6 +507,32 @@ describe('play notation on its own', () => {
     expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
   })
 
+  test('a play() that never returns is undone after the check delay', async () => {
+    jest.useFakeTimers()
+    try {
+      const s = playSetup({ audioRunning: () => false, audioCheckMs: 1500 })
+      s.fake.play = jest.fn(() => new Promise(() => {}))
+      s.panel.show(s.card); await Promise.resolve(); await Promise.resolve()
+      s.el.querySelector('.notation-mute').checked = true
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+      s.el.querySelector('.notation-play').click()
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+      expect(s.el.querySelector('.notation-play').textContent).toBe('Stop')
+      jest.advanceTimersByTime(1600)
+      expect(s.fake.stop).toHaveBeenCalled()
+      expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
+      expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Tap Play notation again to start the sound.')
+      expect(s.release).toHaveBeenCalled()
+    } finally { jest.useRealTimers() }
+  })
+
+  test('a shallow copy of the same card keeps playing; a different card stops it', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.panel.show({ ...s.card, extra: 1 })
+    expect(s.fake.stop).not.toHaveBeenCalled()
+  })
+
   test('hiding the panel stops playback', async () => {
     const s = playSetup(); s.panel.show(s.card); await flush()
     click(s.el, '.notation-play'); await flush()

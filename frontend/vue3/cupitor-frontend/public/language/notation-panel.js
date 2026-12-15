@@ -204,6 +204,13 @@ export function createNotationPanel(el, {
       player.setSchedule(schedule)
       playing = true; playBtn.textContent = 'Stop'
       setMute()
+      // play() waits for the audio context to start and never returns if it
+      // is not allowed to, so the check starts before it, not after.
+      setTimeout(() => {
+        if (mine !== starting || !playing || destroyed || audioRunning()) return
+        try { player.stop() } catch (_) {}
+        finishPlayback(); setMsg(TAP_MSG)
+      }, audioCheckMs)
       await player.play()
     } catch (_) {
       if (mine === starting) { playing = false; finishPlayback(); setMsg(TONE_MSG) }
@@ -211,12 +218,6 @@ export function createNotationPanel(el, {
     }
     if (mine === starting) {
       pending = false
-      // A context that never started leaves a silent, frozen score: undo it.
-      setTimeout(() => {
-        if (mine !== starting || !playing || destroyed || audioRunning()) return
-        try { player.stop() } catch (_) {}
-        finishPlayback(); setMsg(TAP_MSG)
-      }, audioCheckMs)
     } else if (!playing) { try { player.stop() } catch (_) {} }
   }
 
@@ -273,7 +274,9 @@ export function createNotationPanel(el, {
   }
 
   function show(next) {
-    if ((next || null) !== card) stopPlayback()
+    // Practice may pass a fresh copy of the same card; its notation is shared.
+    const sameCard = next === card || (!!next && !!card && !!next.notation && next.notation === card.notation)
+    if (!sameCard) stopPlayback()
     card = next || null
     el.hidden = false
     const n = card && card.notation
