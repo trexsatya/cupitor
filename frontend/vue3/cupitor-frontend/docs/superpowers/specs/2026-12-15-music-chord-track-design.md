@@ -127,6 +127,11 @@ in.
   The notation and its timing (section 4) live on this card.
 - A clip can be made from a selection of chord lines (start of the first,
   end of the last) or from the current loop range.
+- **Clip title and notes.** A clip card's first field is its title (by
+  default the chords in its range, editable). Its second field is **Notes**:
+  free rich text edited with the existing card editor, labelled "Notes" in the
+  music subject. Notes are always visible in Practice, under the notation
+  panel; music clip cards are not flipped to reveal them.
 - Practice hides the play and speed buttons for manual video cards today
   (`_renderPracticeManualCard`). In the music subject, music clip cards show
   play, loop and speed, because play-along depends on them.

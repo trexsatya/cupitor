@@ -218,6 +218,7 @@ The full inventory of entry points (with `file:line`) is in the research notes b
 - Produces:
   - `function _addMusicClip(playlistName, { videoId, start, end, label })`: `addManualEntry(playlistName, { source: label, mediaUrl: 'https://www.youtube.com/watch?v=' + videoId })`, then sets `startTimestamp = start`, `endTimestamp = end` on the returned card and calls `_saveRecording()`. `label` defaults to the chords in range joined by spaces (max 40 chars) or `m:ss–m:ss`.
   - Player actions (music subject): **Make clip from selected chord lines** and **Make clip from loop**, choosing a playlist like existing "add to playlist" flows.
+  - **Notes:** in the music subject the manual card editor labels the second field (`#meeTarget`, `language.js` ~17743) "Notes" (placeholder "Notes for this clip…"), and the first field "Title". In Practice, a music clip card shows its title on the card and its notes (the `target` field, rendered as the card's rich text is today) always visible under the notation panel; the card is not flipped and the flip/reveal control does nothing for it. Language subjects keep "Source"/"Target" and flipping exactly as today.
   - In `_renderPracticeManualCard`, when `isMusicSubject` and the card has a YouTube link: show `.practice-play` (plays `_playPracticeManualVideo`), `.practice-speed` (existing `cyclePracticePlaybackRate`), the chords display (Task 4), and the notation panel (Task 8). The existing loop and take controls apply to the clip range from `youtubeClipForItem`.
 
 - [ ] **Step 1: Implement.**
