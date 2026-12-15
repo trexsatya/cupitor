@@ -749,6 +749,27 @@ describe('Note names', () => {
     expect(names(s).checked).toBe(true)
     expect(s.r.setNoteNames).toHaveBeenLastCalledWith(true)
   })
+  test('each renderer sizes its labels per staff line (8 to 11.5 screen px) and is re-checked when shown', async () => {
+    const r = { ...fakeRenderer(), setNoteNameOptions: jest.fn(), refreshNoteNames: jest.fn() }
+    const s = setup({ renderer: r }); s.panel.show(s.card); await flush()
+    expect(r.setNoteNameOptions).toHaveBeenCalledWith({ fit: { maxPx: 11.5, minPx: 8 }, onFit: expect.any(Function) })
+    expect(r.setNoteNameOptions.mock.invocationCallOrder[0]).toBeLessThan(r.loadDetail.mock.invocationCallOrder[0])
+    names(s).click()
+    expect(r.refreshNoteNames).not.toHaveBeenCalled()
+    s.panel.show(s.card); await flush()
+    expect(r.refreshNoteNames).toHaveBeenCalledTimes(1)
+  })
+  test('every toggle, and every change in the room the renderer keeps above the score, asks the page to re-check the divider', async () => {
+    const r = { ...fakeRenderer(), setNoteNameOptions: jest.fn() }
+    const s = setup({ renderer: r }); s.panel.show(s.card); await flush()
+    const seen = jest.fn(); document.addEventListener('notation-names-fit', seen)
+    try {
+      names(s).click(); names(s).click(); names(s).click()
+      expect(seen).toHaveBeenCalledTimes(3)
+      r.setNoteNameOptions.mock.calls[0][0].onFit({ room: 14 })
+      expect(seen).toHaveBeenCalledTimes(4)
+    } finally { document.removeEventListener('notation-names-fit', seen) }
+  })
   test('a renderer without setNoteNames is left alone', async () => {
     const s = setup(); s.panel.show(s.card); await flush()
     expect(() => names(s).click()).not.toThrow()

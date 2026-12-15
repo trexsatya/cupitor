@@ -58,13 +58,15 @@ export function swapOverlayLayer(svg, className, build) {
 // collapses after a web font (OSMD's engraving font) finishes loading. The foreignObject sits in the
 // same coordinate system as the old <text>, so positioning/scroll are unchanged. `anchor` aligns the
 // box horizontally: 'start' (x = left edge) or 'middle' (x = centre). `vAlign` aligns it vertically:
-// 'baseline' (y = text baseline, matching <text>'s default) or 'middle' (y = vertical centre, for a
-// label centred in a dot). Returns the <foreignObject>; its sole child is the <div>.
-export function svgHtmlLabel(doc, { x, y, fontSize, anchor = 'start', vAlign = 'baseline', css = '', text }) {
+// 'baseline' (y = text baseline, matching <text>'s default), 'middle' (y = vertical centre, for a
+// label centred in a dot) or 'bottom' (y = bottom of the box). `height` sets the box and line height
+// (default 1.7 × fontSize, rounded up). Returns the <foreignObject>; its sole child is the <div>.
+export function svgHtmlLabel(doc, { x, y, fontSize, anchor = 'start', vAlign = 'baseline', css = '', text, height }) {
   const fo = doc.createElementNS(SVG_NS, 'foreignObject');
-  const w = 240, h = Math.ceil(fontSize * 1.7);
+  const w = 240, h = height > 0 ? height : Math.ceil(fontSize * 1.7);
   fo.setAttribute('x', anchor === 'middle' ? x - w / 2 : x);
-  fo.setAttribute('y', vAlign === 'middle' ? y - h / 2 : y - fontSize);   // baseline ≈ box top; middle ≈ box centre
+  // baseline ≈ box top; middle ≈ box centre; bottom = box bottom
+  fo.setAttribute('y', vAlign === 'middle' ? y - h / 2 : vAlign === 'bottom' ? y - h : y - fontSize);
   fo.setAttribute('width', w);
   fo.setAttribute('height', h);
   fo.setAttribute('overflow', 'visible');
@@ -658,8 +660,9 @@ export function staffEntryOnsetBeats(se) {
   return null;
 }
 
-// Every DRAWN note of an OSMD instance as { measure, midi, beats, el, headIndex } — `el` is the
-// VexFlow group carrying the noteheads and `headIndex` picks this note's head out of a chord's group.
+// Every DRAWN note of an OSMD instance as { measure, midi, beats, el, headIndex, gm } — `el` is the
+// VexFlow group carrying the noteheads, `headIndex` picks this note's head out of a chord's group and
+// `gm` is the graphical measure (staff + system) the note is drawn in.
 // (measure, midi, beats) is the same identity motifs and phrases are stored under, so a note found
 // here can be looked up against them.
 //
@@ -687,7 +690,7 @@ export function drawnNotesOf(osmd) {
             // The model's own colour — what this note wears with nothing painted over it. Kept so a
             // note can be put BACK to it when a highlight is taken away.
             const base = (gnote.sourceNote && gnote.sourceNote.NoteheadColor) || null;
-            out.push({ measure: num, midi, beats, el, base, headIndex: gnote.vfnoteIndex || 0 });
+            out.push({ measure: num, midi, beats, el, base, headIndex: gnote.vfnoteIndex || 0, gm: measure });
           });
         });
       });
@@ -717,14 +720,211 @@ export function paintVoiceColors(osmd, on, indexSink) {
   });
 }
 
+// ── Note names sized to their staff line (paintNoteNames with opts.fit) ──────────────────────────────
+// Sizes here are screen pixels. `items` are the labels of ONE staff line: { x, y, em, emShort } with
+// x, y the centre and top of the notehead on screen, and em / emShort the width of the full text
+// ("F#4") and of the letters alone ("F#") per px of font size. Two labels touch when their boxes,
+// `pad` px wider, overlap across and their noteheads are closer than `lineH` font sizes up and down.
+function namesTouch(items, px, short, pad, lineH) {
+  const width = (it) => (short ? it.emShort : it.em) * px + pad;
+  const order = items.slice().sort((p, q) => p.x - q.x);
+  const widest = Math.max(0, ...order.map(width));
+  for (let i = 0; i < order.length; i++) {
+    const p = order[i], wp = width(p);
+    for (let j = i + 1; j < order.length; j++) {
+      const q = order[j];
+      if (q.x - p.x >= (wp + widest) / 2) break;
+      if (q.x - p.x < (wp + width(q)) / 2 && Math.abs(q.y - p.y) < px * lineH) return true;
+    }
+  }
+  return false;
+}
+
+// Pure: the size for one staff line's labels. The largest size from maxPx down to minPx at which the
+// full names do not touch; failing that, the largest at which the letters alone ("F#" for "F#4") do
+// not, for every label on the line; failing that too, the letters at minPx.
+export function fitNameLine(items, { maxPx = 11.5, minPx = 8, step = 0.5, pad = 3, lineH = 1.15 } = {}) {
+  for (const short of [false, true]) {
+    for (let px = maxPx; px >= minPx - 1e-9; px -= step) {
+      if (!namesTouch(items, px, short, pad, lineH)) return { px, short };
+    }
+  }
+  return { px: minPx, short: true };
+}
+
+// Width of `text` per px of font size in `font` (a CSS font without its size), measured once.
+const _nameEm = new Map();
+let _nameCtx;
+function nameEm(text, font) {
+  const k = font + '|' + text;
+  let v = _nameEm.get(k);
+  if (v != null) return v;
+  if (_nameCtx === undefined) {
+    try { _nameCtx = document.createElement('canvas').getContext('2d') || null; } catch (_) { _nameCtx = null; }
+  }
+  if (_nameCtx && font) { _nameCtx.font = font.replace('{size}', '100px'); v = _nameCtx.measureText(text).width / 100; }
+  if (!(v > 0)) v = 0.62 * text.length;
+  _nameEm.set(k, v);
+  return v;
+}
+
+// The staff a note is drawn on: its line positions and spacing, in svg units. null when unknown.
+function staveGeometry(gm) {
+  try {
+    const st = gm && gm.getVFStave && gm.getVFStave();
+    if (!st || typeof st.getYForLine !== 'function') return null;
+    const n = (st.options && st.options.num_lines) || 5;
+    const ys = Array.from({ length: n }, (_, i) => st.getYForLine(i));
+    const sp = st.getSpacingBetweenLines ? st.getSpacingBetweenLines() : ys[1] - ys[0];
+    return ys.every(Number.isFinite) && sp > 0 ? { ys, sp } : null;
+  } catch (_) { return null; }
+}
+
+// Per rendered container: the last fit worked out while the score was on screen.
+//   key      layout generation + the svg's width on screen; the fit is reused while both stay the same
+//   res      { a, lines: [{ px, short }] } — a is the svg's screen scale (screen px per svg unit)
+//   pending  the last paint had no on-screen svg to measure, so it reused `res` (or drew unfitted)
+//   room     px of space kept above the score for labels that reach above its top
+const _nameFits = new WeakMap();
+function nameFitState(container) {
+  let st = _nameFits.get(container);
+  if (!st) { st = { key: null, res: null, pending: false, room: 0 }; _nameFits.set(container, st); }
+  return st;
+}
+function nameFitKey(svg, gen) { return gen + '|' + Math.round(svg.getBoundingClientRect().width); }
+
+// True when a fitted paint of `container` would come out different: the last one could not measure,
+// or the layout or the score's on-screen width changed since.
+export function noteNamesStale(container, gen) {
+  const st = _nameFits.get(container);
+  if (!st) return true;
+  if (st.pending) return true;
+  const svg = container.querySelector && container.querySelector('svg');
+  return !!svg && st.key !== nameFitKey(svg, gen);
+}
+
+// The room above the score goes on the svg's own parent (OSMD's inner box), which also holds the
+// playback cursor, so the cursor moves down with the staff.
+function setNameRoom(container, svg, room, opts) {
+  const st = nameFitState(container);
+  const box = svg && svg.parentElement;
+  if (box && box !== container) box.style.marginTop = room > 0 ? room + 'px' : '';
+  if (st.room === room) return;
+  st.room = room;
+  if (opts && typeof opts.onFit === 'function') { try { opts.onFit({ room }); } catch (_) {} }
+}
+
+const NAME_INK = 'color:#444;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 2px #fff;';
+const NAME_PATCH = 'background:#fff;border-radius:.15em;padding:0 .12em;width:fit-content;margin:0 auto;';
+
+function paintFittedNames(container, svg, notes, opts) {
+  const fit = opts.fit;
+  const maxPx = fit.maxPx > 0 ? fit.maxPx : 11.5;
+  const minPx = Math.min(maxPx, fit.minPx > 0 ? fit.minPx : 8);
+  const st = nameFitState(container);
+  const lineOf = new Map(), geoOf = new Map();
+  const items = [];
+  notes.forEach((n) => {
+    const label = noteName(n.midi);
+    if (!label) return;
+    const heads = n.el.querySelectorAll ? n.el.querySelectorAll('.vf-notehead') : [];
+    const head = heads[n.headIndex] || heads[0];
+    if (!head || !head.getBBox) return;
+    let b; try { b = head.getBBox(); } catch (_) { return; }
+    const sys = (n.gm && (n.gm.ParentMusicSystem || n.gm.parentMusicSystem)) || null;
+    if (!lineOf.has(sys)) lineOf.set(sys, lineOf.size);
+    if (n.gm && !geoOf.has(n.gm)) geoOf.set(n.gm, staveGeometry(n.gm));
+    items.push({ label, short: label.replace(/-?\d+$/, ''), line: lineOf.get(sys), geo: n.gm ? geoOf.get(n.gm) : null,
+      cx: b.x + b.width / 2, top: b.y, cy: b.y + b.height / 2, hw: b.width / 2 });
+  });
+  // Measure only an svg that is on screen: a hidden one reports a scale that is not the real one.
+  const rect = svg.getBoundingClientRect();
+  const shown = rect.width > 0 && rect.height > 0 && container.clientWidth > 0;
+  let font = '';
+  if (shown) {
+    try { const cs = getComputedStyle(svg); font = `${cs.fontStyle} ${cs.fontWeight} {size} ${cs.fontFamily}`; } catch (_) {}
+  }
+  let res = null;
+  const key = opts.gen + '|' + Math.round(rect.width);
+  if (shown && st.key === key && st.res) res = st.res;
+  else if (shown) {
+    const ctm = svg.getScreenCTM && svg.getScreenCTM();
+    const a = ctm && ctm.a;
+    if (a > 0) {
+      const byLine = [];
+      items.forEach((it) => {
+        (byLine[it.line] = byLine[it.line] || []).push({
+          x: it.cx * a, y: it.top * a, em: nameEm(it.label, font), emShort: nameEm(it.short, font) });
+      });
+      res = { a, font, lines: Array.from(byLine, (line) => fitNameLine(line || [], { maxPx, minPx })) };
+      st.key = key; st.res = res;
+    }
+  }
+  st.pending = !res;
+  if (!res) res = st.res;   // hidden: keep the last good fit until the score is measured again
+  const a = res ? res.a : 0;
+  // Staff lines of each staff line (system), for the labels that sit over one.
+  const staffYs = [];
+  items.forEach((it) => { if (it.geo) (staffYs[it.line] = staffYs[it.line] || new Set()).add(it.geo); });
+  const ledgersOf = (it) => {
+    const g = it.geo, out = [];
+    if (!g) return out;
+    const top = g.ys[0], bottom = g.ys[g.ys.length - 1];
+    for (let y = top - g.sp; y >= it.cy - g.sp / 4; y -= g.sp) out.push(y);
+    for (let y = bottom + g.sp; y <= it.cy + g.sp / 4; y += g.sp) out.push(y);
+    return out.map((y) => ({ y, x0: it.cx - it.hw * 1.6, x1: it.cx + it.hw * 1.6 }));
+  };
+  const ledgers = [];
+  items.forEach((it) => { (ledgers[it.line] = ledgers[it.line] || []).push(...ledgersOf(it)); });
+  let minTop = Infinity;
+  swapOverlayLayer(svg, 'note-name-layer', (layer) => {
+    items.forEach((it) => {
+      const f = res ? (res.lines[it.line] || res.lines[res.lines.length - 1] || { px: minPx, short: false }) : null;
+      const fs = f ? f.px / a : 7;
+      const text = f && f.short ? it.short : it.label;
+      const h = fs * 1.25;
+      const bottom = it.top - (a ? 1.5 / a : 2);
+      minTop = Math.min(minTop, bottom - h);
+      // The glyphs' own band, inside the box: a line through it gets a white patch behind the text.
+      const y0 = bottom - h + 0.2 * fs, y1 = bottom - 0.2 * fs;
+      const half = nameEm(text, res ? res.font : '') * fs / 2;
+      const inBand = (y) => y > y0 && y < y1;
+      let over = false;
+      (staffYs[it.line] || []).forEach((g) => { if (g.ys.some(inBand)) over = true; });
+      if (!over) over = (ledgers[it.line] || []).some((l) => inBand(l.y) && l.x0 < it.cx + half && l.x1 > it.cx - half);
+      layer.appendChild(svgHtmlLabel(document, {
+        x: it.cx, y: bottom, fontSize: fs, anchor: 'middle', vAlign: 'bottom', height: h,
+        css: NAME_INK + (over ? NAME_PATCH : ''), text,
+      }));
+    });
+  });
+  svg.style.overflow = 'visible';
+  if (res && !st.pending) setNameRoom(container, svg, minTop < 0 ? Math.ceil(-minTop * a + 2) : 0, opts);
+}
+
 // Overlay English/scientific note names on an instance's rendered SVG. Removed + rebuilt on every
 // render. No-op when there's no DOM container / rendered graphic (test fakes, jsdom).
-export function paintNoteNames(osmd, container, on = true) {
+// opts.fit = { maxPx, minPx } (screen px) sizes the labels of each staff line to the room between its
+// notes (see fitNameLine), keeps room above the score for the highest label, and gives a white patch
+// to the labels that sit over a staff or ledger line. opts.gen names the layout (a new one per render)
+// and opts.onFit({ room }) hears when the room above the score changes. Without opts.fit the labels
+// are the plain 7-unit ones.
+export function paintNoteNames(osmd, container, on = true, opts = null) {
   if (!container || !container.querySelectorAll) return;
-  if (!on) { container.querySelectorAll('.note-name-layer').forEach((n) => n.remove()); return; }
+  const fit = opts && opts.fit;
+  if (!on) {
+    container.querySelectorAll('.note-name-layer').forEach((n) => n.remove());
+    if (fit) {
+      const svg = container.querySelector('svg');
+      if (svg) svg.style.overflow = '';
+      setNameRoom(container, svg, 0, opts);
+    }
+    return;
+  }
   const svg = container.querySelector('svg');
   if (!svg) return;
   const notes = drawnNotesOf(osmd);
+  if (fit) { paintFittedNames(container, svg, notes, opts); return; }
   // Build-then-swap: a getBBox that throws/returns garbage mid-transition won't blank the labels.
   swapOverlayLayer(svg, 'note-name-layer', (layer) => {
     notes.forEach((n) => {
@@ -970,7 +1170,9 @@ export function createMusicRenderer(container, opts = {}) {
   }
   const _osmdRender = osmd.render.bind(osmd);
   let _inRender = false;
+  let renderGen = 0;   // counts layouts; a fitted note-name size belongs to one
   osmd.render = (...a) => {
+    renderGen++;   // a new layout: the note names are fitted to it afresh
     clampCursorToDrawnRange();   // never let OSMD update a cursor that sits outside the drawn window (it throws)
     settleUntil = Date.now() + 400;
     if (osmd.rules && Number.isFinite(counterSystemGap)) {
@@ -1023,6 +1225,7 @@ export function createMusicRenderer(container, opts = {}) {
   let alignBars = null;      // printed bars forced to start a line, or null for the score as engraved
   let colorVoices = true;    // voices are colored by default; the UI checkbox starts checked
   let noteNames = false;
+  let noteNameOpts = null;   // { fit, onFit } from setNoteNameOptions; null draws the plain labels
   let showBeatCounters = opts.beatCounters !== false;
   let editBeatCounters = false;
   let beatCounterEdits = {};
@@ -1133,7 +1336,9 @@ export function createMusicRenderer(container, opts = {}) {
 
   function applyVoiceColors() { paintVoiceColors(osmd, colorVoices, voiceIndexByRef); }
 
-  function applyNoteNames() { paintNoteNames(osmd, container, noteNames); }
+  function applyNoteNames() {
+    paintNoteNames(osmd, container, noteNames, noteNameOpts && { ...noteNameOpts, gen: renderGen });
+  }
 
   function selectedCounter() {
     const row = beatCounterRows.find(r => r.key === selectedBeatCounter);
@@ -3130,6 +3335,19 @@ export function createMusicRenderer(container, opts = {}) {
     setZoom,
     setVoiceColors(on) { colorVoices = !!on; redraw(); },
     setNoteNames(on) { noteNames = !!on; redraw(); },
+    // Note-name sizing for every later paint: { fit: { maxPx, minPx }, onFit } (see paintNoteNames),
+    // or null for the plain labels.
+    setNoteNameOptions(o) {
+      const was = noteNameOpts;
+      noteNameOpts = o && o.fit ? { fit: { ...o.fit }, onFit: o.onFit } : null;
+      if (was && !noteNameOpts) paintNoteNames(osmd, container, false, { ...was, gen: renderGen });
+      if (noteNames) applyNoteNames();
+    },
+    // Paint the names again only if the last fitted paint is out of date: it was made while the score
+    // was hidden, or the score's width on screen changed without a new layout.
+    refreshNoteNames() {
+      if (noteNames && noteNameOpts && noteNamesStale(container, renderGen)) applyNoteNames();
+    },
     setBeatCounters(on) {
       showBeatCounters = !!on;
       if (!showBeatCounters) restoreCounterBarWidths();

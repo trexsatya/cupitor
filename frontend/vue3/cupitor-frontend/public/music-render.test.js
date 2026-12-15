@@ -1374,3 +1374,44 @@ describe('parseBarRange', () => {
     expect(parseBarRange(null)).toBeNull();
   });
 });
+
+import { fitNameLine } from './music-render.js';
+
+describe('fitNameLine', () => {
+  // One staff line's labels in screen px: noteheads at x (centre) and y (top); em / emShort are the
+  // widths of "F#4" / "F#" per px of font size.
+  const row = (xs, y = 0, em = 1.6, emShort = 1) => xs.map((x) => ({ x, y, em, emShort }));
+  test('labels with room keep the largest size and their octave', () => {
+    expect(fitNameLine(row([0, 60, 120]))).toEqual({ px: 11.5, short: false });
+  });
+  test('closer labels shrink until they fit', () => {
+    // 20 px apart: 1.6 * px + 3 must be <= 20, so px <= 10.6
+    expect(fitNameLine(row([0, 20, 40, 60]))).toEqual({ px: 10.5, short: false });
+  });
+  test('when even the smallest full names touch, the whole line keeps only the letters, at the largest size that fits', () => {
+    // 14 px apart: full names need 1.6 * 8 + 3 = 15.8 (too wide); letters fit at 1 * px + 3 <= 14, so px 11
+    expect(fitNameLine(row([0, 14, 28, 200]))).toEqual({ px: 11, short: true });
+  });
+  test('letters at the smallest size when nothing else fits', () => {
+    expect(fitNameLine(row([0, 4, 8]))).toEqual({ px: 8, short: true });
+  });
+  test('noteheads far apart up and down never touch', () => {
+    expect(fitNameLine([{ x: 0, y: 0, em: 1.6, emShort: 1 }, { x: 5, y: 80, em: 1.6, emShort: 1 }])).toEqual({ px: 11.5, short: false });
+  });
+  test('the range comes from the caller', () => {
+    expect(fitNameLine(row([0, 20]), { maxPx: 9, minPx: 6 })).toEqual({ px: 9, short: false });
+    expect(fitNameLine(row([0, 10]), { maxPx: 9, minPx: 6 })).toEqual({ px: 7, short: true });
+  });
+  test('no labels is a fit at the largest size', () => {
+    expect(fitNameLine([])).toEqual({ px: 11.5, short: false });
+  });
+});
+
+describe("svgHtmlLabel vAlign 'bottom'", () => {
+  test('puts the bottom of a box of the given height at y', () => {
+    const fo = svgHtmlLabel(document, { x: 0, y: 50, fontSize: 10, anchor: 'middle', vAlign: 'bottom', height: 12.5, text: 'C4' });
+    expect(Number(fo.getAttribute('y'))).toBe(37.5);
+    expect(Number(fo.getAttribute('height'))).toBe(12.5);
+    expect(fo.firstChild.getAttribute('style')).toContain('line-height:12.5px');
+  });
+});
