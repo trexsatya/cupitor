@@ -25,6 +25,11 @@ test('notationFromFile refuses an oversize or invalid file', () => {
 
 describe('notationFromPiece', () => {
   const detail = { meta: {}, voices: [], format: 'musicxml', source: xml }
+  test('encodes the piece id in the details URL', async () => {
+    const fetchJson = jest.fn().mockResolvedValue(detail)
+    await notationFromPiece({ system: 'western', pieceId: 'a b/../c?x#y', from: 1, to: 1, fetchJson })
+    expect(fetchJson.mock.calls[0][0]).toMatch(/\/details\/a%20b%2F..%2Fc%3Fx%23y\.json$/)
+  })
   test('cuts the chosen bars', async () => {
     const fetchJson = jest.fn().mockResolvedValue(detail)
     const r = await notationFromPiece({ system: 'western', pieceId: 'p1', title: 'Tune', from: 2, to: 3, fetchJson })

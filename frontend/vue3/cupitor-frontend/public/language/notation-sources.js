@@ -33,7 +33,7 @@ export async function notationFromPiece({ system, pieceId, title, from, to, fetc
     return { ok: false, error: 'Choose a first and last bar, like 1 to 4.' }
   }
   let detail
-  try { detail = await fetchJson(`${getMusicResourceUrl(system)}/details/${pieceId}.json`) } catch (_) {
+  try { detail = await fetchJson(`${getMusicResourceUrl(system)}/details/${encodeURIComponent(pieceId)}.json`) } catch (_) {
     return { ok: false, error: LOAD_PIECE_MSG }
   }
   if (!detail || detail.format !== 'musicxml' || typeof detail.source !== 'string' || !detail.source) {
