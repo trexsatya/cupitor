@@ -13225,7 +13225,7 @@ async function pushCapturedSubtitlesBatched(items, onProgress) {
     const indexEntry = indexByLink.get(videoId)
       ? { ...indexByLink.get(videoId), name: _nfc(indexByLink.get(videoId).name) }
       : null
-    const baseName = _nfc(indexEntry ? indexEntry.name : buildCapturedSubtitleBaseName(slot.details[0]))
+    const baseName = _nfc(indexEntry ? indexEntry.name : (slot.details[0].baseName || buildCapturedSubtitleBaseName(slot.details[0])))
     const source = indexEntry && indexEntry.source ? indexEntry.source : inferSubtitleSource(slot.details[0])
     if (!indexEntry) indexAdditions.push({ link: videoId, name: baseName, source })
 
@@ -22150,7 +22150,7 @@ async function _saveChordLines(link, lines) {
   if (!entry) {
     const song = _newSongs.get(link) || songFromOembed(link, null)
     const plain = lines.map(l => ({ start: l.start, end: l.end, text: l.text }))
-    const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail: chordCaptureDetail(song, plain) }])
+    const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail: await chordCaptureDetail(song, plain) }])
     if (!result || result.committed === false) return false
     _newSongs.delete(link)
   } else if (!(await _appendChordLines(link, entry, lines))) {
