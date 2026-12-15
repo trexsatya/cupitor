@@ -17,8 +17,13 @@ function seconds(value) {
   return null
 }
 
+// A clip of a local song: it plays from the session's file, never on YouTube.
+export function isLocalClip(item) {
+  return !!item && (item.mediaKind === 'local' || parseMediaUrl(item.mediaUrl)?.kind === 'local')
+}
+
 function youtubeStart(item) {
-  if (!item) return null
+  if (!item || isLocalClip(item)) return null
   const media = parseMediaUrl(item.mediaUrl)
   const manualId = item.mediaVideoId || (media?.kind === 'youtube' ? media.id : null)
   const id = manualId || (!item.manual && String(item.source || 'youtube').toLowerCase() === 'youtube' ? item.id : null)
@@ -59,7 +64,7 @@ export function youtubeClipForItem(item, queue = [], index = queue.indexOf(item)
 // A preference chooses between sources only when both are present. A card
 // with just one source keeps playing that source under every preference.
 export function manualPlaybackPlan(item, preference = 'both') {
-  const hasLinked = !!youtubeStart(item) || spotifyClipSegments(item).length > 0
+  const hasLinked = !!youtubeStart(item) || spotifyClipSegments(item).length > 0 || isLocalClip(item)
   const hasRecordings = [item?.sourceAudioUrl, item?.targetAudioUrl, item?.mediaUrl]
     .some(url => typeof url === 'string' && url.startsWith('file://'))
   const hasBoth = hasLinked && hasRecordings

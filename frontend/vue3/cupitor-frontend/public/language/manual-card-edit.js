@@ -34,7 +34,7 @@ export function editManualCard(it, patch) {
   })
   if (has(patch, 'mediaUrl')) {
     const m = parseMediaUrl(patch.mediaUrl)
-    if (m) { it.mediaUrl = m.url; it.mediaKind = m.kind; if (m.kind === 'youtube') it.mediaVideoId = m.id; else delete it.mediaVideoId }
+    if (m) { it.mediaUrl = m.url; it.mediaKind = m.kind; if (m.kind === 'youtube') it.mediaVideoId = m.id; else if (m.kind === 'local') it.mediaVideoId = m.link; else delete it.mediaVideoId }
     else   { delete it.mediaUrl; delete it.mediaKind; delete it.mediaVideoId }
   }
   if (spotifyBefore.length || Array.isArray(it.spotifyClipRanges)) {

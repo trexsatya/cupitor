@@ -36,3 +36,14 @@ test('chooses linked media, recordings, or both; single-source cards remain play
     captionUrl: 'https://open.spotify.com/episode/317TI86OHwkAxLtwi1VnXN', captionStarts: [10], captionEnds: [15], targetAudioUrl: 'file:///target.wav' }
   expect(manualPlaybackPlan(spotify, 'recordings')).toEqual({ hasBoth: true, linked: false, recordings: true })
 })
+
+test('a local clip is linked media but never a YouTube clip', () => {
+  const local = { manual: true, mediaUrl: 'local:Moon River - practice', mediaKind: 'local',
+    mediaVideoId: 'local:Moon River - practice', startTimestamp: 1, endTimestamp: 3 }
+  expect(youtubeClipForItem(local, [local], 0)).toBeNull()
+  expect(manualPlaybackPlan(local, 'both')).toEqual({ hasBoth: false, linked: true, recordings: false })
+  expect(manualPlaybackPlan({ ...local, sourceAudioUrl: 'file:///s.wav' }, 'recordings')).toEqual({ hasBoth: true, linked: false, recordings: true })
+  // A later YouTube clip of another song does not end at a local clip's start.
+  const yt = { manual: true, mediaUrl: 'https://youtu.be/testVideo01', mediaKind: 'youtube', mediaVideoId: 'testVideo01', startTimestamp: 0 }
+  expect(youtubeClipForItem(yt, [yt, local], 0, 20).timeEnd).toBe(20)
+})

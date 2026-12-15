@@ -169,6 +169,10 @@ describe("parseMediaUrl", () => {
     expect(parseMediaUrl("https://www.youtube.com/shorts/aBcDeFgHiJk"))
       .toMatchObject({ kind: "youtube", id: "aBcDeFgHiJk" });
   });
+  test("a local song link → 'local', never a web link", () => {
+    expect(parseMediaUrl("local:x")).toEqual({ kind: "local", link: "local:x", url: "local:x" });
+    expect(parseMediaUrl(" local:Moon River - practice ")).toMatchObject({ kind: "local", link: "local:Moon River - practice" });
+  });
   test("non-YouTube URL → 'link'", () => {
     expect(parseMediaUrl("https://vimeo.com/12345"))
       .toEqual({ kind: "link", url: "https://vimeo.com/12345" });

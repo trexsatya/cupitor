@@ -236,7 +236,7 @@ export function buildPlayingBannerVM(it, idx, total, gapSeconds, reversed = fals
     const linkLbl = spotify.length
       ? ` · Spotify · ${fromSeconds(spotify[0].start)} – ${fromSeconds(spotify.at(-1).end)}${spotify.length > 1 ? ` · ${spotify.length} passages` : ''}`
       : it.mediaUrl
-      ? ` · ${it.mediaKind === 'youtube' ? '▶ YouTube' : '🔗 link'}`
+      ? ` · ${it.mediaKind === 'youtube' ? '▶ YouTube' : it.mediaKind === 'local' ? '♪ On this device' : '🔗 link'}`
       : ''
     // One-line text: the words of a card written as HTML, without the tags.
     const head = cardPlainText(reversed ? it.target : it.source)
