@@ -19,7 +19,6 @@ import { songFromOembed, chordCaptureDetail } from './music-song.js';
 import { createTapSession, recentChords, importChordLines, appendChordBlocks, lastLineEnd } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { clipLabel, clipRangeOfLines, clipRangeFromHere } from './music-clip.js';
-import { createNotationPanel } from './notation-panel.js';
 import { youtubeMuteHolds } from './youtube-mute.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
@@ -24381,6 +24380,7 @@ function closePracticeMode() {
     window._practiceViewportWired = false
   }
   $('body').removeClass('practice-mode')
+  _notationPracticeSeq++
   if (_notationPractice) { try { _notationPractice.destroy() } catch (_) {} _notationPractice = null; _notationPracticeCard = null }
   $('#practiceMode').remove()
   _syncPlayerNotation()
@@ -24942,9 +24942,17 @@ async function _practiceClipRange(it, before, after) {
 // video plays. Lines are loaded once per video; the box redraws only when the
 // chord changes.
 let _practiceChordVideo = null, _practiceChordLines = [], _practiceChordKey = null
+// The subject comes from the page URL and does not change while the page is open.
+let _musicPageCached = null
+function _isMusicPage() {
+  if (_musicPageCached === null) _musicPageCached = isMusicSubject(getLangFromUrl().definition)
+  return _musicPageCached
+}
 function _updatePracticeChords(time, videoId) {
+  // Runs on every tick: other subjects stop here, before any DOM lookup.
+  if (!videoId || !_isMusicPage()) return
   const $c = $('#practiceMode .practice-chords')
-  if (!$c.length || !videoId || !isMusicSubject(getLangFromUrl().definition)) return
+  if (!$c.length) return
   if (_practiceChordVideo !== videoId) {
     _practiceChordVideo = videoId; _practiceChordLines = []; _practiceChordKey = null
     _loadSubtitlesForItem({ id: videoId }).then(parsed => {
@@ -25017,51 +25025,83 @@ function _notationReplacer(getCard) {
     _saveRecording()
   }
 }
+// The notation panel pulls in the music app's score and sound modules, so it
+// is loaded only when a music clip card is shown. The load is shared; a failed
+// load is tried again next time.
+let _notationModule = null
+function _loadNotationPanel() {
+  if (!_notationModule) _notationModule = import('./notation-panel.js').catch(error => { _notationModule = null; throw error })
+  return _notationModule
+}
+const NOTATION_LOAD_MSG = "Couldn't load the sheet music viewer. Check your connection."
+// Shows the panel for `it` once the module is ready. A newer call (the card
+// changed, or the panel was hidden) while it loads wins.
+let _notationPlayerSeq = 0, _notationPracticeSeq = 0
 function _syncPlayerNotation() {
   const el = document.getElementById('notationPanel')
   if (!el) return
   const it = window._playingRecording && !window._practiceActive ? window._recPlayCurrentItem : null
+  const mine = ++_notationPlayerSeq
   if (!_isMusicClipCard(it)) { if (_notationPlayer) _notationPlayer.hide(); else el.hidden = true; return }
-  if (!_notationPlayer) {
-    _notationPlayer = createNotationPanel(el, {
-      getVideoTime: () => getCurrentTime(),
-      seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
-      pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
-      muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
-      onTimingChange: _notationSaver(() => _notationPlayerCard),
-      onNotationChange: _notationReplacer(() => _notationPlayerCard),
-      ..._notationChordDeps,
-    })
-  }
-  _notationPlayerCard = it
-  _notationPlayer.show(it)
+  const show = () => { _notationPlayerCard = it; _notationPlayer.show(it) }
+  if (_notationPlayer) return show()
+  _loadNotationPanel().then(({ createNotationPanel }) => {
+    if (mine !== _notationPlayerSeq || !el.isConnected) return
+    if (!_notationPlayer) {
+      _notationPlayer = createNotationPanel(el, {
+        getVideoTime: () => getCurrentTime(),
+        seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
+        pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
+        muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
+        onTimingChange: _notationSaver(() => _notationPlayerCard),
+        onNotationChange: _notationReplacer(() => _notationPlayerCard),
+        ..._notationChordDeps,
+      })
+    }
+    show()
+  }).catch(error => {
+    console.warn('notation panel load failed', error)
+    if (mine !== _notationPlayerSeq || _notationPlayer) return
+    el.textContent = NOTATION_LOAD_MSG
+    el.hidden = false
+  })
 }
 function _syncPracticeNotation(it) {
   const el = document.querySelector('#practiceMode .practice-notation')
   if (!el) return
+  const mine = ++_notationPracticeSeq
   if (!_isMusicClipCard(it)) { if (_notationPractice) _notationPractice.hide(); else el.hidden = true; return }
-  if (!_notationPractice) {
-    _notationPractice = createNotationPanel(el, {
-      getVideoTime: () => window.ytPlayer.getCurrentTime(),
-      seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
-      pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} _pracRecFreshListen() },
-      muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
-      onTimingChange: _notationSaver(() => _notationPracticeCard),
-      onNotationChange: _notationReplacer(() => _notationPracticeCard),
-      ..._notationChordDeps,
-    })
-    // The card sits below the panel, so it follows the panel's height.
-    if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(() => {
-        const host = document.getElementById('practiceMode')
-        if (!host) return
-        if (el.hidden || !el.offsetHeight) host.style.removeProperty('--pnot-h')
-        else host.style.setProperty('--pnot-h', el.offsetHeight + 'px')
-      }).observe(el)
+  const show = () => { _notationPracticeCard = it; _notationPractice.show(it) }
+  if (_notationPractice) return show()
+  _loadNotationPanel().then(({ createNotationPanel }) => {
+    if (mine !== _notationPracticeSeq || !el.isConnected) return
+    if (!_notationPractice) {
+      _notationPractice = createNotationPanel(el, {
+        getVideoTime: () => window.ytPlayer.getCurrentTime(),
+        seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
+        pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} _pracRecFreshListen() },
+        muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
+        onTimingChange: _notationSaver(() => _notationPracticeCard),
+        onNotationChange: _notationReplacer(() => _notationPracticeCard),
+        ..._notationChordDeps,
+      })
+      // The card sits below the panel, so it follows the panel's height.
+      if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(() => {
+          const host = document.getElementById('practiceMode')
+          if (!host) return
+          if (el.hidden || !el.offsetHeight) host.style.removeProperty('--pnot-h')
+          else host.style.setProperty('--pnot-h', el.offsetHeight + 'px')
+        }).observe(el)
+      }
     }
-  }
-  _notationPracticeCard = it
-  _notationPractice.show(it)
+    show()
+  }).catch(error => {
+    console.warn('notation panel load failed', error)
+    if (mine !== _notationPracticeSeq || _notationPractice) return
+    el.textContent = NOTATION_LOAD_MSG
+    el.hidden = false
+  })
 }
 function _notationTick() {
   if (_notationPractice) { try { _notationPractice.tick() } catch (_) {} }
