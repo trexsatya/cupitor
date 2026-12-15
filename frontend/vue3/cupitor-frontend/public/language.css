@@ -7111,6 +7111,7 @@ body.music-subject:not(.youtube-media-mode) #subtitleColumn { display: none; }
 /* Music's main search finds songs by title, so only the language search extras go. */
 body.music-subject :is(
   #prevSearchBtn, #nextSearchBtn, #searchHistoryBtn, #searchHistoryPanel, /* search history */
+  .search-sources-dropdown,                              /* phone: the Sources dropdown that holds the Books/SRTs/Cards switches */
   #searchSourceChips,                                    /* Books / SRTs / Cards switches */
   #showDiffPrefixesBtn,                                  /* Different prefixes */
   #toggleMainControl, #toggleResultContainer,            /* search controls / results toggles */
