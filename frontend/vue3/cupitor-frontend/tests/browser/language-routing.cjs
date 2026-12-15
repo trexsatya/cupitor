@@ -426,7 +426,7 @@ async function checkMultilingualVocabulary(browser, mobile) {
       ['portuguese', 'Portuguese', 'beber'], ['chinese', 'Chinese', '喝'], ['thai', 'Thai', 'ดื่ม']]) {
       await openSearchOptions()
       const learning = page.locator('#vocabularyLearningLanguage')
-      assert.deepEqual(await learning.locator('option').allTextContents(), ['Swedish', 'Spanish', 'French', 'German', 'Portuguese', 'Chinese', 'Thai'])
+      assert.deepEqual(await learning.locator('option').allTextContents(), ['Swedish', 'Spanish', 'French', 'German', 'Portuguese', 'Chinese', 'Thai', 'Music'])
       await learning.selectOption(name)
       await page.waitForURL(new RegExp('lang=' + name))
       // Shared-cue translations match the whole row. Only the older seeded

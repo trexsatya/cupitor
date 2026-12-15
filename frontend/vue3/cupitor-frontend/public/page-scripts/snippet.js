@@ -361,6 +361,9 @@
       ].map(([act, label, title]) => node('button', {
         'data-act': act, title, type: 'button',
         class: ['split', 'scroll'].includes(act) ? 'cup-on' : null,
+        'data-feature': act === 'translate' ? 'translation' : null,
+        // A page for a subject with no use for these hides them (body.music-subject).
+        'data-hide-for': act === 'copy' || act === 'clear' ? 'music' : null,
         style: ['download', 'save-srt', 'open-srt', 'all', 'send'].includes(act) ? 'display:none' : null,
       }, [label]));
       sb.append(
@@ -599,11 +602,14 @@
         if (el.__cupBound) return;
         el.__cupBound = true;
         el.addEventListener('click', (e) => {
-          e.stopPropagation();
           // Words swallow the click, so without this a tap on any word would
           // look the word up instead of selecting — leaving the checkbox as
           // the only target that worked.
-          if (state.picking) { togglePickRow(el.closest('.cup-sub-cue')); return; }
+          if (state.picking) { e.stopPropagation(); togglePickRow(el.closest('.cup-sub-cue')); return; }
+          // A page whose subject has nothing to look up (body.music-subject)
+          // lets the click reach the row, which seeks to the line.
+          if (document.body.classList.contains('music-subject')) return;
+          e.stopPropagation();
           // The host's own word-wrapper saw this tap first and already sent
           // it, having rejoined any word broken across a hyphen — something
           // we cannot do from a single token. Sending the raw token now would
@@ -857,7 +863,7 @@
         // word on the page in .clickable-word and that inner span is what a
         // tap actually lands on, so checking for .cup-w alone misses — and
         // misses entirely in a translation line, which has no .cup-w at all.
-        if (e.target.closest && e.target.closest('.cup-w, .clickable-word')) return;
+        if (e.target.closest && e.target.closest('.cup-w, .clickable-word') && !document.body.classList.contains('music-subject')) return;
         if (!seekAndPlay(cue.start)) return;
         // Find this row's current index (insertion may have shifted things).
         const children = state.listEl.children;
@@ -1225,6 +1231,7 @@
           type, 'data-f': name, ...attrs,
           ...(type === 'checkbox' ? {checked: !!value} : {value}),
         })]);
+      const noTranslation = document.body.classList.contains('no-translation');
       const strategies = [
         'Keep playing, translate as cues arrive', 'Pause until current cue is translated',
         'Play N lines, then replay with translations', 'Like 3, but configurable replay speed & repeats',
@@ -1232,12 +1239,15 @@
       ];
       wrap.append(node('div', {class: 'cup-sub-modal-box'}, [
         node('h3', {}, ['Subtitles · settings']),
-        field('Translation', 'enabled', 'checkbox', state.translationEnabled),
-        field('Source language', 'source', 'text', state.translationSource, {placeholder: 'sv'}),
-        field('Target language', 'target', 'text', state.translationTarget, {placeholder: defaultTranslationTarget()}),
+        // The Translation fields stay in the dialog (their values are kept) but
+        // a page whose subject has no translation hides them, and strategy 2.
+        field('Translation', 'enabled', 'checkbox', state.translationEnabled, {}, {'data-feature': 'translation'}),
+        field('Source language', 'source', 'text', state.translationSource, {placeholder: 'sv'}, {'data-feature': 'translation'}),
+        field('Target language', 'target', 'text', state.translationTarget, {placeholder: defaultTranslationTarget()}, {'data-feature': 'translation'}),
         node('label', {}, ['Strategy', node('select', {'data-f': 'strategy'},
-          strategies.map((label, i) => node('option', {value: i + 1, selected: state.strategy === i + 1},
-            [(i + 1) + ' · ' + label])))]),
+          strategies.map((label, i) => [label, i]).filter(([, i]) => i !== 1 || !noTranslation)
+            .map(([label, i]) => node('option', {value: i + 1, selected: state.strategy === i + 1},
+              [(i + 1) + ' · ' + label])))]),
         field('Lines per chunk', 'lines', 'number', state.linesPerChunk,
           {min: 1, max: 50}, {'data-show-for': '3 4 5'}),
         field('Repeats', 'repeatCount', 'number', state.repeatCount,

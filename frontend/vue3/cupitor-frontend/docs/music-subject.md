@@ -1,0 +1,275 @@
+# Music subject
+
+Music is a study subject in the language app. Open it with `?lang=music`.
+You study a YouTube song the way you study a spoken language. You listen,
+repeat short parts, slow them down and record yourself.
+
+## What music turns off
+
+Some features only make sense for spoken languages. They are hidden in the
+music subject:
+
+- dictionary lookup
+- translation
+- text-to-speech and speech input
+- word maps
+- rare words and stemming
+- Study calls
+- the AI features built for language
+
+Music also hides the controls that only serve word lists and reveal or flip:
+the Vocabulary category select, Add to Vocabulary, Search by prefix, Search
+Similar, Show Edit Vocabulary Hints, Build playlist from category, Search this
+word, Flip card, Answer reveal, Speakover mode, Swap Source and Target, Add card in
+the Playlists dialog, previous and next search, search history, the Books, SRTs
+and Cards switches, the search-controls and results toggles, and Copy and Clear
+transcript in the player's line list. The `/` key (search a word in Practice),
+the `v`, `f`, `r` and `d` keys and the Alt+Shift+arrow search history keys do
+nothing. Playlists, Practice,
+speed, loop, recording, sync, the chord tools and notation stay. The line list's
+settings button also stays, and shows the replay strategies without the
+translation fields.
+
+Every other subject keeps all of them. A subject allows a feature unless its
+definition in `public/language/language-config.js` says `false`. The check is
+`subjectCan` in `public/language/subject-features.js`.
+
+## Songs
+
+Choose **Songs** in the header, next to Playlists (on a phone it is in the
+bottom bar; Settings has the same button). A dialog lists your saved songs by
+title, newest first, with a filter box. Click a song to open it in the player
+view. The filter matches any part of the title and ignores case and accents.
+Songs from the other user's library open read-only. With no songs the dialog
+says "No songs yet".
+
+**Add a new song** asks for a YouTube link. The app reads the title and
+channel from YouTube, shows the title above the player, and opens the video.
+If YouTube does not answer, the video id is used as the name. If the song is
+already in the library, it just opens. Settings closes when a song opens.
+
+The main search box in the music subject finds songs by title the same way as
+you type. Click a result to open the song. It shows "No songs match" when
+nothing fits. The word, vocabulary and subtitle searches are not used.
+
+A new song is saved when its first chord lines are saved. The song entry and
+the chord file go to GitHub together. No empty chord file is ever written.
+
+## Chord track
+
+A song's chord track is its subtitle file, named `<base>.music.srt`. Each line
+is one chord symbol with a start and end time. The music subject has no
+companion file.
+
+While the song plays, the page shows the current chord in large type. The
+next two chords show beside it.
+
+The music subject has no starring. The chord display is only a display: clicking
+it does nothing, and the starred-lines controls are hidden. While a song is
+minimized, the main page shows no chord column; **Back to player** brings the
+player view back.
+
+In the YouTube player view (the view that opens when you add or play a song)
+the chords and the chord tools sit in one row under the song title: the
+current chord and the next two on the left, the tools on the right. The chord
+there is only a display. Clicking it does nothing. The row goes back to the
+main page when the player closes. The player's line list shows the chord
+lines of the song, and it reloads after a chord save. Clicking a line, or a
+chord in it, seeks to that line.
+
+Chord symbols are checked against the music app's chord names. A symbol that
+is not known, such as `N.C.` or `A/C#`, is still kept.
+
+You can make a chord track in three ways:
+
+- **Tap chords.** Play the song, type or pick a chord, and press **Tap**
+  (or Space) at each change. Each tap ends the last chord and starts the next.
+  The chords you used last appear as quick buttons. Press **Done** to save.
+  Tap mode ends without saving if another song plays, Practice opens or a
+  playlist starts playing.
+- **Import chords (.srt).** Pick an `.srt` file of chords.
+- **Line editor.** Change a single line with the usual subtitle line editor.
+
+Tapping and importing only add lines after the end of the last chord. Lines
+that are already there are never moved or overwritten. An imported file keeps
+only the lines that start after the last chord, and says how many it skipped.
+
+All saves go through one check. It runs on the chord file as it is on GitHub
+when the save is made, not on the copy in the page. It numbers the new lines
+after the highest line number in that file and adds them at its end. The
+lines already in the file stay exactly as they are. It refuses lines that
+start before the end of the track and says where the track ends. It also
+refuses lines that overlap, are out of order, or end before they start. A
+refused or failed save changes nothing, on GitHub or in the page.
+
+A chord save is its own commit. It does not wait in the subtitle edits queue.
+
+Before you tap, import or fill, the page loads the song's whole chord file to
+find where the track ends. If it cannot load it, it says so and stops.
+
+The first save of a song checks the song list on GitHub. If the song is
+already there, the lines are added to its chord file. Otherwise the song is
+created.
+
+## Clips
+
+A clip is a card in a playlist with a start and end time on the song's video.
+There are two ways to make one:
+
+- **Select lines and Send.** In the YouTube player view, press **Select lines**
+  in the line list, tick the chord lines and press **Send**. The clip runs from
+  the start of the first to the end of the last picked line.
+- **Make clip from here.** The clip starts at the chord line playing now and
+  runs a number of lines you choose.
+
+You then pick the playlist and position. Clips only work for YouTube songs.
+
+A clip does not follow the chord lines. If you edit the chord track later,
+the clip stays where it is.
+
+A music clip card has two fields:
+
+- **Title.** By default it lists the chords inside the clip. You can edit it.
+- **Notes.** Free text. Notes are always visible in Practice, below the
+  notation. The card is not flipped to show them.
+
+A music clip shows play, speed and loop buttons, and takes. In Practice,
+Space plays the clip, pauses it, and resumes it from where it paused. With
+loop on, Space goes back to the start of the loop.
+
+## Notation
+
+A clip can hold one MusicXML score. The score is saved inside the playlist
+card and syncs with the card. There is no notation editor.
+
+The score comes from one of two places:
+
+- **Import score.** Pick a `.musicxml` or `.xml` file. The limit is 200 KB.
+  Compressed `.mxl` files are not supported.
+- **Bars from the music library.** Choose a system, search by title, pick a
+  piece and give a first and last bar. Only pieces stored as MusicXML are
+  listed. The bars are cut out as their own score. The card remembers the
+  piece, the system and the bars.
+
+The file is checked and drawn before it is saved. If either fails, you see a
+message and nothing is saved. A score is also refused when the card with it
+would be too big to sync (256 KiB as stored). If the sheet music viewer cannot load, the panel
+says so and offers **Retry**. The video, chords and takes keep working.
+
+**Change notation** replaces the score. You can keep the old bar 1 and marks
+or start the timing again.
+
+For a score cut from the library, **Open in score** opens the music app at
+that piece. The link is
+`music.html?system=<system>&piece=<id>&bars=<first>-<last>`. The music app
+then shows just those bars.
+
+### Timing
+
+Notation follows the video. Its timing is saved on the card:
+
+- **Bar 1.** Play to where bar 1 begins and choose **Bar 1 starts here**. The
+  buttons `-0.05 s` and `+0.05 s` nudge it.
+- **Tempo.** It starts from the tempo written in the file. If the file has
+  none, it is 90. You can change it.
+- **Bar marks.** Press **Tap bar** (or the B key) as a bar starts. Between
+  marks the notation moves evenly. After the last mark it uses the tempo.
+  **Clear marks** removes them.
+
+Bars are counted as they are played. Repeats are unfolded, so a repeated bar
+counts each time. The display shows the printed bar for each played bar. All
+timing uses video time, so slowing the video keeps the notation in place.
+
+### Play notation
+
+**Play notation** plays the score by itself, from its start, at its own
+tempo. It is not in step with the video. It does not follow the video's
+position, speed, jumps or loops. Starting it pauses the video. Tick **Mute
+video** to silence the video. While the notes play, the playhead follows them.
+Otherwise it follows the video.
+
+### Fill chords from score
+
+**Fill chords from score** adds the score's chords to the song's chord track.
+It needs bar 1 to be set. The clip must start at or after the end of the last
+chord.
+
+Each played bar becomes a chord. A chord symbol written in the file is used.
+A bar with no written symbol keeps the chord of the bar before it. The app
+guesses a chord only where the score has none: before the first written chord,
+or in every bar of a score with no written chords. Equal chords that follow
+each other join into one line.
+
+You see the list first. Press **Save** to add it or **Cancel** to drop it.
+
+The **Note names** box next to Mute video writes each note's name above it in the score. It is off by default, the choice is remembered on the device, and both score panels share it. In the panels the score renderer sizes the labels of each staff line to fit the room between that line's notes, from 11.5 down to 8 screen pixels, so a busy line can have smaller labels than its neighbours. Where even 8 pixels would touch, every label on that line shows only its letter ("F#" instead of "F#4"). The sizes are worked out once per layout and kept until the score is laid out again or its width on screen changes; a hidden score keeps its last sizes and is measured when it is shown. A label with a staff or ledger line running through it has a small white background; the others have only a soft white outline. The score leaves room above the first line for the highest label, and the play cursor moves down with the staff. The music app's own note names are unchanged.
+
+In Practice the score panel spans the width of the screen. Its controls come
+first and the score scrolls in its own box below them. The clip card sits under
+the panel, above the speak-over bar. The player takes about a third of the
+height until you drag the divider. The divider stops where the controls, one
+line of the score and the start of the clip card would no longer fit.
+
+## Song score
+
+A song can have its own score, shown under the video in the YouTube player
+view. The **Score** button in the chord row shows or hides it. It is shown on
+its own when the song has a score; with none, press **Score** to import a score
+or take bars from the music library. The panel has the same controls as in
+Practice. Fill chords from score works when bar 1 is at or after the end of the chord
+track, anywhere later in the song, and only offers lines that start before the
+end of the video.
+
+The score is stored next to the song's chord file as
+`<song name>.notation.json` (`source`, `xml`, `timing`). A new or changed score
+is saved at once. Timing changes (Bar 1, nudges, Tap bar, Clear marks, tempo)
+are saved 5 seconds after the last change, and when you leave the player view,
+switch song or close the page. Each song waits and saves on its own, to its
+own file, one save at a time. The panel says "Saved score" or why a save
+failed; messages about a song you have left are not shown.
+
+A save never overwrites newer data. Each song remembers the file text it was
+built from. At save time the app compares it with the file on GitHub. If the
+file changed on another device, nothing is written, the score is reloaded and
+the panel says "This song's score was changed on another device. It has been
+reloaded; redo your last change." Every change made on the old score is
+dropped then, including one made while that save was running. A change made
+while a save is running that then succeeds is saved next, on top of it. A save
+that changes nothing counts as saved.
+
+Changes are also kept on the device until they are saved. When you open the
+song again, a kept change that still matches GitHub is saved, and one that no
+longer matches is dropped with the same message. If the device has no room to
+keep a change, saving still works. Your own scores are read through GitHub's
+API, not a cached copy.
+
+On a phone the score starts hidden. **Score** opens it: the video keeps a third
+of the screen, the line list and chord tools step aside, and the score scrolls
+inside the panel.
+
+A song that is not on GitHub yet cannot take a score: the panel says
+"Save a chord first." A song from the other user's library shows its score
+without the controls that change it.
+
+A clip made from a song with a score gets a copy of the score, so the clip's
+own panel shows the same bars.
+
+## Recording takes
+
+Takes work as they do for speech: record over a clip, and each take plays back
+at the video time where it began.
+
+A music clip's speak-over bar has a **⟲** Loop switch next to Keep, beside the record button.
+With it on, the clip loops and you record along with it; the latest take plays
+back over the clip. With it off (the default), recording makes timestamped
+takes. The switch changes the same setting as Practice settings, Speakover
+mode, and can only be changed while no take is recording or playing.
+
+In the music subject the browser asks the microphone for no echo
+cancellation, no noise suppression and no automatic gain. This holds for
+takes in Practice and for speak-over on the main page's local media player.
+Speech subjects keep their settings. The first time you record in the music subject, a note
+asks you to use headphones so the song does not leak into the take. It shows
+once.
+
+In the native app, recording goes through the app's own recorder.

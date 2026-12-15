@@ -1,0 +1,777 @@
+/** @jest-environment jsdom */
+import fs from 'fs'
+import path from 'path'
+import { createNotationPanel, loadNotationLibrary, loadToneLibrary } from './notation-panel.js'
+import { playedBars, positionAt, noteOnsets, landingBeat } from './clip-notation.js'
+
+const xml = fs.readFileSync(path.join(__dirname, 'fixtures/notation/simple-4-4.musicxml'), 'utf8')
+const flush = () => new Promise((r) => setTimeout(r, 0))
+
+function setup({ loadLibrary, renderer, time = { t: 0 }, card } = {}) {
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const r = renderer || {
+    loadDetail: jest.fn().mockResolvedValue(),
+    showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(),
+  }
+  const makeRenderer = jest.fn(() => r)
+  const onTimingChange = jest.fn()
+  const panel = createNotationPanel(el, {
+    getVideoTime: () => time.t, seekVideo: jest.fn(), onTimingChange,
+    loadLibrary: loadLibrary || (() => Promise.resolve()), makeRenderer, loadTone: () => Promise.resolve(),
+  })
+  const c = card || { notation: { xml, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } } }
+  return { el, r, panel, makeRenderer, onTimingChange, time, card: c }
+}
+const click = (el, sel) => el.querySelector(sel).click()
+
+test('show loads the score as musicxml', async () => {
+  const s = setup(); s.panel.show(s.card); await flush()
+  expect(s.r.loadDetail).toHaveBeenCalledWith({ format: 'musicxml', source: xml, meta: {} })
+  expect(s.r.applyResponsiveZoom).toHaveBeenCalled()
+})
+
+test('tick moves the cursor to the mapped beat and hides it before bar 1', async () => {
+  const s = setup(); s.panel.show(s.card); await flush()
+  s.time.t = 5; s.panel.tick()
+  expect(s.r.hideCursor).toHaveBeenCalled()
+  expect(s.r.showCursorAtBeat).not.toHaveBeenCalled()
+  s.time.t = 11
+  s.panel.tick()
+  const want = landingBeat(noteOnsets(xml), positionAt(s.card.notation.timing, playedBars(xml), 11).cursorBeat)
+  expect(s.r.showCursorAtBeat).toHaveBeenCalledWith(want)
+})
+
+test('Bar 1 starts here sets the anchor to the video time', async () => {
+  const s = setup(); s.panel.show(s.card); await flush()
+  s.time.t = 42.5; click(s.el, '.notation-bar1')
+  expect(s.onTimingChange).toHaveBeenCalledWith(expect.objectContaining({ anchor: 42.5, bpm: 120 }))
+  expect(s.card.notation.timing.anchor).toBe(42.5)
+})
+
+test('nudges, tap bar and clear marks report timing', async () => {
+  const s = setup(); s.panel.show(s.card); await flush()
+  click(s.el, '.notation-nudge-fwd')
+  expect(s.onTimingChange.mock.calls[0][0].anchor).toBeCloseTo(10.05)
+  click(s.el, '.notation-nudge-back')
+  expect(s.onTimingChange.mock.calls[1][0].anchor).toBeCloseTo(10)
+  s.time.t = 18.2; s.panel.tapBar()
+  const withMark = s.onTimingChange.mock.calls[2][0]
+  expect(withMark.marks.length).toBe(1)
+  click(s.el, '.notation-clear')
+  expect(s.onTimingChange.mock.calls[3][0].marks).toEqual([])
+})
+
+test('tempo field starts from the score or 90 and saves changes', async () => {
+  const s = setup({ card: { notation: { xml, source: 'import', timing: {} } } })
+  s.panel.show(s.card); await flush()
+  const tempo = s.el.querySelector('.notation-tempo')
+  expect(Number(tempo.value)).toBeGreaterThan(0)
+  tempo.value = '100'; tempo.dispatchEvent(new Event('change'))
+  expect(s.onTimingChange).toHaveBeenCalledWith(expect.objectContaining({ bpm: 100 }))
+})
+
+test('a library that fails to load shows a message and Retry', async () => {
+  let ok = false
+  const loadLibrary = jest.fn(() => (ok ? Promise.resolve() : Promise.reject(new Error('x'))))
+  const s = setup({ loadLibrary }); s.panel.show(s.card); await flush()
+  expect(s.el.textContent).toContain("Couldn't load the sheet music viewer. Check your connection.")
+  const retry = s.el.querySelector('.notation-retry')
+  expect(retry.hidden).toBe(false)
+  ok = true; retry.click(); await flush()
+  expect(s.r.loadDetail).toHaveBeenCalled()
+  expect(s.el.querySelector('.notation-msg').hidden).toBe(true)
+})
+
+test('a score that fails to render shows a message and does not throw', async () => {
+  const renderer = {
+    loadDetail: jest.fn().mockRejectedValue(new Error('bad')),
+    showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(),
+  }
+  const s = setup({ renderer }); s.panel.show(s.card); await flush()
+  expect(s.el.textContent).toContain("This score couldn't be shown.")
+  expect(() => s.panel.tick()).not.toThrow()
+  expect(s.el.querySelector('.notation-controls').hidden).toBe(false)
+})
+
+test('a card without notation shows the empty state with a sources container', () => {
+  const s = setup({ card: {} }); s.panel.show(s.card)
+  expect(s.el.textContent).toContain('No notation yet')
+  expect(s.el.querySelector('.notation-sources')).not.toBeNull()
+  expect(s.el.querySelector('.notation-controls').hidden).toBe(true)
+  expect(s.makeRenderer).not.toHaveBeenCalled()
+})
+
+test('showing the same score again does not build a second renderer', async () => {
+  const s = setup(); s.panel.show(s.card); await flush(); s.panel.show(s.card); await flush()
+  expect(s.makeRenderer).toHaveBeenCalledTimes(1)
+})
+
+test('loadNotationLibrary injects the script once and resets after a failure', async () => {
+  const win = { document: document.implementation.createHTMLDocument('x') }
+  const first = loadNotationLibrary(win)
+  const again = loadNotationLibrary(win)
+  const scripts = win.document.head.querySelectorAll('script')
+  expect(scripts.length).toBe(1)
+  expect(scripts[0].src).toContain('/vendor/opensheetmusicdisplay.min.js')
+  scripts[0].onerror()
+  await expect(first).rejects.toThrow(); await expect(again).rejects.toThrow()
+  const retry = loadNotationLibrary(win)
+  expect(win.document.head.querySelectorAll('script').length).toBe(2)
+  win.opensheetmusicdisplay = {}
+  win.document.head.querySelectorAll('script')[1].onload()
+  await expect(retry).resolves.toBeUndefined()
+})
+
+const other = fs.readFileSync(path.join(__dirname, 'fixtures/notation/pickup.musicxml'), 'utf8')
+const cardOf = (x) => ({ notation: { xml: x, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } } })
+
+test('A, B, A, B builds one renderer per score and reuses them', async () => {
+  const s = setup()
+  for (const x of [xml, other, xml, other]) { s.panel.show(cardOf(x)); await flush() }
+  expect(s.makeRenderer).toHaveBeenCalledTimes(2)
+  const hosts = s.el.querySelectorAll('.notation-score-inner')
+  expect(hosts.length).toBe(2)
+  expect(Array.from(hosts).filter((h) => !h.hidden).length).toBe(1)
+})
+
+test('a second show during a load does not start another render', async () => {
+  let release
+  const gate = new Promise((r) => { release = r })
+  const renderer = { loadDetail: jest.fn(() => gate), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+  const s = setup({ renderer })
+  s.panel.show(cardOf(xml)); await flush()
+  s.panel.show(cardOf(xml)); await flush()
+  expect(s.makeRenderer).toHaveBeenCalledTimes(1)
+  expect(renderer.loadDetail).toHaveBeenCalledTimes(1)
+  release(); await flush()
+})
+
+test('only the last 3 scores keep a renderer; an evicted one has its container removed', async () => {
+  const s = setup()
+  const xs = [xml, other, xml + '<!--a-->', xml + '<!--b-->']
+  for (const x of xs) { s.panel.show(cardOf(x)); await flush() }
+  expect(s.el.querySelectorAll('.notation-score-inner').length).toBe(3)
+})
+
+test('tick walks the cursor only when the landing note changes', async () => {
+  const s = setup(); s.panel.show(s.card); await flush()
+  s.time.t = 10.1; s.panel.tick()
+  s.time.t = 10.4; s.panel.tick()
+  s.time.t = 10.9; s.panel.tick()
+  expect(s.r.showCursorAtBeat).toHaveBeenCalledTimes(1)
+  s.time.t = 12.1; s.panel.tick()
+  expect(s.r.showCursorAtBeat).toHaveBeenCalledTimes(2)
+  expect(s.r.showCursorAtBeat).toHaveBeenLastCalledWith(4)
+})
+
+test('tempo outside 20-300 is refused and the field is restored', async () => {
+  const s = setup(); s.panel.show(s.card); await flush()
+  const tempo = s.el.querySelector('.notation-tempo')
+  for (const bad of ['10', '301', 'abc']) {
+    tempo.value = bad; tempo.dispatchEvent(new Event('change'))
+    expect(tempo.value).toBe('120')
+  }
+  expect(s.onTimingChange).not.toHaveBeenCalled()
+  tempo.value = '300'; tempo.dispatchEvent(new Event('change'))
+  expect(s.onTimingChange).toHaveBeenCalledWith(expect.objectContaining({ bpm: 300 }))
+})
+
+test('controls and tick do nothing, without throwing, when video time is unavailable', async () => {
+  const el = document.createElement('div')
+  const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+  const onTimingChange = jest.fn()
+  const panel = createNotationPanel(el, {
+    getVideoTime: () => { throw new Error('player not ready') }, onTimingChange,
+    loadLibrary: () => Promise.resolve(), makeRenderer: () => r,
+  })
+  panel.show(cardOf(xml)); await flush()
+  expect(() => {
+    el.querySelector('.notation-bar1').click()
+    el.querySelector('.notation-tap').click()
+    panel.tapBar(); panel.tick()
+  }).not.toThrow()
+  el.querySelector('.notation-nudge-fwd').click()
+  expect(onTimingChange).toHaveBeenCalledTimes(1)
+  expect(onTimingChange.mock.calls[0][0].anchor).toBeCloseTo(10.05)
+})
+
+// jsdom has no layout, so each score host reports a fake width: 0 while the
+// host, the panel or an outer box (`s.outerHidden`) is hidden, else `s.w`.
+// A fake ResizeObserver lets a test fire the "score box changed size" callback.
+function widthSetup({ gates = [], RO = 'fake' } = {}) {
+  const s = { w: 0, outerHidden: false, renderers: [], observers: [] }
+  const el = document.createElement('div')
+  class FakeRO {
+    constructor(cb) { this.cb = cb; this.disconnect = jest.fn(); s.observers.push(this) }
+    observe(t) { this.target = t }
+  }
+  s.fire = () => s.observers.forEach((o) => o.cb([]))
+  s.panel = createNotationPanel(el, {
+    getVideoTime: () => 0, onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(),
+    makeRenderer: (host) => {
+      Object.defineProperty(host, 'clientWidth', { get: () => (host.hidden || el.hidden || s.outerHidden ? 0 : s.w) })
+      const i = s.renderers.length
+      const r = { loadDetail: jest.fn(() => gates[i] || Promise.resolve()), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+      s.renderers.push(r)
+      return r
+    },
+    ResizeObserver: RO === 'fake' ? FakeRO : RO,
+  })
+  s.el = el
+  return s
+}
+const gate = () => { let release; const p = new Promise((r) => { release = r }); return { p, release } }
+const zooms = (r) => r.applyResponsiveZoom.mock.calls.length
+
+test('the panel watches the score box with a ResizeObserver and stops on destroy', () => {
+  const s = widthSetup()
+  expect(s.observers.length).toBe(1)
+  expect(s.observers[0].target).toBe(s.el.querySelector('.notation-score'))
+  s.panel.destroy()
+  expect(s.observers[0].disconnect).toHaveBeenCalled()
+})
+
+test('hide() during a load, then show again after it finished, lays the score out once', async () => {
+  const g = gate()
+  const s = widthSetup({ gates: [g.p] }); s.w = 500
+  const c = cardOf(xml)
+  s.panel.show(c); await flush()
+  s.panel.hide(); g.release(); await flush()
+  const [r] = s.renderers
+  expect(zooms(r)).toBe(1)
+  expect(r.applyResponsiveZoom).toHaveBeenLastCalledWith(600)
+  s.panel.show(c); await flush()
+  expect(zooms(r)).toBe(2)
+  expect(r.applyResponsiveZoom).toHaveBeenLastCalledWith(500)
+  s.panel.show(c); await flush()
+  expect(zooms(r)).toBe(2)
+})
+
+test('a cached score shown again at the same width is not laid out again; a new width is', async () => {
+  const s = widthSetup(); s.w = 400
+  const a = cardOf(xml)
+  s.panel.show(a); await flush()
+  s.panel.show(cardOf(other)); await flush()
+  const [ra] = s.renderers
+  expect(zooms(ra)).toBe(1)
+  s.panel.show(a); await flush()
+  expect(zooms(ra)).toBe(1)
+  s.w = 600
+  s.panel.show(cardOf(other)); await flush(); s.panel.show(a); await flush()
+  expect(zooms(ra)).toBe(2)
+  expect(ra.applyResponsiveZoom).toHaveBeenLastCalledWith(600)
+})
+
+test('a score that finishes loading while a sibling is shown is laid out once when it is shown', async () => {
+  const g = gate()
+  const s = widthSetup({ gates: [undefined, g.p] }); s.w = 500
+  const b = cardOf(other), a = cardOf(xml)
+  s.panel.show(b); await flush()
+  s.panel.show(a); await flush()
+  s.panel.show(b); await flush()
+  g.release(); await flush()
+  const [rb, ra] = s.renderers
+  expect(zooms(ra)).toBe(1)
+  expect(ra.applyResponsiveZoom).toHaveBeenLastCalledWith(600)
+  expect(zooms(rb)).toBe(1)
+  s.panel.show(a); await flush()
+  expect(zooms(ra)).toBe(2)
+  expect(ra.applyResponsiveZoom).toHaveBeenLastCalledWith(500)
+  s.fire()
+  expect(zooms(ra)).toBe(2)
+  expect(zooms(rb)).toBe(1)
+})
+
+test('a panel un-hidden without show() is laid out once when its box gets a width', async () => {
+  const s = widthSetup(); s.outerHidden = true; s.w = 450
+  s.panel.show(cardOf(xml)); await flush()
+  const [r] = s.renderers
+  expect(zooms(r)).toBe(1)
+  s.fire()
+  expect(zooms(r)).toBe(1)
+  s.outerHidden = false; s.fire()
+  expect(zooms(r)).toBe(2)
+  expect(r.applyResponsiveZoom).toHaveBeenLastCalledWith(450)
+  s.fire()
+  expect(zooms(r)).toBe(2)
+})
+
+test('a resize lays the visible score out again; the same width does not', async () => {
+  const s = widthSetup(); s.w = 400
+  s.panel.show(cardOf(xml)); await flush()
+  const [r] = s.renderers
+  s.fire()
+  expect(zooms(r)).toBe(1)
+  s.w = 700; s.fire()
+  expect(zooms(r)).toBe(2)
+  expect(r.applyResponsiveZoom).toHaveBeenLastCalledWith(700)
+  s.fire()
+  expect(zooms(r)).toBe(2)
+})
+
+test('a layout that throws is retried on the next trigger', async () => {
+  const s = widthSetup(); s.w = 400
+  s.panel.show(cardOf(xml)); await flush()
+  const [r] = s.renderers
+  r.applyResponsiveZoom.mockImplementationOnce(() => { throw new Error('boom') })
+  s.w = 500; s.fire()
+  expect(zooms(r)).toBe(2)
+  s.fire()
+  expect(zooms(r)).toBe(3)
+  s.fire()
+  expect(zooms(r)).toBe(3)
+})
+
+test('without ResizeObserver the panel still works and destroy does not throw', async () => {
+  const s = widthSetup({ RO: undefined }); s.w = 400
+  s.panel.show(cardOf(xml)); await flush()
+  expect(zooms(s.renderers[0])).toBe(1)
+  expect(() => s.panel.destroy()).not.toThrow()
+})
+
+test('a score tempo outside 20-300 falls back to 90', async () => {
+  const fast = xml.replace('<measure number="1">', '<measure number="1"><direction><sound tempo="999"/></direction>')
+  const c = { notation: { xml: fast, source: 'import', timing: {} } }
+  const s = setup({ card: c }); s.panel.show(c); await flush()
+  expect(s.el.querySelector('.notation-tempo').value).toBe('90')
+})
+
+test('a stored bpm outside 20-300 falls back to the score tempo or 90', async () => {
+  for (const bad of [5, 999, NaN, 'x']) {
+    const c = { notation: { xml, source: 'import', timing: { anchor: 1, bpm: bad, marks: [] } } }
+    const s = setup({ card: c }); s.panel.show(c); await flush()
+    s.el.querySelector('.notation-bar1').click()
+    const bpm = s.onTimingChange.mock.calls[0][0].bpm
+    expect(bpm).toBeGreaterThanOrEqual(20); expect(bpm).toBeLessThanOrEqual(300)
+  }
+})
+
+describe('accepting a new score', () => {
+  const notation = (x) => ({ xml: x, source: { kind: 'import', name: 'n.xml' }, timing: { anchor: null, bpm: 90, marks: [] } })
+
+  test('renders first, keeps timing when the learner chooses, then saves', async () => {
+    const onNotationChange = jest.fn()
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+    const confirm = jest.fn(() => true)
+    const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onNotationChange, confirm, loadLibrary: () => Promise.resolve(), makeRenderer: () => r })
+    const card = { notation: { xml, source: {}, timing: { anchor: 3, bpm: 100, marks: [] } } }
+    panel.show(card); await flush()
+    const n2 = notation(xml + '<!-- b -->')
+    // drive the same path the buttons use
+    el.querySelector('.notation-import').click()
+    const input = el.querySelector('input[type=file]')
+    Object.defineProperty(input, 'files', { value: [{ name: 'n.xml', size: 10, text: async () => n2.xml }], configurable: true })
+    input.dispatchEvent(new Event('change')); await flush(); await flush()
+    expect(confirm).toHaveBeenCalledWith('Keep the current bar 1 and bar marks?')
+    expect(card.notation.xml).toBe(n2.xml)
+    expect(card.notation.timing.anchor).toBe(3)
+    expect(onNotationChange).toHaveBeenCalledWith(card.notation)
+  })
+
+  test('a score that fails to render is not saved', async () => {
+    const onNotationChange = jest.fn()
+    const el = document.createElement('div'); document.body.appendChild(el)
+    let calls = 0
+    const r = { loadDetail: jest.fn(() => (++calls > 1 ? Promise.reject(new Error('bad')) : Promise.resolve())), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), showCursorAtBeat: jest.fn() }
+    const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onNotationChange, confirm: () => true, loadLibrary: () => Promise.resolve(), makeRenderer: () => r })
+    const card = { notation: { xml, source: {}, timing: { anchor: 3, bpm: 100, marks: [] } } }
+    panel.show(card); await flush()
+    el.querySelector('.notation-import').click()
+    const input = el.querySelector('input[type=file]')
+    Object.defineProperty(input, 'files', { value: [{ name: 'n.xml', size: 10, text: async () => xml + '<!-- c -->' }], configurable: true })
+    input.dispatchEvent(new Event('change')); await flush(); await flush()
+    expect(card.notation.xml).toBe(xml)
+    expect(onNotationChange).not.toHaveBeenCalled()
+    expect(el.querySelector('.notation-source-msg').textContent).toBe("This score couldn't be shown.")
+  })
+})
+
+describe('a score too big to sync', () => {
+  test('is refused at accept time with a plain message and the card is unchanged', async () => {
+    const onNotationChange = jest.fn()
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+    const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onNotationChange, confirm: () => true,
+      loadLibrary: () => Promise.resolve(), makeRenderer: () => r, syncLimitBytes: xml.length + 200 })
+    const card = { notes: 'x', notation: { xml, source: {}, timing: { anchor: 3, bpm: 100, marks: [] } } }
+    panel.show(card); await flush()
+    el.querySelector('.notation-import').click()
+    const input = el.querySelector('input[type=file]')
+    const bigger = xml + '<!--' + 'é'.repeat(400) + '-->'
+    Object.defineProperty(input, 'files', { value: [{ name: 'n.xml', size: 10, text: async () => bigger }], configurable: true })
+    input.dispatchEvent(new Event('change')); await flush(); await flush()
+    expect(card.notation.xml).toBe(xml)
+    expect(onNotationChange).not.toHaveBeenCalled()
+    expect(el.querySelector('.notation-source-msg').textContent).toBe('This score makes the card too big to sync. Use a smaller score or fewer bars.')
+  })
+})
+
+describe('play notation on its own', () => {
+  function playSetup(extra = {}) {
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), osmd: { cursor: {} } }
+    const time = { t: 11 }
+    const fake = { setSchedule: jest.fn(), play: jest.fn().mockResolvedValue(), stop: jest.fn() }
+    const opts = {}
+    const makePlayer = jest.fn((o) => { Object.assign(opts, o); return fake })
+    const release = jest.fn()
+    const deps = {
+      getVideoTime: () => time.t, seekVideo: jest.fn(), onTimingChange: jest.fn(),
+      loadLibrary: () => Promise.resolve(), makeRenderer: () => r,
+      pauseVideo: jest.fn(), muteVideo: jest.fn(() => release), loadTone: jest.fn().mockResolvedValue(),
+      makePlayer, buildSchedule: jest.fn(() => [{ midi: 60, time: 0, duration: 1 }]), ...extra,
+    }
+    const panel = createNotationPanel(el, deps)
+    const card = { notation: { xml, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } } }
+    return { el, r, time, fake, opts, deps, panel, card, release }
+  }
+
+  test('Play pauses the video, sets the schedule at the timing tempo and plays', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    expect(s.deps.pauseVideo).toHaveBeenCalled()
+    expect(s.deps.buildSchedule).toHaveBeenCalledWith(xml, { tempo: 120 })
+    expect(s.fake.setSchedule).toHaveBeenCalled()
+    expect(s.fake.play).toHaveBeenCalled()
+    expect(s.opts.getCursor()).toBe(s.r.osmd.cursor)
+    expect(s.el.querySelector('.notation-play').textContent).toBe('Stop')
+  })
+
+  test('tick leaves the cursor alone while playing; Stop stops and tick resumes', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.panel.tick()
+    expect(s.r.showCursorAtBeat).not.toHaveBeenCalled()
+    click(s.el, '.notation-play')
+    expect(s.fake.stop).toHaveBeenCalled()
+    expect(s.r.showCursorAtBeat).toHaveBeenCalled()
+    expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
+  })
+
+  test('the natural end gives control back to tick', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.opts.onEnd()
+    expect(s.r.showCursorAtBeat).toHaveBeenCalled()
+    expect(s.fake.stop).not.toHaveBeenCalled()
+  })
+
+  test('Mute video mutes while playing and restores after', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    s.el.querySelector('.notation-mute').checked = true
+    click(s.el, '.notation-play'); await flush()
+    expect(s.deps.muteVideo).toHaveBeenCalledTimes(1)
+    click(s.el, '.notation-play')
+    expect(s.release).toHaveBeenCalled()
+  })
+
+  test('a failing sound player load shows a message and the panel stays usable', async () => {
+    const s = playSetup({ loadTone: jest.fn().mockRejectedValue(new Error('x')) })
+    s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    expect(s.el.querySelector('.notation-msg-text').textContent).toBe("Couldn't load the sound player.")
+    expect(s.fake.play).not.toHaveBeenCalled()
+    s.time.t = 11; s.panel.tick()
+    expect(s.r.showCursorAtBeat).toHaveBeenCalled()
+  })
+
+  test('the player scrolls the score with the notes', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    expect(typeof s.opts.onCursorMove).toBe('function')
+    expect(() => s.opts.onCursorMove()).not.toThrow()
+  })
+
+  test('Tone is loaded when a score is shown', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    expect(s.deps.loadTone).toHaveBeenCalled()
+  })
+
+  test('a stale finish does not stop a newer playback', async () => {
+    let resolveFirst
+    const s = playSetup()
+    s.fake.play = jest.fn().mockImplementationOnce(() => new Promise((r) => { resolveFirst = r })).mockResolvedValue()
+    s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    click(s.el, '.notation-play')   // Stop
+    expect(s.fake.stop).toHaveBeenCalledTimes(1)
+    click(s.el, '.notation-play'); await flush()   // Play again
+    resolveFirst(); await flush()
+    expect(s.fake.stop).toHaveBeenCalledTimes(1)
+    expect(s.el.querySelector('.notation-play').textContent).toBe('Stop')
+  })
+
+  test('showing a different card stops playback', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.panel.show({ notation: { xml, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } } })
+    expect(s.fake.stop).toHaveBeenCalled()
+  })
+
+  test('re-showing clears the sound player message', async () => {
+    const s = playSetup({ loadTone: jest.fn().mockRejectedValue(new Error('x')) })
+    s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.panel.show(s.card)
+    expect(s.el.querySelector('.notation-msg').hidden).toBe(true)
+  })
+
+  test('a context that is not running undoes playback with a tap-again message', async () => {
+    const s = playSetup({ audioRunning: () => false, audioCheckMs: 0 })
+    s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush(); await flush()
+    expect(s.fake.stop).toHaveBeenCalled()
+    expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Tap Play notation again to start the sound.')
+    expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
+  })
+
+  test('a play() that never returns is undone after the check delay', async () => {
+    jest.useFakeTimers()
+    try {
+      const s = playSetup({ audioRunning: () => false, audioCheckMs: 1500 })
+      s.fake.play = jest.fn(() => new Promise(() => {}))
+      s.panel.show(s.card); await Promise.resolve(); await Promise.resolve()
+      s.el.querySelector('.notation-mute').checked = true
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+      s.el.querySelector('.notation-play').click()
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+      expect(s.el.querySelector('.notation-play').textContent).toBe('Stop')
+      jest.advanceTimersByTime(1600)
+      expect(s.fake.stop).toHaveBeenCalled()
+      expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
+      expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Tap Play notation again to start the sound.')
+      expect(s.release).toHaveBeenCalled()
+    } finally { jest.useRealTimers() }
+  })
+
+  test('a shallow copy of the same card keeps playing; a different card stops it', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.panel.show({ ...s.card, extra: 1 })
+    expect(s.fake.stop).not.toHaveBeenCalled()
+  })
+
+  test('hiding the panel stops playback', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.panel.hide()
+    expect(s.fake.stop).toHaveBeenCalled()
+  })
+})
+
+test('loadToneLibrary resolves when Tone exists and rejects when the script fails', async () => {
+  await expect(loadToneLibrary({ Tone: {} })).resolves.toBeUndefined()
+  jest.resetModules()
+  const { loadToneLibrary: fresh } = require('./notation-panel.js')
+  const win = { document: { createElement: () => ({}), head: { appendChild: (sc) => sc.onerror() } } }
+  await expect(fresh(win)).rejects.toThrow()
+})
+
+describe('Fill chords from score', () => {
+  const withHarm = xml.replace(/<measure number="(\d)">/g, (m, n) => `${m}<harmony><root><root-step>${'CFGA'[n - 1]}</root-step></root><kind>major</kind></harmony>`)
+  function fillSetup({ floor = 0, anchor = 10, save = jest.fn().mockResolvedValue(true), getChordFloor, getVideoDuration } = {}) {
+    const s = setup({ card: { notation: { xml: withHarm, source: 'import', timing: { anchor, bpm: 60, marks: [] } } } })
+    s.save = save
+    s.floor = { v: floor }
+    s.el.remove()
+    const el = document.createElement('div'); document.body.appendChild(el)
+    s.el = el
+    s.panel = createNotationPanel(el, {
+      getVideoTime: () => 0, seekVideo: jest.fn(), onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(),
+      makeRenderer: () => s.r, loadTone: () => Promise.resolve(),
+      getChordFloor: getChordFloor || (async () => s.floor.v), saveChordLines: save, getVideoDuration,
+    })
+    return s
+  }
+  const btn = (s) => s.el.querySelector('.notation-fill')
+
+  test('hidden when the host gives no chord deps', async () => {
+    const s = setup(); s.panel.show(s.card); await flush()
+    expect(btn(s).hidden).toBe(true)
+  })
+  test('disabled with a reason until bar 1 is set', async () => {
+    const s = fillSetup({ anchor: null }); s.panel.show(s.card); await flush()
+    expect(btn(s).disabled).toBe(true)
+    expect(btn(s).title).toBe('Set bar 1 first.')
+  })
+  test('disabled when the clip starts before the last chord, enabled at the end of it', async () => {
+    const s = fillSetup({ floor: 10.5 }); s.panel.show(s.card); await flush()
+    expect(btn(s).disabled).toBe(true)
+    expect(btn(s).title).toBe('This clip starts before the last chord. Chords are only added after it.')
+    s.floor.v = 10; s.panel.show(s.card); await flush()
+    expect(btn(s).disabled).toBe(false)
+  })
+  test('disabled when the chord track cannot be read', async () => {
+    const s = fillSetup({ getChordFloor: async () => { throw new Error('x') } }); s.panel.show(s.card); await flush()
+    expect(btn(s).disabled).toBe(true)
+    expect(btn(s).title).toBe("Couldn't read the chord track.")
+  })
+  test('setting bar 1 enables it', async () => {
+    const s = fillSetup({ anchor: null }); s.panel.show(s.card); await flush()
+    s.time.t = 4; click(s.el, '.notation-bar1'); await flush()
+    expect(btn(s).disabled).toBe(false)
+  })
+  test('click lists the proposed lines; Cancel closes; Save sends them', async () => {
+    const s = fillSetup({ anchor: 65 }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    const rows = Array.from(s.el.querySelectorAll('.notation-fill-list li')).map((li) => li.textContent)
+    expect(rows).toEqual(['1:05 C', '1:09 F', '1:13 G', '1:17 A'])
+    click(s.el, '.notation-fill-cancel')
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(true)
+    expect(s.save).not.toHaveBeenCalled()
+    btn(s).click(); await flush()
+    click(s.el, '.notation-fill-save'); await flush()
+    expect(s.save).toHaveBeenCalledWith(s.card, [
+      { start: 65, end: 69, text: 'C' }, { start: 69, end: 73, text: 'F' }, { start: 73, end: 77, text: 'G' }, { start: 77, end: 81, text: 'A' },
+    ])
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(true)
+    expect(s.el.querySelector('.notation-fill-note').textContent).toBe('Saved 4 chords.')
+  })
+  test('lines at or after the end of the video are dropped and the last one ends there', async () => {
+    const s = fillSetup({ anchor: 65, getVideoDuration: () => 75 }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    expect(Array.from(s.el.querySelectorAll('.notation-fill-list li')).map((li) => li.textContent)).toEqual(['1:05 C', '1:09 F', '1:13 G'])
+    click(s.el, '.notation-fill-save'); await flush()
+    expect(s.save.mock.calls[0][1]).toEqual([{ start: 65, end: 69, text: 'C' }, { start: 69, end: 73, text: 'F' }, { start: 73, end: 75, text: 'G' }])
+  })
+  test('an unknown video length keeps every line', async () => {
+    const s = fillSetup({ anchor: 65, getVideoDuration: () => NaN }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    expect(s.el.querySelectorAll('.notation-fill-list li')).toHaveLength(4)
+  })
+  test('Save is disabled while saving and a failure shows the plain message', async () => {
+    let fail
+    const save = jest.fn(() => new Promise((_, rej) => { fail = rej }))
+    const s = fillSetup({ save }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    const saveBtn = s.el.querySelector('.notation-fill-save')
+    saveBtn.click()
+    expect(saveBtn.disabled).toBe(true)
+    saveBtn.click()
+    expect(save).toHaveBeenCalledTimes(1)
+    fail(new Error('The chord track already runs until 0:05.')); await flush()
+    expect(s.el.querySelector('.notation-fill-error').textContent).toBe("Couldn't save the chords. The chord track already runs until 0:05.")
+    expect(saveBtn.disabled).toBe(false)
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(false)
+  })
+  test('a save that returns false shows a message and keeps the list', async () => {
+    const s = fillSetup({ save: jest.fn().mockResolvedValue(false) }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    click(s.el, '.notation-fill-save'); await flush()
+    expect(s.el.querySelector('.notation-fill-error').textContent).toBe("Couldn't save the chords. Try again.")
+  })
+  test('the list closes when the timing changes', async () => {
+    const s = fillSetup(); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(false)
+    s.time.t = 3; click(s.el, '.notation-bar1'); await flush()
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(true)
+  })
+  test('cancel during a save keeps the box open so a failure is seen', async () => {
+    let fail
+    const save = jest.fn(() => new Promise((_, rej) => { fail = rej }))
+    const s = fillSetup({ save }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    click(s.el, '.notation-fill-save')
+    click(s.el, '.notation-fill-cancel')
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(false)
+    fail(new Error('Nope.')); await flush()
+    expect(s.el.querySelector('.notation-fill-error').textContent).toBe("Couldn't save the chords. Nope.")
+  })
+  test('a failure after the list closed shows in the note', async () => {
+    let fail
+    const save = jest.fn(() => new Promise((_, rej) => { fail = rej }))
+    const s = fillSetup({ save }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    click(s.el, '.notation-fill-save')
+    s.time.t = 3; click(s.el, '.notation-bar1'); await flush()
+    fail(new Error('Nope.')); await flush()
+    expect(s.el.querySelector('.notation-fill-note').textContent).toBe("Couldn't save the chords. Nope.")
+  })
+  test('a score without chords says so', async () => {
+    const s = fillSetup(); s.card.notation.xml = xml; s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(true)
+    expect(s.el.querySelector('.notation-fill-note').textContent).toBe('No chords found in this score.')
+  })
+})
+
+describe('Note names', () => {
+  const KEY = 'cupitor:notationNoteNames'
+  const fakeRenderer = () => ({
+    loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), setNoteNames: jest.fn(),
+  })
+  beforeEach(() => localStorage.removeItem(KEY))
+  const names = (s) => s.el.querySelector('.notation-names')
+
+  test('off by default; the checkbox sits next to Mute video and toggling calls setNoteNames and is remembered', async () => {
+    const s = setup({ renderer: fakeRenderer() }); s.panel.show(s.card); await flush()
+    expect(names(s).checked).toBe(false)
+    expect(s.r.setNoteNames).not.toHaveBeenCalled()
+    expect(s.el.querySelector('.notation-mute-label').nextElementSibling.className).toBe('notation-names-label')
+    names(s).click()
+    expect(s.r.setNoteNames).toHaveBeenLastCalledWith(true)
+    expect(localStorage.getItem(KEY)).toBe('1')
+    names(s).click()
+    expect(s.r.setNoteNames).toHaveBeenLastCalledWith(false)
+    expect(localStorage.getItem(KEY)).toBe('0')
+  })
+  test('a stored choice is applied when the panel is created and its renderer is ready', async () => {
+    localStorage.setItem(KEY, '1')
+    const s = setup({ renderer: fakeRenderer() }); s.panel.show(s.card); await flush()
+    expect(names(s).checked).toBe(true)
+    expect(s.r.setNoteNames).toHaveBeenCalledWith(true)
+  })
+  test('a cached renderer follows the choice when its score is shown again', async () => {
+    const a = fakeRenderer(), b = fakeRenderer()
+    const rs = [a, b]
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(), makeRenderer: () => rs.shift(), loadTone: () => Promise.resolve() })
+    const cardA = { notation: { xml, source: 'a', timing: { anchor: 1, bpm: 60, marks: [] } } }
+    const cardB = { notation: { xml: xml + '<!-- b -->', source: 'b', timing: { anchor: 1, bpm: 60, marks: [] } } }
+    panel.show(cardA); await flush()
+    el.querySelector('.notation-names').click()
+    expect(a.setNoteNames).toHaveBeenLastCalledWith(true)
+    panel.show(cardB); await flush()
+    expect(b.setNoteNames).toHaveBeenLastCalledWith(true)
+    el.querySelector('.notation-names').click()
+    expect(b.setNoteNames).toHaveBeenLastCalledWith(false)
+    expect(a.setNoteNames).toHaveBeenCalledTimes(1)
+    panel.show(cardA); await flush()
+    expect(a.setNoteNames).toHaveBeenLastCalledWith(false)
+  })
+  test('another panel changing the stored choice is picked up when this one is shown', async () => {
+    const s = setup({ renderer: fakeRenderer() }); s.panel.show(s.card); await flush()
+    localStorage.setItem(KEY, '1')
+    s.panel.show(s.card); await flush()
+    expect(names(s).checked).toBe(true)
+    expect(s.r.setNoteNames).toHaveBeenLastCalledWith(true)
+  })
+  test('each renderer sizes its labels per staff line (8 to 11.5 screen px) and is re-checked when shown', async () => {
+    const r = { ...fakeRenderer(), setNoteNameOptions: jest.fn(), refreshNoteNames: jest.fn() }
+    const s = setup({ renderer: r }); s.panel.show(s.card); await flush()
+    expect(r.setNoteNameOptions).toHaveBeenCalledWith({ fit: { maxPx: 11.5, minPx: 8 }, onFit: expect.any(Function) })
+    expect(r.setNoteNameOptions.mock.invocationCallOrder[0]).toBeLessThan(r.loadDetail.mock.invocationCallOrder[0])
+    names(s).click()
+    expect(r.refreshNoteNames).not.toHaveBeenCalled()
+    s.panel.show(s.card); await flush()
+    expect(r.refreshNoteNames).toHaveBeenCalledTimes(1)
+  })
+  test('every toggle, and every change in the room the renderer keeps above the score, asks the page to re-check the divider', async () => {
+    const r = { ...fakeRenderer(), setNoteNameOptions: jest.fn() }
+    const s = setup({ renderer: r }); s.panel.show(s.card); await flush()
+    const seen = jest.fn(); document.addEventListener('notation-names-fit', seen)
+    try {
+      names(s).click(); names(s).click(); names(s).click()
+      expect(seen).toHaveBeenCalledTimes(3)
+      r.setNoteNameOptions.mock.calls[0][0].onFit({ room: 14 })
+      expect(seen).toHaveBeenCalledTimes(4)
+    } finally { document.removeEventListener('notation-names-fit', seen) }
+  })
+  test('a renderer without setNoteNames is left alone', async () => {
+    const s = setup(); s.panel.show(s.card); await flush()
+    expect(() => names(s).click()).not.toThrow()
+  })
+})

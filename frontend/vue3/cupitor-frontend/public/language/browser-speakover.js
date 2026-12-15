@@ -39,13 +39,13 @@ export function createBrowserSpeakOverRecorder(env = window) {
     const formats = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'];
     return formats.find(type => env.MediaRecorder.isTypeSupported?.(type)) || '';
   };
-  async function start(id) {
+  async function start(id, { music = false } = {}) {
     if (!browserRecordingAvailable(env)) throw new Error('Browser microphone recording requires HTTPS and MediaRecorder');
     if (active) throw new Error('Microphone is already recording');
     const token = ++pendingStart;
-    const stream = await env.navigator.mediaDevices.getUserMedia({ audio: {
-      echoCancellation: true, noiseSuppression: true,
-    } });
+    const stream = await env.navigator.mediaDevices.getUserMedia({ audio: music
+      ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      : { echoCancellation: true, noiseSuppression: true } });
     if (token !== pendingStart || active) {
       stream.getTracks().forEach(track => track.stop());
       throw new Error('Recording cancelled');

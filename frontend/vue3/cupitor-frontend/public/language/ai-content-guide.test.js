@@ -64,7 +64,7 @@ function expectVocabularyLine(line, lang) {
 }
 
 test('the guide names exactly the study languages the app supports', () => {
-  const study = Object.values(LANGUAGES).filter(language => language.capabilities.study)
+  const study = Object.values(LANGUAGES).filter(language => language.capabilities.study && language.dictionary)
     .map(language => language.name[0].toUpperCase() + language.name.slice(1))
   const [, listed] = guide.match(/the app supports ([^)]*)\)/)
   expect([...listed.matchAll(/\*\*([A-Za-z]+)\*\*/g)].map(m => m[1]).sort()).toEqual(study.sort())

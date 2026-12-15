@@ -15,10 +15,18 @@ const definitions = [
   ['hindi', 'hi', 'hi-IN', false, null],
   ['greek', 'el', 'el-GR', false, null],
 ]
-export const LANGUAGES = Object.freeze(Object.fromEntries(definitions.map(([name, code, locale, study, morphology]) => [name,
-  Object.freeze({ name, code, locale, subtitleSuffix: `.${code}.srt`, dictionary: code,
-    capabilities: Object.freeze({ study, calls: true, morphology }) })
-])))
+// Music is a study subject, not a language: it turns the language-only
+// features off and keeps its own subtitle suffix.
+const music = Object.freeze({ name: 'music', label: 'Music', code: 'music', locale: 'zxx', subtitleSuffix: '.music.srt', dictionary: null,
+  capabilities: Object.freeze({ study: true, calls: false, morphology: null, dictionary: false, translation: false,
+    speech: false, wordMaps: false, rareWords: false, stemming: false, studyCalls: false, ai: false }) })
+export const LANGUAGES = Object.freeze({
+  ...Object.fromEntries(definitions.map(([name, code, locale, study, morphology]) => [name,
+    Object.freeze({ name, code, locale, subtitleSuffix: `.${code}.srt`, dictionary: code,
+      capabilities: Object.freeze({ study, calls: true, morphology }) })
+  ])),
+  music,
+})
 
 export function languageKey(value) {
   const key = typeof value === 'string' ? value.toLowerCase() : ''

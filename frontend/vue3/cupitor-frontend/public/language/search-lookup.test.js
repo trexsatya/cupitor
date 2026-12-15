@@ -17,9 +17,9 @@ function bodyBetween(text, start, end) {
 function makeDoSearch(win, fetcher) {
   const code = bodyBetween(source, 'async function doSearch(searchThis, el) {',
     'const SEARCH_NAV_HISTORY_KEY')
-  return new Function('window', 'fetchSRTs', 'saveSearch', '$', 'console', 'Option', '_maybeAutoLibrarySearch',
+  return new Function('window', 'fetchSRTs', 'saveSearch', '$', 'console', 'Option', '_maybeAutoLibrarySearch', '_isMusicPage', '_searchSongs',
     code + ';return doSearch')(win, fetcher, () => false, () => ({ val: () => '' }),
-      { log: () => {} }, function Option() {}, () => {})
+      { log: () => {} }, function Option() {}, () => {}, () => false, () => {})
 }
 
 describe('lookup search request isolation', () => {
@@ -105,8 +105,8 @@ describe('native filterData handoff', () => {
   function attachRealHandler(ui) {
     const code = bodyBetween(source, 'function _applyIncomingLookup(rawText) {',
       "window.addEventListener('capturedSubtitle',")
-    return new Function('window', '$', '_minimizeMainMedia', code + ';return _flushPendingLookup')(
-      ui.win, ui.$, ui.minimizeMainMedia)
+    return new Function('window', '$', '_minimizeMainMedia', '_can', code + ';return _flushPendingLookup')(
+      ui.win, ui.$, ui.minimizeMainMedia, () => true)
   }
 
   test('native lookup clears the stale dropdown and searches the input term', () => {

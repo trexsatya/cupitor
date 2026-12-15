@@ -18,7 +18,7 @@ const examples = [
 
 test('every configured study or lookup language has a common-word list', () => {
   expect(new Set(['sv', ...Object.keys(vocabularyStopWordsData)]))
-    .toEqual(new Set(Object.values(LANGUAGES).map(language => language.code)))
+    .toEqual(new Set(Object.values(LANGUAGES).filter(language => language.dictionary).map(language => language.code)))
 })
 
 test.each(examples)('%s fallback removes common words before form or hint matching', (language, query, content, common) => {

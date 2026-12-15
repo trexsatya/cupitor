@@ -27,7 +27,7 @@ function fixture(query, { subtitles = true } = {}) {
     _searchRunsInFlight: 0, _beginSearchLoading: () => () => {}, _resetLibrarySearch() {},
     resetSearchResultIndex() {}, _ensureLibrarySearchBar() {}, _setSubtitleSearchStatus() {},
     fetchFromDownloadedFiles: jest.fn(() => subtitleRequest), render: jest.fn(async () => ({})),
-    getLangFromUrl: () => ({code:'sv'}), guessStems: () => [], showResultContainer() {},
+    getLangFromUrl: () => ({code:'sv'}), _can: () => true, guessStems: () => [], showResultContainer() {},
   };
   vm.createContext(context);
   vm.runInContext(['_translationPanelWord', '_renderTranslationPanel', 'fetchSRTs'].map(fn).join('\n'), context);

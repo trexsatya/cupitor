@@ -183,7 +183,7 @@ export function callLanguageFromLocation(location) {
   } catch (_) { return speechLocale('swedish') }
 }
 
-export function installStudyCalls(win, $) {
+export function installStudyCalls(win, $, allowed = true) {
   const client = createCallClient(win)
   const pageLanguage = callLanguageFromLocation(win.location)
   // Public programmatic API for custom study flows.
@@ -980,6 +980,7 @@ export function installStudyCalls(win, $) {
   })
   win.addEventListener('cupitorNotifLists', renderSources)
   function openHistoryItem(detail) {
+    if (!allowed) return
     if (typeof detail?.id !== 'string' || !detail.id.trim() || detail.id.length > 128) return
     if (detail.open_id && detail.open_id === lastHistoryOpenId) return
     lastHistoryOpenId = detail.open_id || null
@@ -1006,8 +1007,8 @@ export function installStudyCalls(win, $) {
     return importFromAi(text)
   }
   const ready = () => {
-    $('#studyCallsBtn').toggle(client.available()).on('click', open)
-    if (win.__cupitorStudyCallOpened) openHistoryItem(win.__cupitorStudyCallOpened)
+    $('#studyCallsBtn').toggle(allowed && client.available()).on('click', open)
+    if (allowed && win.__cupitorStudyCallOpened) openHistoryItem(win.__cupitorStudyCallOpened)
   }
   if (win.document.readyState === 'loading') $(ready); else ready()
   return { client, open }

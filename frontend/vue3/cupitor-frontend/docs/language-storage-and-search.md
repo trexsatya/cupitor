@@ -53,6 +53,17 @@ Deploy the updated client before the first migration; old clients only
 understand the legacy collection. A successful Sync uses browser Web Crypto
 SHA-256 support (HTTPS or localhost).
 
+## Music subject storage
+
+The music subject keeps its data under `db/language/music`. A song's chord
+track is a subtitle file named `<base>.music.srt`, one chord symbol per line,
+and it follows the same storage and search rules as any other subtitle file.
+A clip's notation is stored inside its playlist card, so it syncs and merges
+with the card. Sync stores each card in one recordings part of at most
+256 KiB. If any card is bigger, the whole sync stops with an error. So a new
+score is refused when the card with it would be too big to sync, and an
+imported score is limited to 200 KB. See `docs/music-subject.md`.
+
 ## Subtitle completeness
 
 A captured excerpt is available to search immediately, but it is marked

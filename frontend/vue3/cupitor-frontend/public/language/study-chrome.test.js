@@ -49,3 +49,18 @@ test('leaving a view cancels its timer and reopening starts with visible control
   jest.advanceTimersByTime(3000)
   expect(chrome.isVisible()).toBe(false)
 })
+
+describe('persistent controls', () => {
+  const { PERSISTENT_CONTROLS } = require('./study-chrome')
+  afterEach(() => { document.body.innerHTML = '' })
+
+  test('every button in the notation panels is persistent, so the first click after the idle fade is not swallowed', () => {
+    document.body.innerHTML = `<div id="practiceMode"><div class="practice-notation"><div class="notation-controls"><button class="notation-bar1"></button></div></div><div class="practice-rec-bar"><button class="rec"></button></div><div class="practice-topbar"><button class="settings"></button></div></div>
+      <div id="notationPanel"><button class="notation-tap"></button></div>`
+    const persistent = selector => !!document.querySelector(selector).closest(PERSISTENT_CONTROLS)
+    expect(persistent('.notation-bar1')).toBe(true)
+    expect(persistent('.notation-tap')).toBe(true)
+    expect(persistent('.rec')).toBe(true)
+    expect(persistent('.settings')).toBe(false)
+  })
+})

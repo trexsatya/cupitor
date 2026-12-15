@@ -64,6 +64,7 @@ export function organizeSettingsPanel(panel) {
     if (!input) return
     const old = input.closest('.lang-panel-label')
     const row = document.createElement('div'); row.className = 'settings-row'
+    if (old?.dataset.feature) row.dataset.feature = old.dataset.feature
     const label = document.createElement('label'); label.htmlFor = id
     const name = document.createElement('span'); name.textContent = title
     const help = document.createElement('small'); help.textContent = description

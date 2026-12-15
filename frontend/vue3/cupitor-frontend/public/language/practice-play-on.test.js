@@ -24,7 +24,7 @@ describe('Practice timestamp', () => {
       window: { _practiceIdx: 0, _practiceCards: [item], _appSettings: {}, ytPlayer: { playVideo() {} } },
       _pracRec: null,
       _practiceSessionTimeout: { ensure() {} },
-      spotifyClips: () => [], _canSpeakSilentCard: () => false,
+      spotifyClips: () => [], _canSpeakSilentCard: () => false, _isMusicVideoCard: () => false,
       _newPracticeVideoRequest: () => 1,
       _practiceVideoCues: { isCurrent: () => true, beginPlayback: () => true },
       _playerLifecycle: { now: () => 0, isForeground: () => true },
@@ -40,7 +40,7 @@ describe('Practice timestamp', () => {
       _cpBuildToast() {}, console,
     }
     vm.createContext(context)
-    vm.runInContext(slice('async function playPracticeClip(', '// ─── Shadowing takes in Practice'), context)
+    vm.runInContext(slice('function _pracRecSetClip(', '// ─── Shadowing takes in Practice'), context)
     return { context, slices, watches }
   }
 

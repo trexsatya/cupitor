@@ -26,6 +26,7 @@ function fixture(options = {}) {
     _practiceSpeakOverShown:()=>true, _pracRecNow:()=>10,
     _pracRecTakeOverPlayhead(){}, _pracRecPauseVideo(){}, _practiceSessionTimeout:{ensure(){}},
     _pracRecLoopClearAudio(){}, _pracRecLoopStop(){},
+    _musicRecording:()=>false, _musicHeadphonesHint:()=>null, _musicHeadphonesHintShown(){},
     _renderPracticeRecBar:note=>notes.push({phase:context._pracRec?.phase,note}),
     ensureMicPermissionViaBridge:()=>{ permissionChecks++; return options.permission || Promise.resolve('granted') },
     _audioRpc:(op, payload)=>{
@@ -139,4 +140,41 @@ test('interrupting a live Speak Over take releases the mic and leaves Practice r
   assert.equal(f.requests.filter(r => r.op === 'recordCancel').length, 1)
   await f.context._pracRecStart()
   assert.equal(f.state.phase, 'recording')
+})
+
+test('first music take in takes mode shows the headphones note and marks it shown once rendered', async () => {
+  const f = fixture(); let shown = 0
+  f.context._musicRecording = () => true
+  f.context._musicHeadphonesHint = () => 'HINT'
+  f.context._musicHeadphonesHintShown = () => { shown++ }
+  f.context._renderPracticeRecBar = note => { f.notes.push({phase:f.context._pracRec?.phase,note}); return true }
+  await f.context._pracRecStart(); await flush()
+  assert.equal(f.state.phase,'recording')
+  assert.equal(f.notes[f.notes.length-1].note,'HINT')
+  assert.equal(shown,1)
+  assert.deepEqual(f.requests.find(r=>r.op==='recordStart').payload.music,true)
+})
+
+test('the hint is not marked shown when the bar did not render', async () => {
+  const f = fixture(); let shown = 0
+  f.context._musicRecording = () => true
+  f.context._musicHeadphonesHint = () => 'HINT'
+  f.context._musicHeadphonesHintShown = () => { shown++ }
+  f.context._renderPracticeRecBar = () => undefined
+  await f.context._pracRecStart(); await flush()
+  assert.equal(shown,0)
+})
+
+test('_speakOverAudioRpc keeps music out of the bridge payload and passes it to the browser recorder', () => {
+  const rpcSource = source.match(/function _speakOverAudioRpc\(op, payload\) \{[\s\S]*?\n\}/)[0]
+  const calls = []
+  const ctx = { bridge:true, _haveAudioBridge:()=>ctx.bridge,
+    _audioRpc:(op,p)=>calls.push(['bridge',op,p]),
+    _browserSpeakOver:{ start:(id,o)=>calls.push(['browser',id,o]) } }
+  vm.createContext(ctx); vm.runInContext(rpcSource, ctx)
+  ctx._speakOverAudioRpc('recordStart', { id:'x', music:true })
+  ctx.bridge = false
+  ctx._speakOverAudioRpc('recordStart', { id:'x', music:true })
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ['bridge','recordStart',{ id:'x', speakOver:true }])
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1])), ['browser','x',{ music:true }])
 })

@@ -22,6 +22,11 @@ export function createStudyChrome({ render, blocked, idleMs = 3000, setTimer = s
   };
 }
 
+// Controls that stay on screen while the rest of the chrome fades. A press on
+// one of these is a real press: it is never taken as the tap that wakes the
+// chrome, so its click is not swallowed.
+export const PERSISTENT_CONTROLS = '#practiceMode .practice-unflip,#practiceMode .practice-ctx-ctrl,#practiceMode .practice-play.practice-keep-visible,#practiceMode .practice-rec-bar,#practiceMode .practice-notation,#notationPanel';
+
 export function installStudyChrome() {
   let selectionSearch = null;
   const body = document.body;
@@ -32,7 +37,7 @@ export function installStudyChrome() {
   const viewNow = () => body.classList.contains('practice-mode') ? 'practice' : body.classList.contains('rec-playing') ? 'player' : null;
   const shown = el => !!el && !!el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
   let view = null, pointer = null, keyboard = false, swallow = null, releaseTimer = null, ignoreDoubleUntil = 0;
-  const persistentControls = '#practiceMode .practice-unflip,#practiceMode .practice-ctx-ctrl,#practiceMode .practice-play.practice-keep-visible,#practiceMode .practice-rec-bar';
+  const persistentControls = PERSISTENT_CONTROLS;
   const controls = '#recPlayingBanner,#recPlayingTransport,#recPlayingMinimizeBtn,#recPlayingCloseBtn,#practiceMode .practice-topbar,#practiceMode .practice-nav,#practiceMode .practice-ctx-ctrl,#practiceMode .practice-rec-bar,#practiceAudio,#recPlayingAudio,#studyMediaDivider';
   const blocked = () => {
     if (selectionSearch?.hasSelection() || pointer || body.classList.contains('study-resizing')) return true;

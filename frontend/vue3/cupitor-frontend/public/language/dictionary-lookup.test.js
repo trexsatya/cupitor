@@ -6,8 +6,8 @@ const _ = require('lodash')
 const source = fs.readFileSync(path.join(__dirname, 'language.js'), 'utf8')
 const helpers = source.slice(source.indexOf('function getSwedishDictionaryUrl('),
   source.indexOf('// Lazy-create + show the small popover'))
-const { getSwedishDictionaryUrl, getSwedishDictionaryLink } = new Function('getLangFromUrl', '_',
-  helpers + '; return { getSwedishDictionaryUrl, getSwedishDictionaryLink }')(() => ({ code: 'sv' }), _)
+const { getSwedishDictionaryUrl, getSwedishDictionaryLink } = new Function('getLangFromUrl', '_', '_can',
+  helpers + '; return { getSwedishDictionaryUrl, getSwedishDictionaryLink }')(() => ({ code: 'sv' }), _, () => true)
 const base = 'https://spraakbanken.gu.se/resurser/data/karp/so-2009-webbversion/'
 
 test('Swedish words and phrases use the SO 2009 headword URLs', () => {

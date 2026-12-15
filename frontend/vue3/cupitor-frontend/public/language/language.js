@@ -14,7 +14,14 @@ import { createSubtitleSearchClient, observeSubtitleCorpus } from './subtitle-se
 import { userDataReady } from './user-data.js';
 import { capturePracticeLogSession } from './practice-log-session.js';
 const _userData = await userDataReady();
-import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
+import { LANGUAGES, languageDefinition, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
+import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
+import { songFromOembed, chordCaptureDetail, songTitle, filterSongs } from './music-song.js';
+import { createTapSession, recentChords, importChordLines, appendChordBlocks, lastLineEnd } from './chord-track.js';
+import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
+import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
+import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
+import { youtubeMuteHolds } from './youtube-mute.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -699,7 +706,7 @@ function _flushPendingLookup() {
 }
 window.addEventListener('filterData', e => {
   const term = e.detail && e.detail.text
-  if (!term) return
+  if (!term || !_can('dictionary')) return
   if (!window.__cupitorSearchReady) {
     window.__cupitorPendingLookup = term
     return
@@ -1225,6 +1232,7 @@ window._rareWordsScanToken = 0
 // RARE_WORDS_PAGE_SIZE imported from ./renderer/rare-words-vm.js
 
 function openRareWordsDialog() {
+  if (!_can('rareWords')) return
   // Hide the minimize-restore pill if it's lingering — opening the dialog
   // implicitly restores it.
   $('#rareWordsRestorePill').css('display', 'none')
@@ -2484,6 +2492,7 @@ async function makeHttpCallToUpdateVocab() {
 // Otherwise an older search can become the newest after its late await.
 async function doSearch(searchThis, el) {
   const query = typeof searchThis === 'string' ? searchThis : $('#searchText').val()
+  if (_isMusicPage()) { _searchSongs(query); return true }
   window._requestedSearchText = query
   const token = (window._subtitleSearchToken || 0) + 1
   window._subtitleSearchToken = token
@@ -3213,10 +3222,57 @@ function _musicVolume() {
   return _musicVolumeForPhase(_musicSettings(), phase)
 }
 
-installStudyDivider({
-  readRatio: view => window._appSettings[`studySplit_${view}`],
-  saveRatio: (view, ratio) => { window._appSettings[`studySplit_${view}`] = ratio; saveAppSettings() }
+// A music clip with a score needs room under the player for the score, its
+// controls and the card, so until the learner drags the divider the player
+// takes a third of the space instead of its full 16:9 height.
+const MUSIC_NOTATION_SPLIT = 0.35
+const _studyDivider = installStudyDivider({
+  readRatio: view => {
+    const saved = window._appSettings[`studySplit_${view}`]
+    if (Number.isFinite(saved) || view !== 'practice') return saved
+    return document.body.classList.contains('practice-music-notation') ? MUSIC_NOTATION_SPLIT : saved
+  },
+  saveRatio: (view, ratio) => { window._appSettings[`studySplit_${view}`] = ratio; saveAppSettings() },
+  lowerMin: () => _musicNotationLowerMin()
 })
+// A scored music clip needs room under the player for the notation controls,
+// one system of the score and the start of the clip card. Measured from the
+// elements themselves; this limits the divider only (the saved ratio is not
+// changed), and the card strip is shared with the panel's height cap.
+function _musicNotationLowerMin() {
+  const host = document.getElementById('practiceMode')
+  if (!host || !document.body.classList.contains('practice-music-notation')) return 0
+  const panel = host.querySelector('.practice-notation'), card = host.querySelector('.practice-card')
+  if (!panel || panel.hidden || !card) return 0
+  const px = v => parseFloat(v) || 0
+  const score = panel.querySelector('.notation-score')
+  const ps = getComputedStyle(panel)
+  let chrome = px(ps.paddingTop) + px(ps.paddingBottom)
+  for (const child of panel.children) if (child !== score && child.offsetHeight) chrome += child.offsetHeight + px(getComputedStyle(child).marginTop)
+  let system = 0
+  if (score && score.offsetHeight) {
+    chrome += px(getComputedStyle(score).marginTop)
+    const svg = score.querySelector('svg')
+    // The first system runs from the top of the score to the bottom of its lowest measure.
+    const measures = [...score.querySelectorAll('.vf-measure')].map(m => m.getBoundingClientRect())
+    if (svg && measures.length) {
+      const top = measures[0].top
+      const first = measures.filter(m => Math.abs(m.top - top) < 10)
+      system = Math.max(...first.map(m => m.bottom)) - score.getBoundingClientRect().top
+      system = Math.max(system, 0) + 4
+    } else system = px(getComputedStyle(score).minHeight)
+  }
+  const word = card.querySelector('.practice-word'), front = card.querySelector('.practice-front')
+  const face = card.querySelector('.practice-front-face')
+  const fs = front ? getComputedStyle(front) : null
+  const line = fs ? (px(fs.lineHeight) || px(fs.fontSize) * 1.3) : 0
+  const fp = face ? getComputedStyle(face) : null
+  const cardMin = Math.ceil((word ? word.offsetHeight : 0) + line + (fp ? px(fp.paddingTop) + px(fp.paddingBottom) : 0) + 6)
+  host.style.setProperty('--pcard-min', cardMin + 'px')
+  return Math.ceil(chrome + system + cardMin)
+}
+// A change in the labels' room above the score changes the region the divider keeps open.
+document.addEventListener('notation-names-fit', () => _studyDivider.refresh())
 const _studyChrome = installStudyChrome()
 
 function _studyControlIcon(kind, label) {
@@ -3911,8 +3967,9 @@ const _vocabularyStorageCaches = new Map()
 
 const _vocabularyLanguageNames = typeof Intl.DisplayNames === 'function'
   ? new Intl.DisplayNames(['en'], { type: 'language' }) : null
+// A subject that is not a language (music) carries its own label.
 function _vocabularyLanguageName(code) {
-  return _vocabularyLanguageNames?.of(code) || code
+  return languageDefinition(code)?.label || _vocabularyLanguageNames?.of(code) || code
 }
 
 function _vocabularyLookupLanguage() {
@@ -4067,6 +4124,7 @@ function _loadSharedHintTable(language) {
 }
 
 async function _loadSharedHintTranslations(language) {
+  if (!_can('translation')) return
   const context = _dsCaptureSourceContext()
   await Promise.all([_loadSharedHintTable(language), ...[..._vocabularyStorageReaders.values()].map(reader => reader.loadLanguage(language))])
   context.assertCurrent()
@@ -4086,7 +4144,7 @@ async function _loadVocabularyCatalog() {
   _vocabularyCatalogSelf = parseVocabularyCatalog(null)
   _vocabularyCatalogOther = parseVocabularyCatalog(null)
   const generated = new Map()
-  const languagesReady = _dsReadLayers(SHARED_HINTS_DIRECTORY + '/languages.txt', {
+  const languagesReady = !_can('translation') ? Promise.resolve([]) : _dsReadLayers(SHARED_HINTS_DIRECTORY + '/languages.txt', {
     lang: 'shared', retry: { tries: 1, timeoutMs: 4000 },
   }).then(layers => {
     context.assertCurrent()
@@ -4829,6 +4887,8 @@ _onPageReady('search and popovers', () => {
     if (wordLang !== 'sv' && wordLang !== 'en') wordLang = 'sv'
     const lookupWord = $(e.target).attr('data-lookup-word') || word
 
+    // The chord row in the YouTube view is only a display: no pause, no Star menu.
+    if ($(e.target).closest('#mediaChordRow').length) return
     if($(e.target).hasClass('link-special')) {
         stopMedia()
         _showSubtitleWordPopover(e.pageX, e.pageY, word, href, $(e.target).attr('data-index'), wordLang, lookupWord, e.target)
@@ -4874,6 +4934,8 @@ _onPageReady('search and popovers', () => {
   $searchText1.on('input', () => {
     if (!String($searchText1.val() || '').trim()) searchTextChanged()
   })
+  // Music searches song titles as you type.
+  $searchText1.on('input', () => { if (_isMusicPage()) _searchSongs($searchText1.val()) })
   $searchTextClearBtn.click(() => {
     $searchText1.val('').trigger('change')
     $searchText1.focus()
@@ -4917,6 +4979,7 @@ _onPageReady('search and popovers', () => {
   $(document).on('keydown.searchHistoryKeys', e => {
     if (!(e.altKey && e.shiftKey) || e.ctrlKey || e.metaKey || e.repeat) return
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    if (_isMusicPage()) return
     if (window.matchMedia('(pointer: coarse)').matches) return
     if ($(e.target).closest('input,textarea,select,[contenteditable],.ck,.ui-dialog').length) return
     e.preventDefault()
@@ -5383,6 +5446,9 @@ const clearSubtitles = () => {
   window.currentSubIndex = 0
   lastSub = null
   $('#sv-sub').html('')
+  $('#chordNow, #chordNext').html('')
+  $('#chordTrack').hide()
+  _chordLinesFor = null
   $('#en-sub').html('')
   $('#subtitle-timestamp').text('')
   $('#en-sub-mirror').html('')
@@ -5396,6 +5462,7 @@ const clearSubtitles = () => {
 }
 
 function getWikiLink(word, uri = null, cls = 'link', index = null) {
+  if (!_can('dictionary')) return `<span> <span>${_subtitleText(word)}</span></span>`
   let uriComponent = uri || word;
   uriComponent = uriComponent.toLowerCase()
   // `word` is subtitle / vocabulary text (possibly another user's): text only.
@@ -5404,7 +5471,7 @@ function getWikiLink(word, uri = null, cls = 'link', index = null) {
 
 function getWikiShortcut(word) {
   const term = word.trim()
-  if (!term) return ''
+  if (!term || !_can('dictionary')) return ''
   const wiki = `https://${getLangFromUrl().code}.wiktionary.org`
   const path = /\s/.test(term)
     ? `w/index.php?search=${encodeURIComponent(term).replace(/%20/g, '+')}`
@@ -5414,7 +5481,7 @@ function getWikiShortcut(word) {
 
 function getSwedishDictionaryUrl(word, language = getLangFromUrl().code) {
   const term = String(word || '').trim().toLowerCase().normalize('NFC').replace(/\s+/g, ' ')
-  if (language !== 'sv' || !term) return ''
+  if (language !== 'sv' || !term || !_can('dictionary')) return ''
   return `https://spraakbanken.gu.se/resurser/data/karp/so-2009-webbversion/${encodeURIComponent(term)}.html`
 }
 
@@ -5426,7 +5493,12 @@ function getSwedishDictionaryLink(word, language = getLangFromUrl().code) {
 // Lazy-create + show the small popover that lets the user choose between
 // "Search here" (populate the search box) and "Search on wiki" (open the
 // stored Wiktionary URL), plus Svensk ordbok for Swedish words.
+// Each action shows only when the subject has its feature. Star / Unstar (a
+// line's index is given) is always there; in music it is the only action.
 function _showSubtitleWordPopover(pageX, pageY, word, href, index = null, wordLang = null, lookupWord = word, anchor = null) {
+  const canLookUp = _can('dictionary')
+  if (!canLookUp && index == null) return
+  const [markLabel, unmarkLabel] = isMusicSubject(getLangFromUrl().definition) ? ['Star', 'Unstar'] : ['Mark', 'Unmark']
   let popoverId = 'subtitleWordPopover'
   if(index != null) {
     popoverId = 'subtitleWordPopoverSpecial'
@@ -5450,11 +5522,13 @@ function _showSubtitleWordPopover(pageX, pageY, word, href, index = null, wordLa
   }
   if(index != null) {
     if(addStaredLine) {
-      $(`#${popoverId}-add-favorite`).attr('data-action', 'add-favorite').text(`Mark (${word})`)
+      $(`#${popoverId}-add-favorite`).attr('data-action', 'add-favorite').text(`${markLabel} (${word})`)
     } else {
-      $(`#${popoverId}-add-favorite`).attr('data-action', 'remove-favorite').text(`Unmark (${word})`)
+      $(`#${popoverId}-add-favorite`).attr('data-action', 'remove-favorite').text(`${unmarkLabel} (${word})`)
     }
   }
+  $pop.find('[data-action="search-here"], [data-action="search-wiki"]').toggle(canLookUp)
+  $pop.find('[data-action="google-translate"]').toggle(_can('translation'))
 
   let fn = (e) => {
     e.preventDefault(); e.stopPropagation()
@@ -5764,8 +5838,21 @@ function expandSearchResults() {
 }
 
 let lastSub = null
+let _chordLinesFor = null, _chordLines = []
+// Music: the chord track replaces the study line. Redrawn only when the
+// current line changes, like the study line.
+function _renderPlayerChords(currentSub) {
+  if (_chordLinesFor !== window.subtitles) { _chordLinesFor = window.subtitles; _chordLines = chordLinesFrom(window.subtitles) }
+  const html = chordsHtml(chordDisplayModel(_chordLines, currentSub.ts))
+  $('#chordTrack').show()
+  $('#sv-sub').hide()
+  $('#chordNow').html(html.now)
+  $('#chordNext').html(html.next)
+  // The chord display is only a display: music has no starring.
+}
 const renderSubtitles = () => {
   const currentSub = window.currentSub
+  if (currentSub && currentSub !== lastSub && isMusicSubject(getLangFromUrl().definition)) _renderPlayerChords(currentSub)
 
   if (currentSub && currentSub !== lastSub) {
     populateWikiLinks(currentSub.sv, $('#sv-sub'), currentSub.index);
@@ -6111,6 +6198,9 @@ const _wordMapsAdopt = next => {
 }
 const _wordMapsDone = sync => unsentChanges.update('wordMaps', !!sync.dirty(_wordMapsNow()))
 
+function _syncKinds() {
+  return Object.fromEntries(Object.entries(_SYNC_KINDS).filter(([kind]) => kind !== 'wordMaps' || _can('wordMaps')))
+}
 const _SYNC_KINDS = {
   vocabulary: {
     pending: () => !!window._vocabHasPendingChanges,
@@ -6296,13 +6386,13 @@ const _SYNC_KINDS = {
 // The button shows while changes wait on this device, or while GitHub can be
 // checked for newer ones. Signed out with nothing waiting, it has nothing to do.
 function _refreshSyncCenterBtn() {
-  const count = Object.values(_SYNC_KINDS).filter(kind => { try { return kind.pending() } catch (_) { return false } }).length
+  const count = Object.values(_syncKinds()).filter(kind => { try { return kind.pending() } catch (_) { return false } }).length
   $('#syncCenterBtn').text(syncButtonLabel(count))
     .attr('title', count ? 'Send or discard the changes waiting on this device' : 'Nothing is waiting. Open to check.')
     .prop('hidden', !count && !_canCheckGithub())
 }
 function _openSyncCenter() {
-  openSyncCenterDialog({ adapters: _SYNC_KINDS, onChange: _refreshSyncCenterBtn })
+  openSyncCenterDialog({ adapters: _syncKinds(), onChange: _refreshSyncCenterBtn })
 }
 unsentChanges.onChange(_refreshSyncCenterBtn)
 _onPageReady('sync center button', _refreshSyncCenterBtn)
@@ -7025,6 +7115,7 @@ function _pendingCompanionCues(link, language) {
 }
 
 async function _loadPreferredSubtitleTrack(link) {
+  if (!_can('translation')) return undefined
   const language = _vocabularyLookupLanguage()
   if (!link || language === 'en' || language === getLangFromUrl().code) return undefined
   const entry = window.srts?.find(item => item.link === link)
@@ -7103,7 +7194,7 @@ async function getSubtitlesForLink(link, source, {prepareOnly=false}={}) {
   let en = null
   try {
     context.assertCurrent()
-    en = await _fetchIndexedSrt(srt, 'en')
+    if (_can('translation')) en = await _fetchIndexedSrt(srt, 'en')
   } catch (e) {
     if (!(e && e.kind === 'notfound')) throw e
   }
@@ -7161,11 +7252,18 @@ function _getLocalCaptionPanel() {
       _renderLocalSubtitleStatus()
     },
     onWord: word => {
+      // A word in a chord line is not something to search for in music.
+      if (isMusicSubject(getLangFromUrl().definition)) return
       _minimizeMainMedia()
       $('#searchText').val(word).trigger('change')
     },
     onCapture: payload => {
       if (document.body.classList.contains('youtube-media-mode')) {
+        // A music song makes a clip of the picked lines' time range.
+        if (isMusicSubject(getLangFromUrl().definition)) {
+          _makeMusicClip(clipRangeOfTimedLines(payload.lines), 'The picked lines have no time range.')
+          return
+        }
         _youtubeCaptionMedia.pause()
         const link = window.mediaBeingPlayed?.link
         if (link) _handleCaptionCapture({...payload, source:'caption', title:window.srts?.find(it => it.link === link)?.name || link, url:'https://www.youtube.com/watch?v=' + link})
@@ -7203,8 +7301,27 @@ function _updateMediaReturnButton() {
     !classes.contains('youtube-media-mode') && !classes.contains('local-media-mode'))
 }
 
+// Music: the YouTube view hides the main page's column, so the chord display
+// and chord tools move into a row under the player's title while it is open,
+// and back to the main page when it closes.
+function _placeChordRow(on) {
+  if (!isMusicSubject(getLangFromUrl().definition)) return
+  const row = document.getElementById('mediaChordRow')
+  const track = document.getElementById('chordTrack'), tools = document.getElementById('chordTools')
+  if (!row || !track || !tools) return
+  if (on) row.append(track, tools)
+  else document.getElementById('subtitle-timestamp')?.after(track, tools)
+  row.hidden = !on
+}
+// The name shown for a video: its index entry, else (a song added this
+// session) the title YouTube gave, else its id.
+function _mediaTitle(link) {
+  return window.srts?.find(it => it.link === link)?.name || _newSongs.get(link)?.videoTitle || link
+}
 function _youtubeMediaLayout(on) {
   document.body.classList.toggle('youtube-media-mode', on)
+  _placeChordRow(on)
+  _syncSongNotation(on)
   if (on) {
     $('#mediaControlPanel').stop(true, true).hide()
     _youtubeCaptionMedia.start()
@@ -7512,14 +7629,14 @@ async function playNewMedia(link, source, mediaFile, autoPlay = true) {
   if ($('#onlySubsCheckbox').is(':checked')) {
     showOnlySubtitle();
     $('#sv-sub-mirror').show()
-    $('#toggleEnSubBtn').show()
+    $('#toggleEnSubBtn').toggle(_can('translation'))
   } else {
     await _playMedia();
     if (!isCurrent()) return
     if (source === 'local' || source === 'link') hideMediaRelatedContainer()
     else showMediaRelatedContainer()
     $('#sv-sub-mirror').show()
-    $('#toggleEnSubBtn').show()
+    $('#toggleEnSubBtn').toggle(_can('translation'))
   }
 
   // getSubtitlesForLink now throws a classified error on a failed fetch
@@ -7540,7 +7657,7 @@ async function playNewMedia(link, source, mediaFile, autoPlay = true) {
   if (source === 'local') _renderLocalSubtitleStatus(preferred)
   else if (window.mediaBeingPlayed?.link === link && source === 'link') {
     _getLocalCaptionPanel().load(sv, en, getLangFromUrl().code, preferred)
-    $('#youtubeMediaName').text(window.srts?.find(it => it.link === link)?.name || link)
+    $('#youtubeMediaName').text(_mediaTitle(link))
   }
 
   $('#currentMedia').text(`${source === 'local' && mediaFile ? mediaFile.name : link}, ${source}`)
@@ -7549,6 +7666,11 @@ async function playNewMedia(link, source, mediaFile, autoPlay = true) {
 
 function getLangFromUrl() {
   return languageFromLocation(window.location)
+}
+
+// Whether the current subject supports a language-study feature.
+function _can(feature) {
+  return subjectCan(getLangFromUrl().definition, feature)
 }
 
 // Unsupported URLs retain their own data key, but cannot silently run the
@@ -7580,6 +7702,8 @@ $(function () {
 function _publishLanguageMeta() {
   try {
     const lang = getLangFromUrl()
+    disabledFeatures(lang.definition).forEach(feature => document.body?.classList.add(`no-${feature}`))
+    if (isMusicSubject(lang.definition)) document.body?.classList.add('music-subject')
     const tags = {
       'cupitor-target-lang': lang.code || '',
       'cupitor-target-lang-name': lang.fullName || '',
@@ -8835,7 +8959,7 @@ async function renderLines(id, url, preferred = null) {
      ${ownerTag}
   </span>
   <span class="capture-btn btn" title="Add this match to the current recording">●</span>
-  ${readOnly ? '' : `<span class="translate-lines-btn btn" data-id="${eId}" data-url="${eUrl}" title="Translate the visible lines to ${_.escape(_vocabularyLanguageName(translationLanguage))}">🌐</span>`}
+  ${readOnly ? '' : `<span class="translate-lines-btn btn" data-feature="translation" data-id="${eId}" data-url="${eUrl}" title="Translate the visible lines to ${_.escape(_vocabularyLanguageName(translationLanguage))}">🌐</span>`}
   <span style="float: right;">
     ${removePrevBtn}
     ${addNextBtn}
@@ -9493,7 +9617,7 @@ function _getVocabularyMatcher() {
     const expansions = getExpansionForWords()
     const matcher = createVocabularyMatcher(window.vocabulary, {
       lang, expansions, hiddenCategories: VOCAB_HIDDEN_CATEGORIES,
-      expandLine: line => _sharedExpandWords(line, lang, expansions, lang === 'es' ? conjugateTableSpanish : null)
+      expandLine: line => _sharedExpandWords(line, lang, expansions, lang === 'es' && _can('stemming') ? conjugateTableSpanish : null)
     })
     _vocabularyMatcherCache = { signature, matcher }
   }
@@ -10855,6 +10979,7 @@ function _repaintTranslationPanelIfCurrent(from, to, text) {
 }
 
 async function _renderTranslationPanel(token) {
+  if (!_can('dictionary') && !_can('translation')) return
   const dir = _translationPanelDirection()
   const word = dir ? _translationPanelWord() : ''
   _hideStaleTranslationPanel()
@@ -11224,7 +11349,7 @@ export function expandWords(txt, lang='sv') {
     txt,
     lang,
     getExpansionForWords(),
-    lang === 'es' ? conjugateTableSpanish : null
+    lang === 'es' && _can('stemming') ? conjugateTableSpanish : null
   )
 }
 
@@ -11420,7 +11545,7 @@ async function fetchSRTs(searchText, requestToken) {
     if (myToken !== window._subtitleSearchToken) return false
     const primaryHits = Object.values(words).flat().length
     console.log("[stem-fallback] primary hits:", primaryHits, "searchText:", window.searchText)
-    if (!familiarSearch && !window._resultsSearchRegex && !window.searchText.includes(SEPARATOR_PIPE) && window.searchText.trim().length > 4 && primaryHits === 0) {
+    if (_can('stemming') && !familiarSearch && !window._resultsSearchRegex && !window.searchText.includes(SEPARATOR_PIPE) && window.searchText.trim().length > 4 && primaryHits === 0) {
       // Honor forceLangForNextSearch via getSelectedLang() so a "Search here"
       // on an EN word stems against English even when the UI toggle is on SV
       // (and vice-versa). Non-en uses the URL's lang for language-specific
@@ -11514,7 +11639,7 @@ async function loadYoutubeVideo(videoId, {
     window.mediaBeingPlayed = {link:videoId, source:'link'}
     _youtubeMediaLayout(true)
     hideMediaRelatedContainer()
-    $('#youtubeMediaName').text(window.srts?.find(it => it.link === videoId)?.name || videoId)
+    $('#youtubeMediaName').text(_mediaTitle(videoId))
     _getLocalCaptionPanel().load(null, null, getLangFromUrl().code)
     if (loadCaptions) {
       Promise.all([getSubtitlesForLink(videoId, 'link'), _loadPreferredSubtitleTrack(videoId)])
@@ -11584,6 +11709,7 @@ setInterval(() => {
   //Check time
   if (window.playingYoutubeVideo || window.playingAudio || window.playingVideo) {
     ontimeupdate()
+    _notationTick()
   }
 }, 100)
 
@@ -13350,6 +13476,7 @@ function isLocalhost() {
   return window.location.hostname === 'localhost'
 }
 
+$('#addSongBtn, #headerAddSongBtn, #mobileAddSongBtn, #chordTools').toggle(isMusicSubject(getLangFromUrl().definition))
 if (isLocalhost()) {
   $('#saveRevisionBtn').show()
 }
@@ -14057,7 +14184,7 @@ $(document).on('click', '#manualResults .manual-head', e => {
 function _ensureWordMapSearchBar() {
   const $result = $('#result')
   if (!$result.length) return
-  if (window._appSettings?.includeWordMapsInSearch === false) {
+  if (!_can('wordMaps') || window._appSettings?.includeWordMapsInSearch === false) {
     $result.children('#wordMapResults').remove()
     return
   }
@@ -15540,6 +15667,24 @@ function addManualEntry(playlistName, opts) {
   }
   return it
 }
+// A music clip: a card that links a stretch of a song's video. Its title is
+// the chords in that stretch unless the caller names it.
+function _addMusicClip(playlistName, { videoId, start, end, label, lines, insertIndex } = {}) {
+  const round = n => Math.round(Number(n) * 100) / 100
+  const from = round(start), to = round(end)
+  if (!videoId || !Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return null
+  const title = String(label || '').trim() || clipLabel(lines || chordLinesFrom(window.subtitles), from, to)
+  const card = addManualEntry(playlistName, {
+    source: title, mediaUrl: 'https://www.youtube.com/watch?v=' + videoId, insertIndex })
+  if (!card) return null
+  card.startTimestamp = from
+  card.endTimestamp = to
+  const rec = window._recordings && window._recordings[playlistName]
+  if (rec) rec.updatedAt = Date.now()
+  _saveRecording()
+  return card
+}
+window._addMusicClip = _addMusicClip
 // `card` is the stored card the editor was opened on. Stored data can hold two
 // cards with one id, so the card itself, not its id, says which one to change.
 function updateManualEntry(playlistName, card, patch) {
@@ -17020,7 +17165,7 @@ window._openVirtualPlaylistEditor = _openVirtualPlaylistEditor
 const _TRANSLATE_PENDING = Object.create(null)
 let _translateReqSeq = 1
 function _haveTranslateBridge() {
-  return !!(window.TranslateRequest && typeof window.TranslateRequest.postMessage === 'function')
+  return _can('translation') && !!(window.TranslateRequest && typeof window.TranslateRequest.postMessage === 'function')
 }
 
 // A fourth positional argument, `detail`, carries per-sense dictionary data —
@@ -17181,7 +17326,7 @@ window.translateVisibleLines = translateVisibleLines
 const _SPEECH_PENDING = Object.create(null)
 let _speechReqSeq = 1
 function _nextSpeechRid() { return 's' + (_speechReqSeq++) + '_' + Date.now().toString(36) }
-function _haveSpeechBridge() { return !!(window.SpeechBridge && typeof window.SpeechBridge.postMessage === 'function') }
+function _haveSpeechBridge() { return _can('speech') && !!(window.SpeechBridge && typeof window.SpeechBridge.postMessage === 'function') }
 
 window.__cupSpeech = function (envelope) {
   if (!envelope || !envelope.rid) return
@@ -17277,12 +17422,26 @@ function _haveAudioBridge() { return !!(window.AudioBridge && typeof window.Audi
 const _browserSpeakOver = createBrowserSpeakOverRecorder(window)
 function _haveSpeakOverRecorder() { return _haveAudioBridge() || browserRecordingAvailable(window) }
 function _isSpeakOverAudioUrl(url) { return typeof url === 'string' && (/^webrec:\/\//.test(url) || _isAudioMediaUrl(url)) }
+const _MUSIC_HEADPHONES_HINT_KEY = 'cupitor:music:headphonesHint'
+function _musicRecording() { return isMusicSubject(getLangFromUrl().definition) }
+// One-time note for the first music take; null once shown (or if storage fails).
+function _musicHeadphonesHint() {
+  try { if (localStorage.getItem(_MUSIC_HEADPHONES_HINT_KEY)) return null } catch (_) { return null }
+  return "Use headphones, so the song doesn't leak into your recording."
+}
+// Call once the note was actually on screen.
+function _musicHeadphonesHintShown() {
+  try { localStorage.setItem(_MUSIC_HEADPHONES_HINT_KEY, '1') } catch (_) {}
+}
 function _speakOverAudioRpc(op, payload) {
   if (_haveAudioBridge()) {
-    return _audioRpc(op, op === 'recordStart' ? { ...payload, speakOver: true } : payload)
+    // The native bridge never learns about music mode.
+    const bridgePayload = { ...payload }
+    delete bridgePayload.music
+    return _audioRpc(op, op === 'recordStart' ? { ...bridgePayload, speakOver: true } : payload)
   }
   switch (op) {
-    case 'recordStart': return _browserSpeakOver.start(payload?.id)
+    case 'recordStart': return _browserSpeakOver.start(payload?.id, { music: !!payload?.music })
     case 'recordStop': return _browserSpeakOver.stop()
     case 'recordCancel': return _browserSpeakOver.cancel()
     case 'load': return _browserSpeakOver.load(payload?.url)
@@ -17349,7 +17508,8 @@ async function deleteManualAudio(url) {
 // A media File itself is never persisted (Android/browser must re-grant it).
 const _localSpeakOver = createLocalSpeakOver({
   permission: () => ensureMicPermissionViaBridge(),
-  startRecording: id => _speakOverAudioRpc('recordStart', { id }),
+  // Music takes skip speech processing; the native bridge ignores the flag.
+  startRecording: id => _speakOverAudioRpc('recordStart', _musicRecording() ? { id, music: true } : { id }),
   stopRecording: () => _speakOverAudioRpc('recordStop', {}),
   cancelRecording: () => _speakOverAudioRpc('recordCancel', {}),
   loadAudio: url => _loadSpeakOverAudio(url),
@@ -17510,7 +17670,7 @@ function _canSpeakSilentCard(it) {
   return cardCanUseTts(it, {
     enabled: window._appSettings?.recPlayTtsFallback === true,
     hasLinked: !!spotifyClips(it).length || _cardHasVideoLink(it) || media?.kind === 'audio',
-    canSpeak: !!(window.speechSynthesis?.speak && typeof window.SpeechSynthesisUtterance === 'function'),
+    canSpeak: _can('speech') && !!(window.speechSynthesis?.speak && typeof window.SpeechSynthesisUtterance === 'function'),
   })
 }
 
@@ -18033,7 +18193,7 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
   const langName = _vocabularyLanguageName
   const sourceLocale = speechLocale(existing?.sourceTtsLocale, '')
   const targetLocale = speechLocale(existing?.targetTtsLocale, '')
-  const ttsLanguages = new Map(Object.values(LANGUAGES).map(({ name, locale }) =>
+  const ttsLanguages = new Map(Object.values(LANGUAGES).filter(lang => subjectCan(lang, 'speech')).map(({ name, locale }) =>
     [locale, name.charAt(0).toUpperCase() + name.slice(1)]))
   for (const locale of [sourceLocale, targetLocale]) {
     if (locale && !ttsLanguages.has(locale)) ttsLanguages.set(locale, locale)
@@ -18043,6 +18203,11 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
   // Nothing to choose from is not a choice: the picker appears once there is at
   // least one saved track, and the music panel is where tracks are added.
   const showMusic = _musicTracks().length > 0
+  // A music clip has a title and notes where a language card has a question
+  // and an answer.
+  const musicCard = isMusicSubject(getLangFromUrl().definition)
+  const sourceLabel = musicCard ? 'Title' : 'Source'
+  const targetLabel = musicCard ? 'Notes' : 'Target'
   const micBtn = (id) => showStt
     ? `<button type="button" id="${id}" class="mee-mic" title="Dictate">🎤</button>`
     : ''
@@ -18066,19 +18231,19 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
       </div>` : ''
   $d.html(`
     <div class="mee-row">
-      <div class="mee-lbl-row"><label class="mee-lbl" for="meeSource">Source</label>${micBtn('meeSttSource')}${trBtn('meeTrSource', 'source')}${richBtn('meeRichSource')}${trNote('meeTrSourceNote')}</div>
-      <textarea id="meeSource" class="mee-input" rows="2" placeholder="Question, source text, prompt… (HTML allowed)"></textarea>
+      <div class="mee-lbl-row"><label class="mee-lbl" for="meeSource">${sourceLabel}</label>${micBtn('meeSttSource')}${trBtn('meeTrSource', 'source')}${richBtn('meeRichSource')}${trNote('meeTrSourceNote')}</div>
+      <textarea id="meeSource" class="mee-input" rows="2" placeholder="${musicCard ? 'Name of this clip…' : 'Question, source text, prompt… (HTML allowed)'}"></textarea>
       <div id="meeSourcePreview" class="mee-html-preview card-html" style="display:none;"></div>
       </div>
     <div class="mee-swap-row">
       <button type="button" id="meeSwap" class="mee-swap" title="Swap Source and Target — text and recordings change places">⇅<span class="mee-swap-lbl">Swap</span></button>
     </div>
     <div class="mee-row">
-      <div class="mee-lbl-row"><label class="mee-lbl" for="meeTarget">Target</label>${micBtn('meeSttTarget')}${trBtn('meeTrTarget', 'target')}${richBtn('meeRichTarget')}${trNote('meeTrTargetNote')}</div>
-      <textarea id="meeTarget" class="mee-input" rows="2" placeholder="Answer, target text, translation… (HTML allowed)"></textarea>
+      <div class="mee-lbl-row"><label class="mee-lbl" for="meeTarget">${targetLabel}</label>${micBtn('meeSttTarget')}${trBtn('meeTrTarget', 'target')}${richBtn('meeRichTarget')}${trNote('meeTrTargetNote')}</div>
+      <textarea id="meeTarget" class="mee-input" rows="2" placeholder="${musicCard ? 'Notes for this clip…' : 'Answer, target text, translation… (HTML allowed)'}"></textarea>
       <div id="meeTargetPreview" class="mee-html-preview card-html" style="display:none;"></div>
       </div>
-    <fieldset class="mee-tts-languages">
+    <fieldset class="mee-tts-languages" data-feature="speech">
       <legend>Text-to-speech</legend>
       <div class="mee-tts-fields">
         <div>
@@ -18105,6 +18270,8 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
   `)
   const placement = isEdit ? null : _cardPlacement($d, { initial: playlistName,
     onValidity: valid => $d.closest('.ui-dialog').find('.ui-dialog-buttonpane button').first().prop('disabled', !valid) })
+  // Title and notes do not trade places.
+  if (musicCard) $d.find('.mee-swap-row').hide()
   $d.find('#meeSource').val(existing ? existing.source || '' : '')
   $d.find('#meeTarget').val(existing ? existing.target || '' : '')
   const $sourceTts = $d.find('#meeSourceTtsLocale').val(sourceLocale)
@@ -18114,8 +18281,8 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
   const frontIsSource = window._practiceFrontIsSource !== false
   $d.find('#meeSourcePreview').attr('data-practice-face', frontIsSource ? 'front' : 'back')
   $d.find('#meeTargetPreview').attr('data-practice-face', frontIsSource ? 'back' : 'front')
-  $d.find('#meeRichSource').on('click', () => _openRichCardEditor($d.find('#meeSource'), 'Source'))
-  $d.find('#meeRichTarget').on('click', () => _openRichCardEditor($d.find('#meeTarget'), 'Target'))
+  $d.find('#meeRichSource').on('click', () => _openRichCardEditor($d.find('#meeSource'), sourceLabel))
+  $d.find('#meeRichTarget').on('click', () => _openRichCardEditor($d.find('#meeTarget'), targetLabel))
   // A face written as HTML shows how it will look, under its box. Polled
   // rather than wired to 'input': translation, dictation and Swap all write
   // the boxes without firing it.
@@ -19313,7 +19480,7 @@ function _openNotifDialog() {
   _notifBootCapabilities().finally(() => $(window).trigger('resize'))
 }
 window._openNotifDialog = _openNotifDialog
-installStudyCalls(window, $)
+installStudyCalls(window, $, _can('studyCalls'))
 
 // Browser test helper (no NotifBridge needed): simulate a notification tap for
 // a playlist item by dispatching the real cupitorNotificationOpened event, so
@@ -19622,8 +19789,8 @@ function _mountPlaylistLibrary($dialog) {
     onSelect:name=>{_collapsePlaylistBrowser();if(selectRecording(name))openRecordingReviewDialog()},
     onNew:()=>{const name=prompt('Name for the new playlist:');if(name&&createRecording(name)){_collapsePlaylistBrowser();openRecordingReviewDialog()}},
     onCreate:parent=>_openPlaylistFolderEditor(null,parent),onEdit:from=>_openPlaylistFolderEditor(from),
-    onAskAi:()=>openAskAi('playlist'),
-    onRefine:()=>openAiSubtitleRefine({playlist:window._recording.currentName}),
+    onAskAi:_can('ai') ? ()=>openAskAi('playlist') : undefined,
+    onRefine:_can('ai') ? ()=>openAiSubtitleRefine({playlist:window._recording.currentName}) : undefined,
     onDelete:from=>{
       try {
         const result=folderChange(window._recordings,_playlistFolderState().catalog,{from,remove:true})
@@ -19724,7 +19891,7 @@ function openRecordingReviewDialog() {
     <button type="button" id="recRecRandom"     class="btn rec-rec-btn" title="Build a random-sample playlist from all real playlists" aria-label="Practice Random"><span class="rec-rec-ico">🎲</span><span class="rec-rec-lbl">Practice Random</span></button>
     <button type="button" id="recRecFromCategory" class="btn rec-rec-btn" title="Build a playlist of subtitle examples for every word in one vocabulary category" aria-label="Build playlist from category"><span class="rec-rec-ico">📚</span><span class="rec-rec-lbl">From Category</span></button>
     <button type="button" id="recRecAddManual"  class="btn rec-rec-btn" title="Add a manual flashcard entry (source/target + optional media link)" aria-label="Add manual entry"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">📝</span><span class="rec-rec-lbl">Add card</span></button>
-    <button type="button" id="recRecTranslate" class="btn rec-rec-btn" title="Translate each word/phrase (only where a translation is missing) and store it as a placeholder translation" aria-label="Translate phrases"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">🌐</span><span class="rec-rec-lbl">Translate</span></button>
+    <button type="button" id="recRecTranslate" data-feature="translation" class="btn rec-rec-btn" title="Translate each word/phrase (only where a translation is missing) and store it as a placeholder translation" aria-label="Translate phrases"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">🌐</span><span class="rec-rec-lbl">Translate</span></button>
     <button type="button" id="playlistMove" class="btn rec-rec-btn" aria-label="Move playlist to folder"${isReadOnlyCurrent || window._recordings[currentName]?.external ? ' disabled' : ''}>▱ Move to folder</button>
     <button type="button" id="recRecRename"    class="btn rec-rec-btn" title="Rename this playlist" aria-label="Rename this playlist"${isReadOnlyCurrent ? ' disabled' : ''}><span class="rec-rec-ico">✎</span><span class="rec-rec-lbl">Rename</span></button>
     <button type="button" id="recRecDuplicate" class="btn rec-rec-btn" title="Duplicate this playlist" aria-label="Duplicate this playlist"><span class="rec-rec-ico">⎘</span><span class="rec-rec-lbl">Duplicate</span></button>
@@ -20419,7 +20586,7 @@ function _sanitizeWordForTTS(text) {
 
 function _speakWord(text) {
   const clean = _sanitizeWordForTTS(text)
-  if (!clean) return Promise.resolve()
+  if (!clean || !_can('speech')) return Promise.resolve()
   return _speakWordGoogle(clean).catch(() => _speakWordBrowser(clean))
 }
 
@@ -21880,15 +22047,390 @@ async function _refreshLocalMusic() {
 // track by hand. The oembed endpoint needs no key and sends CORS headers.
 // Any failure — offline, blocked, rate-limited — falls back to the caller's
 // own default rather than blocking the add.
-async function _fetchYouTubeTitle(url) {
+async function _fetchYouTubeOembed(url) {
   try {
     const api = `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`
     const res = await _withTimeout(fetch(api), 6000, 'oembed')
-    if (!res || !res.ok) return ''
-    const j = await res.json()
-    return String((j && j.title) || '').trim()
-  } catch (_) { return '' }
+    if (!res || !res.ok) return null
+    return (await res.json()) || null
+  } catch (_) { return null }
 }
+async function _fetchYouTubeTitle(url) {
+  const j = await _fetchYouTubeOembed(url)
+  return String((j && j.title) || '').trim()
+}
+
+// Music: songs added this session whose chord file does not exist yet, so the
+// first save knows the title and channel to name it by.
+const _newSongs = new Map()
+
+async function addSongFromLink() {
+  const raw = prompt('Paste a YouTube link for the song:')
+  if (!raw) return
+  const media = _parseMediaUrl(raw)
+  if (!media || media.kind !== 'youtube') { alert('That is not a YouTube link.'); return }
+  const id = media.id
+  if (!(window.srts || []).some(s => s && s.link === id)) {
+    _newSongs.set(id, songFromOembed(id, await _fetchYouTubeOembed(media.url)))
+  }
+  await _playSong(id)
+}
+window.addSongFromLink = addSongFromLink
+// Open a song in the player view. Settings (where the Songs button can be)
+// would stay open over it.
+async function _playSong(id) {
+  const $settings = $('#settingsPanel')
+  if ($settings.hasClass('ui-dialog-content') && $settings.dialog('isOpen')) $settings.dialog('close')
+  await playNewMedia(id, 'link')
+}
+// The songs that match `query`, as buttons in `$box`; one click opens a song.
+function _renderSongList($box, query, onPick) {
+  const songs = filterSongs(window.srts, query)
+  $box.empty()
+  if (!songs.length) {
+    $('<p class="song-list-empty"></p>').text((window.srts || []).length ? 'No songs match' : 'No songs yet').appendTo($box)
+    return
+  }
+  songs.forEach(song => {
+    const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link)
+      .text(songTitle(song) + (song.readOnly ? ' (other library)' : '')).appendTo($box)
+    $b.on('click', () => onPick(song.link))
+  })
+}
+// The Songs dialog: the saved songs, a filter, and the add-by-link flow.
+function openSongsDialog() {
+  let $d = $('#songsDialog')
+  if (!$d.length) $d = $('<div id="songsDialog"></div>').appendTo('body')
+  if ($d.hasClass('ui-dialog-content') && $d.dialog('isOpen')) return
+  $d.empty()
+  const $filter = $('<input type="search" id="songsFilter" class="song-filter" placeholder="Filter songs" aria-label="Filter songs" autocomplete="off">').appendTo($d)
+  const $list = $('<div class="song-list"></div>').appendTo($d)
+  const pick = link => { $d.dialog('close'); _playSong(link) }
+  const draw = () => _renderSongList($list, $filter.val(), pick)
+  $filter.on('input', draw)
+  draw()
+  $('<button type="button" id="songsAddNew" class="lang-tool-btn"></button>').text('Add a new song')
+    .on('click', () => { $d.dialog('close'); addSongFromLink() }).appendTo($d)
+  $d.dialog({ title: 'Songs', modal: true, width: Math.min(480, $(window).width() - 20), draggable: false, resizable: false })
+}
+window.openSongsDialog = openSongsDialog
+// Music: the main search box finds songs by title.
+let _songSearchShown = null
+function _searchSongs(query) {
+  // Leaving the box (change) repeats the query already shown; redrawing would
+  // replace the song being clicked between its mouse-down and mouse-up.
+  const q = String(query || '')
+  if (q === _songSearchShown && $('#result .song-row, #result .song-list-empty').length) return
+  _songSearchShown = q
+  const $result = $('#result').empty()
+  $('#vocabularyResult').empty()
+  if (!String(query || '').trim()) return
+  showResultContainer()
+  _renderSongList($result, query, link => { $('#searchText').val(''); $result.empty(); _playSong(link) })
+}
+
+// Music: save chord lines {start, end, text} (seconds) for a song.
+// A song with no chord file yet is created with its first lines. Otherwise
+// the lines are added after the last line of the file as it is on GitHub
+// when the commit is made; existing lines are never changed. Then the chord
+// display reloads. Returns false when nothing was saved.
+const CHORD_LANG = 'music'
+async function _saveChordLines(link, lines) {
+  if (!_requireSelf()) return false
+  if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
+  let entry = (window.srts || []).find(s => s && s.link === link)
+  if (!entry) {
+    // Not known here: check the index on GitHub before creating a new file.
+    const remote = await fetchSrtIndexEntry(link)
+    if (remote) {
+      entry = { ...remote, src: 'self', owner: _sourceOwner('self'), readOnly: false }
+      if (!(window.srts || []).some(s => s && s.link === link)) (window.srts = window.srts || []).push(entry)
+    }
+  }
+  if (!entry) {
+    const song = _newSongs.get(link) || songFromOembed(link, null)
+    const plain = lines.map(l => ({ start: l.start, end: l.end, text: l.text }))
+    const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail: chordCaptureDetail(song, plain) }])
+    if (!result || result.committed === false) return false
+    _newSongs.delete(link)
+  } else if (!(await _appendChordLines(link, entry, lines))) {
+    return false
+  }
+  _chordLinesFor = null
+  _practiceChordVideo = null
+  const doc = window.allSubtitles && window.allSubtitles[link]
+  if (doc && doc.sv && window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
+    loadSubtitlesForLink(doc.sv, '', null)
+  }
+  // The YouTube view lists its lines from the caption panel, which loads on
+  // its own, so it is told about the new chords too.
+  if (window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
+    try { await _refreshMediaSubtitleLanguage() } catch (error) { console.warn('chord lines: caption panel not reloaded', error) }
+  }
+  if (window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) _showSongNotationPanel()
+  return true
+}
+// One commit that adds the lines to the song's chord file. The check and the
+// numbering run on the file's text on GitHub, so a stale copy here can never
+// overwrite or renumber a line. A refusal aborts the commit.
+async function _appendChordLines(link, entry, lines) {
+  const context = _dsCaptureSourceContext()
+  const name = _nfc(entry.name)
+  if (!name) throw new Error('No chord file name for this song.')
+  const path = `${_langRepoDir()}/srts/${name}.${CHORD_LANG}.srt`
+  let committed = null
+  const result = await window.GitHubUtils.commitMultipleFiles({
+    ..._dsWriteTarget(),
+    commitMessage: `music: add ${lines.length} chord line${lines.length === 1 ? '' : 's'} — ${name}`,
+    files: [{
+      path,
+      getContent: current => {
+        context.assertCurrent()
+        committed = appendChordBlocks(current || '', lines)
+        return committed
+      },
+    }],
+  })
+  context.assertCurrent()
+  if (!result || result.committed === false || committed == null) return false
+  // The committed text is the whole file: keep it in memory and in the cache.
+  const prev = (await _restoreSubtitleDocument(link)) || {}
+  _applySubtitleSnapshot(link, { ...prev, sv: committed, fileName: prev.fileName || name, source: prev.source || entry.source })
+  await _cacheWriteSubtitleFromMemory(link)
+  return true
+}
+window._saveChordLines = _saveChordLines
+
+// Music: a song's score, in `<song name>.notation.json` next to its chord file.
+// It is read when the song opens in the player view and written to GitHub the
+// same way the chord file is. A song that is not on GitHub yet (no chord line
+// saved) cannot take a score; the panel says "Save a chord first.".
+const SONG_NEEDS_CHORD = 'Save a chord first.'
+function _songEntry(link) { return (window.srts || []).find(s => s && s.link === link) || null }
+// The file as it is on GitHub now: the user's own songs through the
+// authenticated API (never a cached copy), other libraries through the raw URL.
+async function _readSongScore(link) {
+  const entry = _songEntry(link)
+  if (!entry) return { text: null }
+  const file = `${_nfc(entry.name)}.notation.json`
+  if (!entry.readOnly && _dsHasSelf()) {
+    try { return { text: (await _selfGetFile(`${_langRepoDir()}/srts/${file}`)).content } } catch (error) {
+      if (/^GitHub API error 404\b/.test(String(error && error.message))) return { text: null }
+      throw new Error("Couldn't load this song's score.")
+    }
+  }
+  const base = _dsReadUrl(entry.src || 'primary', 'srts', _dsLangFromLocation())
+  const res = await fetch(`${base}/${encodeURIComponent(file)}`, { cache: 'no-cache' })
+  if (res.status === 404) return { text: null }
+  if (!res.ok) throw new Error("Couldn't load this song's score.")
+  return { text: await res.text() }
+}
+// Writes the score only if the file on GitHub is still the text `base` (null:
+// no file). Decided inside the commit, on the file as it is then.
+async function _writeSongScore(link, notation, base) {
+  if (!_requireSelf()) throw new Error('Sign in and set up your repo first.')
+  if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
+  const entry = _songEntry(link)
+  if (!entry) throw new Error(SONG_NEEDS_CHORD)
+  const context = _dsCaptureSourceContext()
+  const name = _nfc(entry.name)
+  const next = songScoreToText(notation)
+  let outcome = 'saved', seen = null
+  const result = await window.GitHubUtils.commitMultipleFiles({
+    ..._dsWriteTarget(),
+    commitMessage: `music: score — ${name}`,
+    files: [{ path: `${_langRepoDir()}/srts/${name}.notation.json`, getContent: current => {
+      context.assertCurrent()
+      seen = current == null ? null : current
+      if (seen === next) { outcome = 'same'; return null }
+      if (seen !== (base == null ? null : base)) { outcome = 'conflict'; return null }
+      return next
+    } }],
+  })
+  context.assertCurrent()
+  if (outcome === 'conflict') return { status: 'conflict', text: seen }
+  if (outcome === 'same') return { status: 'same', text: next }
+  if (!result || result.committed === false) throw new Error('Nothing was changed on GitHub.')
+  return { status: 'saved', text: next }
+}
+// Changes not saved yet are kept here, per user, repo and language.
+const _songScoreStorage = {
+  key() { const t = _dsWriteTarget(); return `cupitor:songScorePending:${t.owner}/${t.repo}:${_dsLangFromLocation()}` },
+  all() { try { return JSON.parse(localStorage.getItem(this.key()) || '{}') || {} } catch (_) { return {} } },
+  get(link) { return this.all()[link] },
+  set(link, entry) { const all = this.all(); all[link] = entry; localStorage.setItem(this.key(), JSON.stringify(all)) },
+  remove(link) { const all = this.all(); if (!(link in all)) return; delete all[link]; localStorage.setItem(this.key(), JSON.stringify(all)) },
+}
+let _songNotationNotice = () => {}
+const _songScores = createSongScoreStore({ read: _readSongScore, write: _writeSongScore, storage: _songScoreStorage, onStatus: status => _songNotationNotice(status) })
+
+// Music: tap along to write a chord track, or import one from a file.
+let _tap = null // { link, session, chord }
+const _TAP_RECENT_KEY = 'cupitor:recentChords'
+function _tapMessage(text) { $('#chordToolsMsg').text(text || '') }
+function _tapRecent() {
+  try { return JSON.parse(localStorage.getItem(_TAP_RECENT_KEY) || '[]').filter(x => typeof x === 'string') } catch (_) { return [] }
+}
+function _tapRenderRecent() {
+  const $box = $('#tapRecent').empty()
+  _tapRecent().forEach(chord => $('<button type="button" class="lang-tool-btn"></button>').text(chord).appendTo($box)
+    .on('click', function () { $('#tapChord').val(chord); this.blur(); $('#tapChord').trigger('focus') }))
+}
+// The song's whole chord file, for the "only after the last line" floor. A
+// song known here but not fully loaded is loaded first; if that fails the
+// caller is told, rather than treating the track as empty.
+const CHORD_TRACK_UNREADABLE = "Couldn't load this song's chord track. Try again."
+async function _chordRawText(link) {
+  let doc = await _restoreSubtitleDocument(link)
+  if (doc && !doc._partial) return doc.sv || ''
+  if (!doc && !(window.srts || []).some(s => s && s.link === link)) return ''
+  try { doc = await getSubtitlesForLink(link, 'link') } catch (error) {
+    console.warn('chord track load failed', error)
+    throw new Error(CHORD_TRACK_UNREADABLE)
+  }
+  if (!doc || doc._partial) throw new Error(CHORD_TRACK_UNREADABLE)
+  return doc.sv || ''
+}
+function _chordSaveError(error) {
+  _tapMessage("Couldn't save the chords. " + ((error && error.message) || 'Try again.'))
+}
+function _chordLoadError(error) {
+  _tapMessage((error && error.message) || CHORD_TRACK_UNREADABLE)
+}
+function _tapStop() {
+  _tap = null
+  $('#tapPanel').hide()
+  $('#tapChordsBtn, #importChordsBtn').show()
+}
+async function startTapAlong() {
+  const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
+  if (!link) return _tapMessage('Play a song first.')
+  if (!_requireSelf()) return
+  let raw
+  try { raw = await _chordRawText(link) } catch (error) { return _chordLoadError(error) }
+  _tap = { link, session: createTapSession(raw), count: 0, lines: null }
+  _tapMessage('')
+  $('#tapChordsBtn, #importChordsBtn').hide()
+  _tapRenderRecent()
+  $('#tapCount').text('0 chords tapped')
+  $('#tapPanel').show()
+  $('#tapChord').trigger('focus')
+}
+window.startTapAlong = startTapAlong
+// Tap mode belongs to one song. If another one is playing, it ends.
+function _tapStillHere() {
+  if (!_tap) return false
+  const now = window.mediaBeingPlayed && window.mediaBeingPlayed.link
+  if (now === _tap.link) return true
+  _tapStop()
+  _tapMessage('Tap mode ended because the song changed. Nothing was saved.')
+  return false
+}
+function tapChordNow() {
+  if (!_tapStillHere()) return
+  const chord = String($('#tapChord').val() || '').trim()
+  if (!chord) return _tapMessage('Type a chord first.')
+  const result = _tap.session.tap(getCurrentTime() || 0, chord)
+  if (!result.ok) return _tapMessage(result.reason)
+  _tap.count++
+  _tapMessage('')
+  $('#tapCount').text(_tap.count + (_tap.count === 1 ? ' chord tapped' : ' chords tapped'))
+  localStorage.setItem(_TAP_RECENT_KEY, JSON.stringify(recentChords(_tapRecent(), chord)))
+  _tapRenderRecent()
+}
+window.tapChordNow = tapChordNow
+async function finishTapAlong() {
+  if (!_tapStillHere()) return
+  const { link, session } = _tap
+  // finish() runs once; a retry after a failed save reuses its result.
+  if (!_tap.lines) _tap.lines = session.finish(getCurrentTime() || 0)
+  const lines = _tap.lines
+  if (!lines.length) { _tapStop(); return _tapMessage('No chords were tapped.') }
+  $('#tapDoneBtn').prop('disabled', true)
+  try {
+    if (await _saveChordLines(link, lines)) { _tapStop(); _tapMessage(`Saved ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}.`) }
+    else _tapMessage("Couldn't save the chords. Nothing was changed on GitHub.")
+  } catch (error) { _chordSaveError(error) } finally { $('#tapDoneBtn').prop('disabled', false) }
+}
+window.finishTapAlong = finishTapAlong
+function cancelTapAlong() { _tapStop(); _tapMessage('') }
+// Opening a study view ends tap mode: its taps are not saved.
+function _endTapModeForStudy() {
+  if (!_tap) return
+  _tapStop()
+  _tapMessage('Tap mode ended. Nothing was saved.')
+}
+window.cancelTapAlong = cancelTapAlong
+// Make a clip of the song that is playing and add it to a playlist.
+async function _makeMusicClip(range, emptyMessage) {
+  const videoId = window.mediaBeingPlayed && window.mediaBeingPlayed.link
+  if (!videoId) return _tapMessage('Play a song first.')
+  if (window.mediaBeingPlayed.source !== 'link') return _tapMessage('Clips work for YouTube songs.')
+  if (!range || !(range.end > range.start)) return _tapMessage(emptyMessage)
+  if (!_requireSelf()) return
+  _tapMessage('')
+  // A clip carries the song's score, so its own panel shows the same bars.
+  let songScore = null
+  try { songScore = await _songScores.load(videoId) } catch (_) {}
+  const names = _captionDestinations()
+  _openCardDestinationDialog('Make a clip', _preferredCardPlaylist(names, ''), at => {
+    const card = _addMusicClip(at.name, { videoId, start: range.start, end: range.end, insertIndex: at.index })
+    if (!card) return false
+    if (songScore) { card.notation = JSON.parse(JSON.stringify(songScore)); _saveRecording() }
+    selectRecording(at.name)
+    _updateRecordingUI()
+    _tapMessage(`Clip "${card.source}" added to ${at.name}.`)
+    return true
+  }, names)
+}
+// From the chord line playing now to a few lines later.
+function makeClipFromHere() {
+  const raw = prompt('Clip from the chord line playing now to how many lines later?', '3')
+  if (raw === null) return
+  const later = Number(String(raw).trim())
+  if (!String(raw).trim() || !Number.isInteger(later) || later < 0 || later > 200) return _tapMessage('Enter a whole number, 0 or more.')
+  _makeMusicClip(clipRangeFromHere(chordLinesFrom(window.subtitles), getCurrentTime() || 0, later), 'There is no chord line here.')
+}
+window.makeClipFromHere = makeClipFromHere
+async function importChordFile(file) {
+  const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
+  if (!file) return
+  if (!link) return _tapMessage('Play a song first.')
+  if (_tap) return _tapMessage('Finish or cancel tap mode first.')
+  if (!_requireSelf()) return
+  let raw
+  try { raw = await _chordRawText(link) } catch (error) { return _chordLoadError(error) }
+  try {
+    const { lines, skipped } = importChordLines(await readLocalSubtitleText(file), raw)
+    if (!lines.length) return _tapMessage(skipped ? `Nothing to add. All ${skipped} lines start before the end of the chord track.` : 'No chords found in that file.')
+    const ok = await _saveChordLines(link, lines)
+    if (!ok) return _tapMessage("Couldn't save the chords. Nothing was changed on GitHub.")
+    _tapMessage(`Added ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}.` + (skipped ? ` Skipped ${skipped} that start before the end of the chord track.` : ''))
+  } catch (error) { _chordSaveError(error) }
+}
+$('#importChordsInput').on('change', async function () {
+  const file = this.files && this.files[0]
+  this.value = ''
+  await importChordFile(file)
+})
+// Space taps only while tap mode is on, and not while typing anywhere but the chord box.
+// A study view (Practice or playlist playback) owns Space.
+function _tapSpace(e) {
+  if (!_tap || e.key !== ' ' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return false
+  if (window._practiceActive || window._playingRecording) return false
+  const t = e.target
+  if (t && t.id !== 'tapChord' && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false
+  return true
+}
+window.addEventListener('keydown', e => {
+  if (!_tapSpace(e)) return
+  e.preventDefault(); e.stopPropagation()
+  if (!e.repeat) tapChordNow()
+}, true)
+window.addEventListener('keyup', e => {
+  if (!_tapSpace(e)) return
+  e.preventDefault(); e.stopPropagation()
+}, true)
 
 // A track the user never named shows as its bare video id. Once the player
 // has actually loaded it we can do better, for free.
@@ -22688,7 +23230,7 @@ async function _showPracticeAudioPanel(it) {
 // headset Pause share the existing _recTTS state, so no old card keeps
 // speaking over the next one.
 async function _playSilentCardTtsAndWait(item, face, itemToken) {
-  if (!face?.tts) return
+  if (!face?.tts || !_can('speech')) return
   const current = () => window._playingRecording && !window._practiceActive &&
     window._recPlayItemToken === itemToken && !window._recNavRequest &&
     !Number.isInteger(window._recNavGotoIndex)
@@ -22963,6 +23505,7 @@ async function playRecording(opts) {
   $('body').addClass('rec-playing').removeClass('rec-paused rec-playing-minimized')
 
   window._playingRecording = true
+  _endTapModeForStudy()
   _playerSessionTimeout.start(settings.studySessionTimeoutMinutes)
   _setOpenView('player')
   // Paint the pill as paused when we started that way, or it shows a pause
@@ -22984,6 +23527,7 @@ async function playRecording(opts) {
   window._recPlayUnavailableSeen = new Set()
   window._recPlayForceVideoReload = true
   window._recPlayCurrentItem = null
+  _syncPlayerNotation()
   _recPlayCardReversed = null
   // Expose the queue so the player-overlay Shuffle button can re-randomise
   // the unplayed tail without restarting playback.
@@ -23094,6 +23638,7 @@ async function playRecording(opts) {
     // failed (and can label the delete prompt), and pin the direction for this
     // card — see _cardFacesReversed.
     window._recPlayCurrentItem = it
+    _syncPlayerNotation()
     _recPlayCardReversed = _recPlayReversed()
     // A card can name its own background music, so the answer to "what should
     // be sounding" changes with the card and not only with the phase — and two
@@ -23497,6 +24042,7 @@ async function playRecording(opts) {
   window._recPlaySlowdown = false
   window._recNavRequest = null
   window._recPlayCurrentItem = null
+  _syncPlayerNotation()
   _recPlayCardReversed = null
   window._recPlayMinimized = false
   window._recPlayGapGuard = false
@@ -23973,6 +24519,7 @@ function stopPlayingRecording() {
   if (window._recPlayTemporary) {
     window._recPlayQueue = null
     window._recPlayCurrentItem = null
+    _syncPlayerNotation()
     window._recPlayTemporary = false
   }
   window._playingRecording = false
@@ -24161,6 +24708,7 @@ function openPracticeMode(opts) {
   // return, so a refused open cannot change the flag of the one on screen.
   window._practiceSingle = !!opts.single
   window._practiceActive = true
+  _endTapModeForStudy()
   _practiceSessionTimeout.start(window._appSettings.studySessionTimeoutMinutes)
   _setOpenView('practice')
   // Any dialog left open before this covered the screen would be behind it.
@@ -24189,6 +24737,7 @@ function openPracticeMode(opts) {
         <button type="button" class="practice-close" aria-label="Close practice" title="Close">✕</button>
         <button type="button" class="practice-player-btn" aria-label="Switch to Player" title="Play this item">${_studyControlIcon('player', 'Player')}</button>
       </div>
+      <div class="practice-chords" style="display:none;"><span class="practice-chord-now"></span><span class="practice-chord-next"></span></div>
       <div class="practice-info-panel" style="display:none;">
         <div class="practice-info-head"></div>
         <div class="practice-info-meta"></div>
@@ -24229,7 +24778,7 @@ function openPracticeMode(opts) {
         </label>
         <div class="practice-settings-row">
           <span class="practice-settings-lbl">Direction</span>
-          <button type="button" class="practice-dir" title="Flip which language is shown first"></button>
+          <button type="button" class="practice-dir" data-feature="translation" title="Flip which language is shown first"></button>
         </div>
         <div class="practice-settings-row">
           <span class="practice-settings-lbl">Item</span>
@@ -24239,6 +24788,7 @@ function openPracticeMode(opts) {
         </div>
       </div>
       <div class="practice-rec-bar" style="display:none;"></div>
+      <div class="practice-notation" hidden></div>
       <div class="practice-card">
         <div class="practice-flipper">
           <div class="practice-face practice-front-face">
@@ -24247,7 +24797,7 @@ function openPracticeMode(opts) {
               <button type="button" class="practice-ctx-before" title="Show one more line before" aria-label="Show one more line before">↑＋</button>
               <button type="button" class="practice-ctx-after" title="Show one more line after" aria-label="Show one more line after">↓＋</button>
               <button type="button" class="practice-ctx-reset" title="Reset to the matched line only" aria-label="Reset context">↺</button>
-              <button type="button" class="practice-ctx-refine" title="Refine with AI" aria-label="Refine with AI"><i class="fas fa-magic" aria-hidden="true"></i></button>
+              <button type="button" class="practice-ctx-refine" data-feature="ai" title="Refine with AI" aria-label="Refine with AI"><i class="fas fa-magic" aria-hidden="true"></i></button>
             </div>
             <div class="practice-front"></div>
             
@@ -24282,6 +24832,8 @@ function openPracticeMode(opts) {
       }
       if (requested !== _pracRec.loop) _pracRecLoopToggle()
     })
+    // A music clip's bar has the same switch beside the record button.
+    $p.on('click', '.prec-loop-toggle', () => { if (_pracRec && _pracRec.phase === 'idle') _pracRecLoopToggle() })
     $p.on('click', '.prec-loop-replay', () => { if (_pracRec?.loop && _pracRec.loopTake) _pracRecLoopSeek(_pracRec) })
     $p.on('click', '.prec-keep', _pracRecKeep)
     $p.on('click', '.prec-drop', _pracRecDiscard)
@@ -24505,7 +25057,10 @@ function closePracticeMode() {
     window._practiceViewportWired = false
   }
   $('body').removeClass('practice-mode')
+  _notationPracticeSeq++
+  if (_notationPractice) { try { _notationPractice.destroy() } catch (_) {} _notationPractice = null; _notationPracticeCard = null }
   $('#practiceMode').remove()
+  _syncPlayerNotation()
   // Restore normal playback rate — a practice slowdown shouldn't bleed into
   // regular search-result / recording playback after the session ends.
   try { window.ytPlayer && window.ytPlayer.setPlaybackRate && window.ytPlayer.setPlaybackRate(_recordingVideoRate()) } catch (_) {}
@@ -24996,6 +25551,7 @@ function _updatePracticeInfo() {
 }
 
 function togglePracticeDir() {
+  if (!_can('translation')) return
   window._practiceFrontIsSource = !window._practiceFrontIsSource
   // Persist so the next session opens with the user's preferred direction.
   if (window._appSettings) {
@@ -25007,6 +25563,8 @@ function togglePracticeDir() {
 function revealPracticeCard() {
   if (_practiceSessionTimeout.blocked) return
   const $p = $('#practiceMode')
+  // A music clip shows its title and notes together; there is nothing to flip.
+  if ($p.hasClass('practice-music-clip')) return
   const mode = (window._appSettings && window._appSettings.practiceRevealMode) || 'flip'
   // In target→source mode the word itself is the answer (hidden until
   // reveal). Once revealed, show it — for any reveal mode.
@@ -25057,6 +25615,296 @@ async function _practiceClipRange(it, before, after) {
   return _clipRange([], -1, before, after, fallback)
 }
 
+// Music: show the current and next chords on the Practice card while its
+// video plays. Lines are loaded once per video; the box redraws only when the
+// chord changes.
+let _practiceChordVideo = null, _practiceChordLines = [], _practiceChordKey = null
+// The subject comes from the page URL and does not change while the page is open.
+let _musicPageCached = null
+function _isMusicPage() {
+  if (_musicPageCached === null) _musicPageCached = isMusicSubject(getLangFromUrl().definition)
+  return _musicPageCached
+}
+function _updatePracticeChords(time, videoId) {
+  // Runs on every tick: other subjects stop here, before any DOM lookup.
+  if (!videoId || !_isMusicPage()) return
+  const $c = $('#practiceMode .practice-chords')
+  if (!$c.length) return
+  if (_practiceChordVideo !== videoId) {
+    _practiceChordVideo = videoId; _practiceChordLines = []; _practiceChordKey = null
+    _loadSubtitlesForItem({ id: videoId }).then(parsed => {
+      if (_practiceChordVideo === videoId) _practiceChordLines = chordLinesFrom(parsed && parsed.sv)
+    }).catch(() => {})
+    return
+  }
+  const model = chordDisplayModel(_practiceChordLines, time)
+  const key = [model.current, ...model.next].map(c => c ? c.symbol : '').join('|')
+  if (key === _practiceChordKey) return
+  _practiceChordKey = key
+  const html = chordsHtml(model)
+  $c.toggle(!!(html.now || html.next))
+  $c.find('.practice-chord-now').html(html.now)
+  $c.find('.practice-chord-next').html(html.next)
+}
+
+// Music: the score and its playhead. A music clip card is one that carries
+// notation, or a manual card linked to a video in the music subject. Practice
+// and the player each own a panel; both are moved by _notationTick() from the
+// loops that already follow the video.
+let _notationPlayer = null, _notationPlayerCard = null
+let _notationPractice = null, _notationPracticeCard = null
+function _isMusicClipCard(it) {
+  if (!it || !isMusicSubject(getLangFromUrl().definition)) return false
+  return !!it.notation || (_isManualItem(it) && _cardHasVideoLink(it))
+}
+// A music card linked to a song's video: plays its clip, with speed, loop,
+// takes, chords and the score. Its title and notes both stay in view.
+function _isMusicVideoCard(it) {
+  return !!it && isMusicSubject(getLangFromUrl().definition) && _isManualItem(it) && _cardHasVideoLink(it)
+}
+// The video a music card is linked to; its chord track belongs to that video.
+function _cardVideoId(it) {
+  if (!it) return null
+  if (it.mediaKind === 'youtube' && it.mediaVideoId) return it.mediaVideoId
+  const media = _parseMediaUrl(it.mediaUrl)
+  return media && media.kind === 'youtube' ? media.id : null
+}
+// Fill chords from the score: the end of the clip video's chord track, and the save.
+const _notationChordDeps = {
+  getVideoDuration: () => window.ytPlayer.getDuration(),
+  getChordFloor: async (card) => {
+    const id = _cardVideoId(card)
+    if (!id) throw new Error('This clip has no video.')
+    return lastLineEnd(await _chordRawText(id))
+  },
+  saveChordLines: (card, lines) => {
+    const id = _cardVideoId(card)
+    if (!id) throw new Error('This clip has no video.')
+    return _saveChordLines(id, lines)
+  },
+}
+function _notationSaver(getCard) {
+  return () => {
+    // The panel already updated the card it shows; copy the timing onto the
+    // stored card too when Practice works on a copy.
+    const it = getCard()
+    const found = it && it.notation && _storedManualCard(it)
+    if (found && found.item !== it && found.item.notation) found.item.notation.timing = it.notation.timing
+    _saveRecording()
+  }
+}
+// A new score was set on the card the panel shows. Practice may show a copy,
+// so the stored card gets it too.
+function _notationReplacer(getCard) {
+  return (notation) => {
+    const it = getCard()
+    const found = it && _storedManualCard(it)
+    if (found && found.item !== it) found.item.notation = notation
+    _saveRecording()
+  }
+}
+// The notation panel pulls in the music app's score and sound modules, so it
+// is loaded only when a music clip card is shown. The load is shared; a failed
+// load is tried again next time.
+let _notationModule = null
+function _loadNotationPanel() {
+  if (!_notationModule) _notationModule = import('./notation-panel.js').catch(error => { _notationModule = null; throw error })
+  return _notationModule
+}
+const NOTATION_LOAD_MSG = "Couldn't load the sheet music viewer. Check your connection."
+// Shows the panel for `it` once the module is ready. A newer call (the card
+// changed, or the panel was hidden) while it loads wins.
+let _notationPlayerSeq = 0, _notationPracticeSeq = 0
+function _syncPlayerNotation() {
+  const el = document.getElementById('notationPanel')
+  if (!el) return
+  const it = window._playingRecording && !window._practiceActive ? window._recPlayCurrentItem : null
+  const mine = ++_notationPlayerSeq
+  if (!_isMusicClipCard(it)) { if (_notationPlayer) _notationPlayer.hide(); else el.hidden = true; return }
+  const show = () => { _notationPlayerCard = it; _notationPlayer.show(it) }
+  if (_notationPlayer) return show()
+  _loadNotationPanel().then(({ createNotationPanel }) => {
+    if (mine !== _notationPlayerSeq || !el.isConnected) return
+    if (!_notationPlayer) {
+      _notationPlayer = createNotationPanel(el, {
+        getVideoTime: () => getCurrentTime(),
+        seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
+        pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
+        muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
+        onTimingChange: _notationSaver(() => _notationPlayerCard),
+        onNotationChange: _notationReplacer(() => _notationPlayerCard),
+        ..._notationChordDeps,
+      })
+    }
+    show()
+  }).catch(error => {
+    console.warn('notation panel load failed', error)
+    if (mine !== _notationPlayerSeq || _notationPlayer) return
+    el.textContent = NOTATION_LOAD_MSG
+    el.hidden = false
+  })
+}
+function _syncPracticeNotation(it) {
+  const el = document.querySelector('#practiceMode .practice-notation')
+  if (!el) return
+  const mine = ++_notationPracticeSeq
+  const scored = _isMusicClipCard(it)
+  const wasScored = document.body.classList.contains('practice-music-notation')
+  document.body.classList.toggle('practice-music-notation', scored)
+  if (wasScored !== scored) _studyDivider.refresh()
+  if (!scored) { if (_notationPractice) _notationPractice.hide(); else el.hidden = true; return }
+  const show = () => { _notationPracticeCard = it; _notationPractice.show(it) }
+  if (_notationPractice) return show()
+  _loadNotationPanel().then(({ createNotationPanel }) => {
+    if (mine !== _notationPracticeSeq || !el.isConnected) return
+    if (!_notationPractice) {
+      _notationPractice = createNotationPanel(el, {
+        getVideoTime: () => window.ytPlayer.getCurrentTime(),
+        seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
+        pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} _pracRecFreshListen() },
+        muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
+        onTimingChange: _notationSaver(() => _notationPracticeCard),
+        onNotationChange: _notationReplacer(() => _notationPracticeCard),
+        ..._notationChordDeps,
+      })
+      // The card sits below the panel, so it follows the panel's height.
+      if (typeof ResizeObserver === 'function') {
+        new ResizeObserver(() => {
+          const host = document.getElementById('practiceMode')
+          if (!host) return
+          if (el.hidden || !el.offsetHeight) host.style.removeProperty('--pnot-h')
+          else host.style.setProperty('--pnot-h', el.offsetHeight + 'px')
+          _studyDivider.refresh()
+        }).observe(el)
+      }
+    }
+    show()
+  }).catch(error => {
+    console.warn('notation panel load failed', error)
+    if (mine !== _notationPracticeSeq || _notationPractice) return
+    el.textContent = NOTATION_LOAD_MSG
+    el.hidden = false
+  })
+}
+function _notationTick() {
+  if (_notationSong) { try { _notationSong.tick() } catch (_) {} }
+  if (_notationPractice) { try { _notationPractice.tick() } catch (_) {} }
+  if (_notationPlayer) { try { _notationPlayer.tick() } catch (_) {} }
+}
+// Music: the song's own score, in the YouTube player view. The panel works on a
+// song-level "card" ({ mediaUrl, notation }); the score and its timing are
+// saved to the song's score file, not to a playlist card.
+// `_songCard` is the open song's card ({ link, gen, notation, failed }); the
+// panel's edits go to the card it was last shown, with that card's gen.
+let _notationSong = null, _songCard = null, _songShownCard = null, _songNotationSeq = 0, _songNotationNoticeTimer = null
+let _songScoreShown = false, _songScoreFailed = false
+function _songLink() { return window.mediaBeingPlayed && window.mediaBeingPlayed.source === 'link' ? window.mediaBeingPlayed.link : null }
+function _songNotationHere() {
+  return isMusicSubject(getLangFromUrl().definition) && document.body.classList.contains('youtube-media-mode') && !!_songLink()
+}
+let _songPendingNotice = ''
+// A status from the store is applied only to the song on screen. Another
+// song's status is dropped: a refusal of it is already settled in the store.
+_songNotationNotice = ({ kind, text, link, gen, notation }) => {
+  if (!link || link !== _songLink()) return
+  // Failures and refusals are also shown in the chord row, which stays in view
+  // when the score panel is hidden.
+  if (kind === 'error' || kind === 'conflict') _tapMessage(text)
+  // A refused save reloads the song's score into the open panel, on the new gen.
+  if (kind === 'conflict' && _songCard && _songCard.link === link && gen > _songCard.gen) {
+    _songCard.notation = notation || undefined
+    _songCard.gen = gen
+    _showSongNotationPanel()
+  }
+  _songPendingNotice = text
+  if (!_notationSong) return
+  _notationSong.notice(text)
+  clearTimeout(_songNotationNoticeTimer)
+  if (kind === 'saved' || kind === 'restored') _songNotationNoticeTimer = setTimeout(() => { _songPendingNotice = ''; _notationSong && _notationSong.notice('') }, 3000)
+}
+function _songCanEdit(card) {
+  return !!card && !card.failed && !_isReadOnlyLink(card.link) && !!_songEntry(card.link)
+}
+function _setSongScoreShown(on) {
+  _songScoreShown = on
+  document.body.classList.toggle('song-score-open', on && _songNotationHere())
+  $('#songScoreBtn').attr('aria-pressed', on ? 'true' : 'false')
+  _showSongNotationPanel()
+}
+function _showSongNotationPanel() {
+  const el = document.getElementById('songNotationPanel')
+  if (!el) return
+  if (!_songNotationHere() || !_songScoreShown || !_songCard) { if (_notationSong) _notationSong.hide(); else el.hidden = true; return }
+  const mine = ++_songNotationSeq
+  const show = () => {
+    _songShownCard = _songCard
+    _notationSong.show(_songCard)
+    if (!_songEntry(_songLink())) _notationSong.notice(SONG_NEEDS_CHORD)
+    else if (_songScoreFailed) _notationSong.notice("Couldn't load this song's score.")
+    else if (_songPendingNotice) _notationSong.notice(_songPendingNotice)
+  }
+  if (_notationSong) return show()
+  _loadNotationPanel().then(({ createNotationPanel }) => {
+    if (mine !== _songNotationSeq || !el.isConnected) return
+    if (!_notationSong) {
+      _notationSong = createNotationPanel(el, {
+        getVideoTime: () => window.ytPlayer.getCurrentTime(),
+        seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
+        pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
+        muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
+        canEdit: () => _songCanEdit(_songShownCard),
+        getVideoDuration: () => window.ytPlayer.getDuration(),
+        // Timing changes wait 5 s; a new or changed score is written now.
+        onTimingChange: () => { const c = _songShownCard; if (c && c.notation && _songCanEdit(c)) _songScores.queueTiming(c.link, c.notation, c.gen) },
+        onNotationChange: notation => { const c = _songShownCard; if (_songCanEdit(c)) _songScores.replace(c.link, notation, c.gen) },
+        getChordFloor: async () => lastLineEnd(await _chordRawText(_songLink())),
+        saveChordLines: (card, lines) => _saveChordLines(_songLink(), lines),
+      })
+    }
+    if (mine === _songNotationSeq) show()
+  }).catch(error => {
+    console.warn('notation panel load failed', error)
+    if (mine !== _songNotationSeq || _notationSong) return
+    el.textContent = NOTATION_LOAD_MSG
+    el.hidden = false
+  })
+}
+// Called whenever the YouTube view turns on or off.
+async function _syncSongNotation(on) {
+  const mine = ++_songNotationSeq
+  const btn = $('#songScoreBtn')
+  _songScores.flush()
+  _songCard = null
+  document.body.classList.remove('song-score-open')
+  _songPendingNotice = ''
+  if (!on || !_songNotationHere()) { btn.hide(); document.body.classList.remove('song-score-open'); _showSongNotationPanel(); return }
+  btn.show()
+  const link = _songLink()
+  _songScoreFailed = false
+  let opened = { notation: null, gen: 0 }
+  try { opened = await _songScores.open(link) } catch (error) { console.warn('song score not loaded', error); _songScoreFailed = true }
+  if (mine !== _songNotationSeq || _songLink() !== link) return
+  const notation = opened.notation
+  _songCard = { mediaUrl: 'https://www.youtube.com/watch?v=' + link, mediaKind: 'youtube', mediaVideoId: link, notation: notation || undefined, link, gen: opened.gen, failed: _songScoreFailed }
+  // On a phone the score waits for the Score button; the player needs the room.
+  _setSongScoreShown(!!notation && !window.matchMedia('(max-width: 999px)').matches)
+}
+$(document).on('click', '#songScoreBtn', () => _setSongScoreShown(!_songScoreShown))
+window.addEventListener('pagehide', () => { _songScores.flush() })
+// B taps a bar start while a score is on screen. Typing in a field is left alone.
+$(document).on('keydown', function (e) {
+  if (String(e.key).toLowerCase() !== 'b' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat ||
+      e.originalEvent?.isComposing || e.isDefaultPrevented()) return
+  if (!isMusicSubject(getLangFromUrl().definition)) return
+  if ($('.ui-dialog:visible').not('.behind-study-view').length) return
+  const t = e.target
+  if (t && (t.isContentEditable || $(t).closest('input,textarea,select,audio,video,[role="textbox"],[role="combobox"],[role="slider"],.ck').length)) return
+  const practiceUp = !!window._practiceActive && !window._practiceMinimized
+  const panel = practiceUp ? _notationPractice
+    : (window._playingRecording && !window._practiceActive && !window._recPlayMinimized ? _notationPlayer : null)
+  if (panel && panel.isVisible() && panel.tapBar()) e.preventDefault()
+})
+
 // Poll the YouTube playhead and pause once it passes `stop`. Practice mode runs
 // with syncSubtitle=false, so the global ontimeupdate interval-stopper is
 // inactive — this is the practice-specific equivalent. Cancelled when a newer
@@ -25089,6 +25937,8 @@ function _watchPracticeClipEnd(stop, token, { videoId, start, recover } = {}) {
       }
       if (!player || (videoId && getYoutubeVideoId(player) !== videoId)) return
       const time = player.getCurrentTime()
+      _updatePracticeChords(time, videoId)
+      _notationTick()
       const duration = player.getDuration?.()
       const end = duration > 0 ? Math.min(stop, duration) : stop
       if (time >= end) {
@@ -25112,6 +25962,27 @@ function _watchPracticeClipEnd(stop, token, { videoId, start, recover } = {}) {
 
 // `from` is a line of the card ({ start, stop }): the listen starts there and
 // carries on to the end of the card's clip.
+// Speaking over runs on the same clip: the session learns where it starts and
+// ends. Only for the session that belongs to this card.
+function _pracRecSetClip(it, start, stop) {
+  if (_pracRec && _pracRec.key === _pracRecKey(it)) {
+    _pracRec.clipStart = start
+    _pracRec.clipStop = stop
+  }
+}
+// Playing the clip again is a fresh listen (see the comment in playPracticeClip).
+function _pracRecFreshListen() {
+  if (!_pracRec) return
+  const prs = _pracRec
+  prs.awaiting = null
+  prs.passedMark = null
+  prs.token++
+  if (prs.audio) { try { prs.audio.pause() } catch (_) {} prs.audio = null }
+  if (prs.phase === 'playback') prs.phase = 'idle'
+  // No crossing until the watcher has two readings from where we are now.
+  prs.watchPos = null
+  _renderPracticeRecBar()
+}
 async function playPracticeClip(range = null, { retryStall = true, forceLoad = false, padded = false, from = null } = {}) {
   const idx = window._practiceIdx
   const it = window._practiceCards && window._practiceCards[idx]
@@ -25125,6 +25996,7 @@ async function playPracticeClip(range = null, { retryStall = true, forceLoad = f
   // The visible Play button uses this entry point. Dispatch before creating
   // a YouTube request, which intentionally stops/hides the Spotify session.
   if (spotifyClips(it).length) return _togglePracticePlayback()
+  if (_isMusicVideoCard(it)) return _playPracticeManualVideo(it)
   if (_canSpeakSilentCard(it)) return _togglePracticeTts(it)
   const videoRequest = _newPracticeVideoRequest()
   // Each clip gets a token so a stale stop-watcher (or a card switch mid-load)
@@ -25144,10 +26016,7 @@ async function playPracticeClip(range = null, { retryStall = true, forceLoad = f
     if (!isCurrent()) return
     // Speaking over runs on the same clip: its first rewind lands here, and
     // the pass after a take stops where the card's lines end.
-    if (_pracRec && _pracRec.key === _pracRecKey(it)) {
-      _pracRec.clipStart = bounds.start
-      _pracRec.clipStop = stop
-    }
+    _pracRecSetClip(it, bounds.start, stop)
     // A take spoken after the card's lines still has to be reached.
     const clipEnd = _pracRecClipEnd(stop)
     if (!_practiceVideoCues.beginPlayback(videoRequest)) return
@@ -25164,17 +26033,7 @@ async function playPracticeClip(range = null, { retryStall = true, forceLoad = f
     // clip start is not one. Anything the previous pass still had running
     // belongs to it and not to this listen: a take still sounding would play
     // over the clip, and its own ending would set the video going again.
-    if (_pracRec) {
-      const prs = _pracRec
-      prs.awaiting = null
-      prs.passedMark = null
-      prs.token++
-      if (prs.audio) { try { prs.audio.pause() } catch (_) {} prs.audio = null }
-      if (prs.phase === 'playback') prs.phase = 'idle'
-      // No crossing until the watcher has two readings from where we are now.
-      prs.watchPos = null
-      _renderPracticeRecBar()
-    }
+    _pracRecFreshListen()
     // Apply the user's chosen playback rate just before play — must happen
     // AFTER the video has been loaded/seeked, else YT silently snaps it
     // back to 1× when the new video kicks in.
@@ -25242,7 +26101,7 @@ function _pracRecKey(it) {
 // can hold the bytes. A manual card already has its own two recordings.
 function _pracRecEligible(it) {
   return !!(it && _haveSpeakOverRecorder() &&
-    (spotifyClips(it).length || (!it.manual && typeof it.timeStart === 'number')))
+    (spotifyClips(it).length || (!it.manual && typeof it.timeStart === 'number') || _isMusicVideoCard(it)))
 }
 
 function _practiceSpeakOverShown() { return window._appSettings.practiceSpeakOver !== false }
@@ -25264,7 +26123,9 @@ function _pracRecBegin(it) {
     key: _pracRecKey(it),
     // The card's clip. Stored capture times until playPracticeClip has worked
     // out the lines the card shows; then those.
-    clipStart: segments[0]?.start ?? (Number(it.timeStart) || 0),
+    clipStart: segments[0]?.start ?? (Number(_isMusicVideoCard(it) ? _manualCardVideo(it)?.timeStart : it.timeStart) || 0),
+    // The video a music clip follows, for its chords and score while it loops.
+    videoId: _isMusicVideoCard(it) ? _manualCardVideo(it)?.id : null,
     clipStop: segments.length ? segments[segments.length - 1].end : null,
     takes: saved.slice(),
     // Files the card points at. Everything else is ours to delete.
@@ -25362,6 +26223,7 @@ function _renderPracticeRecBar(note) {
   const unkept = st.loop ? 0 : st.takes.filter(t => !st.kept.has(t.url)).length
   const rec = st.phase === 'recording'
   const starting = st.phase === 'starting'
+  const musicClip = _isMusicVideoCard(st.item)
   // Mid-loop the video is being driven for the user; a second Rec on top of
   // that would pin a moment they did not choose.
   const busy = st.phase === 'playback' || st.phase === 'stopping'
@@ -25384,16 +26246,27 @@ function _renderPracticeRecBar(note) {
   // nothing beside it can push it off centre — a column that refuses to shrink
   // to its share leaves the button wherever the leftovers put it, and which
   // engine does that is not worth finding out one device at a time.
-  $bar.empty().append(
+  $bar.toggleClass('prec-music-bar', musicClip).empty().append(
     $('<div class="prec-row"></div>').append(
       $('<span class="prec-status"></span>').text(status),
-      $('<span class="prec-side"></span>').toggle(!st.loop).append(
+      $('<span class="prec-side"></span>').toggle(!st.loop || musicClip).append(
+        // Play-along recording: the clip loops while the learner records.
+        // Takes mode, the default, pauses the video for each take.
+        musicClip ? $('<button type="button" class="prec-btn prec-loop-toggle">⟲</button>')
+          .attr('aria-pressed', st.loop ? 'true' : 'false')
+          .attr('aria-label', 'Loop the clip while you record')
+          .toggleClass('active', !!st.loop)
+          .prop('disabled', st.phase !== 'idle')
+          .attr('title', 'Loop the clip while you record') : null,
         $('<button type="button" class="prec-btn prec-keep"></button>')
-          .text(unkept ? '✔ Keep ' + unkept : '✔ Keep')
+          .append('✔', $('<span class="prec-keep-label"></span>').text(' Keep' + (unkept ? ' ' + unkept : '')))
+          .attr('aria-label', 'Keep' + (unkept ? ' ' + unkept : ''))
           .prop('disabled', !unkept || rec || starting || busy)
+          .toggle(!st.loop)
           .attr('title', 'Save these takes on the card'),
         $('<button type="button" class="prec-btn prec-drop">🗑</button>')
           .prop('disabled', !unkept || rec || starting || busy)
+          .toggle(!st.loop)
           .attr('title', 'Throw away the takes that were never kept')
       ),
       $('<button type="button" class="prec-btn prec-toggle"></button>')
@@ -25444,6 +26317,7 @@ function _renderPracticeRecBar(note) {
   $bar.show()
   _setPracRecBarHeight($bar[0].offsetHeight)
   _watchPracRecBarHeight($bar[0])
+  return true
 }
 
 // The bar also changes size without being re-rendered: hidden while Practice
@@ -25643,9 +26517,10 @@ async function _pracRecStart() {
     return
   }
   const id = 'prec_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
-  let url
+  let url, music
   try {
-    url = await _speakOverAudioRpc('recordStart', { id })
+    music = _musicRecording()
+    url = await _speakOverAudioRpc('recordStart', music ? { id, music } : { id })
     if (!url) throw new Error('start-failed')
   } catch (e) {
     if (current()) {
@@ -25664,7 +26539,8 @@ async function _pracRecStart() {
   st.phase = 'recording'
   st.startedMs = Date.now()
   st.url = url
-  _renderPracticeRecBar()
+  const hint = music ? _musicHeadphonesHint() : null
+  if (_renderPracticeRecBar(hint || undefined) && hint) _musicHeadphonesHintShown()
 }
 
 async function _pracRecStop() {
@@ -25792,7 +26668,8 @@ async function _pracRecLoopStart() {
     if (!current()) return false
     if (permission === 'denied') throw new Error('Microphone permission denied')
     const id = 'precloop_' + Date.now().toString(36) + '_' + token
-    const url = await _speakOverAudioRpc('recordStart', { id })
+    const music = _musicRecording()
+    const url = await _speakOverAudioRpc('recordStart', music ? { id, music } : { id })
     if (!current()) {
       if (url) _deleteSpeakOverAudio(url)
       return false
@@ -25810,7 +26687,8 @@ async function _pracRecLoopStart() {
     // Opening the microphone can pause the media while the recorder takes
     // focus. Reassert loop playback after startup without rewinding the clip.
     if (!st.loopGap) _pracRecPlayVideo()
-    _renderPracticeRecBar()
+    const hint = music ? _musicHeadphonesHint() : null
+    if (_renderPracticeRecBar(hint || undefined) && hint) _musicHeadphonesHintShown()
     return true
   } catch (error) {
     if (current()) {
@@ -25911,6 +26789,9 @@ function _pracRecWatch() {
     }
     const ct = _pracRecNow()
     if (!Number.isFinite(ct)) return // no clock while Spotify is seeking
+    // The loop and the takes take the playhead from the clip's own watcher,
+    // so a music clip's chords and score follow it from here.
+    if (st.videoId && getYoutubeVideoId(window.ytPlayer) === st.videoId) { _updatePracticeChords(ct, st.videoId); _notationTick() }
     const prev = st.watchPos
     // Tracked even while the video is held, so resuming compares against
     // where it actually is rather than against where it was long ago.
@@ -26135,6 +27016,9 @@ async function _renderPracticeCard() {
   const $p = $('#practiceMode')
   if (!$p.length) return
   const renderToken = ++_practiceRenderToken
+  $p.find('.practice-chords').hide()
+  $p.removeClass('practice-music-clip')
+  _practiceChordKey = null
   const videoRequest = _newPracticeVideoRequest({ mute: true })
   window._practicePlayPending = null
   window._practicePlaybackCard = null
@@ -26169,6 +27053,8 @@ async function _renderPracticeCard() {
     if (_pracRecEligible(it)) _pracRecBegin(it)
   }
   _renderPracticeRecBar()
+  _syncPlayerNotation()
+  _syncPracticeNotation(it)
   const srcCode = ((typeof getLangFromUrl === 'function' && getLangFromUrl().code) || 'sv').toUpperCase()
   const frontIsSource = window._practiceFrontIsSource
   const mode = (window._appSettings && window._appSettings.practiceRevealMode) || 'flip'
@@ -26279,6 +27165,10 @@ async function _playPracticeManualVideo(it) {
   const video = _manualCardVideo(it)
   if (!video) return
   const { start, stop } = padPracticeClip({ start: video.timeStart, stop: video.timeEnd }, _practicePadding())
+  const music = _isMusicVideoCard(it)
+  if (music) _pracRecSetClip(it, start, stop)
+  // A take spoken after the clip still has to be reached.
+  const clipEnd = music ? _pracRecClipEnd(stop) : stop
   _stopPracticeAudio()
   const request = _newPracticeVideoRequest({ mute: true })
   const ownsRequest = () => _practiceVideoCues.isCurrent(request)
@@ -26294,15 +27184,16 @@ async function _playPracticeManualVideo(it) {
     // A cued iframe can report zero, or a cached time from the previous
     // card. Confirm the linked moment while PLAYING and still muted; retry
     // ignored seeks by loading at startSeconds, within one bounded request.
-    await playMediaSlice(video.id, start, stop, 'YouTube', {
+    await playMediaSlice(video.id, start, clipEnd, 'YouTube', {
       isCurrent, confirmSeek: true, requirePlaying: true,
     })
     if (!ownsRequest()) return
     if (!isCurrent()) throw new Error('The linked video did not reach its timestamp')
+    if (music) _pracRecFreshListen()
     try { window.ytPlayer?.setPlaybackRate(_practiceVideoRate()) } catch (_) {}
     _practiceVideoCues.beginPlayback(request)
     window._practicePlaybackCard = it
-    _watchPracticeClipEnd(stop, clipToken, { videoId: video.id, start })
+    _watchPracticeClipEnd(clipEnd, clipToken, { videoId: video.id, start })
   } catch (e) {
     if (ownsRequest()) {
       try { window.ytPlayer.pauseVideo() } catch (_) {}
@@ -26330,6 +27221,13 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
   $p.find('.practice-replace').hide()
   // The other user's cards cannot be changed (the handlers refuse too).
   $p.find('.practice-edit, .practice-delete').toggle(!_isReadOnlyPlaylist(it._recName))
+  const musicClip = _isMusicVideoCard(it)
+  $p.toggleClass('practice-music-clip', musicClip)
+  if (musicClip) {
+    $p.find('.practice-play').show()
+      .attr('title', 'Play this clip').attr('aria-label', 'Play this clip').attr('aria-pressed', 'false')
+    $p.find('.practice-speed').show()
+  }
 
   const frontText = frontIsSource ? (it.source || '') : (it.target || '')
   const backText  = frontIsSource ? (it.target || '') : (it.source || '')
@@ -26337,14 +27235,20 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
   $p.find('.practice-dir').text(frontIsSource ? `${srcCode} → EN` : `EN → ${srcCode}`)
   // The "word" slot becomes a manual badge so the user can see at a glance
   // that this is a typed card vs a captured clip.
-  $p.find('.practice-word').text(spotifyClips(it).length ? 'Spotify clip' : '📝 manual').css('visibility', 'visible')
+  $p.find('.practice-word').text(spotifyClips(it).length ? 'Spotify clip' : musicClip ? '🎵 clip' : '📝 manual').css('visibility', 'visible')
 
   const $front = $p.find('.practice-front').empty()
-  $front.append(_cardTextEl(frontText))
   const $back  = $p.find('.practice-back').hide().empty()
-  $back.append(_cardTextEl(backText))
   const $backFace = $p.find('.practice-back-target').empty()
-  $backFace.append(_cardTextEl(backText))
+  if (musicClip) {
+    // Title, then notes, on the one face. The card starts under the score.
+    if (String(it.source || '').trim()) $front.append(_cardTextEl(it.source).addClass('practice-clip-title'))
+    if (String(it.target || '').trim()) $front.append(_cardTextEl(it.target).addClass('practice-clip-notes'))
+  } else {
+    $front.append(_cardTextEl(frontText))
+    $back.append(_cardTextEl(backText))
+    $backFace.append(_cardTextEl(backText))
+  }
 
   // Optional media link — YouTube cues in the embedded player, anything
   // else opens in a new tab. Appended to the practice-nav row so it sits
@@ -26369,7 +27273,9 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
       if (spotifyClips(it).length) { spotifyPlayer.show(); return }
 
       if (isYT) {
-        _playPracticeManualVideo(it)
+        // A music clip plays, pauses and resumes like Space does.
+        if (_isMusicVideoCard(it)) _togglePracticePlayback()
+        else _playPracticeManualVideo(it)
       } else if (isAudio) {
         // Bridge-loaded preview with toggle: click while playing stops it;
         // navigating away or closing Practice also stops it.
@@ -26400,9 +27306,10 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
   }
 
   $p.find('.practice-reveal').show()
-  $p.find('.practice-flipper').toggleClass('flipped', !!window._practiceFlipped)
-  $p.removeClass('reveal-flip reveal-both reveal-hide').addClass(`reveal-${mode}`)
-  if (mode === 'both') { $p.find('.practice-back').show(); $p.find('.practice-reveal').hide() }
+  $p.find('.practice-flipper').toggleClass('flipped', !musicClip && !!window._practiceFlipped)
+  $p.removeClass('reveal-flip reveal-both reveal-hide').addClass(`reveal-${musicClip ? 'both' : mode}`)
+  if (musicClip) $p.find('.practice-reveal').hide()
+  else if (mode === 'both') { $p.find('.practice-back').show(); $p.find('.practice-reveal').hide() }
   $p.data('item', it)
   _updatePracticeSpeedBtn()
   _updatePracticeRestoreCount()
@@ -26575,10 +27482,11 @@ async function _practiceCardLines(it, before, after) {
 
 function _renderKeyboardShortcuts($container) {
   $container.empty()
-  for (const scope of [...new Set(KEYBOARD_SHORTCUTS.map(shortcut => shortcut.scope))]) {
+  const shortcuts = KEYBOARD_SHORTCUTS.filter(shortcut => !shortcut.feature || _can(shortcut.feature))
+  for (const scope of [...new Set(shortcuts.map(shortcut => shortcut.scope))]) {
     $container.append($('<h4></h4>').text(scope))
     const $table = $('<table class="keyboard-shortcuts-table"></table>').appendTo($container)
-    KEYBOARD_SHORTCUTS.filter(s => s.scope === scope).forEach(s => {
+    shortcuts.filter(s => s.scope === scope).forEach(s => {
       const $row = $('<tr></tr>').appendTo($table)
       $('<td></td>').append(s.keys.map(key => $('<kbd></kbd>').text(key).get(0))).appendTo($row)
       $('<td></td>').text(s.label).appendTo($row)
@@ -26644,6 +27552,13 @@ function _togglePracticePlayback() {
     spotifyPlayer.togglePractice(it, _practiceSpotifyOptions(it))
     return
   }
+  // A music clip toggles like a YouTube clip card: a loop goes back to its
+  // start, playing pauses, a pause of this clip resumes, otherwise it plays.
+  if (_isMusicVideoCard(it)) {
+    if (_pracRec?.loop && _pracRec.key === _pracRecKey(it)) { _pracRecLoopSeek(_pracRec); return }
+    _toggleYoutubeClip(it)
+    return
+  }
   if (_isManualItem(it)) {
     if (window._practicePlayPending) { _renderPracticeCard(); return }
     const audio = $('#practiceAudio .rec-pa-el')[0]
@@ -26658,6 +27573,9 @@ function _togglePracticePlayback() {
     }
     return
   }
+  _toggleYoutubeClip(it)
+}
+function _toggleYoutubeClip(it) {
   const player = window.ytPlayer
   let state = -1
   try { state = player?.getPlayerState() } catch (_) {}
@@ -26724,6 +27642,8 @@ $(document).on('keydown', function (e) {
     direction: togglePracticeDir, speed: () => { if (!$('#practiceMode .practice-play').is(':hidden')) cyclePracticePlaybackRate() },
     close: closePracticeMode
   }
+  // Music has no word search, vocabulary or reveal/direction: their keys do nothing.
+  if (_isMusicPage() && ['practice-search', 'add-vocabulary', 'reveal', 'direction'].includes(action)) return
   actions[action]()
 })
 
@@ -27211,6 +28131,7 @@ function _importAiVocabulary(text) {
 // chat that links to the Cupitor guide, and an import for what the AI makes.
 // Word maps hand over their own import, which opens the map in Word maps.
 function openAskAi(kind, { importContent } = {}) {
+  if (!_can('ai')) return
   const imports = {
     playlist: (text, folder) => _playlistExchangeProvider().importNew(text, { folder }),
     vocabulary: _importAiVocabulary,
@@ -27523,6 +28444,7 @@ async function _prepareHintLanguage(code) {
 
 // Ask AI to write hints in another language for the words in the vocabulary.
 async function openAiHints() {
+  if (!_can('ai')) return
   if (!_requireSelf()) return
   await _vocabularyCatalogReady
   const languages = _vocabularyLookupChoices.filter(choice => choice !== 'en')
@@ -27608,6 +28530,7 @@ function _currentRawLine(link, code, index) {
 // One card's clips (`items`, `scopeName`), or a playlist (`playlist`): then
 // the window offers every playlist of the learner's own to choose from.
 async function openAiSubtitleRefine({ items, scopeName, playlist }) {
+  if (!_can('ai')) return
   if (!_requireSelf()) return
   const code = getLangFromUrl().code || 'sv'
   const language = _dsLangFromLocation()
@@ -27637,6 +28560,7 @@ window.openAiSubtitleRefine = openAiSubtitleRefine;
 // learner ticks come back into it. Growing takes words from the learner's
 // own vocabulary.
 function openAiWordMapEdit(host) {
+  if (!_can('ai')) return
   return openAiWordMapDialog({
     replyLanguage: _aiReplyLanguage,
     studyLanguage: _dsLangFromLocation(),
