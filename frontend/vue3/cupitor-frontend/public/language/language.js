@@ -22,6 +22,7 @@ import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.j
 import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
 import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
 import { createSongMedia } from './song-media.js';
+import { isLocalSongLink } from './local-song.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -25662,13 +25663,17 @@ function _isMusicClipCard(it) {
 function _isMusicVideoCard(it) {
   return !!it && isMusicSubject(getLangFromUrl().definition) && _isManualItem(it) && _cardHasVideoLink(it)
 }
-// The media the music panels read and steer: the local file when one is
-// playing, else the YouTube player.
+// The media a music panel reads and steers is chosen from what the panel
+// shows, never from the page-wide media: a local song's file for a local song
+// link or card, else the YouTube player.
 const _ytSongMedia = createSongMedia({ youtube: () => window.ytPlayer })
 const _localSongMedia = createSongMedia({ element: () => _localMediaElement() })
-function _songMedia() {
-  return window.mediaBeingPlayed && window.mediaBeingPlayed.source === 'local' ? _localSongMedia : _ytSongMedia
+function _songLinkMedia(link) { return isLocalSongLink(link) ? _localSongMedia : _ytSongMedia }
+function _cardSongMedia(card) {
+  return card && (card.mediaKind === 'local' || isLocalSongLink(card.link)) ? _localSongMedia : _ytSongMedia
 }
+// The song panel shows the open song.
+function _songPanelMedia() { return _songLinkMedia(_songShownCard && _songShownCard.link) }
 // The video a music card is linked to; its chord track belongs to that video.
 function _cardVideoId(it) {
   if (!it) return null
@@ -25678,7 +25683,7 @@ function _cardVideoId(it) {
 }
 // Fill chords from the score: the end of the clip video's chord track, and the save.
 const _notationChordDeps = {
-  getVideoDuration: () => _songMedia().duration(),
+  getVideoDuration: (card) => _cardSongMedia(card).duration(),
   getChordFloor: async (card) => {
     const id = _cardVideoId(card)
     if (!id) throw new Error('This clip has no video.')
@@ -25734,10 +25739,10 @@ function _syncPlayerNotation() {
     if (mine !== _notationPlayerSeq || !el.isConnected) return
     if (!_notationPlayer) {
       _notationPlayer = createNotationPanel(el, {
-        getVideoTime: () => getCurrentTime(),
-        seekVideo: t => _songMedia().seek(t),
-        pauseVideo: () => _songMedia().pause(),
-        muteVideo: () => _songMedia().holdMute(),
+        getVideoTime: () => _cardSongMedia(_notationPlayerCard).time(),
+        seekVideo: t => _cardSongMedia(_notationPlayerCard).seek(t),
+        pauseVideo: () => _cardSongMedia(_notationPlayerCard).pause(),
+        muteVideo: () => _cardSongMedia(_notationPlayerCard).holdMute(),
         onTimingChange: _notationSaver(() => _notationPlayerCard),
         onNotationChange: _notationReplacer(() => _notationPlayerCard),
         ..._notationChordDeps,
@@ -25766,10 +25771,10 @@ function _syncPracticeNotation(it) {
     if (mine !== _notationPracticeSeq || !el.isConnected) return
     if (!_notationPractice) {
       _notationPractice = createNotationPanel(el, {
-        getVideoTime: () => _songMedia().time(),
-        seekVideo: t => _songMedia().seek(t),
-        pauseVideo: () => { _songMedia().pause(); _pracRecFreshListen() },
-        muteVideo: () => _songMedia().holdMute(),
+        getVideoTime: () => _cardSongMedia(_notationPracticeCard).time(),
+        seekVideo: t => _cardSongMedia(_notationPracticeCard).seek(t),
+        pauseVideo: () => { _cardSongMedia(_notationPracticeCard).pause(); _pracRecFreshListen() },
+        muteVideo: () => _cardSongMedia(_notationPracticeCard).holdMute(),
         onTimingChange: _notationSaver(() => _notationPracticeCard),
         onNotationChange: _notationReplacer(() => _notationPracticeCard),
         ..._notationChordDeps,
@@ -25855,12 +25860,12 @@ function _showSongNotationPanel() {
     if (mine !== _songNotationSeq || !el.isConnected) return
     if (!_notationSong) {
       _notationSong = createNotationPanel(el, {
-        getVideoTime: () => _songMedia().time(),
-        seekVideo: t => _songMedia().seek(t),
-        pauseVideo: () => _songMedia().pause(),
-        muteVideo: () => _songMedia().holdMute(),
+        getVideoTime: () => _songPanelMedia().time(),
+        seekVideo: t => _songPanelMedia().seek(t),
+        pauseVideo: () => _songPanelMedia().pause(),
+        muteVideo: () => _songPanelMedia().holdMute(),
         canEdit: () => _songCanEdit(_songShownCard),
-        getVideoDuration: () => _songMedia().duration(),
+        getVideoDuration: () => _songPanelMedia().duration(),
         // Timing changes wait 5 s; a new or changed score is written now.
         onTimingChange: () => { const c = _songShownCard; if (c && c.notation && _songCanEdit(c)) _songScores.queueTiming(c.link, c.notation, c.gen) },
         onNotationChange: notation => { const c = _songShownCard; if (_songCanEdit(c)) _songScores.replace(c.link, notation, c.gen) },
