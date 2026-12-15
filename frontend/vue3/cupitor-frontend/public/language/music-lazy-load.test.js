@@ -56,7 +56,8 @@ describe('Showing the notation panel while its module loads', () => {
     const imports = jest.fn(() => new Promise((res, rej) => { release = () => res({ createNotationPanel }); fail = rej }))
     const context = {
       window: { _playingRecording: true, _practiceActive: false, _recPlayCurrentItem: null },
-      document: { getElementById: () => el, querySelector: () => el },
+      document: { getElementById: () => el, querySelector: () => el, body: { classList: { contains: () => false, toggle() {} } } },
+      _studyDivider: { refresh() {} },
       _isMusicClipCard: it => !!(it && it.music),
       __importPanel: imports,
       _notationPlayer: null, _notationPlayerCard: null, _notationPractice: null, _notationPracticeCard: null,
