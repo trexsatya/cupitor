@@ -40,7 +40,7 @@ describe('Practice timestamp', () => {
       _cpBuildToast() {}, console,
     }
     vm.createContext(context)
-    vm.runInContext(slice('async function playPracticeClip(', '// ─── Shadowing takes in Practice'), context)
+    vm.runInContext(slice('function _pracRecSetClip(', '// ─── Shadowing takes in Practice'), context)
     return { context, slices, watches }
   }
 

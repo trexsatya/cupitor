@@ -21668,6 +21668,7 @@ window.cancelTapAlong = cancelTapAlong
 function _makeMusicClip(range, emptyMessage) {
   const videoId = window.mediaBeingPlayed && window.mediaBeingPlayed.link
   if (!videoId) return _tapMessage('Play a song first.')
+  if (window.mediaBeingPlayed.source !== 'link') return _tapMessage('Clips work for YouTube songs.')
   if (!range || !(range.end > range.start)) return _tapMessage(emptyMessage)
   if (!_requireSelf()) return
   _tapMessage('')
@@ -25046,6 +25047,27 @@ function _watchPracticeClipEnd(stop, token, { videoId, start, recover } = {}) {
 
 // `from` is a line of the card ({ start, stop }): the listen starts there and
 // carries on to the end of the card's clip.
+// Speaking over runs on the same clip: the session learns where it starts and
+// ends. Only for the session that belongs to this card.
+function _pracRecSetClip(it, start, stop) {
+  if (_pracRec && _pracRec.key === _pracRecKey(it)) {
+    _pracRec.clipStart = start
+    _pracRec.clipStop = stop
+  }
+}
+// Playing the clip again is a fresh listen (see the comment in playPracticeClip).
+function _pracRecFreshListen() {
+  if (!_pracRec) return
+  const prs = _pracRec
+  prs.awaiting = null
+  prs.passedMark = null
+  prs.token++
+  if (prs.audio) { try { prs.audio.pause() } catch (_) {} prs.audio = null }
+  if (prs.phase === 'playback') prs.phase = 'idle'
+  // No crossing until the watcher has two readings from where we are now.
+  prs.watchPos = null
+  _renderPracticeRecBar()
+}
 async function playPracticeClip(range = null, { retryStall = true, forceLoad = false, padded = false, from = null } = {}) {
   const idx = window._practiceIdx
   const it = window._practiceCards && window._practiceCards[idx]
@@ -25079,10 +25101,7 @@ async function playPracticeClip(range = null, { retryStall = true, forceLoad = f
     if (!isCurrent()) return
     // Speaking over runs on the same clip: its first rewind lands here, and
     // the pass after a take stops where the card's lines end.
-    if (_pracRec && _pracRec.key === _pracRecKey(it)) {
-      _pracRec.clipStart = bounds.start
-      _pracRec.clipStop = stop
-    }
+    _pracRecSetClip(it, bounds.start, stop)
     // A take spoken after the card's lines still has to be reached.
     const clipEnd = _pracRecClipEnd(stop)
     if (!_practiceVideoCues.beginPlayback(videoRequest)) return
@@ -25099,17 +25118,7 @@ async function playPracticeClip(range = null, { retryStall = true, forceLoad = f
     // clip start is not one. Anything the previous pass still had running
     // belongs to it and not to this listen: a take still sounding would play
     // over the clip, and its own ending would set the video going again.
-    if (_pracRec) {
-      const prs = _pracRec
-      prs.awaiting = null
-      prs.passedMark = null
-      prs.token++
-      if (prs.audio) { try { prs.audio.pause() } catch (_) {} prs.audio = null }
-      if (prs.phase === 'playback') prs.phase = 'idle'
-      // No crossing until the watcher has two readings from where we are now.
-      prs.watchPos = null
-      _renderPracticeRecBar()
-    }
+    _pracRecFreshListen()
     // Apply the user's chosen playback rate just before play — must happen
     // AFTER the video has been loaded/seeked, else YT silently snaps it
     // back to 1× when the new video kicks in.
@@ -25850,7 +25859,7 @@ function _pracRecWatch() {
     if (!Number.isFinite(ct)) return // no clock while Spotify is seeking
     // The loop and the takes take the playhead from the clip's own watcher,
     // so a music clip's chords and score follow it from here.
-    if (st.videoId) { _updatePracticeChords(ct, st.videoId); _notationTick() }
+    if (st.videoId && getYoutubeVideoId(window.ytPlayer) === st.videoId) { _updatePracticeChords(ct, st.videoId); _notationTick() }
     const prev = st.watchPos
     // Tracked even while the video is held, so resuming compares against
     // where it actually is rather than against where it was long ago.
@@ -26218,6 +26227,10 @@ async function _playPracticeManualVideo(it) {
   const video = _manualCardVideo(it)
   if (!video) return
   const { start, stop } = padPracticeClip({ start: video.timeStart, stop: video.timeEnd }, _practicePadding())
+  const music = _isMusicVideoCard(it)
+  if (music) _pracRecSetClip(it, start, stop)
+  // A take spoken after the clip still has to be reached.
+  const clipEnd = music ? _pracRecClipEnd(stop) : stop
   _stopPracticeAudio()
   const request = _newPracticeVideoRequest({ mute: true })
   const ownsRequest = () => _practiceVideoCues.isCurrent(request)
@@ -26233,15 +26246,16 @@ async function _playPracticeManualVideo(it) {
     // A cued iframe can report zero, or a cached time from the previous
     // card. Confirm the linked moment while PLAYING and still muted; retry
     // ignored seeks by loading at startSeconds, within one bounded request.
-    await playMediaSlice(video.id, start, stop, 'YouTube', {
+    await playMediaSlice(video.id, start, clipEnd, 'YouTube', {
       isCurrent, confirmSeek: true, requirePlaying: true,
     })
     if (!ownsRequest()) return
     if (!isCurrent()) throw new Error('The linked video did not reach its timestamp')
+    if (music) _pracRecFreshListen()
     try { window.ytPlayer?.setPlaybackRate(_practiceVideoRate()) } catch (_) {}
     _practiceVideoCues.beginPlayback(request)
     window._practicePlaybackCard = it
-    _watchPracticeClipEnd(stop, clipToken, { videoId: video.id, start })
+    _watchPracticeClipEnd(clipEnd, clipToken, { videoId: video.id, start })
   } catch (e) {
     if (ownsRequest()) {
       try { window.ytPlayer.pauseVideo() } catch (_) {}

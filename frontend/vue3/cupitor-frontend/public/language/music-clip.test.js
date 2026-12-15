@@ -62,3 +62,8 @@ test('after the last line there is nothing to clip', () => {
   expect(clipRangeFromHere(lines, 9, 2)).toBeNull()
   expect(clipRangeFromHere([], 1, 2)).toBeNull()
 })
+
+test('line numbers match whether they are numbers or text', () => {
+  const subs = [{ index: 1, ts: 1, te: 3 }, { index: '2', ts: 3, te: 5 }]
+  expect(clipRangeOfLines(subs, ['1', 2])).toEqual({ start: 1, end: 5 })
+})

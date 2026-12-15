@@ -26,7 +26,7 @@ export function clipLabel(lines, start, end) {
 
 // Subtitle lines ({ index, ts, te }) picked by index: first start to last end.
 export function clipRangeOfLines(subs, indexes) {
-  const picked = (subs || []).filter(s => (indexes || []).includes(s.index) && Number.isFinite(s.ts) && Number.isFinite(s.te))
+  const picked = (subs || []).filter(s => (indexes || []).map(String).includes(String(s.index)) && Number.isFinite(s.ts) && Number.isFinite(s.te))
   if (!picked.length) return null
   return { start: Math.min(...picked.map(s => s.ts)), end: Math.max(...picked.map(s => s.te)) }
 }
