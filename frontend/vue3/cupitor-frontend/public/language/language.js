@@ -24959,7 +24959,7 @@ function _syncPracticeNotation(it) {
     _notationPractice = createNotationPanel(el, {
       getVideoTime: () => window.ytPlayer.getCurrentTime(),
       seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
-      pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
+      pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} _pracRecFreshListen() },
       muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
       onTimingChange: _notationSaver(() => _notationPracticeCard),
       onNotationChange: _notationReplacer(() => _notationPracticeCard),

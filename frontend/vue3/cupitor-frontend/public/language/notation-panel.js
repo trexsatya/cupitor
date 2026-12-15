@@ -15,6 +15,7 @@ const MAX_BPM = 300
 const LOAD_MSG = "Couldn't load the sheet music viewer. Check your connection."
 const RENDER_MSG = "This score couldn't be shown."
 const TONE_MSG = "Couldn't load the sound player."
+const TAP_MSG = 'Tap Play notation again to start the sound.'
 const EMPTY_MSG = 'This score has no notes to play.'
 
 let _loading = null
@@ -61,6 +62,12 @@ export function createNotationPanel(el, {
   confirm: ask = (m) => (el.ownerDocument.defaultView || window).confirm(m), loadIndex, fetchJson,
   loadLibrary = loadNotationLibrary, makeRenderer = createMusicRenderer,
   pauseVideo, muteVideo, loadTone = loadToneLibrary, makePlayer = createMusicPlayer, buildSchedule = buildScheduleFromMusicXml,
+  resumeAudio = () => { const T = el.ownerDocument.defaultView && el.ownerDocument.defaultView.Tone; if (T && typeof T.start === 'function') return T.start() },
+  audioRunning = () => {
+    const T = el.ownerDocument.defaultView && el.ownerDocument.defaultView.Tone
+    try { const c = T && (T.context || (T.getContext && T.getContext())); return !c || !c.state || c.state === 'running' } catch (_) { return true }
+  },
+  audioCheckMs = 1500,
   ResizeObserver: RO = el.ownerDocument.defaultView && el.ownerDocument.defaultView.ResizeObserver,
 } = {}) {
   const doc = el.ownerDocument
@@ -183,6 +190,8 @@ export function createNotationPanel(el, {
     const mine = ++starting
     pending = true
     const myXml = xml
+    // Inside the tap, so iOS lets the audio context start.
+    try { const r = resumeAudio(); if (r && r.catch) r.catch(() => {}) } catch (_) {}
     if (msg.hidden === false && msgText.textContent !== LOAD_MSG) setMsg('')
     if (pauseVideo) { try { pauseVideo() } catch (_) {} }
     try { await loadTone() } catch (_) { if (mine === starting) { pending = false; setMsg(TONE_MSG) } return }
@@ -191,7 +200,7 @@ export function createNotationPanel(el, {
     try { schedule = buildSchedule(myXml, { tempo: timing.bpm }) } catch (_) { schedule = [] }
     if (!schedule || !schedule.length) { pending = false; setMsg(EMPTY_MSG); return }
     try {
-      if (!player) player = makePlayer({ getCursor: () => renderer && renderer.osmd && renderer.osmd.cursor, onEnd: () => { if (playing) finishPlayback() } })
+      if (!player) player = makePlayer({ getCursor: () => renderer && renderer.osmd && renderer.osmd.cursor, onEnd: () => { if (playing) finishPlayback() }, onCursorMove: followScroll })
       player.setSchedule(schedule)
       playing = true; playBtn.textContent = 'Stop'
       setMute()
@@ -200,8 +209,15 @@ export function createNotationPanel(el, {
       if (mine === starting) { playing = false; finishPlayback(); setMsg(TONE_MSG) }
       return
     }
-    if (mine === starting) pending = false
-    else { try { player.stop() } catch (_) {} }
+    if (mine === starting) {
+      pending = false
+      // A context that never started leaves a silent, frozen score: undo it.
+      setTimeout(() => {
+        if (mine !== starting || !playing || destroyed || audioRunning()) return
+        try { player.stop() } catch (_) {}
+        finishPlayback(); setMsg(TAP_MSG)
+      }, audioCheckMs)
+    } else if (!playing) { try { player.stop() } catch (_) {} }
   }
 
   const commit = (next) => {
@@ -257,6 +273,7 @@ export function createNotationPanel(el, {
   }
 
   function show(next) {
+    if ((next || null) !== card) stopPlayback()
     card = next || null
     el.hidden = false
     const n = card && card.notation
@@ -267,6 +284,8 @@ export function createNotationPanel(el, {
       return
     }
     empty.hidden = true; controls.hidden = false
+    if (msgText.textContent === TONE_MSG || msgText.textContent === TAP_MSG) setMsg('')
+    Promise.resolve().then(() => loadTone()).catch(() => {})
     const href = openInScoreUrl(n.source)
     openScore.hidden = !href
     if (href) openScore.href = href

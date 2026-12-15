@@ -18,7 +18,7 @@ function setup({ loadLibrary, renderer, time = { t: 0 }, card } = {}) {
   const onTimingChange = jest.fn()
   const panel = createNotationPanel(el, {
     getVideoTime: () => time.t, seekVideo: jest.fn(), onTimingChange,
-    loadLibrary: loadLibrary || (() => Promise.resolve()), makeRenderer,
+    loadLibrary: loadLibrary || (() => Promise.resolve()), makeRenderer, loadTone: () => Promise.resolve(),
   })
   const c = card || { notation: { xml, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } } }
   return { el, r, panel, makeRenderer, onTimingChange, time, card: c }
@@ -457,6 +457,56 @@ describe('play notation on its own', () => {
     expect(s.r.showCursorAtBeat).toHaveBeenCalled()
   })
 
+  test('the player scrolls the score with the notes', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    expect(typeof s.opts.onCursorMove).toBe('function')
+    expect(() => s.opts.onCursorMove()).not.toThrow()
+  })
+
+  test('Tone is loaded when a score is shown', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    expect(s.deps.loadTone).toHaveBeenCalled()
+  })
+
+  test('a stale finish does not stop a newer playback', async () => {
+    let resolveFirst
+    const s = playSetup()
+    s.fake.play = jest.fn().mockImplementationOnce(() => new Promise((r) => { resolveFirst = r })).mockResolvedValue()
+    s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    click(s.el, '.notation-play')   // Stop
+    expect(s.fake.stop).toHaveBeenCalledTimes(1)
+    click(s.el, '.notation-play'); await flush()   // Play again
+    resolveFirst(); await flush()
+    expect(s.fake.stop).toHaveBeenCalledTimes(1)
+    expect(s.el.querySelector('.notation-play').textContent).toBe('Stop')
+  })
+
+  test('showing a different card stops playback', async () => {
+    const s = playSetup(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.panel.show({ notation: { xml, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } } })
+    expect(s.fake.stop).toHaveBeenCalled()
+  })
+
+  test('re-showing clears the sound player message', async () => {
+    const s = playSetup({ loadTone: jest.fn().mockRejectedValue(new Error('x')) })
+    s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    s.panel.show(s.card)
+    expect(s.el.querySelector('.notation-msg').hidden).toBe(true)
+  })
+
+  test('a context that is not running undoes playback with a tap-again message', async () => {
+    const s = playSetup({ audioRunning: () => false, audioCheckMs: 0 })
+    s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush(); await flush()
+    expect(s.fake.stop).toHaveBeenCalled()
+    expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Tap Play notation again to start the sound.')
+    expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
+  })
+
   test('hiding the panel stops playback', async () => {
     const s = playSetup(); s.panel.show(s.card); await flush()
     click(s.el, '.notation-play'); await flush()
@@ -467,6 +517,8 @@ describe('play notation on its own', () => {
 
 test('loadToneLibrary resolves when Tone exists and rejects when the script fails', async () => {
   await expect(loadToneLibrary({ Tone: {} })).resolves.toBeUndefined()
+  jest.resetModules()
+  const { loadToneLibrary: fresh } = require('./notation-panel.js')
   const win = { document: { createElement: () => ({}), head: { appendChild: (sc) => sc.onerror() } } }
-  await expect(loadToneLibrary(win)).rejects.toThrow()
+  await expect(fresh(win)).rejects.toThrow()
 })
