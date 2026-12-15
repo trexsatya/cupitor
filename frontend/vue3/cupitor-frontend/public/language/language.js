@@ -17803,12 +17803,20 @@ function _localClipLink(card) {
   const media = _parseMediaUrl(card && card.mediaUrl)
   return media && media.kind === 'local' ? media.link : (card && card.mediaVideoId) || null
 }
-// The element a local clip has loaded its file into; the score panels steer it.
-// Null while no clip's file is loaded (a card waiting on its pick prompt), so a
-// panel then reads no time and saves nothing.
-let _localClipElement = null
-const _localClipElementMedia = createSongMedia({ element: () => _localClipElement })
-const _localClipMedia = { ..._localClipElementMedia, time: () => (_localClipElement ? _localClipElementMedia.time() : NaN) }
+// The element a local clip has loaded its file into, and the card it is for;
+// the score panels steer it. A panel showing any other card gets no element,
+// so it reads no time and saves nothing: a card waiting on its pick prompt, or
+// a Practice card while the Playlist player's clip is still loaded.
+let _localClipElement = null, _localClipCard = null
+function _setLocalClipElement(card, el) {
+  _localClipCard = el ? card : null
+  _localClipElement = el || null
+}
+function _localClipElementOf(card) { return card && card === _localClipCard ? _localClipElement : null }
+function _localClipMediaFor(card) {
+  const media = createSongMedia({ element: () => _localClipElementOf(card) })
+  return { ...media, time: () => (_localClipElementOf(card) ? media.time() : NaN) }
+}
 // One object URL per picked file, so replaying a clip does not leak a new one.
 const _localClipUrls = new WeakMap()
 function _localFileUrl(file) {
@@ -17819,6 +17827,23 @@ function _localFileUrl(file) {
 // How long a local file may take to report its length before it counts as failed.
 const LOCAL_CLIP_LOAD_MS = 10000
 
+// Loads `url` into `el` and waits until the element knows its length (seeking
+// before that is dropped). Resolves false when the file cannot be loaded, it
+// takes longer than LOCAL_CLIP_LOAD_MS, or `isCurrent()` turns false.
+async function _loadLocalClipFile(el, url, { isCurrent = () => true, pauseElement = e => e.pause() } = {}) {
+  // An element left in error by an earlier try still has this src: load it again.
+  if (el.src !== url || el.error) { if (!el.paused) { try { pauseElement(el) } catch (_) {} } el.src = url }
+  if (el.readyState >= 1) return true
+  return new Promise(resolve => {
+    const since = Date.now()
+    const done = ok => { el.removeEventListener('loadedmetadata', yes); el.removeEventListener('error', no); clearInterval(id); resolve(ok) }
+    const yes = () => done(true), no = () => done(false)
+    el.addEventListener('loadedmetadata', yes)
+    el.addEventListener('error', no)
+    const id = setInterval(() => { if (!isCurrent() || el.error || Date.now() - since > LOCAL_CLIP_LOAD_MS) done(false) }, 150)
+  })
+}
+
 // Plays `card` from its start to its end in a native media element, then stops
 // it (or, with `loop`, goes back to the start). Used by the Playlist player and
 // Practice; it touches none of their state. Options:
@@ -17827,6 +17852,7 @@ const LOCAL_CLIP_LOAD_MS = 10000
 //   isPaused()      -> true holds the clip; it is followed while it plays
 //   pauseElement(el)   how to pause the element (default el.pause())
 //   loop, speed        the clip rules; speed is the playback rate
+//   start, end         where the clip runs (default: the card's own times)
 //   onProgress(time, start, end)  about every 50 ms while it plays
 //   onEnd()            the clip reached its end (not called with loop)
 //   onError(message)   the file could not be loaded or played
@@ -17834,8 +17860,8 @@ const LOCAL_CLIP_LOAD_MS = 10000
 // the session list. Otherwise resolves true when the clip ended, failed or was
 // cancelled.
 async function _playLocalClip(card, { element, isCurrent = () => true, isPaused = () => false, pauseElement = el => el.pause(),
-  loop = false, speed = 1, onProgress, onEnd, onError } = {}) {
-  _localClipElement = null
+  loop = false, speed = 1, start: from, end: to, onProgress, onEnd, onError } = {}) {
+  _setLocalClipElement(null)
   const link = _localClipLink(card)
   const file = link && _localSongFiles.fileFor(link)
   if (!file) { if (link) _promptForLocalClip(link); return false }
@@ -17844,26 +17870,12 @@ async function _playLocalClip(card, { element, isCurrent = () => true, isPaused 
   if (!el || !isCurrent()) return true
   const fail = () => { try { onError && onError(`Couldn't play ${file.name}.`) } catch (e) { console.warn('[localClip] onError failed', e) } return true }
   const stop = () => { try { pauseElement(el) } catch (_) {} }
-  const start = Math.max(0, Number(card.startTimestamp) || 0)
-  const end = Number(card.endTimestamp)
-  const url = _localFileUrl(file)
-  // An element left in error by an earlier try still has this src: load it again.
-  if (el.src !== url || el.error) { if (!el.paused) stop(); el.src = url }
-  // Seeking before the length is known is dropped by the element.
-  if (el.readyState < 1) {
-    const loaded = await new Promise(resolve => {
-      const since = Date.now()
-      const done = ok => { el.removeEventListener('loadedmetadata', yes); el.removeEventListener('error', no); clearInterval(id); resolve(ok) }
-      const yes = () => done(true), no = () => done(false)
-      el.addEventListener('loadedmetadata', yes)
-      el.addEventListener('error', no)
-      const id = setInterval(() => { if (!isCurrent() || el.error || Date.now() - since > LOCAL_CLIP_LOAD_MS) done(false) }, 150)
-    })
-    if (!isCurrent()) return true
-    if (!loaded) return fail()
-  }
+  const start = Math.max(0, Number(from ?? card.startTimestamp) || 0)
+  const end = Number(to ?? card.endTimestamp)
+  const loaded = await _loadLocalClipFile(el, _localFileUrl(file), { isCurrent, pauseElement })
   if (!isCurrent()) return true
-  _localClipElement = el
+  if (!loaded) return fail()
+  _setLocalClipElement(card, el)
   if (el.playbackRate !== speed) { try { el.defaultPlaybackRate = speed; el.playbackRate = speed } catch (_) {} }
   el.currentTime = start
   if (!isPaused()) { try { await el.play() } catch (e) { console.warn('[localClip] play failed', e) } }
@@ -22302,10 +22314,11 @@ function _promptForLocalSong(link) {
 }
 // A local clip whose file was not picked this session. The player waits on the
 // card behind the prompt, so its own Stop and Next stay usable.
-function _promptForLocalClip(link) {
+// `onFile(file)` runs once the right file is picked.
+function _promptForLocalClip(link, onFile = () => {}) {
   const stem = link.slice('local:'.length)
   return _localFilePrompt({ id: 'localClipPrompt', title: 'Play clip', link, modal: false,
-    text: `Pick ${stem} to play this clip`, onFile: () => {} })
+    text: `Pick ${stem} to play this clip`, onFile })
 }
 function _closeLocalClipPrompt() {
   const $d = $('#localClipPrompt')
@@ -23443,8 +23456,150 @@ function _silenceOtherAudio(starting) {
 }
 
 function _stopPracticeAudio() {
-  const el = $('#practiceAudio .rec-pa-el')[0]
-  if (el) { try { el.pause() } catch (_) {} }
+  $('#practiceAudio .rec-pa-el, #practiceAudio .rec-pa-clip, #practiceAudio .rec-pa-video').each(function () {
+    try { this.pause() } catch (_) {}
+  })
+}
+
+// Practice's elements for a local clip, in its own panel: an <audio> bar for an
+// MP3 or WAV, a <video> for an MP4, where the clip's video would show. Not the
+// player's elements, for the reason _practiceAudioEl gives. The one this file
+// needs is shown and returned; the other is paused and hidden.
+function _practiceLocalClipEl(file) {
+  _practiceAudioEl()
+  const $w = $('#practiceAudio')
+  const video = /\.mp4$/i.test(file.name)
+  const cls = video ? 'rec-pa-video' : 'rec-pa-clip'
+  let el = $w.find('.' + cls)[0]
+  if (!el) {
+    el = $(video ? '<video class="rec-pa-video" controls playsinline preload="auto"></video>'
+      : '<audio class="rec-pa-clip" controls preload="auto"></audio>').insertBefore($w.find('.rec-pa-el'))[0]
+    // Play on the controls is a request for sound too, as on _practiceAudioEl.
+    el.addEventListener('play', () => {
+      if (_practiceSessionTimeout.ensure(window._appSettings.studySessionTimeoutMinutes) === false) { el.pause(); return }
+      _silenceOtherAudio('practice')
+      try { window.ytPlayer?.pauseVideo() } catch (_) {}
+      try { spotifyPlayer.media?.pause() } catch (_) {}
+    })
+    // The card starts under the panel, so it follows the video's height.
+    if (video) for (const type of ['loadedmetadata', 'resize']) el.addEventListener(type, _measurePracticeAudioPanel)
+  }
+  const other = $w.find(video ? '.rec-pa-clip' : '.rec-pa-video')[0]
+  if (other) { try { other.pause() } catch (_) {} }
+  $w.toggleClass('pa-local-audio', !video).toggleClass('pa-local-video', video)
+  _measurePracticeAudioPanel()
+  return el
+}
+function _measurePracticeAudioPanel() {
+  const w = document.getElementById('practiceAudio')
+  if (w && w.offsetParent !== null && document.body.classList.contains('practice-manual')) _setPracticeMediaHeight(w.offsetHeight)
+}
+// A local clip's times, as _practiceClipRange gives them for a YouTube clip.
+function _localClipRange(it) {
+  const start = Math.max(0, Number(it.startTimestamp) || 0)
+  const stop = Number(it.endTimestamp)
+  return { start, stop: Number.isFinite(stop) && stop > start ? stop : null }
+}
+// The clip with Practice's padding: where Play starts and stops.
+function _practiceLocalBounds(it) {
+  const { start, stop } = _localClipRange(it)
+  return padPracticeClip({ start, stop: stop ?? start + 4 }, _practicePadding())
+}
+function _practiceLocalRate() { return Number(window._practicePlaybackRate) || _preferredPracticeSpeed() }
+function _practiceShows(it) { return !!it && !!window._practiceActive && (window._practiceCards || [])[window._practiceIdx] === it }
+
+// Loads the card's file into Practice's element and moves it to the clip
+// start, so the score panel and the takes have this card's media before Play.
+// Resolves the element, or null when the file is not in the session list.
+async function _cuePracticeLocalClip(it) {
+  const file = _localSongFiles.fileFor(_localClipLink(it))
+  if (!file || !_practiceShows(it)) return null
+  const el = _practiceLocalClipEl(file)
+  if (_localClipElementOf(it) === el) return el
+  const shown = () => _practiceShows(it)
+  const ok = await _loadLocalClipFile(el, _localFileUrl(file), { isCurrent: shown })
+  if (!ok || !shown()) return null
+  // Play may have claimed the element meanwhile; it seeks for itself.
+  if (_localClipElementOf(it) !== el) {
+    if (el.paused) el.currentTime = _practiceLocalBounds(it).start
+    _setLocalClipElement(it, el)
+  }
+  _applyRecordingAudioRate(el, _practiceLocalRate())
+  _measurePracticeAudioPanel()
+  return el
+}
+// Runs `then` once the card's file is loaded: at once when it is in the
+// session list, else after the pick prompt got it.
+function _whenPracticeLocalReady(it, then) {
+  const link = _localClipLink(it)
+  if (!link) return
+  const ready = () => _cuePracticeLocalClip(it).then(el => { if (el) then(el) })
+  if (_localSongFiles.fileFor(link)) { ready(); return }
+  _promptForLocalClip(link, ready)
+}
+
+// Practice's local clip: it plays in Practice's own element from the clip start
+// to its end, or to just past a take spoken after it. A missing file stops on
+// the pick prompt; picking the right file plays the clip. Another card, a newer
+// Play, closing Practice, or a take or the loop taking the playhead ends it.
+async function _playPracticeLocalClip(it) {
+  if (_practiceSessionTimeout.ensure(window._appSettings.studySessionTimeoutMinutes) === false) return
+  const { start, stop } = _practiceLocalBounds(it)
+  _pracRecSetClip(it, start, stop)
+  // A take spoken after the clip still has to be reached.
+  const end = _pracRecClipEnd(stop)
+  _stopPracticeAudio()
+  const token = window._practiceClipToken = (window._practiceClipToken || 0) + 1
+  const current = () => !window._practiceMinimized && token === window._practiceClipToken && _practiceShows(it)
+  const link = _localClipLink(it)
+  const pending = {}
+  let speed = _practiceLocalRate()
+  const element = file => {
+    const el = _practiceLocalClipEl(file)
+    // Set here, as the playlist does, so the rate is the clip's and not a hand change.
+    _applyRecordingAudioRate(el, speed)
+    return el
+  }
+  // Only the clip's own end (or pause) pauses the element. Once it is not
+  // current, a newer Play, a take or the loop has the element, and leaving
+  // the card or Practice pauses it through _stopPracticeAudio.
+  const pauseElement = el => { if (current()) el.pause() }
+  window._practicePlaybackCard = it
+  window._practiceLocalRun = token
+  try {
+    while (current()) {
+      speed = _practiceLocalRate()
+      _pracRecFreshListen()
+      const played = await _playLocalClip(it, { element, isCurrent: current, pauseElement, speed, start, end,
+        onProgress: t => { _updatePracticeChords(t, link); _notationTick() },
+        onError: message => _cpBuildToast(message) })
+      if (played) return
+      // Waiting on the pick prompt; Play again stops waiting.
+      window._practicePlayPending = pending
+      while (current() && !_localSongFiles.fileFor(link)) await new Promise(r => setTimeout(r, 200))
+      if (window._practicePlayPending === pending) window._practicePlayPending = null
+    }
+  } finally {
+    if (window._practicePlayPending === pending) window._practicePlayPending = null
+    if (window._practiceLocalRun === token) window._practiceLocalRun = null
+    if (!current()) _closeLocalClipPrompt()
+  }
+}
+// Space on a local clip: playing pauses, a pause of this clip resumes, a wait
+// on the pick prompt stops, otherwise the clip plays from its start.
+function _togglePracticeLocalClip(it) {
+  if (window._practicePlayPending && window._practicePlaybackCard === it) {
+    window._practiceClipToken = (window._practiceClipToken || 0) + 1
+    window._practicePlayPending = null
+    return
+  }
+  const el = _localClipElementOf(it)
+  if (el && !el.paused) { el.pause(); return }
+  if (el && window._practicePlaybackCard === it && window._practiceLocalRun === window._practiceClipToken) {
+    try { Promise.resolve(el.play()).catch(() => {}) } catch (_) {}
+    return
+  }
+  _playPracticeLocalClip(it)
 }
 
 // Play one of the card's faces through Practice's element. [then]: what
@@ -23494,7 +23649,9 @@ async function _cuePracticeFace(it, face) {
 // mean something.
 async function _showPracticeAudioPanel(it) {
   const clips = _isManualItem(it) ? _practiceClipsInOrder(it) : []
-  $('body').toggleClass('practice-manual', clips.length > 0)
+  // A local clip plays in this panel too: the audio bar, or a video.
+  const local = _isMusicLocalCard(it)
+  $('body').toggleClass('practice-manual', clips.length > 0 || local)
   // The video slot belongs to a card that has a video in it. A manual card
   // without a YouTube link has none — with or without recordings of its own —
   // and leaving the slot up parks the last video card's player above a card it
@@ -23511,15 +23668,25 @@ async function _showPracticeAudioPanel(it) {
     previous.removeAttribute('src')
     previous.load()
   }
-  if (!clips.length) {
+  // Only the card's own local clip is shown; its file stays loaded for a replay.
+  $('#practiceAudio').removeClass('pa-local-audio pa-local-video')
+  if (!clips.length && !local) {
     $('#practiceAudio').hide()
     _setPracticeMediaHeight(0)
     return
   }
   _practiceAudioEl()
   const $w = $('#practiceAudio').show()
+  $w.find('.rec-pa-el').toggle(clips.length > 0)
   const front = clips[0]
-  $w.find('.rec-pa-face').text(front.label)
+  if (local) {
+    const link = _localClipLink(it)
+    const file = _localSongFiles.fileFor(link)
+    // Before its file is picked the empty audio bar holds the place.
+    $w.toggleClass('pa-local-video', !!file && /\.mp4$/i.test(file.name)).toggleClass('pa-local-audio', !file || !/\.mp4$/i.test(file.name))
+    if (!front) $w.find('.rec-pa-face').text(`♪ ${LOCAL_SONG_TAG}: ${link.slice('local:'.length)}`)
+  }
+  if (front) $w.find('.rec-pa-face').text(front.label)
   const $row = $w.find('.rec-pa-faces').empty().toggle(clips.length > 1)
   clips.forEach(f => {
     $('<button type="button" class="rec-pa-face-btn"></button>')
@@ -23533,7 +23700,7 @@ async function _showPracticeAudioPanel(it) {
   // the way down an empty screen. Measured rather than guessed: the panel
   // grows with the number of faces the card carries.
   _setPracticeMediaHeight($w[0] ? $w[0].offsetHeight : 0)
-  await _cuePracticeFace(it, front)
+  if (front) await _cuePracticeFace(it, front)
 }
 
 // Speak one face of an otherwise silent manual card. Navigation, Stop and
@@ -25417,6 +25584,8 @@ function _preferredPracticeSpeed() {
 }
 function _practiceVideoRate() {
   const requested = Number(window._practicePlaybackRate) || _preferredPracticeSpeed()
+  // A local clip plays at any speed.
+  if (_isMusicLocalCard((window._practiceCards || [])[window._practiceIdx])) return requested
   let available = []
   try { available = window.ytPlayer.getAvailablePlaybackRates() } catch (_) {}
   return supportedPracticeSpeed(requested, available)
@@ -25448,6 +25617,8 @@ function cyclePracticePlaybackRate() {
 }
 function _applyPracticeSpeed() {
   _updatePracticeSpeedBtn()
+  const local = _localClipElementOf((window._practiceCards || [])[window._practiceIdx])
+  if (local) _applyRecordingAudioRate(local, _practiceLocalRate())
   try {
     if (window._practiceClipTimer && window.ytPlayer && window.ytPlayer.setPlaybackRate) {
       window.ytPlayer.setPlaybackRate(_practiceVideoRate())
@@ -25914,6 +26085,10 @@ async function _practiceClipRange(it, before, after) {
     const clip = _runtimeYouTubeClip(it)
     return { start: clip.timeStart, stop: clip.timeEnd }
   }
+  if (it.manual && isLocalClip(it)) {
+    const { start, stop } = _localClipRange(it)
+    return { start, stop: stop ?? start + 4 }
+  }
   const segments = spotifyClips(it, _practicePadding())
   if (segments.length) return { start: segments[0].start, stop: segments[segments.length - 1].end }
   const fallback = {
@@ -25980,16 +26155,22 @@ function _isMusicClipCard(it) {
 function _isMusicVideoCard(it) {
   return !!it && isMusicSubject(getLangFromUrl().definition) && _isManualItem(it) && _cardHasVideoLink(it)
 }
+// A music clip of a local song: it plays from the session's file.
+function _isMusicLocalCard(it) {
+  return !!it && isMusicSubject(getLangFromUrl().definition) && _isManualItem(it) && isLocalClip(it)
+}
+// A music clip with media to play, from YouTube or a local file.
+function _isMusicMediaCard(it) { return _isMusicVideoCard(it) || _isMusicLocalCard(it) }
 // The media a music panel reads and steers is chosen from what the panel
 // shows, never from the page-wide media: a local song's file for a local song
 // link or card, else the YouTube player.
 const _ytSongMedia = createSongMedia({ youtube: () => window.ytPlayer })
 const _localSongMedia = createSongMedia({ element: () => _localMediaElement() })
 function _songLinkMedia(link) { return isLocalSongLink(link) ? _localSongMedia : _ytSongMedia }
-// A local clip card plays in the element _playLocalClip uses; a local song
-// (the song panel's card) in the local view.
+// A local clip card plays in the element its own run or cue loaded (none for
+// any other card); a local song (the song panel's card) in the local view.
 function _cardSongMedia(card) {
-  if (isLocalClip(card)) return _localClipMedia
+  if (isLocalClip(card)) return _localClipMediaFor(card)
   return card && isLocalSongLink(card.link) ? _localSongMedia : _ytSongMedia
 }
 // The song panel shows the open song.
@@ -26353,6 +26534,7 @@ async function playPracticeClip(range = null, { retryStall = true, forceLoad = f
   // The visible Play button uses this entry point. Dispatch before creating
   // a YouTube request, which intentionally stops/hides the Spotify session.
   if (spotifyClips(it).length) return _togglePracticePlayback()
+  if (_isMusicLocalCard(it)) return _playPracticeLocalClip(it)
   if (_isMusicVideoCard(it)) return _playPracticeManualVideo(it)
   if (_canSpeakSilentCard(it)) return _togglePracticeTts(it)
   const videoRequest = _newPracticeVideoRequest()
@@ -26458,7 +26640,7 @@ function _pracRecKey(it) {
 // can hold the bytes. A manual card already has its own two recordings.
 function _pracRecEligible(it) {
   return !!(it && _haveSpeakOverRecorder() &&
-    (spotifyClips(it).length || (!it.manual && typeof it.timeStart === 'number') || _isMusicVideoCard(it)))
+    (spotifyClips(it).length || (!it.manual && typeof it.timeStart === 'number') || _isMusicMediaCard(it)))
 }
 
 function _practiceSpeakOverShown() { return window._appSettings.practiceSpeakOver !== false }
@@ -26480,9 +26662,11 @@ function _pracRecBegin(it) {
     key: _pracRecKey(it),
     // The card's clip. Stored capture times until playPracticeClip has worked
     // out the lines the card shows; then those.
-    clipStart: segments[0]?.start ?? (Number(_isMusicVideoCard(it) ? _manualCardVideo(it)?.timeStart : it.timeStart) || 0),
-    // The video a music clip follows, for its chords and score while it loops.
-    videoId: _isMusicVideoCard(it) ? _manualCardVideo(it)?.id : null,
+    clipStart: segments[0]?.start ?? (Number(_isMusicVideoCard(it) ? _manualCardVideo(it)?.timeStart
+      : _isMusicLocalCard(it) ? _localClipRange(it).start : it.timeStart) || 0),
+    // The song a music clip follows (a YouTube video id or a local song's
+    // link), for its chords and score while it loops.
+    videoId: _isMusicVideoCard(it) ? _manualCardVideo(it)?.id : _isMusicLocalCard(it) ? _localClipLink(it) : null,
     clipStop: segments.length ? segments[segments.length - 1].end : null,
     takes: saved.slice(),
     // Files the card points at. Everything else is ours to delete.
@@ -26541,22 +26725,46 @@ function _pracRecTakeOverPlayhead() {
   if (window._practiceClipTimer) { clearInterval(window._practiceClipTimer); window._practiceClipTimer = null }
 }
 
+// A local clip's speak-over drives Practice's element for that card. Null
+// until its file is loaded.
+function _pracRecLocal(st = _pracRec) { return !!st && _isMusicLocalCard(st.item) }
+function _pracRecLocalEl(st = _pracRec) { return _pracRecLocal(st) ? _localClipElementOf(st.item) : null }
+// Moves a local clip to `t`. False when its file is not loaded yet: then the
+// pick prompt shows (if the file is not in the session list) and `retry` runs
+// once the file is loaded.
+function _pracRecSeekLocal(st, t, retry) {
+  const el = _pracRecLocalEl(st)
+  if (!el) { if (retry) _whenPracticeLocalReady(st.item, retry); return false }
+  try { el.currentTime = t } catch (_) { return false }
+  return true
+}
+
 function _pracRecNow() {
   if (spotifyClips(_pracRec?.item).length) {
     const time = spotifyPlayer.media?.currentTime
     return Number.isFinite(time) ? time : null
+  }
+  if (_pracRecLocal()) {
+    const el = _pracRecLocalEl()
+    return el && Number.isFinite(el.currentTime) ? el.currentTime : null
   }
   try { return (window.ytPlayer && window.ytPlayer.getCurrentTime && window.ytPlayer.getCurrentTime()) || 0 }
   catch (_) { return 0 }
 }
 function _pracRecPauseVideo() {
   if (spotifyClips(_pracRec?.item).length) { spotifyPlayer.media?.pause(); return }
+  if (_pracRecLocal()) { const el = _pracRecLocalEl(); if (el) { try { el.pause() } catch (_) {} } return }
   try { window.ytPlayer && window.ytPlayer.pauseVideo && window.ytPlayer.pauseVideo() } catch (_) {}
 }
 function _pracRecPlayVideo() {
   if (_practiceSessionTimeout.blocked) return
   if (spotifyClips(_pracRec?.item).length) {
     if (!window._practiceMinimized) spotifyPlayer.media?.play().catch(() => {})
+    return
+  }
+  if (_pracRecLocal()) {
+    const el = _pracRecLocalEl()
+    if (el && !window._practiceMinimized) { try { Promise.resolve(el.play()).catch(() => {}) } catch (_) {} }
     return
   }
   _practiceVideoCues.beginPlayback(_newPracticeVideoRequest())
@@ -26580,7 +26788,7 @@ function _renderPracticeRecBar(note) {
   const unkept = st.loop ? 0 : st.takes.filter(t => !st.kept.has(t.url)).length
   const rec = st.phase === 'recording'
   const starting = st.phase === 'starting'
-  const musicClip = _isMusicVideoCard(st.item)
+  const musicClip = _isMusicMediaCard(st.item)
   // Mid-loop the video is being driven for the user; a second Rec on top of
   // that would pin a moment they did not choose.
   const busy = st.phase === 'playback' || st.phase === 'stopping'
@@ -26803,6 +27011,8 @@ function _pracRecContinue() {
     const spotify = spotifyClips(st.item).length > 0
     if (spotify) {
       if (!spotifyPlayer.seekPractice(st.item, mark)) return
+    } else if (_pracRecLocal(st)) {
+      if (!_pracRecSeekLocal(st, mark)) return
     } else {
       try { await seekToYoutubeTime(mark, { isCurrent }) } catch (_) {}
     }
@@ -26950,7 +27160,7 @@ function _pracRecLoopClearAudio(st) {
 
 function _pracRecLoopSeek(st, { preserveAudio = false, start = Number(st.clipStart) || 0 } = {}) {
   if (_pracRec !== st || !st.loop || window._practiceMinimized || !window._practiceActive) return
-  if (!spotifyClips(st.item).length && isYoutubeAdPlaying()) { st.adWaiting = true; return }
+  if (!spotifyClips(st.item).length && !_pracRecLocal(st) && isYoutubeAdPlaying()) { st.adWaiting = true; return }
   if (_practiceSessionTimeout.ensure(window._appSettings.studySessionTimeoutMinutes) === false) return
   st.loopSuspended = false
   st.loopGap = null
@@ -26971,6 +27181,9 @@ function _pracRecLoopSeek(st, { preserveAudio = false, start = Number(st.clipSta
         return
       }
     } catch (_) { st.loopSeeking = false; return }
+  } else if (_pracRecLocal(st)) {
+    // No file loaded yet: the loop starts once it is.
+    if (!_pracRecSeekLocal(st, start, () => _pracRecLoopSeek(st, { start }))) { st.loopSeeking = false; return }
   } else {
     try { window.ytPlayer?.seekTo(start, true) } catch (_) {}
   }
@@ -27121,7 +27334,7 @@ function _pracRecWatch() {
   st.timer = setInterval(() => {
     if (_pracRec !== st) { clearInterval(st.timer); st.timer = null; return }
     if (window._practiceMinimized) { st.watchPos = null; return }
-    if (!spotifyClips(st.item).length && isYoutubeAdPlaying()) {
+    if (!spotifyClips(st.item).length && !_pracRecLocal(st) && isYoutubeAdPlaying()) {
       st.adWaiting = true
       st.watchPos = null
       return
@@ -27148,7 +27361,7 @@ function _pracRecWatch() {
     if (!Number.isFinite(ct)) return // no clock while Spotify is seeking
     // The loop and the takes take the playhead from the clip's own watcher,
     // so a music clip's chords and score follow it from here.
-    if (st.videoId && getYoutubeVideoId(window.ytPlayer) === st.videoId) { _updatePracticeChords(ct, st.videoId); _notationTick() }
+    if (st.videoId && (_pracRecLocal(st) || getYoutubeVideoId(window.ytPlayer) === st.videoId)) { _updatePracticeChords(ct, st.videoId); _notationTick() }
     const prev = st.watchPos
     // Tracked even while the video is held, so resuming compares against
     // where it actually is rather than against where it was long ago.
@@ -27243,6 +27456,8 @@ function _pracRecReplay(t1) {
     const from = _rewindPointFor(st.takes, t1, st.clipStart)
     if (spotifyClips(st.item).length) {
       if (!spotifyPlayer.seekPractice(st.item, from)) return
+    } else if (_pracRecLocal(st)) {
+      if (!_pracRecSeekLocal(st, from)) return
     } else {
       try { await seekToYoutubeTime(from, { isCurrent }) } catch (_) {}
     }
@@ -27383,6 +27598,10 @@ async function _renderPracticeCard() {
   // the freshly-cued clip.
   window._practiceClipToken = (window._practiceClipToken || 0) + 1
   if (window._practiceClipTimer) { clearInterval(window._practiceClipTimer); window._practiceClipTimer = null }
+  // A local clip's element belongs to the card that loaded it (the Playlist
+  // player's, or the previous card's): this card's score panel must not steer
+  // it. A local card loads its own (_cuePracticeLocalClip).
+  _setLocalClipElement(null)
   // Any manual-audio preview is tied to the *previous* card's media-link
   // button (which is about to be removed and rebuilt). Stop it so the clip
   // doesn't keep playing under the new card.
@@ -27578,7 +27797,7 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
   $p.find('.practice-replace').hide()
   // The other user's cards cannot be changed (the handlers refuse too).
   $p.find('.practice-edit, .practice-delete').toggle(!_isReadOnlyPlaylist(it._recName))
-  const musicClip = _isMusicVideoCard(it)
+  const musicClip = _isMusicMediaCard(it)
   $p.toggleClass('practice-music-clip', musicClip)
   if (musicClip) {
     $p.find('.practice-play').show()
@@ -27616,7 +27835,10 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
   // rather than a nav button with its own private Audio racing it.
   _showPracticeAudioPanel(it)
 
-  if (it.mediaUrl) {
+  // A local clip plays in Practice's own panel (above); its file is loaded now
+  // so the score panel and the takes have it before Play.
+  if (_isMusicLocalCard(it)) _cuePracticeLocalClip(it)
+  else if (it.mediaUrl) {
     const isYT    = _cardHasVideoLink(it)
     const isAudio = !isYT && (it.mediaKind === 'audio' || _isAudioMediaUrl(it.mediaUrl))
     const icon    = isYT ? '▶' : (isAudio ? '🎙' : '🔗')
@@ -27911,6 +28133,11 @@ function _togglePracticePlayback() {
   }
   // A music clip toggles like a YouTube clip card: a loop goes back to its
   // start, playing pauses, a pause of this clip resumes, otherwise it plays.
+  if (_isMusicLocalCard(it)) {
+    if (_pracRec?.loop && _pracRec.key === _pracRecKey(it)) { _pracRecLoopSeek(_pracRec); return }
+    _togglePracticeLocalClip(it)
+    return
+  }
   if (_isMusicVideoCard(it)) {
     if (_pracRec?.loop && _pracRec.key === _pracRecKey(it)) { _pracRecLoopSeek(_pracRec); return }
     _toggleYoutubeClip(it)

@@ -3441,6 +3441,11 @@ body.practice-mode.practice-manual #practiceAudio { display: block; }
     margin-bottom: 6px;
 }
 #practiceAudio .rec-pa-el { width: 100%; display: block; }
+/* A clip of a local song plays in this panel: the audio bar for an MP3 or WAV,
+   its video for an MP4 (_practiceLocalClipEl). */
+#practiceAudio .rec-pa-clip, #practiceAudio .rec-pa-video { display: none; width: 100%; }
+#practiceAudio.pa-local-audio .rec-pa-clip { display: block; }
+#practiceAudio.pa-local-video .rec-pa-video { display: block; max-height: 50vh; background: #000; }
 #practiceAudio .rec-pa-faces {
     display: flex;
     gap: 8px;
