@@ -36,7 +36,7 @@ export async function notationFromPiece({ system, pieceId, title, from, to, fetc
   try { detail = await fetchJson(`${getMusicResourceUrl(system)}/details/${pieceId}.json`) } catch (_) {
     return { ok: false, error: LOAD_PIECE_MSG }
   }
-  if (!detail || typeof detail.source !== 'string' || !detail.source) {
+  if (!detail || detail.format !== 'musicxml' || typeof detail.source !== 'string' || !detail.source) {
     return { ok: false, error: "This piece has no score to take bars from." }
   }
   let xml
@@ -85,15 +85,17 @@ export function createSourceControls(doc, { accept, loadIndex = loadMusicIndex, 
   const from = mk('input', 'notation-lib-from'); from.type = 'number'; from.min = '1'; from.value = '1'
   const to = mk('input', 'notation-lib-to'); to.type = 'number'; to.min = '1'; to.value = '4'
   const use = mk('button', 'notation-lib-use', 'Use these bars'); use.type = 'button'; use.disabled = true
-  range.append('Bars ', from, ' to ', to, ' ', use)
+  range.append('Bars (counted from the first bar in the file; a pickup is bar 1) ', from, ' to ', to, ' ', use)
   lib.append(system, search, results, range)
   root.append(status, importBtn, file, libBtn, lib)
 
-  let index = [], picked = null, loadedFor = null, seq = 0
+  let index = [], picked = null, loadedFor = null, seq = 0, busy = false, failed = false
   const run = async (p) => {
     say('')
+    busy = true; use.disabled = true; importBtn.disabled = true
     let r
     try { r = await p } catch (_) { r = { ok: false, error: "That didn't work. Try again." } }
+    busy = false; importBtn.disabled = false; use.disabled = !picked
     if (!r.ok) { say(r.error); return }
     lib.hidden = true
   }
@@ -113,28 +115,36 @@ export function createSourceControls(doc, { accept, loadIndex = loadMusicIndex, 
   function drawResults() {
     results.innerHTML = ''
     const q = search.value.trim().toLowerCase()
-    const hits = index.filter((e) => !q || String(e.title || e.id).toLowerCase().includes(q)).slice(0, 20)
+    const hits = index.filter((e) => e.format === 'musicxml').filter((e) => !q || String(e.title || e.id).toLowerCase().includes(q)).slice(0, 20)
     for (const e of hits) {
       const b = mk('button', 'notation-lib-result', e.title || e.id); b.type = 'button'
       if (picked && picked.id === e.id) b.classList.add('selected')
       b.addEventListener('click', () => { picked = e; use.disabled = false; drawResults() })
       results.append(b)
     }
-    if (!hits.length) results.append(mk('div', 'notation-lib-none', loadedFor ? 'No pieces found.' : 'Loading…'))
+    if (!hits.length) {
+      if (failed) {
+        const b = mk('button', 'notation-lib-retry', 'Try again'); b.type = 'button'
+        b.addEventListener('click', () => { say(''); loadSystem() })
+        results.append(b)
+      } else results.append(mk('div', 'notation-lib-none', loadedFor ? 'No pieces found.' : 'Loading…'))
+    }
   }
   async function loadSystem() {
     const mine = ++seq, sys = system.value
-    index = []; picked = null; use.disabled = true; loadedFor = null; drawResults()
-    try { const list = await loadIndex(sys); if (mine === seq) index = Array.isArray(list) ? list : [] } catch (_) {
-      if (mine === seq) say("Couldn't load the music library.")
-    }
-    if (mine === seq) { loadedFor = sys; drawResults() }
+    index = []; picked = null; use.disabled = true; loadedFor = null; failed = false; drawResults()
+    // loadIndex gives [] on an HTTP error, so an empty list counts as a failed load.
+    try { const list = await loadIndex(sys); if (mine === seq) index = Array.isArray(list) ? list : [] } catch (_) {}
+    if (mine !== seq) return
+    if (index.length) loadedFor = sys
+    else { failed = true; say("Couldn't load the music library.") }
+    drawResults()
   }
   libBtn.addEventListener('click', () => { lib.hidden = !lib.hidden; if (!lib.hidden && loadedFor !== system.value) { say(''); loadSystem() } })
   system.addEventListener('change', loadSystem)
   search.addEventListener('input', drawResults)
   use.addEventListener('click', () => {
-    if (!picked) return
+    if (!picked || busy) return
     run(notationFromPiece({
       system: system.value, pieceId: picked.id, title: picked.title,
       from: parseInt(from.value, 10), to: parseInt(to.value, 10), fetchJson,

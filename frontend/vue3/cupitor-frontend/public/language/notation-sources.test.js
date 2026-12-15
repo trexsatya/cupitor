@@ -67,3 +67,33 @@ test('openInScoreUrl', () => {
   expect(openInScoreUrl({ kind: 'import', name: 'x' })).toBeNull()
   expect(openInScoreUrl(null)).toBeNull()
 })
+
+test('a note-text piece is refused', async () => {
+  const r = await notationFromPiece({ system: 'sargam', pieceId: 'p', from: 1, to: 1, fetchJson: async () => ({ format: 'notes', source: 'S R G M' }) })
+  expect(r).toEqual({ ok: false, error: 'This piece has no score to take bars from.' })
+})
+
+describe('source controls', () => {
+  const { createSourceControls } = require('./notation-sources.js')
+  const flush = () => new Promise((r) => setTimeout(r, 0))
+  test('lists only musicxml pieces; a failed index can be retried', async () => {
+    const loadIndex = jest.fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'a', title: 'A', format: 'musicxml' }, { id: 'b', title: 'B', format: 'notes' }])
+    const c = createSourceControls(document, { accept: jest.fn(), loadIndex })
+    c.el.querySelector('.notation-library-open').click(); await flush()
+    expect(c.el.querySelector('.notation-source-msg').textContent).toBe("Couldn't load the music library.")
+    c.el.querySelector('.notation-lib-retry').click(); await flush()
+    const titles = Array.from(c.el.querySelectorAll('.notation-lib-result')).map((b) => b.textContent)
+    expect(titles).toEqual(['A'])
+    expect(loadIndex).toHaveBeenCalledTimes(2)
+  })
+  test('a thrown index load retries on reopen', async () => {
+    const loadIndex = jest.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValue([{ id: 'a', title: 'A', format: 'musicxml' }])
+    const c = createSourceControls(document, { accept: jest.fn(), loadIndex })
+    const open = c.el.querySelector('.notation-library-open')
+    open.click(); await flush(); open.click(); open.click(); await flush()
+    expect(loadIndex).toHaveBeenCalledTimes(2)
+    expect(c.el.querySelectorAll('.notation-lib-result').length).toBe(1)
+  })
+})
