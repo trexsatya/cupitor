@@ -47,17 +47,13 @@ describe('Language subject', () => {
 })
 
 describe('Music subject', () => {
-  test('given the playing chord, when it is clicked, then only Star shows and it stars the line', () => {
+  test('given the playing chord, then it is only a display and cannot be clicked to star the line', () => {
     const h = load({ music: true })
     h._renderPlayerChords({ index: '7', ts: 1 })
     const chord = $('#chordNow .chord')
-    expect(chord.hasClass('link-special')).toBe(true)
-    expect(chord.attr('data-index')).toBe('7')
-    h._showSubtitleWordPopover(0, 0, 'Am', '', chord.attr('data-index'), 'sv')
-    for (const action of ['search-here', 'search-wiki', 'search-so', 'google-translate']) expect(shown(`${pop} [data-action="${action}"]`)).toBe(false)
-    expect($(`${pop}-add-favorite`).text()).toBe('Star (Am)')
-    $(`${pop}-add-favorite`).trigger('click')
-    expect(h.calls.add).toEqual(['7'])
+    expect(chord.length).toBe(1)
+    expect(chord.hasClass('link-special')).toBe(false)
+    expect(chord.attr('data-index')).toBeUndefined()
   })
   test('given a starred line, then the popover offers Unstar', () => {
     const h = load({ music: true })
