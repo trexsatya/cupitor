@@ -7096,6 +7096,7 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 .media-chord-row #tapPanel { flex: 1 0 100%; margin: 4px 0 0; text-align: right; }
 .media-chord-row #tapChord { width: 8em; font-size: 1em; color: #111; }
 .media-chord-row #chordToolsMsg { flex: 1 0 100%; margin: 0; min-height: 0; font-size: 12px; color: #c2d6ca; }
+.media-chord-row #chordNow .chord { cursor: default; }
 .media-chord-row #chordToolsMsg:empty { display: none; }
 /* Starring needs the main page's line list; the player view picks lines in its own list. */
 body.youtube-media-mode #clipFromStarredBtn { display: none; }

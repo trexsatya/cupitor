@@ -35,6 +35,12 @@ async function main() {
     assert(tl.x > t.x, 'tools are on the right of the chords')
     assert(tl.height <= 60, 'the row is compact: ' + tl.height)
     assert(player.height > media.height * 0.6, 'the video stays large')
+    // The big chord is a display: a real click neither pauses the song nor opens a menu.
+    await page.evaluate(() => { window.__yt.state = 1 })
+    await page.locator('#chordNow .chord').first().click()
+    assert.equal(await page.evaluate(() => window.__yt.state), 1, 'clicking the chord does not pause the video')
+    assert.equal(await page.locator('#subtitleWordPopoverSpecial').isVisible().catch(() => false), false, 'no Star menu opens')
+    assert.equal(await page.locator('#chordNow .chord.link-special').count(), 0)
     for (const id of ['tapChordsBtn', 'importChordsBtn', 'clipFromHereBtn']) {
       assert.equal(await page.locator('#' + id).isVisible(), true, id + ' is visible')
       assert.equal(await hits(page, '#' + id), true, id + ' receives a real click')

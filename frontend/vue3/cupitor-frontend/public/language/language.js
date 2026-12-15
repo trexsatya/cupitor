@@ -4714,6 +4714,8 @@ _onPageReady('search and popovers', () => {
     if (wordLang !== 'sv' && wordLang !== 'en') wordLang = 'sv'
     const lookupWord = $(e.target).attr('data-lookup-word') || word
 
+    // The chord row in the YouTube view is only a display: no pause, no Star menu.
+    if ($(e.target).closest('#mediaChordRow').length) return
     if($(e.target).hasClass('link-special')) {
         stopMedia()
         _showSubtitleWordPopover(e.pageX, e.pageY, word, href, $(e.target).attr('data-index'), wordLang, lookupWord, e.target)
@@ -5670,8 +5672,8 @@ function _renderPlayerChords(currentSub) {
   $('#sv-sub').hide()
   $('#chordNow').html(html.now)
   $('#chordNext').html(html.next)
-  // The chord playing now opens the Star / Unstar popover for its line.
-  if (currentSub.index != null) $('#chordNow .chord').addClass('link-special').attr('data-index', currentSub.index)
+  // The chord playing now opens the Star / Unstar popover for its line, on the main page.
+  if (currentSub.index != null && !document.body.classList.contains('youtube-media-mode')) $('#chordNow .chord').addClass('link-special').attr('data-index', currentSub.index)
 }
 const renderSubtitles = () => {
   const currentSub = window.currentSub
