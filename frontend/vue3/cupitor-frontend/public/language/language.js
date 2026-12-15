@@ -21842,7 +21842,7 @@ const _songScoreStorage = {
   remove(link) { const all = this.all(); if (!(link in all)) return; delete all[link]; localStorage.setItem(this.key(), JSON.stringify(all)) },
 }
 let _songNotationNotice = () => {}
-const _songScores = createSongScoreStore({ read: _readSongScore, write: _writeSongScore, storage: _songScoreStorage, onStatus: (kind, text, notation) => _songNotationNotice(kind, text, notation) })
+const _songScores = createSongScoreStore({ read: _readSongScore, write: _writeSongScore, storage: _songScoreStorage, onStatus: status => _songNotationNotice(status) })
 
 // Music: tap along to write a chord track, or import one from a file.
 let _tap = null // { link, session, chord }
@@ -25334,30 +25334,36 @@ function _notationTick() {
 // Music: the song's own score, in the YouTube player view. The panel works on a
 // song-level "card" ({ mediaUrl, notation }); the score and its timing are
 // saved to the song's score file, not to a playlist card.
-let _notationSong = null, _songCard = null, _songNotationSeq = 0, _songNotationNoticeTimer = null
+// `_songCard` is the open song's card ({ link, gen, notation, failed }); the
+// panel's edits go to the card it was last shown, with that card's gen.
+let _notationSong = null, _songCard = null, _songShownCard = null, _songNotationSeq = 0, _songNotationNoticeTimer = null
 let _songScoreShown = false, _songScoreFailed = false
 function _songLink() { return window.mediaBeingPlayed && window.mediaBeingPlayed.source === 'link' ? window.mediaBeingPlayed.link : null }
 function _songNotationHere() {
   return isMusicSubject(getLangFromUrl().definition) && document.body.classList.contains('youtube-media-mode') && !!_songLink()
 }
 let _songPendingNotice = ''
-_songNotationNotice = (kind, text, notation, link) => {
-  const here = !link || link === _songLink()
+// A status from the store is applied only to the song on screen. Another
+// song's status is dropped: a refusal of it is already settled in the store.
+_songNotationNotice = ({ kind, text, link, gen, notation }) => {
+  if (!link || link !== _songLink()) return
   // Failures and refusals are also shown in the chord row, which stays in view
-  // when the score panel is hidden or the song has been left.
+  // when the score panel is hidden.
   if (kind === 'error' || kind === 'conflict') _tapMessage(text)
-  if (!here) return
-  // A refused save reloads the song's score into the open panel.
-  if (kind === 'conflict' && _songCard) { _songCard.notation = notation ? JSON.parse(JSON.stringify(notation)) : undefined; _showSongNotationPanel() }
+  // A refused save reloads the song's score into the open panel, on the new gen.
+  if (kind === 'conflict' && _songCard && _songCard.link === link && gen > _songCard.gen) {
+    _songCard.notation = notation || undefined
+    _songCard.gen = gen
+    _showSongNotationPanel()
+  }
   _songPendingNotice = text
   if (!_notationSong) return
   _notationSong.notice(text)
   clearTimeout(_songNotationNoticeTimer)
   if (kind === 'saved' || kind === 'restored') _songNotationNoticeTimer = setTimeout(() => { _songPendingNotice = ''; _notationSong && _notationSong.notice('') }, 3000)
 }
-function _songCanEdit() {
-  const link = _songLink()
-  return !!link && !_songScoreFailed && !_isReadOnlyLink(link) && !!_songEntry(link)
+function _songCanEdit(card) {
+  return !!card && !card.failed && !_isReadOnlyLink(card.link) && !!_songEntry(card.link)
 }
 function _setSongScoreShown(on) {
   _songScoreShown = on
@@ -25371,6 +25377,7 @@ function _showSongNotationPanel() {
   if (!_songNotationHere() || !_songScoreShown || !_songCard) { if (_notationSong) _notationSong.hide(); else el.hidden = true; return }
   const mine = ++_songNotationSeq
   const show = () => {
+    _songShownCard = _songCard
     _notationSong.show(_songCard)
     if (!_songEntry(_songLink())) _notationSong.notice(SONG_NEEDS_CHORD)
     else if (_songScoreFailed) _notationSong.notice("Couldn't load this song's score.")
@@ -25385,11 +25392,11 @@ function _showSongNotationPanel() {
         seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
         pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
         muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
-        canEdit: _songCanEdit,
+        canEdit: () => _songCanEdit(_songShownCard),
         getVideoDuration: () => window.ytPlayer.getDuration(),
         // Timing changes wait 5 s; a new or changed score is written now.
-        onTimingChange: () => { if (_songCard && _songCard.notation && _songCanEdit()) _songScores.queueTiming(_songLink(), _songCard.notation) },
-        onNotationChange: notation => { if (_songCanEdit()) _songScores.replace(_songLink(), notation) },
+        onTimingChange: () => { const c = _songShownCard; if (c && c.notation && _songCanEdit(c)) _songScores.queueTiming(c.link, c.notation, c.gen) },
+        onNotationChange: notation => { const c = _songShownCard; if (_songCanEdit(c)) _songScores.replace(c.link, notation, c.gen) },
         getChordFloor: async () => lastLineEnd(await _chordRawText(_songLink())),
         saveChordLines: (card, lines) => _saveChordLines(_songLink(), lines),
       })
@@ -25414,10 +25421,11 @@ async function _syncSongNotation(on) {
   btn.show()
   const link = _songLink()
   _songScoreFailed = false
-  let notation = null
-  try { notation = await _songScores.load(link) } catch (error) { console.warn('song score not loaded', error); _songScoreFailed = true }
+  let opened = { notation: null, gen: 0 }
+  try { opened = await _songScores.open(link) } catch (error) { console.warn('song score not loaded', error); _songScoreFailed = true }
   if (mine !== _songNotationSeq || _songLink() !== link) return
-  _songCard = { mediaUrl: 'https://www.youtube.com/watch?v=' + link, mediaKind: 'youtube', mediaVideoId: link, notation: notation ? JSON.parse(JSON.stringify(notation)) : undefined }
+  const notation = opened.notation
+  _songCard = { mediaUrl: 'https://www.youtube.com/watch?v=' + link, mediaKind: 'youtube', mediaVideoId: link, notation: notation || undefined, link, gen: opened.gen, failed: _songScoreFailed }
   // On a phone the score waits for the Score button; the player needs the room.
   _setSongScoreShown(!!notation && !window.matchMedia('(max-width: 999px)').matches)
 }

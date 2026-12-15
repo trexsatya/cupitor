@@ -222,16 +222,24 @@ The score is stored next to the song's chord file as
 `<song name>.notation.json` (`source`, `xml`, `timing`). A new or changed score
 is saved at once. Timing changes (Bar 1, nudges, Tap bar, Clear marks, tempo)
 are saved 5 seconds after the last change, and when you leave the player view,
-switch song or close the page. The panel says "Saved score" or why a save
-failed. A save never overwrites newer data. Each song remembers the file text it was
+switch song or close the page. Each song waits and saves on its own, to its
+own file, one save at a time. The panel says "Saved score" or why a save
+failed; messages about a song you have left are not shown.
+
+A save never overwrites newer data. Each song remembers the file text it was
 built from. At save time the app compares it with the file on GitHub. If the
 file changed on another device, nothing is written, the score is reloaded and
 the panel says "This song's score was changed on another device. It has been
-reloaded; redo your last change." A save that changes nothing counts as saved.
-Timing changes are also kept on the device until they are saved. When you open
-the song again, a kept change that still matches GitHub is saved, and one that
-no longer matches is dropped with the same message. Your own scores are read
-through GitHub's API, not a cached copy.
+reloaded; redo your last change." Every change made on the old score is
+dropped then, including one made while that save was running. A change made
+while a save is running that then succeeds is saved next, on top of it. A save
+that changes nothing counts as saved.
+
+Changes are also kept on the device until they are saved. When you open the
+song again, a kept change that still matches GitHub is saved, and one that no
+longer matches is dropped with the same message. If the device has no room to
+keep a change, saving still works. Your own scores are read through GitHub's
+API, not a cached copy.
 
 On a phone the score starts hidden. **Score** opens it: the video keeps a third
 of the screen, the line list and chord tools step aside, and the score scrolls
