@@ -7221,15 +7221,17 @@ body.music-subject :is(
   body.song-score-open #songNotationPanel { flex: 1 1 0; min-height: 0; max-height: none; }
 }
 
-/* Note names in the notation panel: big enough to read at the panel's zoom. The
-   panel sets --note-name-size (about 11.5 screen px); the label stays centred
-   above its notehead and inside its box. The music app does not use this. */
+/* Note names in the notation panel. The panel sets, on each score's own element,
+   --note-name-size (fitted to the room between notes), --note-name-top (keeps the
+   baseline where the renderer put it) and --note-name-room (space above the first
+   line for the highest label). The small white background keeps a ledger line from
+   striking through a label. The music app does not use any of this. */
 .notation-panel .note-name-layer foreignObject > div {
   font-size: var(--note-name-size, 11.5px) !important;
   line-height: 1 !important;
-  height: 12px;
-  display: flex; align-items: flex-end; justify-content: center;
-  transform: translateY(-7px);
+  height: auto !important;
+  width: fit-content; margin: 0 auto; padding: 0 .12em;
+  background: #fff; border-radius: .15em;
+  transform: translateY(var(--note-name-top, 0px));
 }
-/* Room above the first system so a high note's label is not cut off. */
-.notation-panel.notation-names-on .notation-score svg { overflow: visible; margin-top: 10px; }
+.notation-panel.notation-names-on .notation-score svg { overflow: visible; margin-top: var(--note-name-room, 0px); }

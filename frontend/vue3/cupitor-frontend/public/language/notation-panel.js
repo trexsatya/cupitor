@@ -7,6 +7,7 @@ import { createSourceControls, replaceNotation, openInScoreUrl } from './notatio
 import {
   playedBars, positionAt, clipLinesToDuration, addMark, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
 } from './clip-notation.js'
+import { fitNameSizes } from './note-name-fit.js'
 import { RECORDINGS_PART_BYTES } from './recordings-store.js'
 
 const OSMD_SRC = '/vendor/opensheetmusicdisplay.min.js'
@@ -25,7 +26,6 @@ const FILL_TOO_EARLY = 'This clip starts before the last chord. Chords are only 
 const FILL_NO_TRACK = "Couldn't read the chord track."
 const FILL_NONE = 'No chords found in this score.'
 const SYNC_SIZE_MSG = 'This score makes the card too big to sync. Use a smaller score or fewer bars.'
-const NAME_PX = 11.5
 const NOTE_NAMES_KEY = 'cupitor:notationNoteNames'
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
@@ -146,19 +146,59 @@ export function createNotationPanel(el, {
   // A cached renderer is brought in line when it is shown again.
   function applyNames(e) {
     if (!e || e.state !== 'ready' || typeof e.r.setNoteNames !== 'function') return
-    if (!!e.names === noteNames) { sizeNames(e); return }
-    try { e.r.setNoteNames(noteNames); e.names = noteNames; lastKey = null } catch (_) {}
-    sizeNames(e)
+    if (!!e.names !== noteNames) {
+      try { e.r.setNoteNames(noteNames); e.names = noteNames; lastKey = null } catch (_) {}
+    }
+    if (e.names) fitNames(e)
   }
-  // The renderer draws the labels in score units, which the panel's zoom shrinks
-  // to about 7 px. The panel gives them a size that reads at NAME_PX on screen
-  // (the style sheet applies it); the music app, which has no panel, is untouched.
-  function sizeNames(e) {
+  // The labels are drawn in score units, which the panel's zoom shrinks. Each
+  // rendered score gets the size that fits the room between its labelled notes
+  // (NAME_MAX_PX down to NAME_MIN_PX), the octave dropped where even the
+  // smallest still touches, and room above the first line for its highest
+  // label. Measured only while the score is on screen: a hidden svg reports a
+  // scale of 1, which must never be kept. The numbers go on the score's own
+  // host element, and everything is read from the drawn labels.
+  function fitNames(e) {
     try {
-      const svg = e.host.querySelector('svg')
-      const a = svg && svg.getScreenCTM && svg.getScreenCTM()
-      const scale = a && a.a > 0 ? a.a : 1
-      el.style.setProperty('--note-name-size', (NAME_PX / scale).toFixed(2) + 'px')
+      const svg = e.host.querySelector('svg'), layer = svg && svg.querySelector('.note-name-layer')
+      if (!layer || !(e.host.clientWidth > 0)) return
+      const sr = svg.getBoundingClientRect(), ctm = svg.getScreenCTM && svg.getScreenCTM()
+      if (!(sr.width > 0) || !ctm || !(ctm.a > 0)) return
+      const a = ctm.a
+      const boxes = Array.from(layer.children).map((fo) => {
+        const div = fo.firstElementChild
+        if (!div) return null
+        if (div.dataset.full == null) div.dataset.full = div.textContent
+        div.textContent = div.dataset.full
+        const px = parseFloat(getComputedStyle(div).fontSize) * a
+        const range = doc.createRange(); range.selectNodeContents(div)
+        const em = range.getBoundingClientRect().width / px
+        const sourcePx = parseFloat(div.style.fontSize) || 7   // the size the renderer drew it at
+        return { fo, div, sourcePx, em, short: div.dataset.full.replace(/-?\d+$/, '') }
+      }).filter(Boolean)
+      if (!boxes.length) return
+      for (const b of boxes) {
+        const r = b.fo.getBoundingClientRect()
+        b.x = r.left + r.width / 2; b.y = r.top + b.sourcePx * a
+        b.div.textContent = b.short
+        const sr2 = doc.createRange(); sr2.selectNodeContents(b.div)
+        b.emShort = sr2.getBoundingClientRect().width / (parseFloat(getComputedStyle(b.div).fontSize) * a)
+        b.div.textContent = b.div.dataset.full
+      }
+      const { size, short } = fitNameSizes(boxes)
+      boxes.forEach((b, i) => { if (short.has(i)) b.div.textContent = b.short })
+      const units = size / a
+      const first = boxes[0]
+      e.host.style.setProperty('--note-name-size', units.toFixed(2) + 'px')
+      // The baseline stays where the renderer put it: its box starts one font size above it.
+      e.host.style.setProperty('--note-name-top', (first.sourcePx - 0.8 * units).toFixed(2) + 'px')
+      // Room above the score for the highest label, from where the labels really are.
+      const tops = boxes.map((b) => b.div.getBoundingClientRect().top)
+      const cur = parseFloat(e.host.style.getPropertyValue('--note-name-room')) || 0
+      const need = Math.max(0, Math.ceil(sr.top - Math.min(...tops) + 2))
+      if (Math.abs(need - cur) > 0.5) e.host.style.setProperty('--note-name-room', need + 'px')
+      const fitKey = [units.toFixed(2), need, short.size].join('|')
+      if (e.fitKey !== fitKey) { e.fitKey = fitKey; el.dispatchEvent(new CustomEvent('notation-names-fit', { bubbles: true })) }
     } catch (_) {}
   }
   function syncNames() {
@@ -182,7 +222,7 @@ export function createNotationPanel(el, {
   // A layout that throws records nothing, so the next trigger retries.
   function layout(e, w) {
     try { e.r.applyResponsiveZoom(w); e.laidW = e.host.clientWidth } catch (_) {}
-    if (e.names) sizeNames(e)
+    if (e.names) fitNames(e)
   }
   function relayout(e) {
     if (!e || e.state !== 'ready') return
@@ -507,7 +547,7 @@ export function createNotationPanel(el, {
   retry.addEventListener('click', () => { if (xml) render() })
   // Un-hiding the panel (or a parent), minimize/restore and window resizes all
   // change the score box's size without calling show(); re-check widths then.
-  const ro = typeof RO === 'function' ? new RO(() => { cache.forEach((e) => relayout(e)) }) : null
+  const ro = typeof RO === 'function' ? new RO(() => { cache.forEach((e) => relayout(e)); if (noteNames) { const cur = cache.get(xml); if (cur && cur.names) fitNames(cur) } }) : null
   if (ro) ro.observe(score)
 
   function destroy() {

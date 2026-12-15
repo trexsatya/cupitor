@@ -202,7 +202,7 @@ each other join into one line.
 
 You see the list first. Press **Save** to add it or **Cancel** to drop it.
 
-The **Note names** box next to Mute video writes each note's name above it in the score. It is off by default, the choice is remembered on the device, and both score panels share it. The labels are drawn at about 11.5 screen pixels in the panels; the music app's own note names are unchanged.
+The **Note names** box next to Mute video writes each note's name above it in the score. It is off by default, the choice is remembered on the device, and both score panels share it. In the panels each score's labels are sized to fit the room between its notes, from 11.5 down to 8 screen pixels. Where even 8 pixels would touch, those labels drop the octave ("F#" instead of "F#4"). They have a small white background so a ledger line does not strike through them, and the score leaves room above the first line for the highest label. The music app's own note names are unchanged.
 
 In Practice the score panel spans the width of the screen. Its controls come
 first and the score scrolls in its own box below them. The clip card sits under

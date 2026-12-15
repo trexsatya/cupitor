@@ -3227,6 +3227,8 @@ function _musicNotationLowerMin() {
   host.style.setProperty('--pcard-min', cardMin + 'px')
   return Math.ceil(chrome + system + cardMin)
 }
+// A change in the labels' room above the score changes the region the divider keeps open.
+document.addEventListener('notation-names-fit', () => _studyDivider.refresh())
 const _studyChrome = installStudyChrome()
 
 function _studyControlIcon(kind, label) {
