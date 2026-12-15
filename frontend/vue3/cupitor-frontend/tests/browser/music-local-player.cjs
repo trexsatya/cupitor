@@ -157,11 +157,29 @@ async function phone(browser, shots) {
   await page.close()
 }
 
+// A signed-out guest gets the read-only panel a guest sees for a YouTube song:
+// no way to import or change a score, and no score is held for the song.
+async function guest(browser) {
+  const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720 })
+  await pick(page, [wav('guest.wav')], 'local:guest')
+  await page.locator('#songScoreBtn[aria-pressed="false"]').click()
+  const panel = page.locator('#songNotationPanel')
+  await panel.locator('.notation-empty').waitFor({ state: 'visible' })
+  assert.equal(await panel.locator('.notation-sources').isVisible(), false, 'guest: no score sources')
+  assert.equal(await panel.getByRole('button', { name: /Import score/ }).filter({ visible: true }).count(), 0, 'guest: no Import score')
+  for (const c of ['.notation-bar1', '.notation-tap', '.notation-fill']) assert.equal(await panel.locator(c).isVisible(), false, 'guest: no ' + c)
+  assert.equal(await page.evaluate(() => window._songScores.open('local:guest').then(o => o.notation)), null, 'guest: no score is held')
+  assert.equal(await page.evaluate(() => window.srts.some(s => s.link === 'local:guest')), false, 'guest: no entry')
+  assert.deepEqual(errors, [])
+  await page.close()
+}
+
 async function main() {
   const dir = process.env.CUPITOR_SHOTS
   const shots = async (page, name) => { if (dir) await page.screenshot({ path: require('node:path').join(dir, name + '.png') }) }
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   try {
+    await guest(browser)
     await desktop(browser, shots)
     await phone(browser, shots)
     console.log('The local player shows the chord row and the song score in music')

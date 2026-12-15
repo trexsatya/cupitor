@@ -25885,8 +25885,10 @@ _songNotationNotice = ({ kind, text, link, gen, notation }) => {
   clearTimeout(_songNotationNoticeTimer)
   if (kind === 'saved' || kind === 'restored') _songNotationNoticeTimer = setTimeout(() => { _songPendingNotice = ''; _notationSong && _notationSong.notice('') }, 3000)
 }
+// A local song with no entry yet is editable only with an own library: its
+// first save creates the entry there. A guest gets the read-only panel.
 function _songCanEdit(card) {
-  return !!card && !card.failed && !_isReadOnlyLink(card.link) && (!!_songEntry(card.link) || isLocalSongLink(card.link))
+  return !!card && !card.failed && !_isReadOnlyLink(card.link) && (!!_songEntry(card.link) || (isLocalSongLink(card.link) && _dsHasSelf()))
 }
 function _setSongScoreShown(on) {
   _songScoreShown = on
