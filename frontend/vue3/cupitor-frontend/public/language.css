@@ -7082,6 +7082,18 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 #tapRecent .lang-tool-btn { margin: 0 0.2em; }
 #chordToolsMsg { margin-top: 0.4em; min-height: 1.2em; }
 
+/* Music: the chord row in the YouTube player view, under the title. */
+.media-chord-row[hidden] { display: none; }
+.media-chord-row { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; margin-bottom: 6px; color: #eee; }
+.media-chord-row .chord-track { flex: 1 1 200px; min-width: 0; margin: 0; text-align: left; display: flex; align-items: baseline; gap: 14px; overflow: hidden; }
+.media-chord-row #chordNow .chord { font-size: 1.9em; line-height: 1.1; }
+.media-chord-row #chordNext { margin: 0; font-size: 1.05em; white-space: nowrap; }
+.media-chord-row .chord-tools { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin: 0; text-align: right; }
+.media-chord-row #tapPanel { flex: 1 0 100%; margin: 4px 0 0; text-align: right; }
+.media-chord-row #tapChord { width: 8em; font-size: 1em; color: #111; }
+.media-chord-row #chordToolsMsg { flex: 1 0 100%; margin: 0; min-height: 0; font-size: 12px; color: #c2d6ca; }
+.media-chord-row #chordToolsMsg:empty { display: none; }
+
 /* ── Notation panel (music clips): score with a playhead ───────────── */
 .notation-panel[hidden] { display: none; }
 .notation-panel { box-sizing: border-box; margin: 8px 0; padding: 6px; background: #fff; color: #222; border-radius: 8px; }

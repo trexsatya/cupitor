@@ -7101,8 +7101,21 @@ function _updateMediaReturnButton() {
     !classes.contains('youtube-media-mode') && !classes.contains('local-media-mode'))
 }
 
+// Music: the YouTube view hides the main page's column, so the chord display
+// and chord tools move into a row under the player's title while it is open,
+// and back to the main page when it closes.
+function _placeChordRow(on) {
+  if (!isMusicSubject(getLangFromUrl().definition)) return
+  const row = document.getElementById('mediaChordRow')
+  const track = document.getElementById('chordTrack'), tools = document.getElementById('chordTools')
+  if (!row || !track || !tools) return
+  if (on) row.append(track, tools)
+  else document.getElementById('subtitle-timestamp')?.after(track, tools)
+  row.hidden = !on
+}
 function _youtubeMediaLayout(on) {
   document.body.classList.toggle('youtube-media-mode', on)
+  _placeChordRow(on)
   if (on) {
     $('#mediaControlPanel').stop(true, true).hide()
     _youtubeCaptionMedia.start()

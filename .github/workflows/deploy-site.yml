@@ -133,6 +133,7 @@ jobs:
           node tests/browser/music-suppression.cjs
           node tests/browser/music-chord-what-if.cjs
           node tests/browser/music-piece-key.cjs
+          node tests/browser/music-player-chords.cjs
           node tests/browser/music-notation-clicks.cjs
 
       - name: Save beat count screenshots
@@ -154,6 +155,7 @@ jobs:
           CUPITOR_TEST_ASSETS=dist node tests/browser/music-suppression.cjs
           CUPITOR_TEST_ASSETS=dist node tests/browser/music-chord-what-if.cjs
           CUPITOR_TEST_ASSETS=dist node tests/browser/music-piece-key.cjs
+          CUPITOR_TEST_ASSETS=dist node tests/browser/music-player-chords.cjs
           CUPITOR_TEST_ASSETS=dist node tests/browser/music-notation-clicks.cjs
           node tests/browser/language-routing.cjs
           CUPITOR_TEST_ASSETS=dist node tests/browser/language-routing.cjs
