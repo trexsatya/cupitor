@@ -60,4 +60,26 @@ async function openMusicClipPractice(page) {
   await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor()
 }
 
-module.exports = { openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+// A fake GitHub for song score files: reads come from window.__repo.files and
+// commits call getContent with the file as it is there now, like the real one.
+async function fakeScoreRepo(page, initial = {}) {
+  await page.evaluate(files => {
+    window.__repo = { files: { ...files }, commits: [] }
+    const real = window.GitHubUtils.getFile.bind(window.GitHubUtils)
+    window.GitHubUtils.getFile = async (o, r, path, ...rest) => {
+      if (!path.endsWith('.notation.json')) return real(o, r, path, ...rest)
+      if (!(path in window.__repo.files)) throw new Error('GitHub API error 404: Not Found')
+      return { content: window.__repo.files[path], sha: 'x' }
+    }
+    window.GitHubUtils.commitMultipleFiles = async o => {
+      const f = o.files[0], current = f.path in window.__repo.files ? window.__repo.files[f.path] : null
+      const text = await f.getContent(current)
+      if (text == null || text === current) return { committed: false, reason: 'no-changes' }
+      window.__repo.files[f.path] = text
+      window.__repo.commits.push({ path: f.path, at: Date.now(), json: JSON.parse(text) })
+      return { committed: true }
+    }
+  }, initial)
+}
+
+module.exports = { fakeScoreRepo, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

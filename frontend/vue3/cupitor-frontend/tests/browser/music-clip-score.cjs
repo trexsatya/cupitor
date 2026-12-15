@@ -1,7 +1,7 @@
 // A clip made from a song that has a score carries a copy of that score.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, scoreXml } = require('./music-page.cjs')
+const { openMusicPage, scoreXml, fakeScoreRepo } = require('./music-page.cjs')
 
 const stored = { source: { kind: 'file', name: 'study.musicxml' }, xml: scoreXml, timing: { anchor: 10, bpm: 70, marks: [{ bar: 2, time: 14 }] } }
 
@@ -9,7 +9,9 @@ async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
   try {
     const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720, signedIn: true })
-    await page.route('**/*.notation.json', route => route.fulfill({ json: stored }))
+    await page.waitForFunction(() => (window.srts || []).some(s => s.link === 'testVideo01'))
+    const path = 'db/language/music/srts/' + await page.evaluate(() => window.srts.find(s => s.link === 'testVideo01').name) + '.notation.json'
+    await fakeScoreRepo(page, { [path]: JSON.stringify(stored, null, 1) + '\n' })
     await page.evaluate(() => { window.prompt = () => 'https://www.youtube.com/watch?v=testVideo01'; window.addSongFromLink() })
     const panel = page.locator('#youtubeCaptionPanel')
     await panel.locator('.cup-sub-cue').nth(3).waitFor()

@@ -21785,32 +21785,62 @@ window._saveChordLines = _saveChordLines
 // saved) cannot take a score; the panel says "Save a chord first.".
 const SONG_NEEDS_CHORD = 'Save a chord first.'
 function _songEntry(link) { return (window.srts || []).find(s => s && s.link === link) || null }
+// The file as it is on GitHub now: the user's own songs through the
+// authenticated API (never a cached copy), other libraries through the raw URL.
 async function _readSongScore(link) {
   const entry = _songEntry(link)
-  if (!entry) return null
+  if (!entry) return { text: null }
+  const file = `${_nfc(entry.name)}.notation.json`
+  if (!entry.readOnly && _dsHasSelf()) {
+    try { return { text: (await _selfGetFile(`${_langRepoDir()}/srts/${file}`)).content } } catch (error) {
+      if (/^GitHub API error 404\b/.test(String(error && error.message))) return { text: null }
+      throw new Error("Couldn't load this song's score.")
+    }
+  }
   const base = _dsReadUrl(entry.src || 'primary', 'srts', _dsLangFromLocation())
-  const res = await fetch(`${base}/${encodeURIComponent(_nfc(entry.name) + '.notation.json')}`, { cache: 'no-cache' })
-  if (res.status === 404) return null
+  const res = await fetch(`${base}/${encodeURIComponent(file)}`, { cache: 'no-cache' })
+  if (res.status === 404) return { text: null }
   if (!res.ok) throw new Error("Couldn't load this song's score.")
-  return songScoreFromText(await res.text())
+  return { text: await res.text() }
 }
-async function _writeSongScore(link, notation) {
-  if (!_requireSelf()) return false
+// Writes the score only if the file on GitHub is still the text `base` (null:
+// no file). Decided inside the commit, on the file as it is then.
+async function _writeSongScore(link, notation, base) {
+  if (!_requireSelf()) throw new Error('Sign in and set up your repo first.')
   if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
   const entry = _songEntry(link)
   if (!entry) throw new Error(SONG_NEEDS_CHORD)
   const context = _dsCaptureSourceContext()
   const name = _nfc(entry.name)
+  const next = songScoreToText(notation)
+  let outcome = 'saved', seen = null
   const result = await window.GitHubUtils.commitMultipleFiles({
     ..._dsWriteTarget(),
     commitMessage: `music: score — ${name}`,
-    files: [{ path: `${_langRepoDir()}/srts/${name}.notation.json`, getContent: () => { context.assertCurrent(); return songScoreToText(notation) } }],
+    files: [{ path: `${_langRepoDir()}/srts/${name}.notation.json`, getContent: current => {
+      context.assertCurrent()
+      seen = current == null ? null : current
+      if (seen === next) { outcome = 'same'; return null }
+      if (seen !== (base == null ? null : base)) { outcome = 'conflict'; return null }
+      return next
+    } }],
   })
   context.assertCurrent()
-  return !!result && result.committed !== false
+  if (outcome === 'conflict') return { status: 'conflict', text: seen }
+  if (outcome === 'same') return { status: 'same', text: next }
+  if (!result || result.committed === false) throw new Error('Nothing was changed on GitHub.')
+  return { status: 'saved', text: next }
+}
+// Changes not saved yet are kept here, per user, repo and language.
+const _songScoreStorage = {
+  key() { const t = _dsWriteTarget(); return `cupitor:songScorePending:${t.owner}/${t.repo}:${_dsLangFromLocation()}` },
+  all() { try { return JSON.parse(localStorage.getItem(this.key()) || '{}') || {} } catch (_) { return {} } },
+  get(link) { return this.all()[link] },
+  set(link, entry) { const all = this.all(); all[link] = entry; localStorage.setItem(this.key(), JSON.stringify(all)) },
+  remove(link) { const all = this.all(); if (!(link in all)) return; delete all[link]; localStorage.setItem(this.key(), JSON.stringify(all)) },
 }
 let _songNotationNotice = () => {}
-const _songScores = createSongScoreStore({ read: _readSongScore, write: _writeSongScore, onStatus: (kind, text) => _songNotationNotice(kind, text) })
+const _songScores = createSongScoreStore({ read: _readSongScore, write: _writeSongScore, storage: _songScoreStorage, onStatus: (kind, text, notation) => _songNotationNotice(kind, text, notation) })
 
 // Music: tap along to write a chord track, or import one from a file.
 let _tap = null // { link, session, chord }
@@ -25308,11 +25338,20 @@ function _songLink() { return window.mediaBeingPlayed && window.mediaBeingPlayed
 function _songNotationHere() {
   return isMusicSubject(getLangFromUrl().definition) && document.body.classList.contains('youtube-media-mode') && !!_songLink()
 }
-_songNotationNotice = (kind, text) => {
+let _songPendingNotice = ''
+_songNotationNotice = (kind, text, notation, link) => {
+  const here = !link || link === _songLink()
+  // Failures and refusals are also shown in the chord row, which stays in view
+  // when the score panel is hidden or the song has been left.
+  if (kind === 'error' || kind === 'conflict') _tapMessage(text)
+  if (!here) return
+  // A refused save reloads the song's score into the open panel.
+  if (kind === 'conflict' && _songCard) { _songCard.notation = notation ? JSON.parse(JSON.stringify(notation)) : undefined; _showSongNotationPanel() }
+  _songPendingNotice = text
   if (!_notationSong) return
   _notationSong.notice(text)
   clearTimeout(_songNotationNoticeTimer)
-  if (kind === 'saved') _songNotationNoticeTimer = setTimeout(() => _notationSong && _notationSong.notice(''), 3000)
+  if (kind === 'saved' || kind === 'restored') _songNotationNoticeTimer = setTimeout(() => { _songPendingNotice = ''; _notationSong && _notationSong.notice('') }, 3000)
 }
 function _songCanEdit() {
   const link = _songLink()
@@ -25332,6 +25371,7 @@ function _showSongNotationPanel() {
     _notationSong.show(_songCard)
     if (!_songEntry(_songLink())) _notationSong.notice(SONG_NEEDS_CHORD)
     else if (_songScoreFailed) _notationSong.notice("Couldn't load this song's score.")
+    else if (_songPendingNotice) _notationSong.notice(_songPendingNotice)
   }
   if (_notationSong) return show()
   _loadNotationPanel().then(({ createNotationPanel }) => {
@@ -25365,6 +25405,7 @@ async function _syncSongNotation(on) {
   const btn = $('#songScoreBtn')
   _songScores.flush()
   _songCard = null
+  _songPendingNotice = ''
   if (!on || !_songNotationHere()) { btn.hide(); _showSongNotationPanel(); return }
   btn.show()
   const link = _songLink()

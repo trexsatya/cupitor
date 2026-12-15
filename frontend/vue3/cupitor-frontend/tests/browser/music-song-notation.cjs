@@ -3,7 +3,7 @@
 // a new score at once, and Fill chords works anywhere in the song.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, scoreXml } = require('./music-page.cjs')
+const { openMusicPage, scoreXml, fakeScoreRepo } = require('./music-page.cjs')
 
 const stored = { source: { kind: 'file', name: 'study.musicxml' }, xml: scoreXml, timing: { anchor: 10, bpm: 60, marks: [] } }
 
@@ -11,11 +11,11 @@ async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
   try {
     const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720, signedIn: true })
-    await page.route('**/*.notation.json', route => route.fulfill({ json: stored }))
     await page.waitForFunction(() => (window.srts || []).some(s => s.link === 'testVideo01'))
+    const path = 'db/language/music/srts/' + await page.evaluate(() => window.srts.find(s => s.link === 'testVideo01').name) + '.notation.json'
+    await fakeScoreRepo(page, { [path]: JSON.stringify(stored, null, 1) + '\n' })
     await page.evaluate(() => {
-      window.__commits = []
-      window.GitHubUtils.commitMultipleFiles = async o => { window.__commits.push({ path: o.files[0].path, at: Date.now(), json: JSON.parse(o.files[0].getContent('')) }); return { committed: true } }
+      Object.defineProperty(window, '__commits', { get: () => window.__repo.commits })
       window.prompt = () => 'https://www.youtube.com/watch?v=testVideo01'; window.addSongFromLink()
     })
     await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode'))
@@ -42,6 +42,14 @@ async function main() {
     assert.match(first.path, /\.notation\.json$/)
     assert.equal(first.json.timing.anchor, 4.05)
     assert.equal(first.json.xml, scoreXml)
+
+    // Another device saved a newer score: ours is refused, nothing is overwritten, the panel reloads.
+    await page.evaluate(() => { const p = Object.keys(window.__repo.files)[0]; const j = JSON.parse(window.__repo.files[p]); j.timing.anchor = 77; window.__repo.files[p] = JSON.stringify(j, null, 1) + '\n' })
+    await panel.locator('.notation-bar1').click()
+    await panel.locator('.notation-msg', { hasText: 'changed on another device' }).waitFor({ state: 'visible', timeout: 9000 })
+    assert.equal(await page.evaluate(() => window.__commits.length), 1, 'the stale change was not written')
+    assert.equal(await page.evaluate(() => JSON.parse(Object.values(window.__repo.files)[0]).timing.anchor), 77, 'the newer file is untouched')
+    assert.match(await panel.locator('.notation-msg').innerText(), /redo your last change/)
 
     // Leaving the view writes pending timing at once.
     await panel.locator('.notation-bar1').click()
