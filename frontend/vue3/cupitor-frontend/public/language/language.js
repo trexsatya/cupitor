@@ -24256,6 +24256,8 @@ function openPracticeMode(opts) {
       }
       if (requested !== _pracRec.loop) _pracRecLoopToggle()
     })
+    // A music clip's bar has the same switch beside the record button.
+    $p.on('click', '.prec-loop-toggle', () => { if (_pracRec && _pracRec.phase === 'idle') _pracRecLoopToggle() })
     $p.on('click', '.prec-loop-replay', () => { if (_pracRec?.loop && _pracRec.loopTake) _pracRecLoopSeek(_pracRec) })
     $p.on('click', '.prec-keep', _pracRecKeep)
     $p.on('click', '.prec-drop', _pracRecDiscard)
@@ -25502,6 +25504,7 @@ function _renderPracticeRecBar(note) {
   const unkept = st.loop ? 0 : st.takes.filter(t => !st.kept.has(t.url)).length
   const rec = st.phase === 'recording'
   const starting = st.phase === 'starting'
+  const musicClip = _isMusicVideoCard(st.item)
   // Mid-loop the video is being driven for the user; a second Rec on top of
   // that would pin a moment they did not choose.
   const busy = st.phase === 'playback' || st.phase === 'stopping'
@@ -25527,13 +25530,22 @@ function _renderPracticeRecBar(note) {
   $bar.empty().append(
     $('<div class="prec-row"></div>').append(
       $('<span class="prec-status"></span>').text(status),
-      $('<span class="prec-side"></span>').toggle(!st.loop).append(
+      $('<span class="prec-side"></span>').toggle(!st.loop || musicClip).append(
+        // Play-along recording: the clip loops while the learner records.
+        // Takes mode, the default, pauses the video for each take.
+        musicClip ? $('<button type="button" class="prec-btn prec-loop-toggle">⟲ Loop</button>')
+          .attr('aria-pressed', st.loop ? 'true' : 'false')
+          .toggleClass('active', !!st.loop)
+          .prop('disabled', st.phase !== 'idle')
+          .attr('title', st.loop ? 'Stop looping; record timestamped takes' : 'Loop the clip and record along with it') : null,
         $('<button type="button" class="prec-btn prec-keep"></button>')
           .text(unkept ? '✔ Keep ' + unkept : '✔ Keep')
           .prop('disabled', !unkept || rec || starting || busy)
+          .toggle(!st.loop)
           .attr('title', 'Save these takes on the card'),
         $('<button type="button" class="prec-btn prec-drop">🗑</button>')
           .prop('disabled', !unkept || rec || starting || busy)
+          .toggle(!st.loop)
           .attr('title', 'Throw away the takes that were never kept')
       ),
       $('<button type="button" class="prec-btn prec-toggle"></button>')

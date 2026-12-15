@@ -3576,6 +3576,7 @@ body.practice-mode #mediaContainer #youtubePlayer iframe {
     color: #bbebff;
 }
 
+#practiceMode .prec-btn.prec-loop-toggle.active { background: #1b7f4b; border-color: #2fa866; color: #fff; }
 #practiceMode .prec-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
 #practiceMode .prec-btn:disabled { opacity: 0.4; cursor: default; }
 /* The one control the thumb goes for without looking: a round button in the

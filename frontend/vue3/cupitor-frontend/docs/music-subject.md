@@ -175,6 +175,12 @@ You see the list first. Press **Save** to add it or **Cancel** to drop it.
 Takes work as they do for speech: record over a clip, and each take plays back
 at the video time where it began.
 
+A music clip's speak-over bar has a **Loop** switch beside the record button.
+With it on, the clip loops and you record along with it; the latest take plays
+back over the clip. With it off (the default), recording makes timestamped
+takes. The switch changes the same setting as Practice settings, Speakover
+mode, and can only be changed while no take is recording or playing.
+
 In the music subject the browser asks the microphone for no echo
 cancellation, no noise suppression and no automatic gain. This holds for
 takes in Practice and for speak-over on the main page's local media player.
