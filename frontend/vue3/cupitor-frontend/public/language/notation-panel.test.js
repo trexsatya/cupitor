@@ -2,7 +2,7 @@
 import fs from 'fs'
 import path from 'path'
 import { createNotationPanel, loadNotationLibrary } from './notation-panel.js'
-import { playedBars, positionAt } from './clip-notation.js'
+import { playedBars, positionAt, noteOnsets, landingBeat } from './clip-notation.js'
 
 const xml = fs.readFileSync(path.join(__dirname, 'fixtures/notation/simple-4-4.musicxml'), 'utf8')
 const flush = () => new Promise((r) => setTimeout(r, 0))
@@ -38,7 +38,7 @@ test('tick moves the cursor to the mapped beat and hides it before bar 1', async
   expect(s.r.showCursorAtBeat).not.toHaveBeenCalled()
   s.time.t = 11
   s.panel.tick()
-  const want = positionAt(s.card.notation.timing, playedBars(xml), 11).cursorBeat
+  const want = landingBeat(noteOnsets(xml), positionAt(s.card.notation.timing, playedBars(xml), 11).cursorBeat)
   expect(s.r.showCursorAtBeat).toHaveBeenCalledWith(want)
 })
 
@@ -121,4 +121,77 @@ test('loadNotationLibrary injects the script once and resets after a failure', a
   win.opensheetmusicdisplay = {}
   win.document.head.querySelectorAll('script')[1].onload()
   await expect(retry).resolves.toBeUndefined()
+})
+
+const other = fs.readFileSync(path.join(__dirname, 'fixtures/notation/pickup.musicxml'), 'utf8')
+const cardOf = (x) => ({ notation: { xml: x, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } } })
+
+test('A, B, A, B builds one renderer per score and reuses them', async () => {
+  const s = setup()
+  for (const x of [xml, other, xml, other]) { s.panel.show(cardOf(x)); await flush() }
+  expect(s.makeRenderer).toHaveBeenCalledTimes(2)
+  const hosts = s.el.querySelectorAll('.notation-score-inner')
+  expect(hosts.length).toBe(2)
+  expect(Array.from(hosts).filter((h) => !h.hidden).length).toBe(1)
+})
+
+test('a second show during a load does not start another render', async () => {
+  let release
+  const gate = new Promise((r) => { release = r })
+  const renderer = { loadDetail: jest.fn(() => gate), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+  const s = setup({ renderer })
+  s.panel.show(cardOf(xml)); await flush()
+  s.panel.show(cardOf(xml)); await flush()
+  expect(s.makeRenderer).toHaveBeenCalledTimes(1)
+  expect(renderer.loadDetail).toHaveBeenCalledTimes(1)
+  release(); await flush()
+})
+
+test('only the last 3 scores keep a renderer; an evicted one has its container removed', async () => {
+  const s = setup()
+  const xs = [xml, other, xml + '<!--a-->', xml + '<!--b-->']
+  for (const x of xs) { s.panel.show(cardOf(x)); await flush() }
+  expect(s.el.querySelectorAll('.notation-score-inner').length).toBe(3)
+})
+
+test('tick walks the cursor only when the landing note changes', async () => {
+  const s = setup(); s.panel.show(s.card); await flush()
+  s.time.t = 10.1; s.panel.tick()
+  s.time.t = 10.4; s.panel.tick()
+  s.time.t = 10.9; s.panel.tick()
+  expect(s.r.showCursorAtBeat).toHaveBeenCalledTimes(1)
+  s.time.t = 12.1; s.panel.tick()
+  expect(s.r.showCursorAtBeat).toHaveBeenCalledTimes(2)
+  expect(s.r.showCursorAtBeat).toHaveBeenLastCalledWith(4)
+})
+
+test('tempo outside 20-300 is refused and the field is restored', async () => {
+  const s = setup(); s.panel.show(s.card); await flush()
+  const tempo = s.el.querySelector('.notation-tempo')
+  for (const bad of ['10', '301', 'abc']) {
+    tempo.value = bad; tempo.dispatchEvent(new Event('change'))
+    expect(tempo.value).toBe('120')
+  }
+  expect(s.onTimingChange).not.toHaveBeenCalled()
+  tempo.value = '300'; tempo.dispatchEvent(new Event('change'))
+  expect(s.onTimingChange).toHaveBeenCalledWith(expect.objectContaining({ bpm: 300 }))
+})
+
+test('controls and tick do nothing, without throwing, when video time is unavailable', async () => {
+  const el = document.createElement('div')
+  const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+  const onTimingChange = jest.fn()
+  const panel = createNotationPanel(el, {
+    getVideoTime: () => { throw new Error('player not ready') }, onTimingChange,
+    loadLibrary: () => Promise.resolve(), makeRenderer: () => r,
+  })
+  panel.show(cardOf(xml)); await flush()
+  expect(() => {
+    el.querySelector('.notation-bar1').click()
+    el.querySelector('.notation-tap').click()
+    panel.tapBar(); panel.tick()
+  }).not.toThrow()
+  el.querySelector('.notation-nudge-fwd').click()
+  expect(onTimingChange).toHaveBeenCalledTimes(1)
+  expect(onTimingChange.mock.calls[0][0].anchor).toBeCloseTo(10.05)
 })

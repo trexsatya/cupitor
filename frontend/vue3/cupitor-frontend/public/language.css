@@ -3747,17 +3747,20 @@ body.practice-mode #mediaContainer #youtubePlayer iframe {
    The card starts where the slot would have, with nothing above it. Listed
    before the rule below so a card that does have an audio panel keeps its own
    height (equal specificity, so the later rule wins). */
-body.practice-no-video #practiceMode .practice-card {
-    top: calc(64px + var(--practice-media-h, 0px) + 12px);
+body.practice-no-video #practiceMode {
+    --pcard-top: calc(64px + var(--practice-media-h, 0px) + 12px);
 }
 /* A manual card's slot holds the audio panel, not a 16:9 video, so the card
    starts right below whatever height that turned out to be. */
-body.practice-manual #practiceMode .practice-card {
-    top: calc(64px + var(--practice-media-h, 150px) + 12px);
+body.practice-manual #practiceMode {
+    --pcard-top: calc(64px + var(--practice-media-h, 150px) + 12px);
 }
+/* --pcard-top is where the card's stack starts; every layout below sets it.
+   The notation panel sits there and the card starts under the panel. */
+#practiceMode { --pcard-top: calc(64px + min(100vw, 900px) * 0.5625 + 12px); }
 #practiceMode .practice-card {
     position: absolute;
-    top: calc(64px + min(100vw, 900px) * 0.5625 + 12px + var(--pnot-h, 0px));
+    top: calc(var(--pcard-top) + var(--pnot-h, 0px));
     /* Fill the full height between the video (top) and the bottom nav
        (fixed at bottom:16px, ~48px tall — clear ~64px). Content scrolls
        within the card when it overflows. The shadowing bar, when shown, is
@@ -5207,7 +5210,7 @@ body.study-split-active.practice-mode #practiceAudio {
 }
 body.study-split-active.rec-playing #recPlayingTransport { top: calc(var(--study-split-y) - 56px); }
 body.study-split-active.rec-playing #recPlayingSubs { top: calc(var(--study-split-y) + 10px); max-height: none; padding-bottom: 20px; }
-body.study-split-active.practice-mode #practiceMode .practice-card { top: calc(var(--study-split-y) + 10px); }
+body.study-split-active.practice-mode #practiceMode { --pcard-top: calc(var(--study-split-y) + 10px); }
 
 /* Hide only the controls: visibility preserves every media/text measurement. */
 :is(#recPlayingBanner .rec-pb-top > :not(.rec-pb-progress), #recPlayingBanner .rec-pb-details,
@@ -5280,7 +5283,7 @@ body.study-spotify #mediaContainer #spotifyClipPlayer iframe {
 body.study-spotify #studyControlsWakeSurface { display: none !important; }
 body.study-spotify.practice-mode #practiceMode .practice-play { display: inline-flex !important; }
 body.study-spotify.practice-mode #practiceMode .practice-speed { display: none !important; }
-body.study-spotify.practice-mode:not(.study-split-active) #practiceMode .practice-card { top: 266px; }
+body.study-spotify.practice-mode:not(.study-split-active) #practiceMode { --pcard-top: 266px; }
 body.rec-playing #scrollButton, body.practice-mode #scrollButton { display: none; }
 #recPlayingSubs .rec-ps-row {
     padding: 4px 6px;
@@ -6304,8 +6307,8 @@ body.practice-mode.practice-manual.practice-manual-video #mediaContainer {
 body.practice-mode.practice-manual.practice-manual-video #practiceAudio {
     top: calc(64px + min(100vw, 900px) * 0.5625);
 }
-body.practice-manual.practice-manual-video #practiceMode .practice-card {
-    top: calc(64px + min(100vw, 900px) * 0.5625 + var(--practice-media-h, 150px) + 12px);
+body.practice-manual.practice-manual-video #practiceMode {
+    --pcard-top: calc(64px + min(100vw, 900px) * 0.5625 + var(--practice-media-h, 150px) + 12px);
 }
 
 /* Video and recordings occupy one measured stack above the text. The divider
@@ -6326,8 +6329,8 @@ body.study-split-active.study-media-combined.rec-playing #recPlayingAudio {
     top: calc(64px + var(--study-video-h));
     height: var(--study-audio-h);
 }
-body.study-split-active.study-media-combined.practice-mode #practiceMode .practice-card {
-    top: calc(var(--study-split-y) + 10px);
+body.study-split-active.study-media-combined.practice-mode #practiceMode {
+    --pcard-top: calc(var(--study-split-y) + 10px);
 }
 
 /* Rich-text editor for a card face (_openRichCardEditor). CKEditor's floating
@@ -7085,7 +7088,7 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 .notation-panel .notation-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 #practiceMode .practice-notation {
     position: absolute;
-    top: calc(64px + min(100vw, 900px) * 0.5625 + 12px);
+    top: var(--pcard-top);
     left: 50%;
     transform: translateX(-50%);
     width: min(94vw, 680px);

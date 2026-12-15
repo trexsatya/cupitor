@@ -123,6 +123,52 @@ export function playedBars(xml) {
   return order.map((w) => ({ written: w, beats: lengths[w], startBeat: starts[w] }))
 }
 
+// Every note and rest onset (each a place the cursor can stop) in the score, in absolute quarter beats (the renderer's
+// cursor scale), sorted and without repeats. Written order, all parts.
+export function noteOnsets(xml) {
+  const doc = typeof xml === 'string' ? parse(xml) : null
+  if (!doc) return []
+  const lengths = measureLengths(doc)
+  const starts = []
+  let acc = 0
+  for (const len of lengths) { starts.push(acc); acc += len }
+  const set = new Set()
+  for (const part of Array.from(doc.documentElement.children).filter((c) => c.tagName === 'part')) {
+    let divisions = 1
+    measuresOf(part).forEach((m, i) => {
+      let pos = 0
+      let last = 0
+      for (const el of Array.from(m.children)) {
+        if (el.tagName === 'attributes') {
+          const d = num(el, 'divisions')
+          if (d > 0) divisions = d
+        } else if (el.tagName === 'note') {
+          const isChord = Array.from(el.children).some((x) => x.tagName === 'chord')
+          if (!isChord) { last = pos; pos += num(el, 'duration') / divisions }
+          set.add((starts[i] || 0) + last)
+        } else if (el.tagName === 'backup') {
+          pos -= num(el, 'duration') / divisions
+        } else if (el.tagName === 'forward') {
+          pos += num(el, 'duration') / divisions
+        }
+      }
+    })
+  }
+  return Array.from(set).sort((a, b) => a - b)
+}
+
+// The onset the cursor lands on for a beat: the greatest onset at or before it.
+export function landingBeat(onsets, beat) {
+  let lo = 0
+  let hi = onsets.length - 1
+  let best = onsets.length ? onsets[0] : beat
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (onsets[mid] <= beat + 1e-9) { best = onsets[mid]; lo = mid + 1 } else hi = mid - 1
+  }
+  return best
+}
+
 function knownPoints(timing, bars) {
   const pts = new Map([[0, timing.anchor]])
   for (const m of timing.marks || []) {

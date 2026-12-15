@@ -2,10 +2,13 @@
 // as the video plays. The panel owns only its own element; the host wires it to
 // the video and saves the card when the timing changes.
 import { createMusicRenderer } from '../music-render.js'
-import { playedBars, positionAt, addMark, readTempo, DEFAULT_BPM } from './clip-notation.js'
+import { playedBars, positionAt, addMark, readTempo, noteOnsets, landingBeat, DEFAULT_BPM } from './clip-notation.js'
 
 const OSMD_SRC = '/vendor/opensheetmusicdisplay.min.js'
 const NUDGE = 0.05
+const MAX_CACHED = 3
+const MIN_BPM = 20
+const MAX_BPM = 300
 const LOAD_MSG = "Couldn't load the sheet music viewer. Check your connection."
 const RENDER_MSG = "This score couldn't be shown."
 
@@ -63,15 +66,48 @@ export function createNotationPanel(el, {
   controls.append(bar1, back, fwd, tap, clear, tempoLabel)
   el.append(msg, empty, score, controls)
 
-  let card = null, xml = '', timing = null, bars = []
-  let renderer = null, ready = false, child = null, token = 0, destroyed = false
+  let card = null, xml = '', timing = null, bars = [], onsets = []
+  // One renderer per score, kept for the last MAX_CACHED scores. A renderer
+  // adds window listeners it never removes, so reusing beats rebuilding.
+  const cache = new Map()
+  let renderer = null, ready = false, token = 0, destroyed = false
+  let loading = false
   let lastKey = null
 
-  const time = () => { const t = Number(getVideoTime && getVideoTime()); return Number.isFinite(t) ? t : NaN }
+  const time = () => {
+    try { const t = Number(getVideoTime && getVideoTime()); return Number.isFinite(t) ? t : NaN } catch (_) { return NaN }
+  }
   const setMsg = (text) => { msg.hidden = !text; msgText.textContent = text || ''; retry.hidden = text !== LOAD_MSG }
-  const dropRenderer = () => {
+  const deactivate = () => {
     ready = false; renderer = null; lastKey = null
-    if (child) { child.remove(); child = null }
+    cache.forEach((e) => { e.host.hidden = true })
+  }
+  // An evicted renderer has no destroy: its container is removed so it can be
+  // collected, but any window listeners it added stay until the page closes.
+  const discard = (e) => {
+    if (cache.get(e.key) === e) cache.delete(e.key)
+    try { if (e.r && typeof e.r.destroy === 'function') e.r.destroy() } catch (_) {}
+    e.host.remove()
+  }
+  function getEntry(key) {
+    let e = cache.get(key)
+    if (e) { cache.delete(key); cache.set(key, e); return e }
+    const host = doc.createElement('div'); host.className = 'notation-score-inner'; host.hidden = true
+    score.appendChild(host)
+    let r
+    try { r = makeRenderer(host) } catch (err) { host.remove(); throw err }
+    e = { key, host, r, state: 'loading' }
+    cache.set(key, e)
+    e.promise = Promise.resolve(r.loadDetail({ format: 'musicxml', source: key, meta: {} })).then(() => {
+      try { r.applyResponsiveZoom(score.clientWidth || el.clientWidth || 600) } catch (_) {}
+      e.state = 'ready'
+    }, (err) => { e.state = 'failed'; discard(e); throw err })
+    e.promise.catch(() => {})
+    for (const k of Array.from(cache.keys())) {
+      if (cache.size <= MAX_CACHED) break
+      if (k !== key) discard(cache.get(k))
+    }
+    return e
   }
   const commit = (next) => {
     timing = next; lastKey = null
@@ -81,22 +117,25 @@ export function createNotationPanel(el, {
 
   async function render() {
     const mine = ++token
-    dropRenderer()
+    const key = xml
+    deactivate()
     setMsg('')
-    try { await loadLibrary() } catch (_) { if (mine === token) setMsg(LOAD_MSG); return }
-    if (mine !== token || destroyed) return
+    loading = true
     try {
-      const host = doc.createElement('div'); host.className = 'notation-score-inner'
-      score.appendChild(host)
-      child = host
-      const r = makeRenderer(host)
-      await r.loadDetail({ format: 'musicxml', source: xml, meta: {} })
-      if (mine !== token || destroyed) { host.remove(); return }
-      try { r.applyResponsiveZoom(score.clientWidth || el.clientWidth || 600) } catch (_) {}
-      renderer = r; ready = true
-      r.hideCursor()
+      if (!cache.has(key)) {
+        try { await loadLibrary() } catch (_) { if (mine === token) setMsg(LOAD_MSG); return }
+        if (mine !== token || destroyed) return
+      }
+      const entry = getEntry(key)
+      await entry.promise
+      if (mine !== token || destroyed) return
+      cache.forEach((e) => { e.host.hidden = e !== entry })
+      renderer = entry.r; ready = true; lastKey = null
+      try { renderer.hideCursor() } catch (_) {}
     } catch (_) {
-      if (mine === token) { dropRenderer(); setMsg(RENDER_MSG) }
+      if (mine === token) setMsg(RENDER_MSG)
+    } finally {
+      if (mine === token) loading = false
     }
   }
 
@@ -105,7 +144,7 @@ export function createNotationPanel(el, {
     el.hidden = false
     const n = card && card.notation
     if (!n || typeof n.xml !== 'string' || !n.xml) {
-      token++; dropRenderer(); xml = ''; bars = []; timing = null
+      token++; deactivate(); xml = ''; bars = []; onsets = []; timing = null
       setMsg(''); empty.hidden = false; controls.hidden = true
       return
     }
@@ -118,16 +157,18 @@ export function createNotationPanel(el, {
       marks: Array.isArray(base.marks) ? base.marks : [],
     }
     tempo.value = String(timing.bpm)
-    if (n.xml === xml && (ready || msg.hidden === false)) return
+    if (n.xml === xml && (ready || loading || msg.hidden === false)) return
     xml = n.xml
     try { bars = playedBars(xml) } catch (_) { bars = [] }
+    try { onsets = noteOnsets(xml) } catch (_) { onsets = [] }
     render()
   }
 
   function hide() { el.hidden = true; if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
 
   function followScroll() {
-    const cur = child && child.querySelector('[id^="cursorImg"]')
+    const host = cache.get(xml) && cache.get(xml).host
+    const cur = host && host.querySelector('[id^="cursorImg"]')
     if (!cur || !cur.getBoundingClientRect) return
     const box = score.getBoundingClientRect(), r = cur.getBoundingClientRect()
     if (r.top < box.top) score.scrollTop -= box.top - r.top + 8
@@ -138,11 +179,13 @@ export function createNotationPanel(el, {
     if (!ready || !renderer || el.hidden || !timing) return
     const t = time()
     const pos = Number.isFinite(t) ? positionAt(timing, bars, t) : null
-    const key = pos ? String(pos.cursorBeat) : 'none'
+    // Walk the cursor only when it would land somewhere new.
+    const landing = pos ? landingBeat(onsets, pos.cursorBeat) : null
+    const key = pos ? String(landing) : 'none'
     if (key === lastKey) return
     lastKey = key
     try {
-      if (pos) { renderer.showCursorAtBeat(pos.cursorBeat); followScroll() } else renderer.hideCursor()
+      if (pos) { renderer.showCursorAtBeat(landing); followScroll() } else renderer.hideCursor()
     } catch (_) {}
   }
 
@@ -170,14 +213,15 @@ export function createNotationPanel(el, {
   tempo.addEventListener('change', () => {
     const v = parseFloat(tempo.value)
     if (!timing) return
-    if (!(v > 0)) { tempo.value = String(timing.bpm); return }
+    if (!(v >= MIN_BPM && v <= MAX_BPM)) { tempo.value = String(timing.bpm); return }
     commit({ ...timing, bpm: v })
   })
   retry.addEventListener('click', () => { if (xml) render() })
 
   function destroy() {
     destroyed = true; token++
-    dropRenderer()
+    deactivate()
+    Array.from(cache.values()).forEach(discard)
     el.innerHTML = ''
     el.hidden = true
   }

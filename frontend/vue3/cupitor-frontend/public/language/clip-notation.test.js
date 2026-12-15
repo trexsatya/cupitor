@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, checkMusicXml, readTempo, playedBars, barStartTimes, positionAt, addMark,
+  MAX_NOTATION_BYTES, checkMusicXml, readTempo, playedBars, barStartTimes, positionAt, addMark, noteOnsets, landingBeat,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -139,4 +139,18 @@ describe('timing', () => {
     expect(b.marks).toEqual([{ bar: 1, t: 75.0 }])
     expect(addMark(t0, four, 72.9).anchor).toBe(72.9)
   })
+})
+
+describe('noteOnsets and landingBeat', () => {
+  test('lists each note onset in absolute beats', () => {
+    expect(noteOnsets(simple)).toEqual([0, 4, 8, 12])
+  })
+  test('lands on the greatest onset at or before the beat', () => {
+    const on = noteOnsets(simple)
+    expect(landingBeat(on, 0)).toBe(0)
+    expect(landingBeat(on, 3.9)).toBe(0)
+    expect(landingBeat(on, 4)).toBe(4)
+    expect(landingBeat(on, 99)).toBe(12)
+  })
+  test('no onsets for bad xml', () => { expect(noteOnsets('nope')).toEqual([]) })
 })
