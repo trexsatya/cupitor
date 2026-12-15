@@ -40,6 +40,10 @@ companion file.
 While the song plays, the page shows the current chord in large type. The
 next two chords show below it.
 
+To star a chord line, click the large current chord. The song pauses and a
+small menu opens with **Star** (or **Unstar** if the line is starred). The
+menu has no dictionary, search or translation actions in the music subject.
+
 Chord symbols are checked against the music app's chord names. A symbol that
 is not known, such as `N.C.` or `A/C#`, is still kept.
 
@@ -77,7 +81,7 @@ created.
 A clip is a card in a playlist with a start and end time on the song's video.
 There are two ways to make one:
 
-- **Make clip from starred lines.** Star chord lines in the list. The clip
+- **Make clip from starred lines.** Star the chord lines first. The clip
   runs from the start of the first to the end of the last.
 - **Make clip from here.** The clip starts at the chord line playing now and
   runs a number of lines you choose.

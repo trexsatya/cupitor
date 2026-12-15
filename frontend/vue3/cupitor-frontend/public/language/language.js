@@ -5306,8 +5306,12 @@ function getSwedishDictionaryLink(word, language = getLangFromUrl().code) {
 // Lazy-create + show the small popover that lets the user choose between
 // "Search here" (populate the search box) and "Search on wiki" (open the
 // stored Wiktionary URL), plus Svensk ordbok for Swedish words.
+// Each action shows only when the subject has its feature. Star / Unstar (a
+// line's index is given) is always there; in music it is the only action.
 function _showSubtitleWordPopover(pageX, pageY, word, href, index = null, wordLang = null, lookupWord = word, anchor = null) {
-  if (!_can('dictionary')) return
+  const canLookUp = _can('dictionary')
+  if (!canLookUp && index == null) return
+  const [markLabel, unmarkLabel] = isMusicSubject(getLangFromUrl().definition) ? ['Star', 'Unstar'] : ['Mark', 'Unmark']
   let popoverId = 'subtitleWordPopover'
   if(index != null) {
     popoverId = 'subtitleWordPopoverSpecial'
@@ -5331,11 +5335,13 @@ function _showSubtitleWordPopover(pageX, pageY, word, href, index = null, wordLa
   }
   if(index != null) {
     if(addStaredLine) {
-      $(`#${popoverId}-add-favorite`).attr('data-action', 'add-favorite').text(`Mark (${word})`)
+      $(`#${popoverId}-add-favorite`).attr('data-action', 'add-favorite').text(`${markLabel} (${word})`)
     } else {
-      $(`#${popoverId}-add-favorite`).attr('data-action', 'remove-favorite').text(`Unmark (${word})`)
+      $(`#${popoverId}-add-favorite`).attr('data-action', 'remove-favorite').text(`${unmarkLabel} (${word})`)
     }
   }
+  $pop.find('[data-action="search-here"], [data-action="search-wiki"]').toggle(canLookUp)
+  $pop.find('[data-action="google-translate"]').toggle(_can('translation'))
 
   let fn = (e) => {
     e.preventDefault(); e.stopPropagation()
@@ -5655,6 +5661,8 @@ function _renderPlayerChords(currentSub) {
   $('#sv-sub').hide()
   $('#chordNow').html(html.now)
   $('#chordNext').html(html.next)
+  // The chord playing now opens the Star / Unstar popover for its line.
+  if (currentSub.index != null) $('#chordNow .chord').addClass('link-special').attr('data-index', currentSub.index)
 }
 const renderSubtitles = () => {
   const currentSub = window.currentSub

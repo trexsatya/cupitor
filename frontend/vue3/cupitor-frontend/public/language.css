@@ -7060,6 +7060,7 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 /* Music: chord track while playing */
 .chord-track { text-align: center; margin: 1em 0; }
 #chordNow .chord { font-size: 3.5em; font-weight: 700; line-height: 1.2; }
+#chordNow .chord.link-special { cursor: pointer; }
 #chordNext { margin-top: 0.4em; font-size: 1.5em; opacity: 0.6; }
 #chordNext .chord { margin: 0 0.4em; }
 .chord-unknown { text-decoration: underline dotted; }
