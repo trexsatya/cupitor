@@ -2,7 +2,7 @@
 import { webcrypto } from 'crypto'
 import {
   isLocalSongLink, localSongStem, localSongKey, localSongLink, localSongBaseName,
-  songFromLocalFile, findLocalSong, createLocalFileList,
+  songFromLocalFile, findLocalSong, createLocalFileList, localSongStemKey,
 } from './local-song.js'
 
 beforeAll(() => { Object.defineProperty(global, 'crypto', { value: webcrypto, configurable: true }) })
@@ -68,5 +68,25 @@ describe('createLocalFileList', () => {
     expect(list.fileFor('local:A')).toBe(wav)
     list.clear()
     expect(list.fileFor('local:A')).toBeNull()
+  })
+})
+
+describe('a stem that ends like an extension', () => {
+  test('Song.wav.mp3 matches its own link, entry and base name', async () => {
+    const link = localSongLink('Song.wav.mp3')
+    expect(link).toBe('local:Song.wav')
+    const list = createLocalFileList()
+    const file = { name: 'Song.wav.mp3' }
+    const other = { name: 'Song.wav' }
+    list.add([file])
+    expect(list.fileFor(link)).toBe(file)
+    list.add([other])
+    expect(list.fileFor(link)).toBe(file)
+    expect(list.fileFor('local:Song')).toBe(other)
+    expect(findLocalSong([{ link, name: 'own' }, { link: 'local:Song', name: 'plain' }], 'Song.wav.mp3').name).toBe('own')
+    const base = await localSongBaseName('Song.wav')
+    expect(base).toMatch(/^On this device \|\| Song\.wav \|\| local-[0-9a-f]{8}$/)
+    expect(base).not.toBe(await localSongBaseName('Song'))
+    expect(localSongStemKey('Song.WAV')).toBe('song.wav')
   })
 })
