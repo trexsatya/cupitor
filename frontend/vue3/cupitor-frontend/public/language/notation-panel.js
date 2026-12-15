@@ -80,8 +80,17 @@ export function createNotationPanel(el, {
   const setMsg = (text) => { msg.hidden = !text; msgText.textContent = text || ''; retry.hidden = text !== LOAD_MSG }
   const deactivate = () => {
     ready = false; renderer = null; lastKey = null
-    // A score still loading is laid out at zero width once hidden: lay it out again when it returns.
-    cache.forEach((e) => { if (e.state === 'loading') e.stale = true; e.host.hidden = true })
+    cache.forEach((e) => { e.host.hidden = true })
+  }
+  // A score laid out while hidden has zero width. Each entry records the width
+  // it was laid out at; whenever it is the visible one at a different width
+  // (and there is a real width), lay it out again.
+  const width = () => (el.hidden ? 0 : (score.clientWidth || el.clientWidth || 0))
+  function relayout(e) {
+    const w = width()
+    if (!e || e.state !== 'ready' || e.host.hidden || !(w > 0) || w === e.laidW) return
+    e.laidW = w
+    try { e.r.applyResponsiveZoom(w) } catch (_) {}
   }
   // An evicted renderer has no destroy: its container is removed so it can be
   // collected, but any window listeners it added stay until the page closes.
@@ -100,7 +109,8 @@ export function createNotationPanel(el, {
     e = { key, host, r, state: 'loading' }
     cache.set(key, e)
     e.promise = Promise.resolve(r.loadDetail({ format: 'musicxml', source: key, meta: {} })).then(() => {
-      try { r.applyResponsiveZoom(score.clientWidth || el.clientWidth || 600) } catch (_) {}
+      e.laidW = width()
+      try { r.applyResponsiveZoom(e.laidW || 600) } catch (_) {}
       e.state = 'ready'
     }, (err) => { e.state = 'failed'; discard(e); throw err })
     e.promise.catch(() => {})
@@ -131,10 +141,7 @@ export function createNotationPanel(el, {
       await entry.promise
       if (mine !== token || destroyed) return
       cache.forEach((e) => { e.host.hidden = e !== entry })
-      if (entry.stale) {
-        entry.stale = false
-        try { entry.r.applyResponsiveZoom(score.clientWidth || el.clientWidth || 600) } catch (_) {}
-      }
+      relayout(entry)
       renderer = entry.r; ready = true; lastKey = null
       try { renderer.hideCursor() } catch (_) {}
     } catch (_) {
@@ -155,7 +162,8 @@ export function createNotationPanel(el, {
     }
     empty.hidden = true; controls.hidden = false
     const base = n.timing || {}
-    const fallbackBpm = readTempo(n.xml) || DEFAULT_BPM
+    const scoreBpm = readTempo(n.xml)
+    const fallbackBpm = scoreBpm >= MIN_BPM && scoreBpm <= MAX_BPM ? scoreBpm : DEFAULT_BPM
     const okBpm = Number.isFinite(base.bpm) && base.bpm >= MIN_BPM && base.bpm <= MAX_BPM
     timing = {
       anchor: Number.isFinite(base.anchor) ? base.anchor : null,
@@ -163,7 +171,7 @@ export function createNotationPanel(el, {
       marks: Array.isArray(base.marks) ? base.marks : [],
     }
     tempo.value = String(timing.bpm)
-    if (n.xml === xml && (ready || loading || msg.hidden === false)) return
+    if (n.xml === xml && (ready || loading || msg.hidden === false)) { relayout(cache.get(xml)); return }
     xml = n.xml
     try { bars = playedBars(xml) } catch (_) { bars = [] }
     try { onsets = noteOnsets(xml) } catch (_) { onsets = [] }

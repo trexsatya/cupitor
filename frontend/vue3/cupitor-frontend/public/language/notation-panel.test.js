@@ -196,24 +196,51 @@ test('controls and tick do nothing, without throwing, when video time is unavail
   expect(onTimingChange.mock.calls[0][0].anchor).toBeCloseTo(10.05)
 })
 
-test('a score laid out while another was shown is laid out again when it returns', async () => {
-  let release
-  const gate = new Promise((r) => { release = r })
-  const mk = (g) => ({ loadDetail: jest.fn(() => g || Promise.resolve()), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() })
-  const a = mk(gate), b = mk()
-  const rs = [a, b]
+function widthSetup(gate) {
+  const r = { loadDetail: jest.fn(() => gate || Promise.resolve()), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
   const el = document.createElement('div')
   const panel = createNotationPanel(el, {
-    getVideoTime: () => 0, onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(), makeRenderer: () => rs.shift(),
+    getVideoTime: () => 0, onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(), makeRenderer: () => r,
   })
-  panel.show(cardOf(xml)); await flush()
-  panel.show(cardOf(other)); await flush()
-  release(); await flush()
-  expect(a.applyResponsiveZoom).toHaveBeenCalledTimes(1)
-  panel.show(cardOf(xml)); await flush()
-  expect(a.applyResponsiveZoom).toHaveBeenCalledTimes(2)
-  panel.show(cardOf(other)); await flush(); panel.show(cardOf(xml)); await flush()
-  expect(a.applyResponsiveZoom).toHaveBeenCalledTimes(2)
+  const w = { v: 0 }
+  Object.defineProperty(el.querySelector('.notation-score'), 'clientWidth', { get: () => w.v })
+  return { r, el, panel, w }
+}
+
+test('hide() during a load, then show again after it finished, lays the score out once', async () => {
+  let release
+  const s = widthSetup(new Promise((r) => { release = r }))
+  const c = cardOf(xml)
+  s.panel.show(c); await flush()
+  s.panel.hide(); release(); await flush()
+  expect(s.r.applyResponsiveZoom).toHaveBeenCalledTimes(1)
+  s.w.v = 500
+  s.panel.show(c); await flush()
+  expect(s.r.applyResponsiveZoom).toHaveBeenCalledTimes(2)
+  expect(s.r.applyResponsiveZoom).toHaveBeenLastCalledWith(500)
+  s.panel.show(c); await flush()
+  expect(s.r.applyResponsiveZoom).toHaveBeenCalledTimes(2)
+})
+
+test('a cached score shown again at the same width is not laid out again; a new width is', async () => {
+  const s = widthSetup(); s.w.v = 400
+  const a = cardOf(xml)
+  s.panel.show(a); await flush()
+  expect(s.r.applyResponsiveZoom).toHaveBeenCalledTimes(1)
+  s.panel.show(cardOf(other)); await flush()
+  const afterB = s.r.applyResponsiveZoom.mock.calls.length
+  s.panel.show(a); await flush()
+  expect(s.r.applyResponsiveZoom).toHaveBeenCalledTimes(afterB)
+  s.w.v = 600
+  s.panel.show(cardOf(other)); await flush(); s.panel.show(a); await flush()
+  expect(s.r.applyResponsiveZoom).toHaveBeenLastCalledWith(600)
+})
+
+test('a score tempo outside 20-300 falls back to 90', async () => {
+  const fast = xml.replace('<measure number="1">', '<measure number="1"><direction><sound tempo="999"/></direction>')
+  const c = { notation: { xml: fast, source: 'import', timing: {} } }
+  const s = setup({ card: c }); s.panel.show(c); await flush()
+  expect(s.el.querySelector('.notation-tempo').value).toBe('90')
 })
 
 test('a stored bpm outside 20-300 falls back to the score tempo or 90', async () => {
