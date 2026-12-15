@@ -20,7 +20,12 @@ music subject:
 Music also hides the controls that only serve word lists and reveal or flip:
 the Vocabulary category select, Add to Vocabulary, Search by prefix, Search
 Similar, Show Edit Vocabulary Hints, Build playlist from category, Search this
-word, Flip card, Answer reveal and Swap Source and Target. Playlists, Practice,
+word, Flip card, Answer reveal, Speakover mode, Swap Source and Target, Add card in
+the Playlists dialog, previous and next search, search history, the Books, SRTs
+and Cards switches, the search-controls and results toggles, and Copy and Clear
+transcript in the player's line list. The `/` key (search a word in Practice),
+the `v`, `f`, `r` and `d` keys and the Alt+Shift+arrow search history keys do
+nothing. Playlists, Practice,
 speed, loop, recording, sync, the chord tools and notation stay. The line list's
 settings button also stays, and shows the replay strategies without the
 translation fields.

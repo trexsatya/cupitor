@@ -7104,6 +7104,18 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 body.music-subject :is(#starredLines, #starredLinesSelect, #playStarredLinesBtn, #practiceStarredLinesBtn) { display: none !important; }
 body.music-subject:not(.youtube-media-mode) #subtitleColumn { display: none; }
 
+/* Music's main search finds songs by title, so only the language search extras go. */
+body.music-subject :is(
+  #searchVocabularyByPrefixBtn, #searchVocabularyMenu,   /* Search options */
+  #prevSearchBtn, #nextSearchBtn, #searchHistoryBtn, #searchHistoryPanel, /* search history */
+  #searchSourceChips,                                    /* Books / SRTs / Cards switches */
+  #showDiffPrefixesBtn,                                  /* Different prefixes */
+  #toggleMainControl, #toggleResultContainer,            /* search controls / results toggles */
+  #recRecAddManual,                                      /* Playlists: Add card */
+  [data-hide-for~="music"],                              /* Player line list: Copy / Clear transcript */
+  #practiceMode label:has(> .practice-speakover-mode)    /* Practice settings: Speakover mode (the loop switch replaces it) */
+) { display: none !important; }
+
 /* The song's score under the video in the YouTube view. */
 #songScoreBtn { order: 3; flex: 0 0 auto; }
 #songScoreBtn[aria-pressed="true"] { background: #1b7f4b; border-color: #2fa866; color: #fff; }

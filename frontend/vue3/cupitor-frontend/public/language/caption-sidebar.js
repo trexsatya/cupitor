@@ -333,6 +333,8 @@
         'data-act': act, title, type: 'button',
         class: ['split', 'scroll'].includes(act) ? 'cup-on' : null,
         'data-feature': act === 'translate' ? 'translation' : null,
+        // A page for a subject with no use for these hides them (body.music-subject).
+        'data-hide-for': act === 'copy' || act === 'clear' ? 'music' : null,
         style: ['download', 'save-srt', 'open-srt', 'all', 'send'].includes(act) ? 'display:none' : null,
       }, [label]));
       sb.append(

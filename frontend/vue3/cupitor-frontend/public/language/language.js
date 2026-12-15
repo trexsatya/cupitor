@@ -4842,6 +4842,7 @@ _onPageReady('search and popovers', () => {
   $(document).on('keydown.searchHistoryKeys', e => {
     if (!(e.altKey && e.shiftKey) || e.ctrlKey || e.metaKey || e.repeat) return
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    if (_isMusicPage()) return
     if (window.matchMedia('(pointer: coarse)').matches) return
     if ($(e.target).closest('input,textarea,select,[contenteditable],.ck,.ui-dialog').length) return
     e.preventDefault()
@@ -27048,6 +27049,8 @@ $(document).on('keydown', function (e) {
     direction: togglePracticeDir, speed: () => { if (!$('#practiceMode .practice-play').is(':hidden')) cyclePracticePlaybackRate() },
     close: closePracticeMode
   }
+  // Music has no word search, vocabulary or reveal/direction: their keys do nothing.
+  if (_isMusicPage() && ['practice-search', 'add-vocabulary', 'reveal', 'direction'].includes(action)) return
   actions[action]()
 })
 
