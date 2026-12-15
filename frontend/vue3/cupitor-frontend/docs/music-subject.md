@@ -17,6 +17,12 @@ music subject:
 - Study calls
 - the AI features built for language
 
+Music also hides the controls that only serve word lists and reveal or flip:
+the Vocabulary category select, Add to Vocabulary, Search by prefix, Search
+Similar, Show Edit Vocabulary Hints, Build playlist from category, Search this
+word, Flip card, Answer reveal and Swap Source and Target. Playlists, Practice,
+speed, loop, recording, sync, the chord tools and notation stay.
+
 Every other subject keeps all of them. A subject allows a feature unless its
 definition in `public/language/language-config.js` says `false`. The check is
 `subjectCan` in `public/language/subject-features.js`.

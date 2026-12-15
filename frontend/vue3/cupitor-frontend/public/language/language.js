@@ -7515,6 +7515,7 @@ function _publishLanguageMeta() {
   try {
     const lang = getLangFromUrl()
     disabledFeatures(lang.definition).forEach(feature => document.body?.classList.add(`no-${feature}`))
+    if (isMusicSubject(lang.definition)) document.body?.classList.add('music-subject')
     const tags = {
       'cupitor-target-lang': lang.code || '',
       'cupitor-target-lang-name': lang.fullName || '',

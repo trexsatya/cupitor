@@ -7097,6 +7097,23 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 /* Starring needs the main page's line list; the player view picks lines in its own list. */
 body.youtube-media-mode #clipFromStarredBtn { display: none; }
 
+/* Music has no word lists, dictionary, word forms or reveal/flip, so the
+   controls that only serve them are not shown. Playlists, practice, speed,
+   loop, recording, sync, chord tools and notation are untouched. */
+body.music-subject :is(
+  #btns-2,                                  /* main page: Vocabulary category select and its loading bar */
+  #headerAddToVocabBtn, #addToVocabBtn,     /* header and Settings: add a word to a vocabulary category */
+  .search-vocab-menu-item[data-mode="prefix"], .search-vocab-menu-item[data-mode="similar"], /* Search options: word searches */
+  #vocabularyEditOption,                    /* Search options: vocabulary hint editing */
+  #recRecFromCategory,                      /* Playlists dialog: build a playlist from a vocabulary category */
+  label:has(> #practiceRevealMode),         /* Settings, Practice: answer reveal */
+  #practiceMode .practice-search,           /* Practice top bar: search this word */
+  #practiceMode .practice-unflip,           /* Practice: flip card */
+  #practiceMode label:has(> .practice-reveal-select), /* Practice settings: reveal */
+  #recPlayingSearchBtn,                     /* Player: search this word */
+  .rec-pb-swap-btn                          /* Player: swap source and target */
+) { display: none !important; }
+
 /* ── Notation panel (music clips): score with a playhead ───────────── */
 .notation-panel[hidden] { display: none; }
 .notation-panel { box-sizing: border-box; margin: 8px 0; padding: 6px; background: #fff; color: #222; border-radius: 8px; }
