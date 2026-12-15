@@ -7110,6 +7110,8 @@ function _getLocalCaptionPanel() {
       _renderLocalSubtitleStatus()
     },
     onWord: word => {
+      // A word in a chord line is not something to search for in music.
+      if (isMusicSubject(getLangFromUrl().definition)) return
       _minimizeMainMedia()
       $('#searchText').val(word).trigger('change')
     },
