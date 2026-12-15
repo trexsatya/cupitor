@@ -7220,3 +7220,16 @@ body.music-subject :is(
   body.song-score-open #youtubePlayer { flex: 0 0 35vh; min-height: 35vh; }
   body.song-score-open #songNotationPanel { flex: 1 1 0; min-height: 0; max-height: none; }
 }
+
+/* Note names in the notation panel: big enough to read at the panel's zoom. The
+   panel sets --note-name-size (about 11.5 screen px); the label stays centred
+   above its notehead and inside its box. The music app does not use this. */
+.notation-panel .note-name-layer foreignObject > div {
+  font-size: var(--note-name-size, 11.5px) !important;
+  line-height: 1 !important;
+  height: 12px;
+  display: flex; align-items: flex-end; justify-content: center;
+  transform: translateY(-7px);
+}
+/* Room above the first system so a high note's label is not cut off. */
+.notation-panel.notation-names-on .notation-score svg { overflow: visible; margin-top: 10px; }

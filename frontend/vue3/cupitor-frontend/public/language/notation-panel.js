@@ -25,6 +25,7 @@ const FILL_TOO_EARLY = 'This clip starts before the last chord. Chords are only 
 const FILL_NO_TRACK = "Couldn't read the chord track."
 const FILL_NONE = 'No chords found in this score.'
 const SYNC_SIZE_MSG = 'This score makes the card too big to sync. Use a smaller score or fewer bars.'
+const NAME_PX = 11.5
 const NOTE_NAMES_KEY = 'cupitor:notationNoteNames'
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
@@ -141,15 +142,28 @@ export function createNotationPanel(el, {
   const readNames = () => { const st = store(); try { return !!st && st.getItem(NOTE_NAMES_KEY) === '1' } catch (_) { return false } }
   let noteNames = readNames()
   namesBox.checked = noteNames
+  el.classList.toggle('notation-names-on', noteNames)
   // A cached renderer is brought in line when it is shown again.
   function applyNames(e) {
     if (!e || e.state !== 'ready' || typeof e.r.setNoteNames !== 'function') return
-    if (!!e.names === noteNames) return
+    if (!!e.names === noteNames) { sizeNames(e); return }
     try { e.r.setNoteNames(noteNames); e.names = noteNames; lastKey = null } catch (_) {}
+    sizeNames(e)
+  }
+  // The renderer draws the labels in score units, which the panel's zoom shrinks
+  // to about 7 px. The panel gives them a size that reads at NAME_PX on screen
+  // (the style sheet applies it); the music app, which has no panel, is untouched.
+  function sizeNames(e) {
+    try {
+      const svg = e.host.querySelector('svg')
+      const a = svg && svg.getScreenCTM && svg.getScreenCTM()
+      const scale = a && a.a > 0 ? a.a : 1
+      el.style.setProperty('--note-name-size', (NAME_PX / scale).toFixed(2) + 'px')
+    } catch (_) {}
   }
   function syncNames() {
     const on = readNames()
-    if (on !== noteNames) { noteNames = on; namesBox.checked = on }
+    if (on !== noteNames) { noteNames = on; namesBox.checked = on; el.classList.toggle('notation-names-on', on) }
   }
   let lastKey = null
 
@@ -168,6 +182,7 @@ export function createNotationPanel(el, {
   // A layout that throws records nothing, so the next trigger retries.
   function layout(e, w) {
     try { e.r.applyResponsiveZoom(w); e.laidW = e.host.clientWidth } catch (_) {}
+    if (e.names) sizeNames(e)
   }
   function relayout(e) {
     if (!e || e.state !== 'ready') return
@@ -481,6 +496,7 @@ export function createNotationPanel(el, {
   muteBox.addEventListener('change', setMute)
   namesBox.addEventListener('change', () => {
     noteNames = namesBox.checked
+    el.classList.toggle('notation-names-on', noteNames)
     const st = store(); try { if (st) st.setItem(NOTE_NAMES_KEY, noteNames ? '1' : '0') } catch (_) {}
     applyNames(cache.get(xml))
   })

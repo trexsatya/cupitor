@@ -133,6 +133,7 @@ jobs:
           node tests/browser/music-suppression.cjs
           node tests/browser/music-chord-what-if.cjs
           node tests/browser/music-piece-key.cjs
+          node tests/browser/music-note-names.cjs
           node tests/browser/music-chord-line-click.cjs
           node tests/browser/music-phone-score.cjs
           node tests/browser/music-phone-sources.cjs
@@ -169,6 +170,7 @@ jobs:
           CUPITOR_TEST_ASSETS=dist node tests/browser/music-suppression.cjs
           CUPITOR_TEST_ASSETS=dist node tests/browser/music-chord-what-if.cjs
           CUPITOR_TEST_ASSETS=dist node tests/browser/music-piece-key.cjs
+          CUPITOR_TEST_ASSETS=dist node tests/browser/music-note-names.cjs
           CUPITOR_TEST_ASSETS=dist node tests/browser/music-chord-line-click.cjs
           CUPITOR_TEST_ASSETS=dist node tests/browser/music-phone-score.cjs
           CUPITOR_TEST_ASSETS=dist node tests/browser/music-phone-sources.cjs

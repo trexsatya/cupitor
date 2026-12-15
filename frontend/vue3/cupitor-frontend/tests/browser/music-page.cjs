@@ -47,7 +47,7 @@ async function openMusicPage(browser, { width = 1641, height = 941, query = '', 
 }
 
 // A playlist with one music clip that carries a score, opened in Practice.
-async function openMusicClipPractice(page) {
+async function openMusicClipPractice(page, xmlOverride) {
   await page.evaluate(xml => {
     const rec = { items: { Manual: { Card: [{ manual: true, id: 'mc-music-1', source: 'C G Am F', target: '', enabled: true,
       mediaUrl: 'https://www.youtube.com/watch?v=musicSong01', mediaKind: 'youtube', mediaVideoId: 'musicSong01',
@@ -56,7 +56,7 @@ async function openMusicClipPractice(page) {
     window._recordings['Songs'] = rec
     const queue = rec.items.Manual.Card.map((it, i) => ({ ...it, _recName: 'Songs', _st: 'Manual', _w: 'Card', _idx: i }))
     window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
-  }, scoreXml)
+  }, xmlOverride || scoreXml)
   await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor()
 }
 
@@ -82,4 +82,25 @@ async function fakeScoreRepo(page, initial = {}) {
   }, initial)
 }
 
-module.exports = { fakeScoreRepo, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+// Serves music.html with one piece, for tests of the music app itself.
+function serveMusicApp(xml) {
+  const detail = { format: 'musicxml', source: xml, voices: [], meta: { id: 'moon-eighths', title: 'Eighths', tempo: 90 } }
+  const fs = require('node:fs'), path = require('node:path')
+  const root = path.resolve(__dirname, '../..', process.env.CUPITOR_TEST_ASSETS || 'public')
+  return async route => {
+    const url = new URL(route.request().url())
+    if (url.hostname === '127.0.0.1') {
+      const file = path.resolve(root, '.' + decodeURIComponent(url.pathname))
+      if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' })
+      const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.woff': 'font/woff', '.woff2': 'font/woff2' }
+      return route.fulfill({ body: fs.readFileSync(file), contentType: types[path.extname(file)] || 'application/octet-stream' })
+    }
+    if (url.hostname === 'code.jquery.com') return route.fulfill({ body: fs.readFileSync(require.resolve('jquery/dist/jquery.min.js')), contentType: 'application/javascript' })
+    if (url.pathname.endsWith('/western/index.json')) return route.fulfill({ json: [{ id: detail.meta.id, title: detail.meta.title, tags: [] }] })
+    if (url.pathname.endsWith('/details/moon-eighths.json')) return route.fulfill({ json: detail })
+    if (route.request().resourceType() === 'script') return route.fulfill({ body: '', contentType: 'application/javascript' })
+    return route.fulfill({ json: [] })
+  }
+}
+
+module.exports = { serveMusicApp, fakeScoreRepo, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
