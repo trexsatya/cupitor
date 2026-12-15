@@ -7041,3 +7041,15 @@ body.dialog-above-practice .ui-dialog {
 .sync-center .sync-center-status:empty { display: none; }
 .sync-center .sync-center-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .sync-center .sync-center-empty[hidden] { display: none; }
+
+/* Features a subject does not support (see subject-features.js). The body
+   class is set from the subject's capabilities when the page loads. */
+body.no-dictionary [data-feature~="dictionary"],
+body.no-translation [data-feature~="translation"],
+body.no-translation .toggle:has(> [data-feature~="translation"]),
+body.no-speech [data-feature~="speech"],
+body.no-wordMaps [data-feature~="wordMaps"],
+body.no-rareWords [data-feature~="rareWords"],
+body.no-stemming [data-feature~="stemming"],
+body.no-studyCalls [data-feature~="studyCalls"],
+body.no-ai [data-feature~="ai"] { display: none !important; }
