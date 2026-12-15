@@ -1,0 +1,160 @@
+# Music subject
+
+Music is a study subject in the language app. Open it with `?lang=music`.
+You study a YouTube song the way you study a spoken language. You listen,
+repeat short parts, slow them down and record yourself.
+
+## What music turns off
+
+Some features only make sense for spoken languages. They are hidden in the
+music subject:
+
+- dictionary lookup
+- translation
+- text-to-speech and speech input
+- word maps
+- rare words and stemming
+- Study calls
+- the AI features built for language
+
+Every other subject keeps all of them. A subject allows a feature unless its
+definition in `public/language/language-config.js` says `false`. The check is
+`subjectCan` in `public/language/subject-features.js`.
+
+## Adding a song
+
+Choose **Add song** and paste a YouTube link. The app reads the title and
+channel from YouTube and opens the video. If YouTube does not answer, the
+video id is used as the name. If the song is already in the library, it just
+opens.
+
+A new song is saved when its first chord lines are saved. The song entry and
+the chord file go to GitHub together. No empty chord file is ever written.
+
+## Chord track
+
+A song's chord track is its subtitle file, named `<base>.music.srt`. Each line
+is one chord symbol with a start and end time. The music subject has no
+companion file.
+
+While the song plays, the page shows the current chord in large type. The
+next two chords show below it.
+
+Chord symbols are checked against the music app's chord names. A symbol that
+is not known, such as `N.C.` or `A/C#`, is still kept.
+
+You can make a chord track in three ways:
+
+- **Tap chords.** Play the song, type or pick a chord, and press **Tap**
+  (or Space) at each change. Each tap ends the last chord and starts the next.
+  The chords you used last appear as quick buttons. Press **Done** to save.
+- **Import chords (.srt).** Pick an `.srt` file of chords.
+- **Line editor.** Change a single line with the usual subtitle line editor.
+
+Tapping and importing only add lines after the end of the last chord. Lines
+that are already there are never moved or overwritten. An imported file keeps
+only the lines that start after the last chord, and says how many it skipped.
+
+All saves go through one check. It numbers the new lines after the last line
+that exists. It refuses lines that start before the end of the track and says
+where the track ends.
+
+## Clips
+
+A clip is a card in a playlist with a start and end time on the song's video.
+There are two ways to make one:
+
+- **Make clip from starred lines.** Star chord lines in the list. The clip
+  runs from the start of the first to the end of the last.
+- **Make clip from here.** The clip starts at the chord line playing now and
+  runs a number of lines you choose.
+
+You then pick the playlist and position. Clips only work for YouTube songs.
+
+A clip does not follow the chord lines. If you edit the chord track later,
+the clip stays where it is.
+
+A music clip card has two fields:
+
+- **Title.** By default it lists the chords inside the clip. You can edit it.
+- **Notes.** Free text. Notes are always visible in Practice, below the
+  notation. The card is not flipped to show them.
+
+A music clip shows play, speed and loop buttons, and takes.
+
+## Notation
+
+A clip can hold one MusicXML score. The score is saved inside the playlist
+card and syncs with the card. There is no notation editor.
+
+The score comes from one of two places:
+
+- **Import score.** Pick a `.musicxml` or `.xml` file. The limit is 200 KB.
+  Compressed `.mxl` files are not supported.
+- **Bars from the music library.** Choose a system, search by title, pick a
+  piece and give a first and last bar. Only pieces stored as MusicXML are
+  listed. The bars are cut out as their own score. The card remembers the
+  piece, the system and the bars.
+
+The file is checked and drawn before it is saved. If either fails, you see a
+message and nothing is saved. If the sheet music viewer cannot load, the panel
+says so and offers **Retry**. The video, chords and takes keep working.
+
+**Change notation** replaces the score. You can keep the old bar 1 and marks
+or start the timing again.
+
+For a score cut from the library, **Open in score** opens the music app at
+that piece. The link is
+`music.html?system=<system>&piece=<id>&bars=<first>-<last>`. The music app
+then shows just those bars.
+
+### Timing
+
+Notation follows the video. Its timing is saved on the card:
+
+- **Bar 1.** Play to where bar 1 begins and choose **Bar 1 starts here**. The
+  buttons `-0.05 s` and `+0.05 s` nudge it.
+- **Tempo.** It starts from the tempo written in the file. If the file has
+  none, it is 90. You can change it.
+- **Bar marks.** Press **Tap bar** (or the B key) as a bar starts. Between
+  marks the notation moves evenly. After the last mark it uses the tempo.
+  **Clear marks** removes them.
+
+Bars are counted as they are played. Repeats are unfolded, so a repeated bar
+counts each time. The display shows the printed bar for each played bar. All
+timing uses video time, so slowing the video keeps the notation in place.
+
+### Play notation
+
+**Play notation** plays the score by itself, from its start, at its own
+tempo. It is not in step with the video. It does not follow the video's
+position, speed, jumps or loops. Starting it pauses the video. Tick **Mute
+video** to silence the video. While the notes play, the playhead follows them.
+Otherwise it follows the video.
+
+### Fill chords from score
+
+**Fill chords from score** adds the score's chords to the song's chord track.
+It needs bar 1 to be set. The clip must start at or after the end of the last
+chord.
+
+Each played bar becomes a chord. A chord symbol written in the file is used.
+A bar with no written symbol keeps the chord of the bar before it. The app
+guesses a chord only where the score has none: before the first written chord,
+or in every bar of a score with no written chords. Equal chords that follow
+each other join into one line.
+
+You see the list first. Press **Save** to add it or **Cancel** to drop it.
+
+## Recording takes
+
+Takes work as they do for speech: record over a clip, and each take plays back
+at the video time where it began.
+
+In the music subject the browser asks the microphone for no echo
+cancellation, no noise suppression and no automatic gain. Speech subjects
+keep their settings. The first time you record in the music subject, a note
+asks you to use headphones so the song does not leak into the take. It shows
+once.
+
+In the native app, recording goes through the app's own recorder.
