@@ -116,7 +116,8 @@ The score comes from one of two places:
   piece, the system and the bars.
 
 The file is checked and drawn before it is saved. If either fails, you see a
-message and nothing is saved. If the sheet music viewer cannot load, the panel
+message and nothing is saved. A score is also refused when the card with it
+would be too big to sync (256 KiB as stored). If the sheet music viewer cannot load, the panel
 says so and offers **Retry**. The video, chords and takes keep working.
 
 **Change notation** replaces the score. You can keep the old bar 1 and marks

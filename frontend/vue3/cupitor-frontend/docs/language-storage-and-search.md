@@ -59,8 +59,10 @@ The music subject keeps its data under `db/language/music`. A song's chord
 track is a subtitle file named `<base>.music.srt`, one chord symbol per line,
 and it follows the same storage and search rules as any other subtitle file.
 A clip's notation is stored inside its playlist card, so it syncs and merges
-with the card. A card over 256 KiB is not synced, so imported scores are
-limited to 200 KB. See `docs/music-subject.md`.
+with the card. Sync stores each card in one recordings part of at most
+256 KiB. If any card is bigger, the whole sync stops with an error. So a new
+score is refused when the card with it would be too big to sync, and an
+imported score is limited to 200 KB. See `docs/music-subject.md`.
 
 ## Subtitle completeness
 

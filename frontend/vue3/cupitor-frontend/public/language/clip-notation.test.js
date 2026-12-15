@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, checkMusicXml, readTempo, playedBars, barStartTimes, positionAt, addMark, noteOnsets, landingBeat, chordsByWrittenBar, chordLinesFromScore,
+  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, positionAt, addMark, noteOnsets, landingBeat, chordsByWrittenBar, chordLinesFromScore,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -105,6 +105,20 @@ describe('size limit counts UTF-8 bytes', () => {
     const big = '<score-partwise>' + 'é'.repeat(112703) + '</score-partwise>'
     expect(big.length).toBeLessThan(MAX_NOTATION_BYTES)
     expect(checkMusicXml(big)).toEqual({ ok: false, error: 'This score is larger than 200 KB.' })
+  })
+})
+
+describe('cardFitsSync', () => {
+  const card = (n) => ({ source: 'Am G', notation: { xml: 'é'.repeat(n), timing: {} } })
+  test('a card well under the part size fits', () => { expect(cardFitsSync(card(100), 4096)).toBe(true) })
+  test('counts UTF-8 bytes of the card as JSON, with room for its row', () => {
+    // 1600 two-byte characters: under 4096 as UTF-16 length, over it as UTF-8 bytes with the row margin.
+    expect(JSON.stringify(card(1600)).length + 1024).toBeLessThan(4096)
+    expect(cardFitsSync(card(1600), 4096)).toBe(false)
+  })
+  test('JSON escaping counts too', () => {
+    const quoted = { notation: { xml: '"'.repeat(1600) } }
+    expect(cardFitsSync(quoted, 4096)).toBe(false)
   })
 })
 

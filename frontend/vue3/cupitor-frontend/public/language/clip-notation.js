@@ -35,6 +35,13 @@ function byteLength(s) {
   return n
 }
 
+// Sync stores each card as one JSON row of a recordings part and refuses a
+// row over the part size. The margin leaves room for the row's playlist keys.
+const SYNC_ROW_MARGIN = 1024
+export function cardFitsSync(card, maxBytes) {
+  return byteLength(JSON.stringify(card)) + SYNC_ROW_MARGIN <= maxBytes
+}
+
 export function checkMusicXml(xml) {
   if (typeof xml !== 'string' || !xml.trim()) return { ok: false, error: 'Choose a MusicXML score.' }
   if (byteLength(xml) > MAX_NOTATION_BYTES) return { ok: false, error: 'This score is larger than 200 KB.' }

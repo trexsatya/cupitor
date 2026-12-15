@@ -5,8 +5,9 @@ import { createMusicRenderer } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import {
-  playedBars, positionAt, addMark, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM,
+  playedBars, positionAt, addMark, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
 } from './clip-notation.js'
+import { RECORDINGS_PART_BYTES } from './recordings-store.js'
 
 const OSMD_SRC = '/vendor/opensheetmusicdisplay.min.js'
 const TONE_SRC = '/vendor/tone.js'
@@ -23,6 +24,7 @@ const FILL_NO_ANCHOR = 'Set bar 1 first.'
 const FILL_TOO_EARLY = 'This clip starts before the last chord. Chords are only added after it.'
 const FILL_NO_TRACK = "Couldn't read the chord track."
 const FILL_NONE = 'No chords found in this score.'
+const SYNC_SIZE_MSG = 'This score makes the card too big to sync. Use a smaller score or fewer bars.'
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 let _loading = null
@@ -74,7 +76,7 @@ export function createNotationPanel(el, {
     const T = el.ownerDocument.defaultView && el.ownerDocument.defaultView.Tone
     try { const c = T && (T.context || (T.getContext && T.getContext())); return !c || !c.state || c.state === 'running' } catch (_) { return true }
   },
-  audioCheckMs = 1500,
+  audioCheckMs = 1500, syncLimitBytes = RECORDINGS_PART_BYTES,
   ResizeObserver: RO = el.ownerDocument.defaultView && el.ownerDocument.defaultView.ResizeObserver,
 } = {}) {
   const doc = el.ownerDocument
@@ -338,6 +340,8 @@ export function createNotationPanel(el, {
   async function accept(notation) {
     const c = card
     if (!c) return { ok: false, error: 'Open a clip first.' }
+    // Sync refuses a card over its part size, so such a score is not kept.
+    if (!cardFitsSync(replaceNotation(c, notation, { keepTiming: true }), syncLimitBytes)) return { ok: false, error: SYNC_SIZE_MSG }
     try { await loadLibrary() } catch (_) { return { ok: false, error: LOAD_MSG } }
     if (destroyed) return { ok: false, error: RENDER_MSG }
     try {

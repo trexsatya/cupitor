@@ -388,6 +388,26 @@ describe('accepting a new score', () => {
   })
 })
 
+describe('a score too big to sync', () => {
+  test('is refused at accept time with a plain message and the card is unchanged', async () => {
+    const onNotationChange = jest.fn()
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+    const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onNotationChange, confirm: () => true,
+      loadLibrary: () => Promise.resolve(), makeRenderer: () => r, syncLimitBytes: xml.length + 200 })
+    const card = { notes: 'x', notation: { xml, source: {}, timing: { anchor: 3, bpm: 100, marks: [] } } }
+    panel.show(card); await flush()
+    el.querySelector('.notation-import').click()
+    const input = el.querySelector('input[type=file]')
+    const bigger = xml + '<!--' + 'é'.repeat(400) + '-->'
+    Object.defineProperty(input, 'files', { value: [{ name: 'n.xml', size: 10, text: async () => bigger }], configurable: true })
+    input.dispatchEvent(new Event('change')); await flush(); await flush()
+    expect(card.notation.xml).toBe(xml)
+    expect(onNotationChange).not.toHaveBeenCalled()
+    expect(el.querySelector('.notation-source-msg').textContent).toBe('This score makes the card too big to sync. Use a smaller score or fewer bars.')
+  })
+})
+
 describe('play notation on its own', () => {
   function playSetup(extra = {}) {
     const el = document.createElement('div'); document.body.appendChild(el)
