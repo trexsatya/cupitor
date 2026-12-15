@@ -17066,7 +17066,8 @@ async function deleteManualAudio(url) {
 // A media File itself is never persisted (Android/browser must re-grant it).
 const _localSpeakOver = createLocalSpeakOver({
   permission: () => ensureMicPermissionViaBridge(),
-  startRecording: id => _speakOverAudioRpc('recordStart', { id }),
+  // Music takes skip speech processing; the native bridge ignores the flag.
+  startRecording: id => _speakOverAudioRpc('recordStart', _musicRecording() ? { id, music: true } : { id }),
   stopRecording: () => _speakOverAudioRpc('recordStop', {}),
   cancelRecording: () => _speakOverAudioRpc('recordCancel', {}),
   loadAudio: url => _loadSpeakOverAudio(url),

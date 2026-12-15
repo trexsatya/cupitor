@@ -171,8 +171,9 @@ Takes work as they do for speech: record over a clip, and each take plays back
 at the video time where it began.
 
 In the music subject the browser asks the microphone for no echo
-cancellation, no noise suppression and no automatic gain. Speech subjects
-keep their settings. The first time you record in the music subject, a note
+cancellation, no noise suppression and no automatic gain. This holds for
+takes in Practice and for speak-over on the main page's local media player.
+Speech subjects keep their settings. The first time you record in the music subject, a note
 asks you to use headphones so the song does not leak into the take. It shows
 once.
 
