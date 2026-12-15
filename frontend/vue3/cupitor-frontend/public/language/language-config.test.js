@@ -34,11 +34,19 @@ test.each([
   expect(language.definition.subtitleSuffix).toBe('.' + code + '.srt')
   expect(defaultDataRoot(language.fullName)).toBe('db/language/' + name)
   expect(speechLocale(name)).toBe(locale)
-  expect(() => requireStudyLanguage(at('?lang=unknown'))).toThrow('Swedish, Spanish, French, German, Portuguese, Chinese or Thai')
+  expect(() => requireStudyLanguage(at('?lang=unknown'))).toThrow('Swedish, Spanish, French, German, Portuguese, Chinese, Thai or Music')
 })
 test('study calls retain named-language and explicit locale support independently of study capabilities', () => {
   expect(speechLocale('hindi')).toBe('hi-IN')
   expect(speechLocale('HI')).toBe('hi-IN')
   expect(speechLocale('es-MX')).toBe('es-MX')
   expect(speechLocale('not-a-language')).toBe('sv-SE')
+})
+test('music is a study subject with its own subtitle suffix and data root', () => {
+  expect(languageFromLocation(at('?lang=music')).supported).toBe(true)
+  expect(defaultDataRoot('music')).toBe('db/language/music')
+  expect(languageDefinition('music').subtitleSuffix).toBe('.music.srt')
+})
+test('existing language definitions keep their exact shape', () => {
+  expect(JSON.stringify(LANGUAGES.swedish)).toBe('{"name":"swedish","code":"sv","locale":"sv-SE","subtitleSuffix":".sv.srt","dictionary":"sv","capabilities":{"study":true,"calls":true,"morphology":"swedish"}}')
 })
