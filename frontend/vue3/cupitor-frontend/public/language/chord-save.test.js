@@ -47,6 +47,8 @@ async function fixture({ srts = [{ link: 'vid', name: 'Song' }], remote = REMOTE
     _applySubtitleSnapshot: (link, snap) => { context.window.allSubtitles[link] = { ...snap, _remoteComplete: true, _partial: false } },
     _cacheWriteSubtitleFromMemory: async link => { cacheWrites.push(link) },
     loadSubtitlesForLink: () => {},
+    _refreshMediaSubtitleLanguage: jest.fn(async () => {}),
+    console: { warn: jest.fn() },
     _chordLinesFor: 'x', _practiceChordVideo: 'x',
   }
   vm.createContext(context)
@@ -82,6 +84,37 @@ describe('Saving chord lines to an existing song', () => {
     const h = await fixture({ srts: [{ link: 'vid', name: 'Song', readOnly: true }] })
     await expect(h.context._saveChordLines('vid', [{ start: 10, end: 12, text: 'G' }])).rejects.toThrow(/read-only/)
     expect(h.commitMultipleFiles).not.toHaveBeenCalled()
+  })
+})
+
+describe('The YouTube view lists the chords after a save', () => {
+  test('given the saved song is on screen, when lines are saved, then the caption panel reloads once', async () => {
+    const h = await fixture()
+    h.context.window.mediaBeingPlayed = { link: 'vid', source: 'link' }
+    expect(await h.context._saveChordLines('vid', [{ index: 3, start: 10, end: 12, text: 'G' }])).toBe(true)
+    expect(h.context._refreshMediaSubtitleLanguage).toHaveBeenCalledTimes(1)
+  })
+  test('given a new song is on screen, when its first lines are saved, then the caption panel reloads', async () => {
+    const h = await fixture({ srts: [] })
+    h.context.window.mediaBeingPlayed = { link: 'vid', source: 'link' }
+    expect(await h.context._saveChordLines('vid', [{ start: 0, end: 2, text: 'G' }])).toBe(true)
+    expect(h.context._refreshMediaSubtitleLanguage).toHaveBeenCalledTimes(1)
+  })
+  test('given another song is on screen or the save fails, then the caption panel is left alone', async () => {
+    const other = await fixture()
+    other.context.window.mediaBeingPlayed = { link: 'else', source: 'link' }
+    await other.context._saveChordLines('vid', [{ index: 3, start: 10, end: 12, text: 'G' }])
+    expect(other.context._refreshMediaSubtitleLanguage).not.toHaveBeenCalled()
+    const failed = await fixture({ commitResult: { committed: false } })
+    failed.context.window.mediaBeingPlayed = { link: 'vid', source: 'link' }
+    expect(await failed.context._saveChordLines('vid', [{ start: 10, end: 12, text: 'G' }])).toBe(false)
+    expect(failed.context._refreshMediaSubtitleLanguage).not.toHaveBeenCalled()
+  })
+  test('given the reload fails, then the save still reports success', async () => {
+    const h = await fixture()
+    h.context.window.mediaBeingPlayed = { link: 'vid', source: 'link' }
+    h.context._refreshMediaSubtitleLanguage.mockRejectedValue(new Error('offline'))
+    expect(await h.context._saveChordLines('vid', [{ index: 3, start: 10, end: 12, text: 'G' }])).toBe(true)
   })
 })
 

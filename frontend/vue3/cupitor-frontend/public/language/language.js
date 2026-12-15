@@ -18,7 +18,7 @@ import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features
 import { songFromOembed, chordCaptureDetail } from './music-song.js';
 import { createTapSession, recentChords, importChordLines, appendChordBlocks, lastLineEnd } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
-import { clipLabel, clipRangeOfLines, clipRangeFromHere } from './music-clip.js';
+import { clipLabel, clipRangeOfLines, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
 import { youtubeMuteHolds } from './youtube-mute.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
@@ -7072,6 +7072,11 @@ function _getLocalCaptionPanel() {
     },
     onCapture: payload => {
       if (document.body.classList.contains('youtube-media-mode')) {
+        // A music song makes a clip of the picked lines' time range.
+        if (isMusicSubject(getLangFromUrl().definition)) {
+          _makeMusicClip(clipRangeOfTimedLines(payload.lines), 'The picked lines have no time range.')
+          return
+        }
         _youtubeCaptionMedia.pause()
         const link = window.mediaBeingPlayed?.link
         if (link) _handleCaptionCapture({...payload, source:'caption', title:window.srts?.find(it => it.link === link)?.name || link, url:'https://www.youtube.com/watch?v=' + link})
@@ -21632,6 +21637,11 @@ async function _saveChordLines(link, lines) {
   const doc = window.allSubtitles && window.allSubtitles[link]
   if (doc && doc.sv && window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
     loadSubtitlesForLink(doc.sv, '', null)
+  }
+  // The YouTube view lists its lines from the caption panel, which loads on
+  // its own, so it is told about the new chords too.
+  if (window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
+    try { await _refreshMediaSubtitleLanguage() } catch (error) { console.warn('chord lines: caption panel not reloaded', error) }
   }
   return true
 }

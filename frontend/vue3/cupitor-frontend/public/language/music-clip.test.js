@@ -1,4 +1,4 @@
-import { clipLabel, clipRangeOfLines, clipRangeFromHere, formatClipTime, CLIP_LABEL_MAX } from './music-clip.js'
+import { clipLabel, clipRangeOfLines, clipRangeOfTimedLines, clipRangeFromHere, formatClipTime, CLIP_LABEL_MAX } from './music-clip.js'
 
 const lines = [
   { ts: 0, te: 2, text: 'C\n' },
@@ -66,4 +66,10 @@ test('after the last line there is nothing to clip', () => {
 test('line numbers match whether they are numbers or text', () => {
   const subs = [{ index: 1, ts: 1, te: 3 }, { index: '2', ts: 3, te: 5 }]
   expect(clipRangeOfLines(subs, ['1', 2])).toEqual({ start: 1, end: 5 })
+})
+
+test('clipRangeOfTimedLines runs from the first start to the last end and ignores unusable lines', () => {
+  expect(clipRangeOfTimedLines([{ start: 5, end: 7 }, { start: 3, end: 5 }, { start: 9, end: 9 }, null, { start: 'x', end: 4 }])).toEqual({ start: 3, end: 7 })
+  expect(clipRangeOfTimedLines([])).toBe(null)
+  expect(clipRangeOfTimedLines(undefined)).toBe(null)
 })

@@ -18,7 +18,7 @@ async function serveMusic(route) {
   return serveFixtures(route)
 }
 
-async function openMusicPage(browser, { width = 1641, height = 941, query = '' } = {}) {
+async function openMusicPage(browser, { width = 1641, height = 941, query = '', signedIn = false } = {}) {
   const page = await browser.newPage({ viewport: { width, height } })
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
@@ -26,6 +26,7 @@ async function openMusicPage(browser, { width = 1641, height = 941, query = '' }
   page.setDefaultTimeout(15000)
   await page.route('**/*', serveMusic)
   await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
+  if (signedIn) await page.addInitScript(() => localStorage.setItem('cupitor:account', JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null })))
   await page.goto('http://127.0.0.1:3000/language.html?lang=music' + query, { waitUntil: 'networkidle' })
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   await page.evaluate(() => {

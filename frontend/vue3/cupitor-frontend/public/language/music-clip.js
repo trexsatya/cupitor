@@ -31,6 +31,14 @@ export function clipRangeOfLines(subs, indexes) {
   return { start: Math.min(...picked.map(s => s.ts)), end: Math.max(...picked.map(s => s.te)) }
 }
 
+// Caption lines ({ start, end } in seconds, as the caption panel sends them):
+// first start to last end. Null when none has a usable range.
+export function clipRangeOfTimedLines(lines) {
+  const timed = (lines || []).filter(l => l && Number.isFinite(Number(l.start)) && Number.isFinite(Number(l.end)) && Number(l.end) > Number(l.start))
+  if (!timed.length) return null
+  return { start: Math.min(...timed.map(l => Number(l.start))), end: Math.max(...timed.map(l => Number(l.end))) }
+}
+
 // From the chord line playing at t (or the next one) to the line `later`
 // lines after it, or the last line.
 export function clipRangeFromHere(lines, t, later) {
