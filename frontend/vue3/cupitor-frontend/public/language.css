@@ -7158,7 +7158,7 @@ body.music-subject :is(
     display: flex;
     flex-direction: column;
     overflow-y: auto;
-    max-height: calc(100% - var(--pcard-top) - max(64px, calc(60px + var(--prec-bar-h, 0px) + 6px)) - 72px);
+    max-height: calc(100% - var(--pcard-top) - max(64px, calc(60px + var(--prec-bar-h, 0px) + 6px)) - var(--pcard-min, 72px));
 }
 #practiceMode .practice-notation[hidden] { display: none; }
 #practiceMode .practice-notation > * { flex: 0 0 auto; }

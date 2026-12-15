@@ -23,3 +23,10 @@ test('reserves video and audio together while retaining space to read the card',
     }
   }
 })
+
+test('a lower region that must stay open lowers the divider limit, and none asks for nothing', () => {
+  const base = { width: 1280, height: 720, bottom: 142, ratio: 0.9 }
+  expect(splitGeometry({ ...base, lowerMin: 300 }).max).toBeCloseTo(splitGeometry(base).available - 300)
+  expect(splitGeometry({ ...base, lowerMin: 300 }).upper).toBe(splitGeometry({ ...base, lowerMin: 300 }).max)
+  expect(splitGeometry({ ...base, lowerMin: 0 })).toEqual(splitGeometry(base))
+})

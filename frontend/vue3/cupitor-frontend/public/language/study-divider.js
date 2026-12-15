@@ -1,17 +1,18 @@
 // One shared, accessible separator for the active view. Ratios are stored per
 // view; viewport changes and a different media type are clamped on each paint.
-export function splitGeometry({ height, width, top = 64, bottom = 0, transport = 0, audio = false, ratio, mediaMin = 0, naturalMedia }) {
+export function splitGeometry({ height, width, top = 64, bottom = 0, transport = 0, audio = false, ratio, mediaMin = 0, naturalMedia, lowerMin = 0 }) {
   const available = Math.max(60, height - top - bottom - 12);
   const min = mediaMin > 0
     ? Math.min(available, Math.max(mediaMin + transport, Math.min(available * 0.45, (audio ? 100 : 90) + transport)))
     : Math.min(available * 0.45, (audio ? 100 : 90) + transport);
-  const max = Math.max(min, available - Math.min(100, available * 0.4));
+  // lowerMin: height the region under the player must keep (0 when nothing asks).
+  const max = Math.max(min, available - Math.max(Math.min(100, available * 0.4), lowerMin));
   const natural = (naturalMedia > 0 ? naturalMedia : mediaMin > 0 ? mediaMin : audio ? 140 : Math.min(width, 900) * 9 / 16) + transport;
   const upper = Math.max(min, Math.min(max, Number.isFinite(ratio) ? ratio * available : natural));
   return { top, available, min, max, upper, y: top + upper, media: Math.max(20, upper - transport) };
 }
 
-export function installStudyDivider({ readRatio, saveRatio }) {
+export function installStudyDivider({ readRatio, saveRatio, lowerMin = () => 0 }) {
   const body = document.body;
   const divider = document.createElement('div');
   divider.id = 'studyMediaDivider';
@@ -56,7 +57,7 @@ export function installStudyDivider({ readRatio, saveRatio }) {
       audioNode.style.height = oldHeight;
     }
     const spotify = body.classList.contains('study-spotify');
-    geometry = splitGeometry({ height: window.innerHeight, width: window.innerWidth, bottom,
+    geometry = splitGeometry({ lowerMin: view === 'practice' ? lowerMin() : 0, height: window.innerHeight, width: window.innerWidth, bottom,
       transport: view === 'player' ? 60 : 0, audio, ratio,
       mediaMin: combined ? audioHeight + (spotify ? 190 : 90) : spotify ? 190 : 0,
       naturalMedia: combined ? audioHeight + (spotify ? 190 : Math.min(window.innerWidth, 900) * 9 / 16) : undefined });

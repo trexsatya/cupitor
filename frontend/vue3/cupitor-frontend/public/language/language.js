@@ -3186,8 +3186,45 @@ const _studyDivider = installStudyDivider({
     if (Number.isFinite(saved) || view !== 'practice') return saved
     return document.body.classList.contains('practice-music-notation') ? MUSIC_NOTATION_SPLIT : saved
   },
-  saveRatio: (view, ratio) => { window._appSettings[`studySplit_${view}`] = ratio; saveAppSettings() }
+  saveRatio: (view, ratio) => { window._appSettings[`studySplit_${view}`] = ratio; saveAppSettings() },
+  lowerMin: () => _musicNotationLowerMin()
 })
+// A scored music clip needs room under the player for the notation controls,
+// one system of the score and the start of the clip card. Measured from the
+// elements themselves; this limits the divider only (the saved ratio is not
+// changed), and the card strip is shared with the panel's height cap.
+function _musicNotationLowerMin() {
+  const host = document.getElementById('practiceMode')
+  if (!host || !document.body.classList.contains('practice-music-notation')) return 0
+  const panel = host.querySelector('.practice-notation'), card = host.querySelector('.practice-card')
+  if (!panel || panel.hidden || !card) return 0
+  const px = v => parseFloat(v) || 0
+  const score = panel.querySelector('.notation-score')
+  const ps = getComputedStyle(panel)
+  let chrome = px(ps.paddingTop) + px(ps.paddingBottom)
+  for (const child of panel.children) if (child !== score && child.offsetHeight) chrome += child.offsetHeight + px(getComputedStyle(child).marginTop)
+  let system = 0
+  if (score && score.offsetHeight) {
+    chrome += px(getComputedStyle(score).marginTop)
+    const svg = score.querySelector('svg')
+    // The first system runs from the top of the score to the bottom of its lowest measure.
+    const measures = [...score.querySelectorAll('.vf-measure')].map(m => m.getBoundingClientRect())
+    if (svg && measures.length) {
+      const top = measures[0].top
+      const first = measures.filter(m => Math.abs(m.top - top) < 10)
+      system = Math.max(...first.map(m => m.bottom)) - score.getBoundingClientRect().top
+      system = Math.max(system, 0) + 4
+    } else system = px(getComputedStyle(score).minHeight)
+  }
+  const word = card.querySelector('.practice-word'), front = card.querySelector('.practice-front')
+  const face = card.querySelector('.practice-front-face')
+  const fs = front ? getComputedStyle(front) : null
+  const line = fs ? (px(fs.lineHeight) || px(fs.fontSize) * 1.3) : 0
+  const fp = face ? getComputedStyle(face) : null
+  const cardMin = Math.ceil((word ? word.offsetHeight : 0) + line + (fp ? px(fp.paddingTop) + px(fp.paddingBottom) : 0) + 6)
+  host.style.setProperty('--pcard-min', cardMin + 'px')
+  return Math.ceil(chrome + system + cardMin)
+}
 const _studyChrome = installStudyChrome()
 
 function _studyControlIcon(kind, label) {
@@ -25160,6 +25197,7 @@ function _syncPracticeNotation(it) {
           if (!host) return
           if (el.hidden || !el.offsetHeight) host.style.removeProperty('--pnot-h')
           else host.style.setProperty('--pnot-h', el.offsetHeight + 'px')
+          _studyDivider.refresh()
         }).observe(el)
       }
     }
