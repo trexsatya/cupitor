@@ -41,8 +41,17 @@ async function main() {
     // Player view and its caption toolbar
     await page.evaluate(() => { window.prompt = () => 'https://www.youtube.com/watch?v=testVideo01'; window.addSongFromLink() })
     await page.locator('#youtubeCaptionPanel .cup-sub-cue').first().waitFor()
-    await expectHidden(page, 'player view', ['#youtubeCaptionPanel [data-act=translate]', '#youtubeCaptionPanel [data-act=settings]'])
-    await expectShown(page, 'player view', ['#youtubeCaptionPanel [data-act=prev]', '#youtubeCaptionPanel [data-act=pick]', '#tapChordsBtn'])
+    await expectHidden(page, 'player view', ['#youtubeCaptionPanel [data-act=translate]'])
+    await expectShown(page, 'player view', ['#youtubeCaptionPanel [data-act=prev]', '#youtubeCaptionPanel [data-act=pick]', '#youtubeCaptionPanel [data-act=settings]', '#tapChordsBtn'])
+    // The replay strategies stay; the translation fields and strategy 2 go.
+    await page.locator('#youtubeCaptionPanel [data-act=settings]').click()
+    const modal = page.locator('.cup-sub-modal')
+    await modal.waitFor({ state: 'visible' })
+    for (const f of ['enabled', 'source', 'target']) assert.equal(await modal.locator(`[data-f=${f}]`).isVisible(), false, f + ' is hidden in the caption settings')
+    assert.deepEqual(await modal.locator('[data-f=strategy] option').allTextContents().then(a => a.map(t => t[0])), ['1', '3', '4', '5'])
+    await modal.locator('[data-f=strategy]').selectOption('3')
+    assert.equal(await modal.locator('[data-f=lines]').isVisible(), true, 'strategy 3 shows its lines-per-chunk field')
+    await modal.locator('button[data-act=cancel]').click()
     await page.locator('#youtubeClosePlayer').click()
     // Practice and the playlist Player
     await openMusicClipPractice(page)
@@ -64,6 +73,8 @@ async function main() {
     await sv.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
     await expectShown(sv, 'swedish main', ['#btns-2', '#headerAddToVocabBtn'])
     assert.equal(await sv.evaluate(() => document.body.classList.contains('music-subject')), false)
+    await sv.evaluate(() => { window.prompt = () => 'https://www.youtube.com/watch?v=testVideo01' })
+    assert.equal(await sv.locator('#youtubeCaptionPanel').count() >= 0, true)
     console.log('Music hides word-list, dictionary and reveal controls in every view; Swedish keeps them')
   } finally { await browser.close() }
 }

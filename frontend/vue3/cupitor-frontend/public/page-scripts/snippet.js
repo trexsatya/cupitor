@@ -1226,6 +1226,7 @@
           type, 'data-f': name, ...attrs,
           ...(type === 'checkbox' ? {checked: !!value} : {value}),
         })]);
+      const noTranslation = document.body.classList.contains('no-translation');
       const strategies = [
         'Keep playing, translate as cues arrive', 'Pause until current cue is translated',
         'Play N lines, then replay with translations', 'Like 3, but configurable replay speed & repeats',
@@ -1233,12 +1234,15 @@
       ];
       wrap.append(node('div', {class: 'cup-sub-modal-box'}, [
         node('h3', {}, ['Subtitles · settings']),
-        field('Translation', 'enabled', 'checkbox', state.translationEnabled),
-        field('Source language', 'source', 'text', state.translationSource, {placeholder: 'sv'}),
-        field('Target language', 'target', 'text', state.translationTarget, {placeholder: defaultTranslationTarget()}),
+        // The Translation fields stay in the dialog (their values are kept) but
+        // a page whose subject has no translation hides them, and strategy 2.
+        field('Translation', 'enabled', 'checkbox', state.translationEnabled, {}, {'data-feature': 'translation'}),
+        field('Source language', 'source', 'text', state.translationSource, {placeholder: 'sv'}, {'data-feature': 'translation'}),
+        field('Target language', 'target', 'text', state.translationTarget, {placeholder: defaultTranslationTarget()}, {'data-feature': 'translation'}),
         node('label', {}, ['Strategy', node('select', {'data-f': 'strategy'},
-          strategies.map((label, i) => node('option', {value: i + 1, selected: state.strategy === i + 1},
-            [(i + 1) + ' · ' + label])))]),
+          strategies.map((label, i) => [label, i]).filter(([, i]) => i !== 1 || !noTranslation)
+            .map(([label, i]) => node('option', {value: i + 1, selected: state.strategy === i + 1},
+              [(i + 1) + ' · ' + label])))]),
         field('Lines per chunk', 'lines', 'number', state.linesPerChunk,
           {min: 1, max: 50}, {'data-show-for': '3 4 5'}),
         field('Repeats', 'repeatCount', 'number', state.repeatCount,
