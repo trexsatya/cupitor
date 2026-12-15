@@ -321,11 +321,47 @@ async function staleAndCorrupt(browser) {
   await page.close()
 }
 
+// A newer run's prompt is its own: playing the waiting card again, or going
+// on from one waiting card to another, keeps the prompt up; picking plays it.
+async function promptOwner(browser) {
+  const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720, signedIn: true })
+  await spyYoutube(page)
+  await page.evaluate(() => Object.assign(window._appSettings, { recPlayGapSeconds: 0, recPlayLoop: 'off' }))
+  await page.evaluate(() => {
+    window._addMusicClip(window._recording.currentName, { videoId: 'local:Blue Bossa', start: 1, end: 3, label: 'B' })
+    window._addMusicClip(window._recording.currentName, { videoId: 'local:Night Train', start: 1, end: 3, label: 'N' })
+  })
+  const prompt = page.locator('#localClipPrompt')
+  const text = () => prompt.locator('.local-song-prompt-text').innerText()
+  await playFrom(page, 0)
+  await prompt.waitFor({ state: 'visible' })
+  assert.equal((await text()).trim(), 'Pick Blue Bossa to play this clip')
+  // The same card again.
+  await playFrom(page, 0)
+  await page.waitForTimeout(900)
+  assert.equal(await prompt.isVisible(), true, 'playing the card again keeps the prompt up')
+  // On to the next waiting card.
+  await page.evaluate(() => { const $d = $('#recordingReviewDialog'); if ($d.dialog('isOpen')) $d.dialog('close') })
+  await page.locator('#recPlayingNextBtn').click()
+  await page.waitForFunction(() => window._recPlayCurrentItem && window._recPlayCurrentItem.source === 'N')
+  await page.waitForTimeout(900)
+  assert.equal(await prompt.isVisible(), true, "the next card's prompt stays up")
+  assert.equal((await text()).trim(), 'Pick Night Train to play this clip')
+  await prompt.locator('input[type=file]').setInputFiles(wav('Night Train.wav'))
+  await prompt.waitFor({ state: 'hidden' })
+  await page.waitForFunction(sel => { const a = document.querySelector(sel); return a && !a.paused && a.currentTime >= 0.95 }, clipEl)
+  await page.evaluate(() => window.stopPlayingRecording())
+  assert.deepEqual(await page.evaluate(() => window.__ytLocal), [])
+  assert.deepEqual(errors, [])
+  await page.close()
+}
+
 async function main() {
   const dir = process.env.CUPITOR_SHOTS
   const shots = async (page, name) => { if (dir) await page.screenshot({ path: require('node:path').join(dir, name + '.png') }) }
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   try {
+    await promptOwner(browser)
     await desktop(browser, shots)
     await phone(browser, shots)
     await videoFile(browser)

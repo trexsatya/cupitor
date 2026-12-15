@@ -144,6 +144,8 @@ async function desktop(browser, shots) {
   await page.locator('#practiceMode .practice-play').click()
   await playing(page, AUDIO)
   assert.equal(await page.locator(AUDIO).evaluate(a => a.playbackRate), 0.75, 'Speed applies')
+  // A guard: Practice's elements do not save hand speed changes today, so this
+  // fails only if one is ever wired to and the clip's rate is not set as applied.
   assert.equal(await page.evaluate(() => window._appSettings.recAudioPlaybackRate), remembered, 'the clip speed is not saved as a hand change')
   await control(page, '#practiceMode .practice-speed')
   assert.equal(await page.locator(AUDIO).evaluate(a => a.playbackRate), 1, 'a speed change applies at once')
@@ -299,11 +301,55 @@ async function videoFile(browser, shots, { width, height, mobile }) {
   await page.close()
 }
 
+// The prompt belongs to the run that opened it: a second Play, or X then Play,
+// leaves the prompt up, and picking the file plays the card.
+async function promptOwner(browser) {
+  const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720, signedIn: true, init: bridge })
+  await spyYoutube(page)
+  await page.evaluate(xml => {
+    Object.assign(window._appSettings, { practiceSpeakOver: true })
+    const score = { xml, source: { kind: 'file', name: 'study.musicxml' }, timing: { anchor: 1, bpm: 60, marks: [] } }
+    window._addMusicClip(window._recording.currentName, { videoId: 'local:Blue Bossa', start: 1, end: 3, label: 'B' }).notation = score
+    window._addMusicClip(window._recording.currentName, { videoId: 'local:Night Train', start: 1, end: 3, label: 'N' }).notation = { ...score }
+    const queue = window._recording.items.Manual.Card.map((it, i) => Object.assign(it, { _recName: window._recording.currentName, _st: 'Manual', _w: 'Card', _idx: i }))
+    window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
+  }, scoreXml)
+  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor({ state: 'visible' })
+  const prompt = page.locator('#localClipPrompt')
+  // Play twice.
+  await page.locator('#practiceMode .practice-play').click()
+  await prompt.waitFor({ state: 'visible' })
+  await page.locator('#practiceMode .practice-play').click()
+  await page.waitForTimeout(900)
+  assert.equal(await prompt.isVisible(), true, 'a second Play keeps the prompt up')
+  await prompt.locator('input[type=file]').setInputFiles(wav('Blue Bossa.wav'))
+  await prompt.waitFor({ state: 'hidden' })
+  await playing(page, AUDIO)
+  // The next card: X, then Play.
+  await control(page, '#practiceMode .practice-next')
+  await page.waitForFunction(() => window._practiceCards[window._practiceIdx].source === 'N')
+  await page.locator('#practiceMode .practice-play').click()
+  await prompt.waitFor({ state: 'visible' })
+  await page.locator('.ui-dialog:has(#localClipPrompt) .ui-dialog-titlebar-close').click()
+  await prompt.waitFor({ state: 'hidden' })
+  await page.locator('#practiceMode .practice-play').click()
+  await prompt.waitFor({ state: 'visible' })
+  await page.waitForTimeout(900)
+  assert.equal(await prompt.isVisible(), true, 'X then Play brings the prompt back for good')
+  await prompt.locator('input[type=file]').setInputFiles(wav('Night Train.wav'))
+  await prompt.waitFor({ state: 'hidden' })
+  await page.waitForFunction(sel => { const a = document.querySelector(sel); return a && !a.paused && a.currentTime >= 0.95 }, AUDIO)
+  assert.deepEqual(await page.evaluate(() => window.__ytLocal), [])
+  assert.deepEqual(errors, [])
+  await page.close()
+}
+
 async function main() {
   const dir = process.env.CUPITOR_SHOTS
   const shots = async (page, name) => { if (dir) await page.screenshot({ path: require('node:path').join(dir, name + '.png') }) }
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   try {
+    await promptOwner(browser)
     await desktop(browser, shots)
     await missing(browser, shots, { width: 1280, height: 720, mobile: false })
     await missing(browser, shots, { width: 390, height: 844, mobile: true })

@@ -17853,6 +17853,8 @@ async function _loadLocalClipFile(el, url, { isCurrent = () => true, pauseElemen
 //   pauseElement(el)   how to pause the element (default el.pause())
 //   loop, speed        the clip rules; speed is the playback rate
 //   start, end         where the clip runs (default: the card's own times)
+//   promptOwner        who owns the pick prompt this call may open (see
+//                      _promptForLocalClip); the caller closes it with that
 //   onProgress(time, start, end)  about every 50 ms while it plays
 //   onEnd()            the clip reached its end (not called with loop)
 //   onError(message)   the file could not be loaded or played
@@ -17860,12 +17862,12 @@ async function _loadLocalClipFile(el, url, { isCurrent = () => true, pauseElemen
 // the session list. Otherwise resolves true when the clip ended, failed or was
 // cancelled.
 async function _playLocalClip(card, { element, isCurrent = () => true, isPaused = () => false, pauseElement = el => el.pause(),
-  loop = false, speed = 1, start: from, end: to, onProgress, onEnd, onError } = {}) {
+  loop = false, speed = 1, start: from, end: to, promptOwner = {}, onProgress, onEnd, onError } = {}) {
   _setLocalClipElement(null)
   const link = _localClipLink(card)
   const file = link && _localSongFiles.fileFor(link)
-  if (!file) { if (link) _promptForLocalClip(link); return false }
-  _closeLocalClipPrompt()
+  if (!file) { if (link) _promptForLocalClip(link, { owner: promptOwner }); return false }
+  _closeLocalClipPrompt(promptOwner)
   const el = typeof element === 'function' ? element(file) : element
   if (!el || !isCurrent()) return true
   const fail = () => { try { onError && onError(`Couldn't play ${file.name}.`) } catch (e) { console.warn('[localClip] onError failed', e) } return true }
@@ -17917,6 +17919,8 @@ async function _playPlaylistLocalClip(it) {
     window._recPlayItemToken === itemToken && !window._practiceActive &&
     !window._recNavRequest && !Number.isInteger(window._recNavGotoIndex)
   const link = _localClipLink(it)
+  // This run's pick prompt; only this run closes it.
+  const promptOwner = {}
   // A pause we make is not the user pausing the session.
   const pauseElement = el => { _recPaExpectPause(el); el.pause() }
   let used = null, speed = 1
@@ -17939,7 +17943,7 @@ async function _playPlaylistLocalClip(it) {
     while (current()) {
       speed = window._recReplaySpeed ? 0.75 : _preferredRecordingAudioRate()
       const played = await _playLocalClip(it, { element, isCurrent: current, isPaused: () => !!window._recPlayPaused,
-        pauseElement, speed, onProgress, onError: message => _recPlayToast(message) })
+        pauseElement, speed, promptOwner, onProgress, onError: message => _recPlayToast(message) })
       if (played) {
         // The clip is over: a resume in the card's gap must not play on past its end.
         if (used && used._recPlayItemToken === itemToken) used._recPlayItemToken = null
@@ -17956,7 +17960,7 @@ async function _playPlaylistLocalClip(it) {
       while (current() && !_localSongFiles.fileFor(link)) await new Promise(r => setTimeout(r, 200))
     }
   } finally {
-    if (!current()) _closeLocalClipPrompt()
+    if (!current()) _closeLocalClipPrompt(promptOwner)
   }
 }
 
@@ -22315,12 +22319,20 @@ function _promptForLocalSong(link) {
 // A local clip whose file was not picked this session. The player waits on the
 // card behind the prompt, so its own Stop and Next stay usable.
 // `onFile(file)` runs once the right file is picked.
-function _promptForLocalClip(link, onFile = () => {}) {
+// The prompt belongs to whoever opened it last (`owner`, any object; a run
+// passes its own). Only that owner can close it, so an older run that ends
+// never closes the prompt a newer run has just opened.
+let _localClipPromptOwner = null
+function _promptForLocalClip(link, { owner = {}, onFile = () => {} } = {}) {
   const stem = link.slice('local:'.length)
-  return _localFilePrompt({ id: 'localClipPrompt', title: 'Play clip', link, modal: false,
+  _localClipPromptOwner = owner
+  _localFilePrompt({ id: 'localClipPrompt', title: 'Play clip', link, modal: false,
     text: `Pick ${stem} to play this clip`, onFile })
+  return owner
 }
-function _closeLocalClipPrompt() {
+function _closeLocalClipPrompt(owner) {
+  if (!owner || owner !== _localClipPromptOwner) return
+  _localClipPromptOwner = null
   const $d = $('#localClipPrompt')
   if ($d.hasClass('ui-dialog-content') && $d.dialog('isOpen')) $d.dialog('close')
 }
@@ -23535,7 +23547,7 @@ function _whenPracticeLocalReady(it, then) {
   if (!link) return
   const ready = () => _cuePracticeLocalClip(it).then(el => { if (el) then(el) })
   if (_localSongFiles.fileFor(link)) { ready(); return }
-  _promptForLocalClip(link, ready)
+  _promptForLocalClip(link, { onFile: ready })
 }
 
 // Practice's local clip: it plays in Practice's own element from the clip start
@@ -23553,6 +23565,8 @@ async function _playPracticeLocalClip(it) {
   const current = () => !window._practiceMinimized && token === window._practiceClipToken && _practiceShows(it)
   const link = _localClipLink(it)
   const pending = {}
+  // This run's pick prompt; only this run closes it.
+  const promptOwner = {}
   let speed = _practiceLocalRate()
   const element = file => {
     const el = _practiceLocalClipEl(file)
@@ -23570,7 +23584,7 @@ async function _playPracticeLocalClip(it) {
     while (current()) {
       speed = _practiceLocalRate()
       _pracRecFreshListen()
-      const played = await _playLocalClip(it, { element, isCurrent: current, pauseElement, speed, start, end,
+      const played = await _playLocalClip(it, { element, isCurrent: current, pauseElement, speed, start, end, promptOwner,
         onProgress: t => { _updatePracticeChords(t, link); _notationTick() },
         onError: message => _cpBuildToast(message) })
       if (played) return
@@ -23582,7 +23596,7 @@ async function _playPracticeLocalClip(it) {
   } finally {
     if (window._practicePlayPending === pending) window._practicePlayPending = null
     if (window._practiceLocalRun === token) window._practiceLocalRun = null
-    if (!current()) _closeLocalClipPrompt()
+    if (!current()) _closeLocalClipPrompt(promptOwner)
   }
 }
 // Space on a local clip: playing pauses, a pause of this clip resumes, a wait
@@ -25535,6 +25549,8 @@ function closePracticeMode() {
   // player — leave it visible and a closed practice session keeps sounding
   // over the page underneath.
   try { _showPracticeAudioPanel(null) } catch (_) {}
+  // Practice's local clip element is no card's media once Practice is gone.
+  _setLocalClipElement(null)
   if (window.visualViewport && window._practiceViewportWired) {
     window.visualViewport.removeEventListener('resize', _onPracticeViewportChange)
     window.visualViewport.removeEventListener('scroll', _onPracticeViewportChange)
