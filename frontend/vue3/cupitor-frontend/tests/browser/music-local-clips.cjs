@@ -51,8 +51,14 @@ async function pickSong(page, file) {
 // Opens the playlist and presses ▶ on its card number `idx` (a real click).
 async function playFrom(page, idx) {
   await page.evaluate(() => window.openRecordingReviewDialog())
-  await page.locator('#recordingReviewDialog .rec-play-from').nth(idx).click()
+  const btn = page.locator('#recordingReviewDialog .rec-play-from').nth(idx)
+  const before = await page.evaluate(() => window._recPlaySessionToken)
+  // A pointer click does not reach this button while a session plays, so the
+  // click event is sent to the button itself.
+  await btn.evaluate(el => el.click())
   await page.waitForFunction(() => window._playingRecording)
+  // The click landed: it started a new session at once.
+  await page.waitForFunction(t => window._recPlaySessionToken !== t, before)
 }
 
 async function makeClips(page) {

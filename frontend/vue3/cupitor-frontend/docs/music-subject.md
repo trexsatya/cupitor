@@ -52,6 +52,25 @@ The main search box in the music subject finds songs by title the same way as
 you type. Click a result to open the song. It shows "No songs match" when
 nothing fits. The word, vocabulary and subtitle searches are not used.
 
+### Songs from files on your device
+
+Pick an MP3, WAV or MP4 file in the Media panel, or press **Add a new song**
+and choose **File on this device**. The file becomes a song. The song is keyed
+by the file's name. The extension is ignored, and so is letter case:
+`Moon River.mp3` and `moon river.WAV` are the same song.
+
+In the Songs list, a song from a file shows the tag **On this device**.
+Your browser does not keep the file between visits. After a reload, opening
+the song shows a prompt: "Pick <name> (MP3, WAV or MP4) to open this song".
+Pick the file to open it. A file with another name is refused with "That is
+<file name>; this song needs <name>.", and the prompt stays open.
+
+The chords and the score of a song from a file are saved to GitHub, like those
+of a YouTube song. The media file itself is never uploaded.
+
+`.srt` files picked together with the media are ignored in music. The local
+player has no "Open an SRT file" option. The song's lines are its chord track.
+
 A new song is saved when its first chord lines are saved. The song entry and
 the chord file go to GitHub together. No empty chord file is ever written.
 
@@ -69,8 +88,8 @@ it does nothing, and the starred-lines controls are hidden. While a song is
 minimized, the main page shows no chord column; **Back to player** brings the
 player view back.
 
-In the YouTube player view (the view that opens when you add or play a song)
-the chords and the chord tools sit in one row under the song title: the
+In the YouTube player view (the view that opens when you add or play a song),
+and in the local player for a song from a file, the chords and the chord tools sit in one row under the song title: the
 current chord and the next two on the left, the tools on the right. The chord
 there is only a display. Clicking it does nothing. The row goes back to the
 main page when the player closes. The player's line list shows the chord
@@ -122,7 +141,14 @@ There are two ways to make one:
 - **Make clip from here.** The clip starts at the chord line playing now and
   runs a number of lines you choose.
 
-You then pick the playlist and position. Clips only work for YouTube songs.
+You then pick the playlist and position. Clips work for YouTube songs and for
+songs from files on your device. Both ways work in the local player too.
+
+A clip of a song from a file plays in Playlists and in Practice from the file
+you picked this session. If the file has not been picked (after a reload, say),
+the player stops on that clip and shows "Pick <name> to play this clip". It
+never skips the clip. Pick the right file and the clip plays. Closing or
+replaying the clip closes only the prompt that run opened.
 
 A clip does not follow the chord lines. If you edit the chord track later,
 the clip stays where it is.
@@ -213,7 +239,7 @@ line of the score and the start of the clip card would no longer fit.
 ## Song score
 
 A song can have its own score, shown under the video in the YouTube player
-view. The **Score** button in the chord row shows or hides it. It is shown on
+view, or under the player of a song from a file. The **Score** button in the chord row shows or hides it. It is shown on
 its own when the song has a score; with none, press **Score** to import a score
 or take bars from the music library. The panel has the same controls as in
 Practice. Fill chords from score works when bar 1 is at or after the end of the chord

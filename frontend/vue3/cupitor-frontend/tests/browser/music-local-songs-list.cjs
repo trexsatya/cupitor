@@ -115,11 +115,75 @@ async function run(browser, width, height, mobile) {
   assert.deepEqual(errors, [])
 }
 
+// Paths that reach a song by its link (search hit play and info, a media
+// switch) never build a YouTube URL for a local song. Music search itself only
+// lists titles, so these are called directly with the hit's arguments.
+async function linkPaths(browser) {
+  const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720, signedIn: true })
+  const urls = []
+  page.on('request', r => urls.push(r.url()))
+  await page.route(/On(%20| )this(%20| )device/i, route => route.fulfill({ status: 404, body: '' }))
+  await page.evaluate(([l, n]) => {
+    window.srts.push({ link: l, name: n, source: 'local' })
+    window.allSubtitles[l] = { sv: '1\n00:00:01,000 --> 00:00:03,000\nCmaj7\n', en: '', source: 'local', fileName: n }
+    window.__ytLocal = []
+    const lv = window.ytPlayer.loadVideoById, cv = window.ytPlayer.cueVideoById
+    window.ytPlayer.loadVideoById = v => { window.__ytLocal.push(typeof v === 'string' ? v : v.videoId); return lv(v) }
+    window.ytPlayer.cueVideoById = v => { window.__ytLocal.push(v.videoId); return cv(v) }
+    window.__opened = []
+    window.open = u => { window.__opened.push(String(u)) }
+  }, ['local:' + STEM, NAME])
+  const link = 'local:' + STEM
+  const noYoutube = async what => {
+    assert.deepEqual(await page.evaluate(() => window.__ytLocal), [], what + ': YouTube is not loaded')
+    assert.deepEqual(await page.evaluate(() => window.__opened), [], what + ': no page is opened')
+    assert.equal(urls.filter(u => /youtube\.com|ytimg|youtu\.be/.test(u) && /local|Moon/i.test(decodeURIComponent(u))).length, 0, what + ': no YouTube request')
+  }
+  const P = '#localSongPrompt'
+
+  const info = await page.evaluate(l => window._mediaLinkPaths.getInfoAboutMedia(l, 'local', 3), link)
+  assert.equal(info.url, '', 'a local song has no page url')
+  assert.equal(info.fileName, NAME)
+  await page.evaluate(l => window._mediaLinkPaths.showInfo(l, 'local', '3', '5'), link)
+  await page.locator('#info-dialog-content').waitFor({ state: 'visible' })
+  assert.equal(await page.locator('#info-dialog-content a[href*="youtube"]').count(), 0, 'the info panel links nowhere on YouTube')
+  assert.equal(await page.locator('#info-dialog-content h3').innerText(), NAME)
+  await page.evaluate(() => $('#info-dialog-content').dialog('close'))
+
+  // No file picked yet: each way to switch to the song shows the song prompt.
+  const ways = {
+    'a hit play': l => window._mediaLinkPaths.playClickedMedia(l, { start: 3, end: 5 }, 'local'),
+    'a media switch': l => window._mediaLinkPaths.changeMediaIfNeededTo({ link: l, source: 'link' }),
+    'a slice': l => window._mediaLinkPaths.playMediaSlice(l, '3', '5', 'local'),
+  }
+  for (const [what, fn] of Object.entries(ways)) {
+    await page.evaluate(fn, link)
+    await page.locator(P).waitFor({ state: 'visible' })
+    assert.equal(await page.locator(P + ' .local-song-prompt-text').innerText(), `Pick ${STEM} (MP3, WAV or MP4) to open this song`, what)
+    assert.equal(await page.evaluate(() => document.body.classList.contains('youtube-media-mode')), false, what + ': no YouTube view')
+    await noYoutube(what)
+    await page.locator('.ui-dialog:has(' + P + ') .ui-dialog-titlebar-close').click()
+    await page.locator(P).waitFor({ state: 'hidden' })
+  }
+
+  // With the file picked: a hit's play opens the song at that time.
+  await page.evaluate(l => window._mediaLinkPaths.playClickedMedia(l, { start: 3, end: 5 }, 'local'), link)
+  await page.locator(P).locator('input[type=file]').setInputFiles(wav('moon river - practice.wav'))
+  await page.waitForFunction(l => window.mediaBeingPlayed && window.mediaBeingPlayed.link === l && document.body.classList.contains('local-media-mode'), link)
+  await page.locator('#localMedia audio').evaluate(a => a.pause())
+  await page.evaluate(l => window._mediaLinkPaths.playClickedMedia(l, { start: 3, end: 5 }, 'local'), link)
+  await page.waitForFunction(() => Math.abs(document.querySelector('#localMedia audio').currentTime - 3) < 0.3)
+  await noYoutube('a hit play with the file')
+  assert.deepEqual(errors, [])
+  await page.close()
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
   try {
     await run(browser, 1280, 720, false)
     await run(browser, 390, 844, true)
+    await linkPaths(browser)
     console.log('Local songs show in the Songs list, search and Add a new song')
   } finally { await browser.close() }
 }

@@ -5668,6 +5668,8 @@ function populateSearchWords(sub, $el) {
 }
 
 function changeMediaIfNeededTo(media, options) {
+  // A local song never goes to YouTube: its file plays, or the pick prompt shows.
+  if (media.source === 'link' && isLocalSongLink(media.link)) return _playSong(media.link)
   const alreadyBeingPlayed = window.playingYoutubeVideo && _.isEqual(window.mediaBeingPlayed, media);
   if ((!alreadyBeingPlayed || options?.forceLoad) && media.source === 'link') {
     return loadYoutubeVideo(media.link, options)
@@ -7270,7 +7272,7 @@ function _getLocalCaptionPanel() {
       if (document.body.classList.contains('youtube-media-mode')) {
         _youtubeCaptionMedia.pause()
         const link = window.mediaBeingPlayed?.link
-        if (link) _handleCaptionCapture({...payload, source:'caption', title:window.srts?.find(it => it.link === link)?.name || link, url:'https://www.youtube.com/watch?v=' + link})
+        if (link && !isLocalSongLink(link)) _handleCaptionCapture({...payload, source:'caption', title:window.srts?.find(it => it.link === link)?.name || link, url:'https://www.youtube.com/watch?v=' + link})
         return
       }
       const selection = _localMediaSelection
@@ -8255,12 +8257,20 @@ function getMainSubAndSecondarySub(file, line, pair = null) {
   return {mainSub, secondarySub};
 }
 
+// Plays a local song from `start`: its file if it was picked this session,
+// otherwise the pick prompt (nothing to seek then).
+async function _playLocalSongAt(link, start) {
+  await _playSong(link)
+  if (window.mediaBeingPlayed?.link === link && window.mediaBeingPlayed.source === 'local') await setMediaTime(Number(start), true)
+}
+
 const playClickedMedia = (url, times, source) => {
   if (!window.playingAudio && !window.playingVideo) {
     if (source?.toLowerCase() == 'svt') {
       window.open(`https://www.svtplay.se/video/${url}?position=${times.start}`, '_newtab')
       return
     }
+    if (isLocalSongLink(url)) { _playLocalSongAt(url, times.start); return }
     loadYoutubeVideo(url)
   } else {
     if (window.playingVideo) {
@@ -8276,7 +8286,11 @@ const playClickedMedia = (url, times, source) => {
   console.log(`Playing from ${fromSeconds(times.start)} to ${fromSeconds(times.end)}`)
 }
 
+// A local song has no web page: its url is empty.
 function getInfoAboutMedia(mediaId, source, time_start) {
+  if (isLocalSongLink(mediaId)) {
+    return {fileName: window.allSubtitles[mediaId]?.fileName || songFromLocalLink(mediaId).videoTitle, url: ''}
+  }
   const fileName = window.allSubtitles[mediaId].fileName
   // Mobile browsers force-mute autoplay when a tab is opened via
   // target="_blank" — the new tab has no user gesture so YouTube's
@@ -8314,7 +8328,7 @@ function showInfo(id, source, time_start, time_end) {
 
   const owner = _ownerLabelOfLink(id)
   $dlg.data('clipKey', clipKey).html(`
-    <h3><a href="${_.escape(url)}" target="_blank">${_.escape(fileName)}</a></h3>
+    <h3>${url ? `<a href="${_.escape(url)}" target="_blank">${_.escape(fileName)}</a>` : _.escape(fileName)}</h3>
     ${owner ? `<h4 class="owner-label">${_.escape(owner)}</h4>` : ''}
     <h4>${_.escape(source)}</h4>
     <h4>${fromSeconds(time_start)} - ${fromSeconds(time_end)}</h4>
@@ -8953,6 +8967,7 @@ async function renderLines(id, url, preferred = null) {
   const infoButton = () => {
     if (window.showInfoWithoutPopup) {
       const {fileName, url} = getInfoAboutMedia(subtitleFile.url, subtitleFile.source, timeStart);
+      if (!url) return `<span title="${_.escape(fileName)}">${truncate(fileName, 20)}</span>`
       return `<a href="${_.escape(url)}" target="_blank" title="${_.escape(fileName)}">${truncate(fileName, 20)}</a>`
     }
     return showInfoBtn;
@@ -13587,6 +13602,7 @@ function test_data() {
 async function playMediaSlice(url, start, end, source, { isCurrent = () => true, forceLoad = false, now,
   confirmSeek = false, requirePlaying = false, isForeground, preparePlayer } = {}) {
   if (!isCurrent()) return
+  if (isLocalSongLink(url)) return _playLocalSongAt(url, start)
   if (source === 'YouTube') {
     showMediaContainer()
     if (!confirmSeek) showMediaRelatedContainer()
@@ -15724,6 +15740,8 @@ function _addMusicClip(playlistName, { videoId, start, end, label, lines, insert
   return card
 }
 window._addMusicClip = _addMusicClip
+window._mediaLinkPaths = { getInfoAboutMedia, playClickedMedia, changeMediaIfNeededTo, showInfo, playMediaSlice }
+window._mediaLinkPaths = { getInfoAboutMedia, playClickedMedia, changeMediaIfNeededTo, showInfo, playMediaSlice }
 // `card` is the stored card the editor was opened on. Stored data can hold two
 // cards with one id, so the card itself, not its id, says which one to change.
 function updateManualEntry(playlistName, card, patch) {
@@ -21780,7 +21798,7 @@ function _renderPlayUnavailableList() {
         <div class="pud-sub"></div>
       </div>
       <div class="pud-actions">
-        <a class="pud-open lang-tool-btn" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}">Open</a>
+        ${isLocalSongLink(id) ? '' : `<a class="pud-open lang-tool-btn" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}">Open</a>`}
         <button type="button" class="pud-remove lang-tool-btn" data-id="${_.escape(id)}" title="Remove this video from every playlist">Remove from playlists</button>
         <button type="button" class="pud-forget lang-tool-btn" data-id="${_.escape(id)}" title="Clear this entry from the review list">Forget</button>
       </div>
