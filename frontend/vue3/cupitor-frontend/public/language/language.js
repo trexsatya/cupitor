@@ -13,7 +13,7 @@ import { createSubtitleSearchClient, observeSubtitleCorpus } from './subtitle-se
 import { userDataReady } from './user-data.js';
 import { capturePracticeLogSession } from './practice-log-session.js';
 const _userData = await userDataReady();
-import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
+import { LANGUAGES, languageDefinition, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
 import { songFromOembed, chordCaptureDetail } from './music-song.js';
 import { createTapSession, recentChords, importChordLines, appendChordBlocks, lastLineEnd } from './chord-track.js';
@@ -3874,8 +3874,9 @@ const _vocabularyStorageCaches = new Map()
 
 const _vocabularyLanguageNames = typeof Intl.DisplayNames === 'function'
   ? new Intl.DisplayNames(['en'], { type: 'language' }) : null
+// A subject that is not a language (music) carries its own label.
 function _vocabularyLanguageName(code) {
-  return _vocabularyLanguageNames?.of(code) || code
+  return languageDefinition(code)?.label || _vocabularyLanguageNames?.of(code) || code
 }
 
 function _vocabularyLookupLanguage() {

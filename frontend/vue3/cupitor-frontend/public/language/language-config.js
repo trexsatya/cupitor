@@ -17,7 +17,7 @@ const definitions = [
 ]
 // Music is a study subject, not a language: it turns the language-only
 // features off and keeps its own subtitle suffix.
-const music = Object.freeze({ name: 'music', code: 'music', locale: 'zxx', subtitleSuffix: '.music.srt', dictionary: null,
+const music = Object.freeze({ name: 'music', label: 'Music', code: 'music', locale: 'zxx', subtitleSuffix: '.music.srt', dictionary: null,
   capabilities: Object.freeze({ study: true, calls: false, morphology: null, dictionary: false, translation: false,
     speech: false, wordMaps: false, rareWords: false, stemming: false, studyCalls: false, ai: false }) })
 export const LANGUAGES = Object.freeze({
