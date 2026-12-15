@@ -15,6 +15,7 @@ import { capturePracticeLogSession } from './practice-log-session.js';
 const _userData = await userDataReady();
 import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
+import { songFromOembed, chordCaptureDetail } from './music-song.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
@@ -13177,6 +13178,7 @@ function isLocalhost() {
   return window.location.hostname === 'localhost'
 }
 
+$('#addSongBtn').toggle(isMusicSubject(getLangFromUrl().definition))
 if (isLocalhost()) {
   $('#saveRevisionBtn').show()
 }
@@ -21494,15 +21496,59 @@ async function _refreshLocalMusic() {
 // track by hand. The oembed endpoint needs no key and sends CORS headers.
 // Any failure — offline, blocked, rate-limited — falls back to the caller's
 // own default rather than blocking the add.
-async function _fetchYouTubeTitle(url) {
+async function _fetchYouTubeOembed(url) {
   try {
     const api = `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`
     const res = await _withTimeout(fetch(api), 6000, 'oembed')
-    if (!res || !res.ok) return ''
-    const j = await res.json()
-    return String((j && j.title) || '').trim()
-  } catch (_) { return '' }
+    if (!res || !res.ok) return null
+    return (await res.json()) || null
+  } catch (_) { return null }
 }
+async function _fetchYouTubeTitle(url) {
+  const j = await _fetchYouTubeOembed(url)
+  return String((j && j.title) || '').trim()
+}
+
+// Music: songs added this session whose chord file does not exist yet, so the
+// first save knows the title and channel to name it by.
+const _newSongs = new Map()
+
+async function addSongFromLink() {
+  const raw = prompt('Paste a YouTube link for the song:')
+  if (!raw) return
+  const media = _parseMediaUrl(raw)
+  if (!media || media.kind !== 'youtube') { alert('That is not a YouTube link.'); return }
+  const id = media.id
+  if (!(window.srts || []).some(s => s && s.link === id)) {
+    _newSongs.set(id, songFromOembed(id, await _fetchYouTubeOembed(media.url)))
+  }
+  await playNewMedia(id, 'link')
+}
+window.addSongFromLink = addSongFromLink
+
+// Music: save chord lines {index, start, end, text} (seconds) for a song.
+// A song with no chord file yet is created with its first lines; otherwise
+// the lines are added to the existing file. Then the chord display reloads.
+async function _saveChordLines(link, lines) {
+  if (!_requireSelf()) return false
+  if (!(window.srts || []).some(s => s && s.link === link)) {
+    const song = _newSongs.get(link) || songFromOembed(link, null)
+    const plain = lines.map(l => ({ start: l.start, end: l.end, text: l.text }))
+    await pushCapturedSubtitlesBatched([{ id: uuid(), detail: chordCaptureDetail(song, plain) }])
+    _newSongs.delete(link)
+  } else {
+    for (const l of lines) await _saveSubtitleEdit(link, 'music', l.index, l.text, { start: l.start, end: l.end })
+    await flushPendingSrtEdits()
+  }
+  _chordLinesFor = null
+  _practiceChordVideo = null
+  const doc = window.allSubtitles && window.allSubtitles[link]
+  if (doc && doc.sv && window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
+    loadSubtitlesForLink(doc.sv, '', null)
+  }
+  return true
+}
+window._saveChordLines = _saveChordLines
 
 // A track the user never named shows as its bare video id. Once the player
 // has actually loaded it we can do better, for free.
