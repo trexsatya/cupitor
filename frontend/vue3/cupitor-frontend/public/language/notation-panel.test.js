@@ -195,3 +195,33 @@ test('controls and tick do nothing, without throwing, when video time is unavail
   expect(onTimingChange).toHaveBeenCalledTimes(1)
   expect(onTimingChange.mock.calls[0][0].anchor).toBeCloseTo(10.05)
 })
+
+test('a score laid out while another was shown is laid out again when it returns', async () => {
+  let release
+  const gate = new Promise((r) => { release = r })
+  const mk = (g) => ({ loadDetail: jest.fn(() => g || Promise.resolve()), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() })
+  const a = mk(gate), b = mk()
+  const rs = [a, b]
+  const el = document.createElement('div')
+  const panel = createNotationPanel(el, {
+    getVideoTime: () => 0, onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(), makeRenderer: () => rs.shift(),
+  })
+  panel.show(cardOf(xml)); await flush()
+  panel.show(cardOf(other)); await flush()
+  release(); await flush()
+  expect(a.applyResponsiveZoom).toHaveBeenCalledTimes(1)
+  panel.show(cardOf(xml)); await flush()
+  expect(a.applyResponsiveZoom).toHaveBeenCalledTimes(2)
+  panel.show(cardOf(other)); await flush(); panel.show(cardOf(xml)); await flush()
+  expect(a.applyResponsiveZoom).toHaveBeenCalledTimes(2)
+})
+
+test('a stored bpm outside 20-300 falls back to the score tempo or 90', async () => {
+  for (const bad of [5, 999, NaN, 'x']) {
+    const c = { notation: { xml, source: 'import', timing: { anchor: 1, bpm: bad, marks: [] } } }
+    const s = setup({ card: c }); s.panel.show(c); await flush()
+    s.el.querySelector('.notation-bar1').click()
+    const bpm = s.onTimingChange.mock.calls[0][0].bpm
+    expect(bpm).toBeGreaterThanOrEqual(20); expect(bpm).toBeLessThanOrEqual(300)
+  }
+})

@@ -80,7 +80,8 @@ export function createNotationPanel(el, {
   const setMsg = (text) => { msg.hidden = !text; msgText.textContent = text || ''; retry.hidden = text !== LOAD_MSG }
   const deactivate = () => {
     ready = false; renderer = null; lastKey = null
-    cache.forEach((e) => { e.host.hidden = true })
+    // A score still loading is laid out at zero width once hidden: lay it out again when it returns.
+    cache.forEach((e) => { if (e.state === 'loading') e.stale = true; e.host.hidden = true })
   }
   // An evicted renderer has no destroy: its container is removed so it can be
   // collected, but any window listeners it added stay until the page closes.
@@ -92,7 +93,7 @@ export function createNotationPanel(el, {
   function getEntry(key) {
     let e = cache.get(key)
     if (e) { cache.delete(key); cache.set(key, e); return e }
-    const host = doc.createElement('div'); host.className = 'notation-score-inner'; host.hidden = true
+    const host = doc.createElement('div'); host.className = 'notation-score-inner'
     score.appendChild(host)
     let r
     try { r = makeRenderer(host) } catch (err) { host.remove(); throw err }
@@ -130,6 +131,10 @@ export function createNotationPanel(el, {
       await entry.promise
       if (mine !== token || destroyed) return
       cache.forEach((e) => { e.host.hidden = e !== entry })
+      if (entry.stale) {
+        entry.stale = false
+        try { entry.r.applyResponsiveZoom(score.clientWidth || el.clientWidth || 600) } catch (_) {}
+      }
       renderer = entry.r; ready = true; lastKey = null
       try { renderer.hideCursor() } catch (_) {}
     } catch (_) {
@@ -151,9 +156,10 @@ export function createNotationPanel(el, {
     empty.hidden = true; controls.hidden = false
     const base = n.timing || {}
     const fallbackBpm = readTempo(n.xml) || DEFAULT_BPM
+    const okBpm = Number.isFinite(base.bpm) && base.bpm >= MIN_BPM && base.bpm <= MAX_BPM
     timing = {
       anchor: Number.isFinite(base.anchor) ? base.anchor : null,
-      bpm: base.bpm > 0 ? base.bpm : fallbackBpm,
+      bpm: okBpm ? base.bpm : fallbackBpm,
       marks: Array.isArray(base.marks) ? base.marks : [],
     }
     tempo.value = String(timing.bpm)
