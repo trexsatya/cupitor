@@ -25,6 +25,7 @@ const FILL_TOO_EARLY = 'This clip starts before the last chord. Chords are only 
 const FILL_NO_TRACK = "Couldn't read the chord track."
 const FILL_NONE = 'No chords found in this score.'
 const SYNC_SIZE_MSG = 'This score makes the card too big to sync. Use a smaller score or fewer bars.'
+const NOTE_NAMES_KEY = 'cupitor:notationNoteNames'
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 let _loading = null
@@ -108,13 +109,16 @@ export function createNotationPanel(el, {
   const muteLabel = doc.createElement('label'); muteLabel.className = 'notation-mute-label'
   const muteBox = doc.createElement('input'); muteBox.type = 'checkbox'; muteBox.className = 'notation-mute'
   muteLabel.append(muteBox, ' Mute video')
+  const namesLabel = doc.createElement('label'); namesLabel.className = 'notation-names-label'
+  const namesBox = doc.createElement('input'); namesBox.type = 'checkbox'; namesBox.className = 'notation-names'
+  namesLabel.append(namesBox, ' Note names')
   const change = button(doc, 'notation-change', 'Change notation…')
   const fillBtn = button(doc, 'notation-fill', 'Fill chords from score')
   fillBtn.hidden = !(getChordFloor && saveChordLines)
   const fillNote = doc.createElement('span'); fillNote.className = 'notation-fill-note'; fillNote.hidden = true
   const openScore = doc.createElement('a'); openScore.className = 'notation-open-score'; openScore.textContent = 'Open in score'
   openScore.target = '_blank'; openScore.rel = 'noopener'; openScore.hidden = true
-  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, change, fillBtn, fillNote, openScore)
+  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, namesLabel, change, fillBtn, fillNote, openScore)
   const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
   const changeControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
   changeBox.append(changeControls.el)
@@ -132,6 +136,21 @@ export function createNotationPanel(el, {
   const cache = new Map()
   let renderer = null, ready = false, token = 0, destroyed = false
   let loading = false
+  // Note names are one choice for the device, shared by every panel.
+  const store = () => { try { return (doc.defaultView || window).localStorage } catch (_) { return null } }
+  const readNames = () => { const st = store(); try { return !!st && st.getItem(NOTE_NAMES_KEY) === '1' } catch (_) { return false } }
+  let noteNames = readNames()
+  namesBox.checked = noteNames
+  // A cached renderer is brought in line when it is shown again.
+  function applyNames(e) {
+    if (!e || e.state !== 'ready' || typeof e.r.setNoteNames !== 'function') return
+    if (!!e.names === noteNames) return
+    try { e.r.setNoteNames(noteNames); e.names = noteNames; lastKey = null } catch (_) {}
+  }
+  function syncNames() {
+    const on = readNames()
+    if (on !== noteNames) { noteNames = on; namesBox.checked = on }
+  }
   let lastKey = null
 
   const time = () => {
@@ -174,6 +193,7 @@ export function createNotationPanel(el, {
     e.promise = Promise.resolve(r.loadDetail({ format: 'musicxml', source: key, meta: {} })).then(() => {
       layout(e, host.clientWidth || 600)
       e.state = 'ready'
+      applyNames(e)
     }, (err) => { e.state = 'failed'; discard(e); throw err })
     e.promise.catch(() => {})
     for (const k of Array.from(cache.keys())) {
@@ -328,6 +348,7 @@ export function createNotationPanel(el, {
       cache.forEach((e) => { e.host.hidden = e !== entry })
       relayout(entry)
       renderer = entry.r; ready = true; lastKey = null
+      applyNames(entry)
       try { renderer.hideCursor() } catch (_) {}
     } catch (_) {
       if (mine === token) setMsg(RENDER_MSG)
@@ -365,6 +386,7 @@ export function createNotationPanel(el, {
     if (!sameCard) { stopPlayback(); closeFill(); fillNote.hidden = true }
     card = next || null
     el.hidden = false
+    syncNames()
     // A score the learner may not change (another user's song) keeps only the
     // controls that read: the score, Play notation and Mute.
     const editable = !canEdit || !!canEdit()
@@ -395,7 +417,7 @@ export function createNotationPanel(el, {
     }
     tempo.value = String(timing.bpm)
     if (n.xml !== xml) { stopPlayback(); closeFill(); fillNote.hidden = true }
-    if (n.xml === xml && (ready || loading || msg.hidden === false)) { relayout(cache.get(xml)); refreshFill(); return }
+    if (n.xml === xml && (ready || loading || msg.hidden === false)) { relayout(cache.get(xml)); applyNames(cache.get(xml)); refreshFill(); return }
     xml = n.xml
     try { bars = playedBars(xml) } catch (_) { bars = [] }
     try { onsets = noteOnsets(xml) } catch (_) { onsets = [] }
@@ -457,6 +479,11 @@ export function createNotationPanel(el, {
   })
   playBtn.addEventListener('click', () => { if (playing || pending) stopPlayback(); else startPlayback() })
   muteBox.addEventListener('change', setMute)
+  namesBox.addEventListener('change', () => {
+    noteNames = namesBox.checked
+    const st = store(); try { if (st) st.setItem(NOTE_NAMES_KEY, noteNames ? '1' : '0') } catch (_) {}
+    applyNames(cache.get(xml))
+  })
   fillBtn.addEventListener('click', openFill)
   fillSave.addEventListener('click', doFillSave)
   fillCancel.addEventListener('click', () => { if (!saving) closeFill() })

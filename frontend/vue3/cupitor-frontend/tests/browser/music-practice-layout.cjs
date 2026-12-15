@@ -36,6 +36,11 @@ async function check(browser, width, height) {
     await page.locator('#practiceMode .notation-clear').click()
     await page.locator('#practiceMode .notation-fill').click()
     assert.equal(await page.evaluate(() => window.__clicks), 1, `${at}: a real click reaches Tap bar`)
+    // Note names work in Practice's panel too.
+    await page.locator('#practiceMode .notation-names').click()
+    await page.locator('#practiceMode .note-name-layer').first().waitFor({ state: 'attached' })
+    await page.locator('#practiceMode .notation-names').click()
+    await page.waitForFunction(() => !document.querySelector('#practiceMode .note-name-layer'))
     assert.deepEqual(errors, [])
   } finally { await page.close() }
 }

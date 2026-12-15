@@ -697,3 +697,60 @@ describe('Fill chords from score', () => {
     expect(s.el.querySelector('.notation-fill-note').textContent).toBe('No chords found in this score.')
   })
 })
+
+describe('Note names', () => {
+  const KEY = 'cupitor:notationNoteNames'
+  const fakeRenderer = () => ({
+    loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), setNoteNames: jest.fn(),
+  })
+  beforeEach(() => localStorage.removeItem(KEY))
+  const names = (s) => s.el.querySelector('.notation-names')
+
+  test('off by default; the checkbox sits next to Mute video and toggling calls setNoteNames and is remembered', async () => {
+    const s = setup({ renderer: fakeRenderer() }); s.panel.show(s.card); await flush()
+    expect(names(s).checked).toBe(false)
+    expect(s.r.setNoteNames).not.toHaveBeenCalled()
+    expect(s.el.querySelector('.notation-mute-label').nextElementSibling.className).toBe('notation-names-label')
+    names(s).click()
+    expect(s.r.setNoteNames).toHaveBeenLastCalledWith(true)
+    expect(localStorage.getItem(KEY)).toBe('1')
+    names(s).click()
+    expect(s.r.setNoteNames).toHaveBeenLastCalledWith(false)
+    expect(localStorage.getItem(KEY)).toBe('0')
+  })
+  test('a stored choice is applied when the panel is created and its renderer is ready', async () => {
+    localStorage.setItem(KEY, '1')
+    const s = setup({ renderer: fakeRenderer() }); s.panel.show(s.card); await flush()
+    expect(names(s).checked).toBe(true)
+    expect(s.r.setNoteNames).toHaveBeenCalledWith(true)
+  })
+  test('a cached renderer follows the choice when its score is shown again', async () => {
+    const a = fakeRenderer(), b = fakeRenderer()
+    const rs = [a, b]
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(), makeRenderer: () => rs.shift(), loadTone: () => Promise.resolve() })
+    const cardA = { notation: { xml, source: 'a', timing: { anchor: 1, bpm: 60, marks: [] } } }
+    const cardB = { notation: { xml: xml + '<!-- b -->', source: 'b', timing: { anchor: 1, bpm: 60, marks: [] } } }
+    panel.show(cardA); await flush()
+    el.querySelector('.notation-names').click()
+    expect(a.setNoteNames).toHaveBeenLastCalledWith(true)
+    panel.show(cardB); await flush()
+    expect(b.setNoteNames).toHaveBeenLastCalledWith(true)
+    el.querySelector('.notation-names').click()
+    expect(b.setNoteNames).toHaveBeenLastCalledWith(false)
+    expect(a.setNoteNames).toHaveBeenCalledTimes(1)
+    panel.show(cardA); await flush()
+    expect(a.setNoteNames).toHaveBeenLastCalledWith(false)
+  })
+  test('another panel changing the stored choice is picked up when this one is shown', async () => {
+    const s = setup({ renderer: fakeRenderer() }); s.panel.show(s.card); await flush()
+    localStorage.setItem(KEY, '1')
+    s.panel.show(s.card); await flush()
+    expect(names(s).checked).toBe(true)
+    expect(s.r.setNoteNames).toHaveBeenLastCalledWith(true)
+  })
+  test('a renderer without setNoteNames is left alone', async () => {
+    const s = setup(); s.panel.show(s.card); await flush()
+    expect(() => names(s).click()).not.toThrow()
+  })
+})

@@ -29,6 +29,16 @@ async function main() {
     const cs = await page.locator('#songNotationPanel .notation-controls').boundingBox(), ss = await page.locator('#songNotationPanel .notation-score').boundingBox()
     assert(cs.y < ss.y, 'controls come before the score')
 
+    // Note names: off by default, a real click draws them in the score, another removes them.
+    const labels = panel.locator('.note-name-layer')
+    assert.equal(await labels.count(), 0, 'note names start off')
+    await panel.locator('.notation-names').click()
+    await panel.locator('.note-name-layer').first().waitFor({ state: 'attached' })
+    assert.match(await labels.first().textContent(), /[A-G]/, 'note names are drawn in the score')
+    assert.equal(await page.evaluate(() => localStorage.getItem('cupitor:notationNoteNames')), '1')
+    await panel.locator('.notation-names').click()
+    await page.waitForFunction(() => !document.querySelector('#songNotationPanel .note-name-layer'))
+
     // Real clicks work at once (no wake-tap trap) and timing is saved 5 s after the last change.
     await page.evaluate(() => { window.__yt.time = 4 })
     const t0 = Date.now()

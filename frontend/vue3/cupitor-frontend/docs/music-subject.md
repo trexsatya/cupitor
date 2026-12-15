@@ -202,6 +202,8 @@ each other join into one line.
 
 You see the list first. Press **Save** to add it or **Cancel** to drop it.
 
+The **Note names** box next to Mute video writes each note's name above it in the score. It is off by default, the choice is remembered on the device, and both score panels share it.
+
 In Practice the score panel spans the width of the screen. Its controls come
 first and the score scrolls in its own box below them. The clip card sits under
 the panel, above the speak-over bar. The player takes about a third of the
