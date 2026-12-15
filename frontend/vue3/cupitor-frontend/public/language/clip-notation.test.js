@@ -86,7 +86,7 @@ describe('measure length rules', () => {
     const rep = (d) => `<barline><repeat direction="${d}"/></barline>`
     const xml = score(part(att(1) + note(1), rep('forward') + note(4), note(4) + rep('backward'), note(4)))
     const b = playedBars(xml)
-    expect(b.map((x) => x.written)).toEqual([0, 1, 2, 0, 1, 2, 3].slice(0, 0).concat([0, 1, 2, 1, 2, 3]))
+    expect(b.map((x) => x.written)).toEqual([0, 1, 2, 1, 2, 3])
     expect(b.map((x) => x.startBeat)).toEqual([0, 1, 5, 1, 5, 9])
   })
   test('longest part sets the bar length', () => {
