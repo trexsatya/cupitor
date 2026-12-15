@@ -19,7 +19,7 @@ import { songFromOembed, chordCaptureDetail } from './music-song.js';
 import { createTapSession, recentChords, importChordLines, appendChordBlocks, lastLineEnd } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
-import { clipLabel, clipRangeOfLines, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
+import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
 import { youtubeMuteHolds } from './youtube-mute.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
@@ -5710,8 +5710,7 @@ function _renderPlayerChords(currentSub) {
   $('#sv-sub').hide()
   $('#chordNow').html(html.now)
   $('#chordNext').html(html.next)
-  // The chord playing now opens the Star / Unstar popover for its line, on the main page.
-  if (currentSub.index != null && !document.body.classList.contains('youtube-media-mode')) $('#chordNow .chord').addClass('link-special').attr('data-index', currentSub.index)
+  // The chord display is only a display: music has no starring.
 }
 const renderSubtitles = () => {
   const currentSub = window.currentSub
@@ -21879,14 +21878,6 @@ async function _makeMusicClip(range, emptyMessage) {
     return true
   }, names)
 }
-// The chord lines the learner starred make one clip, from the first start to
-// the last end.
-function makeClipFromStarredLines() {
-  const starred = window.starredLines || []
-  if (!starred.length) return _tapMessage('Star some chord lines first.')
-  _makeMusicClip(clipRangeOfLines(window.subtitles, starred), 'The starred lines are not in this song.')
-}
-window.makeClipFromStarredLines = makeClipFromStarredLines
 // From the chord line playing now to a few lines later.
 function makeClipFromHere() {
   const raw = prompt('Clip from the chord line playing now to how many lines later?', '3')

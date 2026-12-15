@@ -50,10 +50,10 @@ companion file.
 While the song plays, the page shows the current chord in large type. The
 next two chords show beside it.
 
-On the main page, click the large current chord to star its line. The song
-pauses and a small menu opens with **Star** (or **Unstar** if the line is
-starred). The menu has no dictionary, search or translation actions in the
-music subject.
+The music subject has no starring. The chord display is only a display: clicking
+it does nothing, and the starred-lines controls are hidden. While a song is
+minimized, the main page shows no chord column; **Back to player** brings the
+player view back.
 
 In the YouTube player view (the view that opens when you add or play a song)
 the chords and the chord tools sit in one row under the song title: the
@@ -99,14 +99,11 @@ created.
 ## Clips
 
 A clip is a card in a playlist with a start and end time on the song's video.
-There are three ways to make one:
+There are two ways to make one:
 
 - **Select lines and Send.** In the YouTube player view, press **Select lines**
   in the line list, tick the chord lines and press **Send**. The clip runs from
   the start of the first to the end of the last picked line.
-- **Make clip from starred lines.** On the main page only. Star the chord
-  lines first. The clip runs from the start of the first to the end of the
-  last. The button is not shown in the YouTube player view.
 - **Make clip from here.** The clip starts at the chord line playing now and
   runs a number of lines you choose.
 

@@ -15,7 +15,7 @@ async function main() {
     const panel = page.locator('#youtubeCaptionPanel')
     await panel.locator('.cup-sub-cue').nth(3).waitFor()
     assert.equal(await panel.locator('.cup-sub-cue').count(), 4, 'the chord lines are listed')
-    assert.equal(await page.locator('#clipFromStarredBtn').isVisible(), false, 'no starred-lines clip button in the player view')
+    assert.equal(await page.locator('#clipFromStarredBtn').count(), 0, 'no starred-lines clip button')
     assert.equal(await page.locator('#clipFromHereBtn').isVisible(), true)
 
     await panel.locator('[data-act=pick]').click()
