@@ -1,7 +1,7 @@
 // Chords and scores of a local song save to GitHub like a YouTube song's: the
 // first save creates its index entry and its files. Local files are picked
-// through "Open audio or video"; the chord row and Score button of the local
-// view come later, so tap and score hooks are called directly.
+// through "Open audio or video" and open as a song keyed by their stem; chords
+// are tapped with real clicks in the local view's chord row.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
@@ -12,28 +12,27 @@ const hex8 = stem => crypto.createHash('sha256').update(stem.normalize('NFC').to
 const baseOf = stem => `On this device || ${stem} || local-${hex8(stem)}`
 const score = { source: { kind: 'file', name: 's.musicxml' }, xml: '<score-partwise/>', timing: { anchor: 1, bpm: 60, marks: [] } }
 
+// Opens a file and returns the link the app gave the song.
 async function open(page, name) {
+  const before = await page.evaluate(() => window.mediaBeingPlayed)
   await page.setInputFiles('#localFiles', { name, mimeType: /mp3$/.test(name) ? 'audio/mpeg' : 'audio/wav', buffer: makeWav(5) })
-  // Today a subtitle picker asks first; once music skips it, there is nothing to click.
-  const without = page.getByRole('button', { name: 'Play without subtitles' })
-  await without.waitFor({ timeout: 2000 }).then(() => without.click(), () => {})
-  await page.waitForFunction(() => window.mediaBeingPlayed && window.mediaBeingPlayed.source === 'local')
-  // The local view names its song by stem (a later task does this on open);
-  // until then the song's link is set here.
-  const link = 'local:' + name.replace(/\.(mp3|wav|mp4)$/i, '')
-  await page.evaluate(l => { window.mediaBeingPlayed = { link: l, source: 'local' } }, link)
+  await page.waitForFunction(b => window.mediaBeingPlayed && window.mediaBeingPlayed !== b && window.mediaBeingPlayed.source === 'local' &&
+    document.body.classList.contains('local-media-mode'), before)
+  await page.locator('#tapChordsBtn').waitFor({ state: 'visible' })
   await page.evaluate(() => { const a = document.querySelector('#localMedia audio'); a.pause() })
-  return link
+  return page.evaluate(() => window.mediaBeingPlayed.link)
 }
 const at = (page, t) => page.evaluate(x => { document.querySelector('#localMedia audio').currentTime = x }, t)
+// A click on Done does not wait for the save, so a save that never finishes
+// fails the test instead of hanging it.
 async function tap(page, chord, from, to) {
-  await page.evaluate(() => window.startTapAlong())
-  await page.waitForFunction(() => document.getElementById('tapPanel').style.display !== 'none')
+  await page.locator('#tapChordsBtn').click()
+  await page.locator('#tapChord').waitFor({ state: 'visible' })
   await at(page, from)
-  await page.evaluate(c => { document.getElementById('tapChord').value = c; window.tapChordNow() }, chord)
+  await page.locator('#tapChord').fill(chord)
+  await page.getByRole('button', { name: 'Tap (Space)' }).click()
   await at(page, to)
-  // Not awaited: a save that never finishes must fail the test, not hang it.
-  await page.evaluate(() => { window.__tapDone = window.finishTapAlong() })
+  await page.locator('#tapDoneBtn').click()
 }
 
 async function main() {
@@ -48,6 +47,7 @@ async function main() {
 
     // First chord save: one commit with the chord track and the index entry.
     const moon = await open(page, 'Moon River - practice.wav')
+    assert.equal(moon, 'local:Moon River - practice', 'the app keys the song by its stem')
     await tap(page, 'G', 1, 3)
     await page.waitForFunction(() => window.__repo.batches.length >= 1)
     const repo = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__repo)))
@@ -64,6 +64,7 @@ async function main() {
 
     // A second song with no chords: choosing a score creates its entry first.
     const autumn = await open(page, 'Autumn Leaves.wav')
+    assert.equal(autumn, 'local:Autumn Leaves')
     const opened = await page.evaluate(l => window._songScores.open(l), autumn)
     await page.evaluate(([l, n, g]) => window._songScores.replace(l, n, g), [autumn, score, opened.gen])
     await page.waitForFunction(() => window.__repo.batches.length >= 3)
@@ -114,6 +115,18 @@ async function main() {
     })
     assert.equal(notices.before, notices.after, 'read-only score: no entry added')
     assert.equal(await page.evaluate(() => window.__repo.commits.length), 0, 'read-only: no commit')
+    // Opened from its file, a read-only song's Score panel shows the refusal of a score save.
+    assert.equal(await open(page, 'theirs.WAV'), 'local:Theirs', 'the other library\'s entry is found by its stem')
+    await page.evaluate(() => window.srts.push({ link: 'local:Others', name: 'p || q || r', source: 'local', readOnly: true }))
+    assert.equal(await open(page, 'Others.mp3'), 'local:Others')
+    await page.locator('#songScoreBtn[aria-pressed="false"]').click()
+    await page.locator('#songNotationPanel .notation-empty').waitFor({ state: 'visible' })
+    await page.evaluate(async () => {
+      const opened = await window._songScores.open('local:Others')
+      await window._songScores.replace('local:Others', { source: null, xml: '<score-partwise/>', timing: { anchor: 1, bpm: 60, marks: [] } }, opened.gen)
+    })
+    await page.locator('#songNotationPanel .notation-msg', { hasText: "This song is from the other user's library and is read-only." }).waitFor({ state: 'visible' })
+    assert.equal(await page.evaluate(() => window.__repo.commits.length), 0, 'read-only from the panel: no commit')
     // A stem that ends in an extension is its own song, under its own link.
     await fakeScoreRepo(page)
     const intro = await open(page, 'Intro.wav.mp3')

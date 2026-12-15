@@ -10,9 +10,6 @@ async function main() {
   try {
     const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720 })
     await page.setInputFiles('#localFiles', { name: 'tone.wav', mimeType: 'audio/wav', buffer: wav() })
-    // Today a subtitle picker asks first; once music skips it, there is nothing to click.
-    const without = page.getByRole('button', { name: 'Play without subtitles' })
-    await without.waitFor({ timeout: 2000 }).then(() => without.click(), () => {})
     await page.waitForFunction(() => window.mediaBeingPlayed && window.mediaBeingPlayed.source === 'local')
     await page.evaluate(() => { const a = document.querySelector('#localMedia audio'); a.pause(); a.currentTime = 0.5 })
 

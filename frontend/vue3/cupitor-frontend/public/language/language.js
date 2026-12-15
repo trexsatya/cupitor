@@ -22,7 +22,7 @@ import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.j
 import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
 import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
 import { createSongMedia } from './song-media.js';
-import { isLocalSongLink, songFromLocalLink } from './local-song.js';
+import { isLocalSongLink, songFromLocalLink, localSongLink, findLocalSong, createLocalFileList } from './local-song.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -7124,7 +7124,7 @@ async function _loadPreferredSubtitleTrack(link) {
   let text = '', cues = []
   if (link.startsWith('local:')) {
     const local = _localMediaSelection
-    if ('local:' + local?.mediaFile.name === link) {
+    if (local && local.link === link) {
       const track = matchingCompanionSubtitle(local.mediaFile.name, local.files, local.subtitleFile, language)
       if (track) {
         try { text = await readLocalSubtitleText(track); cues = srtToJson(text) }
@@ -7244,11 +7244,12 @@ function _getLocalCaptionPanel() {
     onOpenSubtitles: () => $('#localSubtitleFiles').trigger('click'),
     onSplitChange: on => { if (!on) _minimizeMainMedia() },
     onClearCues: () => {
-      if (document.body.classList.contains('youtube-media-mode')) { clearSubtitles(); return }
+      // A song's lines are its chord track; clearing only clears the view.
+      if (document.body.classList.contains('youtube-media-mode') || isMusicSubject(getLangFromUrl().definition)) { clearSubtitles(); return }
       if (!_localMediaSelection) return
       _localMediaSelection.subtitleFile = null
       _localMediaSelection.englishFile = null
-      delete window.allSubtitles['local:' + _localMediaSelection.mediaFile.name]
+      delete window.allSubtitles[_localMediaSelection.link]
       clearSubtitles()
       _renderLocalSubtitleStatus()
     },
@@ -7259,12 +7260,12 @@ function _getLocalCaptionPanel() {
       $('#searchText').val(word).trigger('change')
     },
     onCapture: payload => {
+      // A music song, YouTube or local, makes a clip of the picked lines' time range.
+      if (isMusicSubject(getLangFromUrl().definition)) {
+        _makeMusicClip(clipRangeOfTimedLines(payload.lines), 'The picked lines have no time range.')
+        return
+      }
       if (document.body.classList.contains('youtube-media-mode')) {
-        // A music song makes a clip of the picked lines' time range.
-        if (isMusicSubject(getLangFromUrl().definition)) {
-          _makeMusicClip(clipRangeOfTimedLines(payload.lines), 'The picked lines have no time range.')
-          return
-        }
         _youtubeCaptionMedia.pause()
         const link = window.mediaBeingPlayed?.link
         if (link) _handleCaptionCapture({...payload, source:'caption', title:window.srts?.find(it => it.link === link)?.name || link, url:'https://www.youtube.com/watch?v=' + link})
@@ -7302,16 +7303,21 @@ function _updateMediaReturnButton() {
     !classes.contains('youtube-media-mode') && !classes.contains('local-media-mode'))
 }
 
-// Music: the YouTube view hides the main page's column, so the chord display
-// and chord tools move into a row under the player's title while it is open,
-// and back to the main page when it closes.
-function _placeChordRow(on) {
+// Music: the player views hide the main page's column, so the chord display
+// and chord tools move into a row under the player's title while a view is
+// open, and back to the main page when it closes. The row and the song's
+// score panel go into the open view: the YouTube one or the local one.
+function _placeChordRow(on, local = false) {
   if (!isMusicSubject(getLangFromUrl().definition)) return
   const row = document.getElementById('mediaChordRow')
   const track = document.getElementById('chordTrack'), tools = document.getElementById('chordTools')
   if (!row || !track || !tools) return
-  if (on) row.append(track, tools)
-  else document.getElementById('subtitle-timestamp')?.after(track, tools)
+  if (on) {
+    const panel = document.getElementById('songNotationPanel')
+    document.getElementById(local ? 'localMediaHeader' : 'youtubeMediaHeader')?.after(row)
+    if (panel) document.getElementById(local ? 'localVideoContainer' : 'youtubePlayer')?.after(panel)
+    row.append(track, tools)
+  } else document.getElementById('subtitle-timestamp')?.after(track, tools)
   row.hidden = !on
 }
 // The name shown for a video: its index entry, else (a song added this
@@ -7321,8 +7327,11 @@ function _mediaTitle(link) {
 }
 function _youtubeMediaLayout(on) {
   document.body.classList.toggle('youtube-media-mode', on)
-  _placeChordRow(on)
-  _syncSongNotation(on)
+  // Closing a YouTube view that is not open leaves the local view's song alone.
+  if (on || !document.body.classList.contains('local-media-mode')) {
+    _placeChordRow(on)
+    _syncSongNotation(on)
+  }
   if (on) {
     $('#mediaControlPanel').stop(true, true).hide()
     _youtubeCaptionMedia.start()
@@ -7361,13 +7370,18 @@ $(document).on('click', '#returnToMediaPlayer', () => {
 })
 
 function _localMediaLayout(local) {
+  const was = document.body.classList.contains('local-media-mode')
   document.body.classList.toggle('local-media-mode', local)
   if (local) {
     $('#mediaControlPanel').stop(true, true).hide()
-    _getLocalCaptionPanel().open(_localMediaElement())
+    _getLocalCaptionPanel().open(_localMediaElement(), false, { music: isMusicSubject(getLangFromUrl().definition) })
   } else if (_localCaptionPanel) _localCaptionPanel.close()
   $('#localMedia').toggle(local)
   $('#localMediaHeader').toggle(local)
+  if (local !== was) {
+    _placeChordRow(local, true)
+    _syncSongNotation(local)
+  }
   _updateMediaReturnButton()
 }
 
@@ -7379,7 +7393,7 @@ function _renderLocalSubtitleStatus(preferred) {
   $('#localSubtitleStatus').text(selection.subtitleFile
     ? selection.subtitleFile.name + ' · ' + count + ' subtitle' + (count === 1 ? '' : 's')
     : 'No subtitles attached. Add an SRT file to see captions.')
-  const pair = window.allSubtitles['local:' + selection.mediaFile.name]
+  const pair = window.allSubtitles[selection.link]
   _getLocalCaptionPanel().load(pair?.sv, pair?.en, getLangFromUrl().code, preferred)
   if (window.playingAudio) showAudioPlayer()
   else if (window.playingVideo) showVideoPlayer()
@@ -7411,7 +7425,7 @@ async function _chooseLocalSubtitles(files, mediaFile) {
       }
       if (sv) window.allSubtitles[link] = {sv, en, source:'local', fileName:baseName}
       else delete window.allSubtitles[link]
-      _localMediaSelection = {mediaFile, subtitleFile, englishFile, files}
+      _localMediaSelection = {mediaFile, subtitleFile, englishFile, files, link}
       if (sameMedia && window.mediaBeingPlayed?.source === 'local' && window.mediaBeingPlayed.link === link) {
         const preferred = await _loadPreferredSubtitleTrack(link)
         clearSubtitles()
@@ -7429,9 +7443,25 @@ async function _chooseLocalSubtitles(files, mediaFile) {
   })
 }
 
+// Music: every picked media file joins this session's list, and the first one
+// opens as a song, keyed by its stem. SRT and combined.json files are ignored.
+const _localSongFiles = createLocalFileList()
+async function _openLocalSongFiles(files) {
+  _localSongFiles.add(files)
+  const mediaFile = files.find(file => /\.(mp3|wav|mp4)$/i.test(file.name))
+  if (!mediaFile) return
+  const link = findLocalSong(window.srts, mediaFile.name)?.link || localSongLink(mediaFile.name)
+  _localMediaSelection = {mediaFile, subtitleFile: null, englishFile: null, files: [mediaFile], link}
+  await playNewMedia(link, 'local', mediaFile)
+}
+
 async function loadLocalFiles() {
   const input = document.getElementById('localFiles');
   const files = Array.from((input && input.files) || []);
+  if (isMusicSubject(getLangFromUrl().definition)) {
+    if (input) input.value = ''
+    return _openLocalSongFiles(files)
+  }
   const combinedJson = files.find(it => /combined\.json$/i.test(it.name));
 
   // Preserve the existing bulk subtitle import format.
@@ -7459,6 +7489,7 @@ async function loadLocalFiles() {
 $(document).on('change', '#localSubtitleFiles', async function () {
   const files = Array.from(this.files || [])
   this.value = ''
+  if (isMusicSubject(getLangFromUrl().definition)) return
   if (files.length && _localMediaSelection) await _chooseLocalSubtitles(files, _localMediaSelection.mediaFile)
 })
 
@@ -25825,9 +25856,14 @@ function _notationTick() {
 // panel's edits go to the card it was last shown, with that card's gen.
 let _notationSong = null, _songCard = null, _songShownCard = null, _songNotationSeq = 0, _songNotationNoticeTimer = null
 let _songScoreShown = false, _songScoreFailed = false
-function _songLink() { return window.mediaBeingPlayed && window.mediaBeingPlayed.source === 'link' ? window.mediaBeingPlayed.link : null }
+// The open song's link: a YouTube video id, or a local song's 'local:<stem>'.
+function _songLink() {
+  const media = window.mediaBeingPlayed
+  return media && (media.source === 'link' || media.source === 'local') ? media.link : null
+}
 function _songNotationHere() {
-  return isMusicSubject(getLangFromUrl().definition) && document.body.classList.contains('youtube-media-mode') && !!_songLink()
+  const classes = document.body.classList
+  return isMusicSubject(getLangFromUrl().definition) && (classes.contains('youtube-media-mode') || classes.contains('local-media-mode')) && !!_songLink()
 }
 let _songPendingNotice = ''
 // A status from the store is applied only to the song on screen. Another
@@ -25896,7 +25932,7 @@ function _showSongNotationPanel() {
     el.hidden = false
   })
 }
-// Called whenever the YouTube view turns on or off.
+// Called whenever a player view (YouTube or local) turns on or off.
 async function _syncSongNotation(on) {
   const mine = ++_songNotationSeq
   const btn = $('#songScoreBtn')
@@ -25912,7 +25948,9 @@ async function _syncSongNotation(on) {
   try { opened = await _songScores.open(link) } catch (error) { console.warn('song score not loaded', error); _songScoreFailed = true }
   if (mine !== _songNotationSeq || _songLink() !== link) return
   const notation = opened.notation
-  _songCard = { mediaUrl: 'https://www.youtube.com/watch?v=' + link, mediaKind: 'youtube', mediaVideoId: link, notation: notation || undefined, link, gen: opened.gen, failed: _songScoreFailed }
+  const media = isLocalSongLink(link) ? { mediaUrl: link, mediaKind: 'local' }
+    : { mediaUrl: 'https://www.youtube.com/watch?v=' + link, mediaKind: 'youtube', mediaVideoId: link }
+  _songCard = { ...media, notation: notation || undefined, link, gen: opened.gen, failed: _songScoreFailed }
   // On a phone the score waits for the Score button; the player needs the room.
   _setSongScoreShown(!!notation && !window.matchMedia('(max-width: 999px)').matches)
 }

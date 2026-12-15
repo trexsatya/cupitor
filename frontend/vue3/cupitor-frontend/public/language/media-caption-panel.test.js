@@ -62,3 +62,25 @@ test('the subtitle Translate action defaults to the familiar language', async ()
   expect(translateText).toHaveBeenCalledWith('En mening', 'sv', 'hi');
   panel.close();
 });
+
+test('a music song in the local panel has no Open SRT option and keeps room for its score', () => {
+  document.body.innerHTML = '<audio></audio>';
+  localStorage.removeItem('cupSubVidH');
+  const panel = createMediaCaptionPanel({});
+  const audio = document.querySelector('audio');
+  panel.open(audio, false, { music: true });
+  const root = document.getElementById('localCaptionPanel');
+  expect(root.querySelector('[data-act=open-srt]').style.display).toBe('none');
+  expect(document.body.style.getPropertyValue('--cup-vid-h')).toBe('50vh');
+  panel.load('', '', 'music');
+  expect(root.textContent).not.toContain('Open an SRT file');
+  expect(root.textContent).toContain('This song has no chord lines yet.');
+  panel.close();
+  // A speech subject keeps the Open SRT option and the compact audio player.
+  panel.open(audio);
+  expect(root.querySelector('[data-act=open-srt]').style.display).toBe('');
+  expect(document.body.style.getPropertyValue('--cup-vid-h')).toBe('180px');
+  panel.load('', '', 'sv');
+  expect(root.textContent).toContain('Open an SRT file');
+  panel.close();
+});
