@@ -14,6 +14,7 @@ import { userDataReady } from './user-data.js';
 import { capturePracticeLogSession } from './practice-log-session.js';
 const _userData = await userDataReady();
 import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
+import { subjectCan } from './subject-features.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -17662,7 +17663,7 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
   const langName = _vocabularyLanguageName
   const sourceLocale = speechLocale(existing?.sourceTtsLocale, '')
   const targetLocale = speechLocale(existing?.targetTtsLocale, '')
-  const ttsLanguages = new Map(Object.values(LANGUAGES).map(({ name, locale }) =>
+  const ttsLanguages = new Map(Object.values(LANGUAGES).filter(lang => subjectCan(lang, 'speech')).map(({ name, locale }) =>
     [locale, name.charAt(0).toUpperCase() + name.slice(1)]))
   for (const locale of [sourceLocale, targetLocale]) {
     if (locale && !ttsLanguages.has(locale)) ttsLanguages.set(locale, locale)
