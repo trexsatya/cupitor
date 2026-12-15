@@ -18,6 +18,7 @@ import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features
 import { songFromOembed, chordCaptureDetail } from './music-song.js';
 import { createTapSession, recentChords, importChordLines, appendChordBlocks, lastLineEnd } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
+import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
 import { clipLabel, clipRangeOfLines, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
 import { youtubeMuteHolds } from './youtube-mute.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
@@ -21723,6 +21724,39 @@ async function _appendChordLines(link, entry, lines) {
   return true
 }
 window._saveChordLines = _saveChordLines
+
+// Music: a song's score, in `<song name>.notation.json` next to its chord file.
+// It is read when the song opens in the player view and written to GitHub the
+// same way the chord file is. A song that is not on GitHub yet (no chord line
+// saved) cannot take a score; the panel says "Save a chord first.".
+const SONG_NEEDS_CHORD = 'Save a chord first.'
+function _songEntry(link) { return (window.srts || []).find(s => s && s.link === link) || null }
+async function _readSongScore(link) {
+  const entry = _songEntry(link)
+  if (!entry) return null
+  const base = _dsReadUrl(entry.src || 'primary', 'srts', _dsLangFromLocation())
+  const res = await fetch(`${base}/${encodeURIComponent(_nfc(entry.name) + '.notation.json')}`, { cache: 'no-cache' })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error("Couldn't load this song's score.")
+  return songScoreFromText(await res.text())
+}
+async function _writeSongScore(link, notation) {
+  if (!_requireSelf()) return false
+  if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
+  const entry = _songEntry(link)
+  if (!entry) throw new Error(SONG_NEEDS_CHORD)
+  const context = _dsCaptureSourceContext()
+  const name = _nfc(entry.name)
+  const result = await window.GitHubUtils.commitMultipleFiles({
+    ..._dsWriteTarget(),
+    commitMessage: `music: score — ${name}`,
+    files: [{ path: `${_langRepoDir()}/srts/${name}.notation.json`, getContent: () => { context.assertCurrent(); return songScoreToText(notation) } }],
+  })
+  context.assertCurrent()
+  return !!result && result.committed !== false
+}
+let _songNotationNotice = () => {}
+const _songScores = createSongScoreStore({ read: _readSongScore, write: _writeSongScore, onStatus: (kind, text) => _songNotationNotice(kind, text) })
 
 // Music: tap along to write a chord track, or import one from a file.
 let _tap = null // { link, session, chord }
