@@ -115,16 +115,21 @@ in.
 
 - **Add song:** paste a YouTube link. The app reads the video's title and
   channel, builds the usual `channel || title || id` base name
-  (`buildCapturedSubtitleBaseName`), and creates the index record and an
-  empty chord-track file together in one commit, as subtitle storage
-  requires (`docs/subtitle-bundles.md`). Adding a song that is already in the
-  library opens it instead.
+  (`buildCapturedSubtitleBaseName`), and opens the video at once. The song is
+  saved to the library with its first chord lines (from tap-along, import or
+  fill-from-score): the index record and the chord-track file go in one
+  commit through `pushCapturedSubtitlesBatched`, as subtitle storage requires
+  (`docs/subtitle-bundles.md`). No empty chord-track file is ever written.
+  Adding a song that is already in the library opens it instead.
 - **Clip cards are manual cards** with a YouTube `mediaUrl` and start and end
   times, as manual cards already support (`manual-card-edit.js`). They are not
   tied to chord line numbers, so editing a chord track never moves a clip.
   The notation and its timing (section 4) live on this card.
 - A clip can be made from a selection of chord lines (start of the first,
   end of the last) or from the current loop range.
+- Practice hides the play and speed buttons for manual video cards today
+  (`_renderPracticeManualCard`). In the music subject, music clip cards show
+  play, loop and speed, because play-along depends on them.
 
 ### 3. Chord track
 
@@ -167,11 +172,21 @@ in.
 
 ### 4. Notation for a clip
 
-- A clip (playlist card) can carry one MusicXML score for its passage.
-- **Import** a `.musicxml` or `.xml` file. Before saving, the file is parsed
-  and rendered once. A file that fails either step is refused with a clear
-  message; nothing is saved. Compressed `.mxl` is out of scope for the first
-  version.
+- A clip (playlist card) can carry one MusicXML score for its passage. There
+  is no notation editor. A clip's notation comes from one of two places:
+  1. **Import** a `.musicxml` or `.xml` file, for example exported from
+     MuseScore. Compressed `.mxl` is out of scope for the first version.
+  2. **Bars from a music app piece:** pick a piece from the music app's
+     library (`db/music/<system>/index.json`; each piece's MusicXML is the
+     `source` of `details/<id>.json`) and a bar range. The clip's notation is
+     those bars, cut out as a standalone score by `extractSegmentXml(xml,
+     [from, to])` (`music-embellish-xml.js`), renumbered from bar 1. The card
+     remembers the piece, system and bar range.
+- Either way, before saving, the MusicXML is parsed and rendered once. A file
+  that fails either step is refused with a clear message; nothing is saved.
+- Replacing a clip's notation (re-import or new bars) keeps its timing
+  (`anchor`, `bpm`, bar marks) only if the learner chooses to; otherwise the
+  timing is reset.
 - **Storage (proposed, builder may revise with reason):** the MusicXML text
   is stored in the card itself, so the existing Sync, three-way merge and
   conflict chooser cover it with no new storage. A card over 256 KiB is
@@ -215,14 +230,14 @@ in.
   pauses the video, and the video can be muted. The playhead on the notation
   follows the synthesized notes while they play, and follows the video
   otherwise. Playing the notes locked to the video is out of scope for now.
-- **From a chord track:** when a clip has notation with bar timing and no
-  chord track lines in its range, offer to fill the chord track from the
+- **From a chord track:** when a clip has notation with bar timing and its
+  range starts at or after the end of the chord track's last line (the same
+  add-only rule as tap-along), offer to fill the chord track from the
   score's chords (`guessChords` per bar, or chord symbols written in the
   file). The learner reviews them before saving.
-- **Songs with a score in the music app:** a card can store a link to a music
-  app piece and its bar range. "Open in score" opens `music.html` at those
-  bars. Copying bars out of a music app piece into the clip is out of scope
-  for the first version.
+- **Open in score:** a clip whose bars came from a music app piece shows
+  "Open in score", which opens `music.html?system=<system>&piece=<id>` (a
+  link the music app already supports), with the clip's bar range shown.
 
 ### 5. Recording takes
 
