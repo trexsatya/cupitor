@@ -13,14 +13,14 @@ const baseOf = stem => `On this device || ${stem} || local-${hex8(stem)}`
 const score = { source: { kind: 'file', name: 's.musicxml' }, xml: '<score-partwise/>', timing: { anchor: 1, bpm: 60, marks: [] } }
 
 async function open(page, name) {
-  await page.setInputFiles('#localFiles', { name, mimeType: 'audio/wav', buffer: makeWav(5) })
+  await page.setInputFiles('#localFiles', { name, mimeType: /mp3$/.test(name) ? 'audio/mpeg' : 'audio/wav', buffer: makeWav(5) })
   // Today a subtitle picker asks first; once music skips it, there is nothing to click.
   const without = page.getByRole('button', { name: 'Play without subtitles' })
   await without.waitFor({ timeout: 2000 }).then(() => without.click(), () => {})
   await page.waitForFunction(() => window.mediaBeingPlayed && window.mediaBeingPlayed.source === 'local')
   // The local view names its song by stem (a later task does this on open);
   // until then the song's link is set here.
-  const link = 'local:' + name.replace(/\.wav$/, '')
+  const link = 'local:' + name.replace(/\.(mp3|wav|mp4)$/i, '')
   await page.evaluate(l => { window.mediaBeingPlayed = { link: l, source: 'local' } }, link)
   await page.evaluate(() => { const a = document.querySelector('#localMedia audio'); a.pause() })
   return link
@@ -90,13 +90,39 @@ async function main() {
     const outLink = await open(out.page, 'Quiet Song.wav')
     assert.equal(await out.page.evaluate(l => window._saveChordLines(l, [{ start: 1, end: 2, text: 'C' }]), outLink), false)
     assert.equal((await out.page.evaluate(() => window.__repo.commits.length)), 0, 'signed out: no commit')
-    assert.match(await out.page.evaluate(() => window.__prompt || ''), /./, 'today\'s sign-in prompt shows')
+    assert.equal(await out.page.evaluate(() => window.__prompt), 'Set up your repo to save changes.', 'today\'s sign-in prompt shows')
+    // A score save signed out is refused the same way, with no commit and no entry.
+    await out.page.evaluate(() => { window.__prompt = '' })
+    const o = await out.page.evaluate(async l => window._songScores.replace(l, { source: null, xml: '<score-partwise/>', timing: { anchor: 1, bpm: 60, marks: [] } }, (await window._songScores.open(l)).gen).then(() => 'ok', e => e.message), outLink)
+    await out.page.waitForFunction(() => window.__prompt)
+    assert.equal(await out.page.evaluate(() => window.__prompt), 'Set up your repo to save changes.')
+    assert.equal(await out.page.evaluate(() => window.__repo.commits.length), 0, 'signed out score: no commit')
+    assert.equal(await out.page.evaluate(l => window.srts.some(s => s.link === l), outLink), false, 'signed out score: no entry')
 
     await fakeScoreRepo(page)
     await page.evaluate(() => window.srts.push({ link: 'local:Theirs', name: 'x || y || z', source: 'local', readOnly: true }))
     const refusal = await page.evaluate(() => window._saveChordLines('local:Theirs', [{ start: 1, end: 2, text: 'C' }]).then(() => 'saved', e => e.message))
-    assert.match(refusal, /read-only/)
+    assert.equal(refusal, "This song is from the other user's library and is read-only.")
+    // A score save for it is refused with the same message, and nothing is created.
+    const notices = await page.evaluate(async () => {
+      const seen = []
+      const l = 'local:Theirs', score = { source: null, xml: '<score-partwise/>', timing: { anchor: 1, bpm: 60, marks: [] } }
+      const opened = await window._songScores.open(l)
+      const before = window.srts.length
+      await window._songScores.replace(l, score, opened.gen)
+      return { before, after: window.srts.length }
+    })
+    assert.equal(notices.before, notices.after, 'read-only score: no entry added')
     assert.equal(await page.evaluate(() => window.__repo.commits.length), 0, 'read-only: no commit')
+    // A stem that ends in an extension is its own song, under its own link.
+    await fakeScoreRepo(page)
+    const intro = await open(page, 'Intro.wav.mp3')
+    assert.equal(intro, 'local:Intro.wav')
+    await tap(page, 'F', 1, 2)
+    await page.waitForFunction(() => window.__repo.batches.length >= 1)
+    const ri = await repo()
+    assert.deepEqual(JSON.parse(ri.files[DIR + 'index.json']).map(e => e.link), ['local:Intro.wav'])
+    assert(ri.batches[0].includes(DIR + baseOf('Intro.wav') + '.music.srt'), 'chord file is named by the full stem: ' + ri.batches[0])
     console.log('Chords and scores of a local song save to GitHub')
   } finally { await browser.close() }
 }

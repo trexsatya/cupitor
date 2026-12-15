@@ -2,7 +2,7 @@
 import { webcrypto } from 'crypto'
 import {
   isLocalSongLink, localSongStem, localSongKey, localSongLink, localSongBaseName,
-  songFromLocalFile, findLocalSong, createLocalFileList, localSongStemKey,
+  songFromLocalFile, songFromLocalLink, findLocalSong, createLocalFileList, localSongStemKey,
 } from './local-song.js'
 
 beforeAll(() => { Object.defineProperty(global, 'crypto', { value: webcrypto, configurable: true }) })
@@ -88,5 +88,14 @@ describe('a stem that ends like an extension', () => {
     expect(base).toMatch(/^On this device \|\| Song\.wav \|\| local-[0-9a-f]{8}$/)
     expect(base).not.toBe(await localSongBaseName('Song'))
     expect(localSongStemKey('Song.WAV')).toBe('song.wav')
+  })
+})
+
+describe('a song rebuilt from its link keeps the stem', () => {
+  test('a file named Intro.wav.mp3 has the stem Intro.wav; a link is never stripped again', () => {
+    const song = songFromLocalFile('Intro.wav.mp3')
+    expect(song.videoId).toBe('local:Intro.wav')
+    expect(songFromLocalLink(song.videoId)).toEqual(song)
+    expect(songFromLocalLink('local:Intro.wav')).toEqual({ videoId: 'local:Intro.wav', videoTitle: 'Intro.wav', channel: 'On this device', local: true })
   })
 })

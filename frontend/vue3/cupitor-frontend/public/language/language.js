@@ -22,7 +22,7 @@ import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.j
 import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
 import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
 import { createSongMedia } from './song-media.js';
-import { isLocalSongLink, songFromLocalFile } from './local-song.js';
+import { isLocalSongLink, songFromLocalLink } from './local-song.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -22152,7 +22152,7 @@ async function _indexedSongEntry(link) {
 async function _createLocalSongEntry(link) {
   const existing = await _indexedSongEntry(link)
   if (existing) return existing
-  const song = songFromLocalFile(link.slice('local:'.length))
+  const song = songFromLocalLink(link)
   const detail = await chordCaptureDetail(song, [], { allowEmpty: true })
   const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail }])
   if (!result || result.committed === false) throw new Error("Couldn't save this song. Nothing was changed on GitHub.")
@@ -22163,7 +22163,7 @@ async function _saveChordLines(link, lines) {
   if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
   const entry = await _indexedSongEntry(link)
   if (!entry) {
-    const song = isLocalSongLink(link) ? songFromLocalFile(link.slice('local:'.length)) : (_newSongs.get(link) || songFromOembed(link, null))
+    const song = isLocalSongLink(link) ? songFromLocalLink(link) : (_newSongs.get(link) || songFromOembed(link, null))
     const plain = lines.map(l => ({ start: l.start, end: l.end, text: l.text }))
     const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail: await chordCaptureDetail(song, plain) }])
     if (!result || result.committed === false) return false

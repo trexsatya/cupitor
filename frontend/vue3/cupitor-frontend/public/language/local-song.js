@@ -33,10 +33,14 @@ export async function localSongBaseName(stem) {
   return nfc([LOCAL_SONG_TAG, safe, 'local-' + (await hex8(key))].filter(Boolean).join(' || '))
 }
 
-export function songFromLocalFile(fileName) {
-  const stem = localSongStem(fileName)
-  return { videoId: PREFIX + stem, videoTitle: stem, channel: LOCAL_SONG_TAG, local: true }
-}
+const songOfStem = stem => ({ videoId: PREFIX + stem, videoTitle: stem, channel: LOCAL_SONG_TAG, local: true })
+
+// From a real file name: its extension is stripped once.
+export const songFromLocalFile = fileName => songOfStem(localSongStem(fileName))
+
+// From a link: the link already holds the stem, which is never stripped again
+// (a file Intro.wav.mp3 has the stem Intro.wav).
+export const songFromLocalLink = link => songOfStem(nfc(String(link).slice(PREFIX.length)))
 
 // The index entry for a file, any case or extension. Own library wins.
 export function findLocalSong(srts, fileName) {
