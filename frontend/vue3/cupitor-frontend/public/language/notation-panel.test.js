@@ -630,6 +630,34 @@ describe('Fill chords from score', () => {
     click(s.el, '.notation-fill-save'); await flush()
     expect(s.el.querySelector('.notation-fill-error').textContent).toBe("Couldn't save the chords. Try again.")
   })
+  test('the list closes when the timing changes', async () => {
+    const s = fillSetup(); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(false)
+    s.time.t = 3; click(s.el, '.notation-bar1'); await flush()
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(true)
+  })
+  test('cancel during a save keeps the box open so a failure is seen', async () => {
+    let fail
+    const save = jest.fn(() => new Promise((_, rej) => { fail = rej }))
+    const s = fillSetup({ save }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    click(s.el, '.notation-fill-save')
+    click(s.el, '.notation-fill-cancel')
+    expect(s.el.querySelector('.notation-fill-box').hidden).toBe(false)
+    fail(new Error('Nope.')); await flush()
+    expect(s.el.querySelector('.notation-fill-error').textContent).toBe("Couldn't save the chords. Nope.")
+  })
+  test('a failure after the list closed shows in the note', async () => {
+    let fail
+    const save = jest.fn(() => new Promise((_, rej) => { fail = rej }))
+    const s = fillSetup({ save }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    click(s.el, '.notation-fill-save')
+    s.time.t = 3; click(s.el, '.notation-bar1'); await flush()
+    fail(new Error('Nope.')); await flush()
+    expect(s.el.querySelector('.notation-fill-note').textContent).toBe("Couldn't save the chords. Nope.")
+  })
   test('a score without chords says so', async () => {
     const s = fillSetup(); s.card.notation.xml = xml; s.panel.show(s.card); await flush()
     btn(s).click(); await flush()

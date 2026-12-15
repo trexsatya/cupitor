@@ -244,7 +244,8 @@ const KIND_SUFFIX = {
   diminished: 'dim', augmented: 'aug', 'suspended-fourth': 'sus4', 'suspended-second': 'sus2',
   'major-sixth': '6', 'minor-sixth': 'm6', 'half-diminished': 'm7b5', 'diminished-seventh': 'dim7',
   'augmented-seventh': 'aug7', 'dominant-ninth': '9', 'major-ninth': 'maj9', 'minor-ninth': 'm9',
-  'minor-major': 'm(maj7)', power: '5',
+  'minor-major': 'm(maj7)', power: '5', 'dominant-13th': '13', 'major-11th': 'maj11', 'minor-11th': 'm11',
+  'major-13th': 'maj13', 'minor-13th': 'm13',
 }
 
 const child = (el, tag) => (el ? Array.from(el.children).find((x) => x.tagName === tag) : null)
@@ -254,9 +255,8 @@ function pitchName(step, alter) {
   return step + (a > 0 ? '#'.repeat(a) : a < 0 ? 'b'.repeat(-a) : '')
 }
 
-// The first <harmony> of a measure as a chord name, or null when there is none.
-function harmonyName(measure) {
-  const h = child(measure, 'harmony')
+// A <harmony> as a chord name, or null when it has no root.
+function harmonyName(h) {
   const root = child(h, 'root')
   const step = root && child(root, 'root-step')
   if (!step || !step.textContent.trim()) return null
@@ -265,7 +265,8 @@ function harmonyName(measure) {
   if (kind === 'none') return 'N.C.'
   const alter = child(root, 'root-alter')
   let name = pitchName(step.textContent.trim(), alter ? alter.textContent : 0)
-  name += Object.prototype.hasOwnProperty.call(KIND_SUFFIX, kind) ? KIND_SUFFIX[kind] : (kindEl && kindEl.getAttribute('text')) || ''
+  const text = kindEl && kindEl.getAttribute('text')
+  name += text ? text : (Object.prototype.hasOwnProperty.call(KIND_SUFFIX, kind) ? KIND_SUFFIX[kind] : '')
   const bass = child(h, 'bass')
   const bs = bass && child(bass, 'bass-step')
   if (bs && bs.textContent.trim()) {
@@ -273,6 +274,12 @@ function harmonyName(measure) {
     name += '/' + pitchName(bs.textContent.trim(), ba ? ba.textContent : 0)
   }
   return name
+}
+
+// First and last written chord of a measure ({} when it has none).
+function measureHarmony(measure) {
+  const names = Array.from(measure.children).filter((c) => c.tagName === 'harmony').map(harmonyName).filter((n) => n != null)
+  return names.length ? { first: names[0], last: names[names.length - 1] } : {}
 }
 
 // The music app's guess for bars with no <harmony>: first part only and no
@@ -296,15 +303,22 @@ function guessedChords(doc, count) {
 }
 
 // Chord names per written bar (index = written measure of the first part).
-// Written harmony wins; bars without it get the music app's guess, or null.
+// A bar's chord is its first written chord; a bar with none keeps the last
+// chord of the bar before it. Bars before the first written chord, or every
+// bar of a score with no written chords, get the music app's guess (or null).
 export function chordsByWrittenBar(xml) {
   const doc = typeof xml === 'string' ? parse(xml) : null
   if (!doc) return []
   const measures = measuresOf(firstPart(doc))
-  const written = measures.map(harmonyName)
-  if (written.every((c) => c != null)) return written
-  const guess = guessedChords(doc, measures.length)
-  return written.map((c, i) => (c != null ? c : guess[i]))
+  const hs = measures.map(measureHarmony)
+  const firstAt = hs.findIndex((h) => h.first != null)
+  const guess = firstAt === -1 || firstAt > 0 ? guessedChords(doc, measures.length) : []
+  let carry = null
+  return hs.map((h, i) => {
+    if (h.first != null) { carry = h.last; return h.first }
+    if (firstAt === -1 || i < firstAt) return guess[i]
+    return carry
+  })
 }
 
 export function chordLinesFromScore(xml, timing, bars) {

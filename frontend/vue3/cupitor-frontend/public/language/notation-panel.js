@@ -241,6 +241,7 @@ export function createNotationPanel(el, {
     timing = next; lastKey = null
     if (card && card.notation) card.notation.timing = next
     if (onTimingChange) onTimingChange(next)
+    closeFill()
     refreshFill()
   }
 
@@ -301,7 +302,9 @@ export function createNotationPanel(el, {
       refreshFill()
     } else {
       fillSave.disabled = false
-      fillErr.textContent = "Couldn't save the chords. " + (reason || 'Try again.'); fillErr.hidden = false
+      const text = "Couldn't save the chords. " + (reason || 'Try again.')
+      fillErr.textContent = text; fillErr.hidden = false
+      if (fillBox.hidden) { fillNote.textContent = text; fillNote.hidden = false }
     }
   }
 
@@ -445,7 +448,7 @@ export function createNotationPanel(el, {
   muteBox.addEventListener('change', setMute)
   fillBtn.addEventListener('click', openFill)
   fillSave.addEventListener('click', doFillSave)
-  fillCancel.addEventListener('click', closeFill)
+  fillCancel.addEventListener('click', () => { if (!saving) closeFill() })
   change.addEventListener('click', () => { changeBox.hidden = !changeBox.hidden })
   retry.addEventListener('click', () => { if (xml) render() })
   // Un-hiding the panel (or a parent), minimize/restore and window resizes all

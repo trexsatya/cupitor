@@ -161,6 +161,20 @@ describe('chordsByWrittenBar', () => {
   test('reads root, alteration, kind and bass; first harmony per bar', () => {
     expect(chordsByWrittenBar(kinds)).toEqual(['C#m7', 'Bb7/D', 'Esus4', 'Fmaj7', 'Gdim', 'Aaug'])
   })
+  const wrapM = (m) => `<score-partwise version="3.1"><part-list><score-part id="P1"/></part-list><part id="P1">${m}</part></score-partwise>`
+  const hm = (r, kind = 'major', attr = '') => `<harmony><root><root-step>${r}</root-step></root><kind${attr}>${kind}</kind></harmony>`
+  const m = (n, inner = '') => `<measure number="${n}">${inner}<note><rest/><duration>4</duration></note></measure>`
+  test('a bar with no chord keeps the previous chord', () => {
+    expect(chordsByWrittenBar(wrapM(m(1, hm('C')) + m(2) + m(3, hm('F')) + m(4)))).toEqual(['C', 'C', 'F', 'F'])
+  })
+  test('first chord names the bar, last chord carries on', () => {
+    expect(chordsByWrittenBar(wrapM(m(1, hm('C') + hm('G')) + m(2) + m(3, hm('F') + hm('D'))))).toEqual(['C', 'G', 'F'])
+  })
+  test('kind text wins; new kinds; no chord', () => {
+    expect(chordsByWrittenBar(wrapM(m(1, hm('C', 'major', ' text="add9"')) + m(2, hm('D', 'dominant-13th'))
+      + m(3, hm('E', 'minor-11th')) + m(4, hm('F', 'major-13th')) + m(5, hm('G', 'none'))))).toEqual(['Cadd9', 'D13', 'Em11', 'Fmaj13', 'N.C.'])
+    expect(chordsByWrittenBar(wrapM(m(1, hm('C', 'major', ' text=""')) + m(2, hm('A', 'minor', ' text="m"'))))).toEqual(['C', 'Am'])
+  })
   test('bad xml gives nothing', () => { expect(chordsByWrittenBar('nope')).toEqual([]) })
 
   const bar = (n, h) => `<measure number="${n}">${n === 1 ? '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>' : ''}${h || ''}<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note></measure>`
@@ -177,12 +191,16 @@ describe('chordsByWrittenBar', () => {
     beforeAll(() => { global.$ = global.jQuery = require('jquery') })
     afterAll(() => { delete global.$; delete global.jQuery })
     const notes = (a, b, c) => [a, b, c].map((s) => `<note><pitch><step>${s}</step><octave>4</octave></pitch><duration>1</duration></note>`).join('')
-    test('written harmony wins and other bars are guessed', () => {
-      const xml = wrap(`<measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${hc.replace('>C<', '>F<')}${notes('C', 'E', 'G')}<note><rest/><duration>1</duration></note></measure>`
-        + `<measure number="2">${notes('C', 'E', 'G')}<note><rest/><duration>1</duration></note></measure>`)
-      const out = chordsByWrittenBar(xml)
-      expect(out[0]).toBe('F')
-      expect(out[1]).toBe('C')
+    test('a score with no written chords is guessed per bar', () => {
+      const xml = wrap(`<measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${notes('C', 'E', 'G')}<note><rest/><duration>1</duration></note></measure>`
+        + `<measure number="2">${notes('F', 'A', 'C')}<note><rest/><duration>1</duration></note></measure>`)
+      expect(chordsByWrittenBar(xml)).toEqual(['C', 'F'])
+    })
+    test('bars before the first written chord are guessed, later ones carry', () => {
+      const xml = wrap(`<measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${notes('C', 'E', 'G')}<note><rest/><duration>1</duration></note></measure>`
+        + `<measure number="2">${hc.replace('>C<', '>F<')}${notes('C', 'E', 'G')}<note><rest/><duration>1</duration></note></measure>`
+        + `<measure number="3">${notes('C', 'E', 'G')}<note><rest/><duration>1</duration></note></measure>`)
+      expect(chordsByWrittenBar(xml)).toEqual(['C', 'F', 'F'])
     })
     test('a failing guess leaves null', () => {
       const saved = global.$
