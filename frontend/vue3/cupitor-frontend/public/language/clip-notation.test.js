@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, positionAt, addMark, noteOnsets, landingBeat, chordsByWrittenBar, chordLinesFromScore,
+  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, positionAt, addMark, noteOnsets, landingBeat, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -247,5 +247,16 @@ describe('chordLinesFromScore', () => {
   test('no anchor gives no lines', () => {
     const xml = fx('harmony-kinds.musicxml')
     expect(chordLinesFromScore(xml, { anchor: null, bpm: 90, marks: [] }, playedBars(xml))).toEqual([])
+  })
+})
+
+describe('clipLinesToDuration', () => {
+  const lines = [{ start: 0, end: 4, text: 'C' }, { start: 4, end: 8, text: 'F' }, { start: 8, end: 12, text: 'G' }]
+  test('drops lines that start at or after the end and trims the last', () => {
+    expect(clipLinesToDuration(lines, 6)).toEqual([{ start: 0, end: 4, text: 'C' }, { start: 4, end: 6, text: 'F' }])
+    expect(clipLinesToDuration(lines, 8)).toEqual(lines.slice(0, 2))
+  })
+  test('without a usable duration the lines are kept as they are', () => {
+    for (const d of [undefined, null, NaN, 0, -1, 'x']) expect(clipLinesToDuration(lines, d)).toBe(lines)
   })
 })

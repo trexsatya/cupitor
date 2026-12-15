@@ -571,7 +571,7 @@ test('loadToneLibrary resolves when Tone exists and rejects when the script fail
 
 describe('Fill chords from score', () => {
   const withHarm = xml.replace(/<measure number="(\d)">/g, (m, n) => `${m}<harmony><root><root-step>${'CFGA'[n - 1]}</root-step></root><kind>major</kind></harmony>`)
-  function fillSetup({ floor = 0, anchor = 10, save = jest.fn().mockResolvedValue(true), getChordFloor } = {}) {
+  function fillSetup({ floor = 0, anchor = 10, save = jest.fn().mockResolvedValue(true), getChordFloor, getVideoDuration } = {}) {
     const s = setup({ card: { notation: { xml: withHarm, source: 'import', timing: { anchor, bpm: 60, marks: [] } } } })
     s.save = save
     s.floor = { v: floor }
@@ -581,7 +581,7 @@ describe('Fill chords from score', () => {
     s.panel = createNotationPanel(el, {
       getVideoTime: () => 0, seekVideo: jest.fn(), onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(),
       makeRenderer: () => s.r, loadTone: () => Promise.resolve(),
-      getChordFloor: getChordFloor || (async () => s.floor.v), saveChordLines: save,
+      getChordFloor: getChordFloor || (async () => s.floor.v), saveChordLines: save, getVideoDuration,
     })
     return s
   }
@@ -628,6 +628,18 @@ describe('Fill chords from score', () => {
     ])
     expect(s.el.querySelector('.notation-fill-box').hidden).toBe(true)
     expect(s.el.querySelector('.notation-fill-note').textContent).toBe('Saved 4 chords.')
+  })
+  test('lines at or after the end of the video are dropped and the last one ends there', async () => {
+    const s = fillSetup({ anchor: 65, getVideoDuration: () => 75 }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    expect(Array.from(s.el.querySelectorAll('.notation-fill-list li')).map((li) => li.textContent)).toEqual(['1:05 C', '1:09 F', '1:13 G'])
+    click(s.el, '.notation-fill-save'); await flush()
+    expect(s.save.mock.calls[0][1]).toEqual([{ start: 65, end: 69, text: 'C' }, { start: 69, end: 73, text: 'F' }, { start: 73, end: 75, text: 'G' }])
+  })
+  test('an unknown video length keeps every line', async () => {
+    const s = fillSetup({ anchor: 65, getVideoDuration: () => NaN }); s.panel.show(s.card); await flush()
+    btn(s).click(); await flush()
+    expect(s.el.querySelectorAll('.notation-fill-list li')).toHaveLength(4)
   })
   test('Save is disabled while saving and a failure shows the plain message', async () => {
     let fail

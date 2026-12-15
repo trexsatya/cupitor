@@ -328,6 +328,15 @@ export function chordsByWrittenBar(xml) {
   })
 }
 
+// Chord lines cut off at the end of the video: lines that start at or after
+// `duration` go, and the last kept line ends at it. Without a usable duration
+// the lines are returned as they are.
+export function clipLinesToDuration(lines, duration) {
+  const end = Number(duration)
+  if (!Number.isFinite(end) || !(end > 0)) return lines
+  return lines.filter((l) => l.start < end).map((l) => (l.end > end ? { ...l, end } : l))
+}
+
 export function chordLinesFromScore(xml, timing, bars) {
   const times = barStartTimes(timing, bars)
   if (!times.length) return []

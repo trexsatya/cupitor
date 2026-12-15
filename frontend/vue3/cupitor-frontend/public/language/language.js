@@ -25135,6 +25135,7 @@ function _cardVideoId(it) {
 }
 // Fill chords from the score: the end of the clip video's chord track, and the save.
 const _notationChordDeps = {
+  getVideoDuration: () => window.ytPlayer.getDuration(),
   getChordFloor: async (card) => {
     const id = _cardVideoId(card)
     if (!id) throw new Error('This clip has no video.')
@@ -25298,6 +25299,7 @@ function _showSongNotationPanel() {
         pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
         muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
         canEdit: _songCanEdit,
+        getVideoDuration: () => window.ytPlayer.getDuration(),
         // Timing changes wait 5 s; a new or changed score is written now.
         onTimingChange: () => { if (_songCard && _songCard.notation && _songCanEdit()) _songScores.queueTiming(_songLink(), _songCard.notation) },
         onNotationChange: notation => { if (_songCanEdit()) _songScores.replace(_songLink(), notation) },

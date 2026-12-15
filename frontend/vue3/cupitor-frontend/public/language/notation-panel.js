@@ -5,7 +5,7 @@ import { createMusicRenderer } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import {
-  playedBars, positionAt, addMark, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
+  playedBars, positionAt, clipLinesToDuration, addMark, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
 } from './clip-notation.js'
 import { RECORDINGS_PART_BYTES } from './recordings-store.js'
 
@@ -67,7 +67,7 @@ function button(doc, cls, text, title) {
 }
 
 export function createNotationPanel(el, {
-  getVideoTime, seekVideo, onTimingChange, onNotationChange, getChordFloor, saveChordLines, canEdit,
+  getVideoTime, seekVideo, onTimingChange, onNotationChange, getChordFloor, saveChordLines, canEdit, getVideoDuration,
   confirm: ask = (m) => (el.ownerDocument.defaultView || window).confirm(m), loadIndex, fetchJson,
   loadLibrary = loadNotationLibrary, makeRenderer = createMusicRenderer,
   pauseVideo, muteVideo, loadTone = loadToneLibrary, makePlayer = createMusicPlayer, buildSchedule = buildScheduleFromMusicXml,
@@ -277,6 +277,7 @@ export function createNotationPanel(el, {
     if (!st.ok) return
     let lines
     try { lines = chordLinesFromScore(xml, timing, bars) } catch (_) { lines = [] }
+    try { lines = clipLinesToDuration(lines, getVideoDuration && getVideoDuration()) } catch (_) {}
     fillNote.hidden = true
     if (!lines.length) { fillNote.textContent = FILL_NONE; fillNote.hidden = false; return }
     fillLines = lines
