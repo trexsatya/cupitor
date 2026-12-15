@@ -21,7 +21,9 @@ Music also hides the controls that only serve word lists and reveal or flip:
 the Vocabulary category select, Add to Vocabulary, Search by prefix, Search
 Similar, Show Edit Vocabulary Hints, Build playlist from category, Search this
 word, Flip card, Answer reveal and Swap Source and Target. Playlists, Practice,
-speed, loop, recording, sync, the chord tools and notation stay.
+speed, loop, recording, sync, the chord tools and notation stay. The line list's
+settings button also stays, and shows the replay strategies without the
+translation fields.
 
 Every other subject keeps all of them. A subject allows a feature unless its
 definition in `public/language/language-config.js` says `false`. The check is
@@ -46,11 +48,19 @@ is one chord symbol with a start and end time. The music subject has no
 companion file.
 
 While the song plays, the page shows the current chord in large type. The
-next two chords show below it.
+next two chords show beside it.
 
-To star a chord line, click the large current chord. The song pauses and a
-small menu opens with **Star** (or **Unstar** if the line is starred). The
-menu has no dictionary, search or translation actions in the music subject.
+On the main page, click the large current chord to star its line. The song
+pauses and a small menu opens with **Star** (or **Unstar** if the line is
+starred). The menu has no dictionary, search or translation actions in the
+music subject.
+
+In the YouTube player view (the view that opens when you add or play a song)
+the chords and the chord tools sit in one row under the song title: the
+current chord and the next two on the left, the tools on the right. The chord
+there is only a display. Clicking it does nothing. The row goes back to the
+main page when the player closes. The player's line list shows the chord
+lines of the song, and it reloads after a chord save.
 
 Chord symbols are checked against the music app's chord names. A symbol that
 is not known, such as `N.C.` or `A/C#`, is still kept.
@@ -89,10 +99,14 @@ created.
 ## Clips
 
 A clip is a card in a playlist with a start and end time on the song's video.
-There are two ways to make one:
+There are three ways to make one:
 
-- **Make clip from starred lines.** Star the chord lines first. The clip
-  runs from the start of the first to the end of the last.
+- **Select lines and Send.** In the YouTube player view, press **Select lines**
+  in the line list, tick the chord lines and press **Send**. The clip runs from
+  the start of the first to the end of the last picked line.
+- **Make clip from starred lines.** On the main page only. Star the chord
+  lines first. The clip runs from the start of the first to the end of the
+  last. The button is not shown in the YouTube player view.
 - **Make clip from here.** The clip starts at the chord line playing now and
   runs a number of lines you choose.
 
@@ -176,12 +190,18 @@ each other join into one line.
 
 You see the list first. Press **Save** to add it or **Cancel** to drop it.
 
+In Practice the score panel spans the width of the screen. Its controls come
+first and the score scrolls in its own box below them. The clip card sits under
+the panel, above the speak-over bar. The player takes about a third of the
+height until you drag the divider. The divider stops where the controls, one
+line of the score and the start of the clip card would no longer fit.
+
 ## Recording takes
 
 Takes work as they do for speech: record over a clip, and each take plays back
 at the video time where it began.
 
-A music clip's speak-over bar has a **Loop** switch beside the record button.
+A music clip's speak-over bar has a **⟲** Loop switch next to Keep, beside the record button.
 With it on, the clip loops and you record along with it; the latest take plays
 back over the clip. With it off (the default), recording makes timestamped
 takes. The switch changes the same setting as Practice settings, Speakover
