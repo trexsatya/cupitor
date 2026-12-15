@@ -25359,6 +25359,7 @@ function _songCanEdit() {
 }
 function _setSongScoreShown(on) {
   _songScoreShown = on
+  document.body.classList.toggle('song-score-open', on && _songNotationHere())
   $('#songScoreBtn').attr('aria-pressed', on ? 'true' : 'false')
   _showSongNotationPanel()
 }
@@ -25405,8 +25406,9 @@ async function _syncSongNotation(on) {
   const btn = $('#songScoreBtn')
   _songScores.flush()
   _songCard = null
+  document.body.classList.remove('song-score-open')
   _songPendingNotice = ''
-  if (!on || !_songNotationHere()) { btn.hide(); _showSongNotationPanel(); return }
+  if (!on || !_songNotationHere()) { btn.hide(); document.body.classList.remove('song-score-open'); _showSongNotationPanel(); return }
   btn.show()
   const link = _songLink()
   _songScoreFailed = false
@@ -25414,7 +25416,8 @@ async function _syncSongNotation(on) {
   try { notation = await _songScores.load(link) } catch (error) { console.warn('song score not loaded', error); _songScoreFailed = true }
   if (mine !== _songNotationSeq || _songLink() !== link) return
   _songCard = { mediaUrl: 'https://www.youtube.com/watch?v=' + link, mediaKind: 'youtube', mediaVideoId: link, notation: notation ? JSON.parse(JSON.stringify(notation)) : undefined }
-  _setSongScoreShown(!!notation)
+  // On a phone the score waits for the Score button; the player needs the room.
+  _setSongScoreShown(!!notation && !window.matchMedia('(max-width: 999px)').matches)
 }
 $(document).on('click', '#songScoreBtn', () => _setSongScoreShown(!_songScoreShown))
 window.addEventListener('pagehide', () => { _songScores.flush() })

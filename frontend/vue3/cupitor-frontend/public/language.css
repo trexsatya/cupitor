@@ -7210,3 +7210,13 @@ body.music-subject :is(
 .song-list .song-row { text-align: left; white-space: normal; }
 .song-list-empty { margin: 8px 0; color: #607267; }
 #songsDialog #songsAddNew { margin-top: 10px; }
+
+/* Phone: with the song's score open, the player keeps a third of the screen and
+   the panel takes the rest; the score box scrolls inside it. */
+@media (max-width: 999px) {
+  body.song-score-open #mediaContainer { height: 100vh; }
+  body.song-score-open #youtubeCaptionPanel { display: none !important; }
+  body.song-score-open #mediaChordRow #chordTools { display: none; }
+  body.song-score-open #youtubePlayer { flex: 0 0 35vh; min-height: 35vh; }
+  body.song-score-open #songNotationPanel { flex: 1 1 0; min-height: 0; max-height: none; }
+}
