@@ -5255,6 +5255,9 @@ const clearSubtitles = () => {
   window.currentSubIndex = 0
   lastSub = null
   $('#sv-sub').html('')
+  $('#chordNow, #chordNext').html('')
+  $('#chordTrack').hide()
+  _chordLinesFor = null
   $('#en-sub').html('')
   $('#subtitle-timestamp').text('')
   $('#en-sub-mirror').html('')
