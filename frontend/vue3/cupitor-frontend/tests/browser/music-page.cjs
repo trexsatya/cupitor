@@ -60,26 +60,46 @@ async function openMusicClipPractice(page, xmlOverride) {
   await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor()
 }
 
-// A fake GitHub for song score files: reads come from window.__repo.files and
-// commits call getContent with the file as it is there now, like the real one.
+// A fake GitHub for a song's files (score, chord track, index.json): reads
+// come from window.__repo.files and commits call getContent with each file as
+// it is there now, like the real one. A commit that changes nothing is not a
+// commit. window.__repo.commits lists every file written; .batches the paths
+// of each commit.
 async function fakeScoreRepo(page, initial = {}) {
   await page.evaluate(files => {
-    window.__repo = { files: { ...files }, commits: [] }
+    window.__repo = { files: { ...files }, commits: [], batches: [] }
     const real = window.GitHubUtils.getFile.bind(window.GitHubUtils)
     window.GitHubUtils.getFile = async (o, r, path, ...rest) => {
-      if (!path.endsWith('.notation.json')) return real(o, r, path, ...rest)
+      if (!/\.notation\.json$|\/index\.json$|\.srt$/.test(path)) return real(o, r, path, ...rest)
       if (!(path in window.__repo.files)) throw new Error('GitHub API error 404: Not Found')
       return { content: window.__repo.files[path], sha: 'x' }
     }
     window.GitHubUtils.commitMultipleFiles = async o => {
-      const f = o.files[0], current = f.path in window.__repo.files ? window.__repo.files[f.path] : null
-      const text = await f.getContent(current)
-      if (text == null || text === current) return { committed: false, reason: 'no-changes' }
-      window.__repo.files[f.path] = text
-      window.__repo.commits.push({ path: f.path, at: Date.now(), json: JSON.parse(text) })
+      const written = []
+      for (const f of o.files) {
+        const current = f.path in window.__repo.files ? window.__repo.files[f.path] : null
+        const text = await f.getContent(current)
+        if (text == null || text === current) continue
+        window.__repo.files[f.path] = text
+        let json = null
+        if (f.path.endsWith('.json')) { try { json = JSON.parse(text) } catch (_) {} }
+        window.__repo.commits.push({ path: f.path, at: Date.now(), json })
+        written.push(f.path)
+      }
+      if (!written.length) return { committed: false, reason: 'no-changes' }
+      window.__repo.batches.push(written)
       return { committed: true }
     }
   }, initial)
+}
+
+// A silent 16-bit mono PCM WAV of the given length, for setInputFiles.
+function makeWav(seconds = 2, rate = 8000) {
+  const n = seconds * rate, b = Buffer.alloc(44 + n * 2)
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16)
+  b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28)
+  b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40)
+  return b
 }
 
 // Serves music.html with one piece, for tests of the music app itself.
@@ -103,4 +123,4 @@ function serveMusicApp(xml) {
   }
 }
 
-module.exports = { serveMusicApp, fakeScoreRepo, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+module.exports = { serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

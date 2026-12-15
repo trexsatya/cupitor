@@ -29,6 +29,7 @@ describe('chordCaptureDetail', () => {
   test('throws when there are no lines', async () => {
     await expect(chordCaptureDetail(song, [])).rejects.toThrow()
     await expect(chordCaptureDetail(song, null)).rejects.toThrow()
+    expect((await chordCaptureDetail(song, [], { allowEmpty: true })).lines).toEqual([])
   })
   test('a local song has source local, no videoUrl and its own base name', async () => {
     const local = songFromLocalFile('Moon River.mp3')

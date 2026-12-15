@@ -22,7 +22,7 @@ import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.j
 import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
 import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
 import { createSongMedia } from './song-media.js';
-import { isLocalSongLink } from './local-song.js';
+import { isLocalSongLink, songFromLocalFile } from './local-song.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -22136,20 +22136,34 @@ function _searchSongs(query) {
 // when the commit is made; existing lines are never changed. Then the chord
 // display reloads. Returns false when nothing was saved.
 const CHORD_LANG = 'music'
+// The song's index entry here, or the one on GitHub that this device has not
+// loaded yet (added to the list). Null when the song has no entry anywhere.
+async function _indexedSongEntry(link) {
+  let entry = (window.srts || []).find(s => s && s.link === link)
+  if (entry) return entry
+  const remote = await fetchSrtIndexEntry(link)
+  if (!remote) return null
+  entry = { ...remote, src: 'self', owner: _sourceOwner('self'), readOnly: false }
+  if (!(window.srts || []).some(s => s && s.link === link)) (window.srts = window.srts || []).push(entry)
+  return entry
+}
+// The first score save of a local song creates its entry: an empty chord track
+// (valid SRT, so chords can be added later) and the index entry, in one commit.
+async function _createLocalSongEntry(link) {
+  const existing = await _indexedSongEntry(link)
+  if (existing) return existing
+  const song = songFromLocalFile(link.slice('local:'.length))
+  const detail = await chordCaptureDetail(song, [], { allowEmpty: true })
+  const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail }])
+  if (!result || result.committed === false) throw new Error("Couldn't save this song. Nothing was changed on GitHub.")
+  return _songEntry(link)
+}
 async function _saveChordLines(link, lines) {
   if (!_requireSelf()) return false
   if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
-  let entry = (window.srts || []).find(s => s && s.link === link)
+  const entry = await _indexedSongEntry(link)
   if (!entry) {
-    // Not known here: check the index on GitHub before creating a new file.
-    const remote = await fetchSrtIndexEntry(link)
-    if (remote) {
-      entry = { ...remote, src: 'self', owner: _sourceOwner('self'), readOnly: false }
-      if (!(window.srts || []).some(s => s && s.link === link)) (window.srts = window.srts || []).push(entry)
-    }
-  }
-  if (!entry) {
-    const song = _newSongs.get(link) || songFromOembed(link, null)
+    const song = isLocalSongLink(link) ? songFromLocalFile(link.slice('local:'.length)) : (_newSongs.get(link) || songFromOembed(link, null))
     const plain = lines.map(l => ({ start: l.start, end: l.end, text: l.text }))
     const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail: await chordCaptureDetail(song, plain) }])
     if (!result || result.committed === false) return false
@@ -22231,7 +22245,7 @@ async function _readSongScore(link) {
 async function _writeSongScore(link, notation, base) {
   if (!_requireSelf()) throw new Error('Sign in and set up your repo first.')
   if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
-  const entry = _songEntry(link)
+  const entry = _songEntry(link) || (isLocalSongLink(link) ? await _createLocalSongEntry(link) : null)
   if (!entry) throw new Error(SONG_NEEDS_CHORD)
   const context = _dsCaptureSourceContext()
   const name = _nfc(entry.name)
@@ -22264,6 +22278,7 @@ const _songScoreStorage = {
 }
 let _songNotationNotice = () => {}
 const _songScores = createSongScoreStore({ read: _readSongScore, write: _writeSongScore, storage: _songScoreStorage, onStatus: status => _songNotationNotice(status) })
+window._songScores = _songScores // browser tests choose a score through it
 
 // Music: tap along to write a chord track, or import one from a file.
 let _tap = null // { link, session, chord }
@@ -25835,7 +25850,7 @@ _songNotationNotice = ({ kind, text, link, gen, notation }) => {
   if (kind === 'saved' || kind === 'restored') _songNotationNoticeTimer = setTimeout(() => { _songPendingNotice = ''; _notationSong && _notationSong.notice('') }, 3000)
 }
 function _songCanEdit(card) {
-  return !!card && !card.failed && !_isReadOnlyLink(card.link) && !!_songEntry(card.link)
+  return !!card && !card.failed && !_isReadOnlyLink(card.link) && (!!_songEntry(card.link) || isLocalSongLink(card.link))
 }
 function _setSongScoreShown(on) {
   _songScoreShown = on
@@ -25851,7 +25866,7 @@ function _showSongNotationPanel() {
   const show = () => {
     _songShownCard = _songCard
     _notationSong.show(_songCard)
-    if (!_songEntry(_songLink())) _notationSong.notice(SONG_NEEDS_CHORD)
+    if (!_songEntry(_songLink()) && !isLocalSongLink(_songLink())) _notationSong.notice(SONG_NEEDS_CHORD)
     else if (_songScoreFailed) _notationSong.notice("Couldn't load this song's score.")
     else if (_songPendingNotice) _notationSong.notice(_songPendingNotice)
   }

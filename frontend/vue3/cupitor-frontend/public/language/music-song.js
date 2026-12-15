@@ -18,8 +18,9 @@ export function songFromOembed(videoId, oembed) {
 
 // The capture a first save of chord lines pushes. No target language, so no
 // translation file is written.
-export async function chordCaptureDetail(song, lines) {
-  if (!Array.isArray(lines) || !lines.length) throw new Error('No chord lines to save.')
+// `allowEmpty` makes the capture of a new song's empty chord track.
+export async function chordCaptureDetail(song, lines, { allowEmpty = false } = {}) {
+  if (!Array.isArray(lines) || (!lines.length && !allowEmpty)) throw new Error('No chord lines to save.')
   if (song.local) {
     return {
       videoId: song.videoId,
