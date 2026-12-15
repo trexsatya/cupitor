@@ -346,3 +346,44 @@ test('a stored bpm outside 20-300 falls back to the score tempo or 90', async ()
     expect(bpm).toBeGreaterThanOrEqual(20); expect(bpm).toBeLessThanOrEqual(300)
   }
 })
+
+describe('accepting a new score', () => {
+  const notation = (x) => ({ xml: x, source: { kind: 'import', name: 'n.xml' }, timing: { anchor: null, bpm: 90, marks: [] } })
+
+  test('renders first, keeps timing when the learner chooses, then saves', async () => {
+    const onNotationChange = jest.fn()
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+    const confirm = jest.fn(() => true)
+    const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onNotationChange, confirm, loadLibrary: () => Promise.resolve(), makeRenderer: () => r })
+    const card = { notation: { xml, source: {}, timing: { anchor: 3, bpm: 100, marks: [] } } }
+    panel.show(card); await flush()
+    const n2 = notation(xml + '<!-- b -->')
+    // drive the same path the buttons use
+    el.querySelector('.notation-import').click()
+    const input = el.querySelector('input[type=file]')
+    Object.defineProperty(input, 'files', { value: [{ name: 'n.xml', size: 10, text: async () => n2.xml }], configurable: true })
+    input.dispatchEvent(new Event('change')); await flush(); await flush()
+    expect(confirm).toHaveBeenCalledWith('Keep the current bar 1 and bar marks?')
+    expect(card.notation.xml).toBe(n2.xml)
+    expect(card.notation.timing.anchor).toBe(3)
+    expect(onNotationChange).toHaveBeenCalledWith(card.notation)
+  })
+
+  test('a score that fails to render is not saved', async () => {
+    const onNotationChange = jest.fn()
+    const el = document.createElement('div'); document.body.appendChild(el)
+    let calls = 0
+    const r = { loadDetail: jest.fn(() => (++calls > 1 ? Promise.reject(new Error('bad')) : Promise.resolve())), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), showCursorAtBeat: jest.fn() }
+    const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onNotationChange, confirm: () => true, loadLibrary: () => Promise.resolve(), makeRenderer: () => r })
+    const card = { notation: { xml, source: {}, timing: { anchor: 3, bpm: 100, marks: [] } } }
+    panel.show(card); await flush()
+    el.querySelector('.notation-import').click()
+    const input = el.querySelector('input[type=file]')
+    Object.defineProperty(input, 'files', { value: [{ name: 'n.xml', size: 10, text: async () => xml + '<!-- c -->' }], configurable: true })
+    input.dispatchEvent(new Event('change')); await flush(); await flush()
+    expect(card.notation.xml).toBe(xml)
+    expect(onNotationChange).not.toHaveBeenCalled()
+    expect(el.querySelector('.notation-source-msg').textContent).toBe("This score couldn't be shown.")
+  })
+})

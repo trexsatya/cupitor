@@ -24854,6 +24854,16 @@ function _notationSaver(getCard) {
     _saveRecording()
   }
 }
+// A new score was set on the card the panel shows. Practice may show a copy,
+// so the stored card gets it too.
+function _notationReplacer(getCard) {
+  return (notation) => {
+    const it = getCard()
+    const found = it && _storedManualCard(it)
+    if (found && found.item !== it) found.item.notation = notation
+    _saveRecording()
+  }
+}
 function _syncPlayerNotation() {
   const el = document.getElementById('notationPanel')
   if (!el) return
@@ -24864,6 +24874,7 @@ function _syncPlayerNotation() {
       getVideoTime: () => getCurrentTime(),
       seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
       onTimingChange: _notationSaver(() => _notationPlayerCard),
+      onNotationChange: _notationReplacer(() => _notationPlayerCard),
     })
   }
   _notationPlayerCard = it
@@ -24878,6 +24889,7 @@ function _syncPracticeNotation(it) {
       getVideoTime: () => window.ytPlayer.getCurrentTime(),
       seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
       onTimingChange: _notationSaver(() => _notationPracticeCard),
+      onNotationChange: _notationReplacer(() => _notationPracticeCard),
     })
     // The card sits below the panel, so it follows the panel's height.
     if (typeof ResizeObserver === 'function') {

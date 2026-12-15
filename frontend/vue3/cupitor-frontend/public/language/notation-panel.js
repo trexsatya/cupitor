@@ -2,6 +2,7 @@
 // as the video plays. The panel owns only its own element; the host wires it to
 // the video and saves the card when the timing changes.
 import { createMusicRenderer } from '../music-render.js'
+import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import { playedBars, positionAt, addMark, readTempo, noteOnsets, landingBeat, DEFAULT_BPM } from './clip-notation.js'
 
 const OSMD_SRC = '/vendor/opensheetmusicdisplay.min.js'
@@ -37,7 +38,8 @@ function button(doc, cls, text, title) {
 }
 
 export function createNotationPanel(el, {
-  getVideoTime, seekVideo, onTimingChange,
+  getVideoTime, seekVideo, onTimingChange, onNotationChange,
+  confirm: ask = (m) => (el.ownerDocument.defaultView || window).confirm(m), loadIndex, fetchJson,
   loadLibrary = loadNotationLibrary, makeRenderer = createMusicRenderer,
   ResizeObserver: RO = el.ownerDocument.defaultView && el.ownerDocument.defaultView.ResizeObserver,
 } = {}) {
@@ -52,6 +54,8 @@ export function createNotationPanel(el, {
   const emptyText = doc.createElement('div'); emptyText.className = 'notation-empty-text'; emptyText.textContent = 'No notation yet'
   const sources = doc.createElement('div'); sources.className = 'notation-sources'
   empty.append(emptyText, sources)
+  const emptyControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
+  sources.append(emptyControls.el)
   const score = doc.createElement('div'); score.className = 'notation-score'
   const controls = doc.createElement('div'); controls.className = 'notation-controls'; controls.hidden = true
   const bar1 = button(doc, 'notation-bar1', 'Bar 1 starts here')
@@ -64,8 +68,14 @@ export function createNotationPanel(el, {
   const tempo = doc.createElement('input'); tempo.type = 'number'; tempo.className = 'notation-tempo'
   tempo.min = '20'; tempo.max = '300'; tempo.step = '1'
   tempoLabel.append(tempo)
-  controls.append(bar1, back, fwd, tap, clear, tempoLabel)
-  el.append(msg, empty, score, controls)
+  const change = button(doc, 'notation-change', 'Change notation…')
+  const openScore = doc.createElement('a'); openScore.className = 'notation-open-score'; openScore.textContent = 'Open in score'
+  openScore.target = '_blank'; openScore.rel = 'noopener'; openScore.hidden = true
+  controls.append(bar1, back, fwd, tap, clear, tempoLabel, change, openScore)
+  const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
+  const changeControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
+  changeBox.append(changeControls.el)
+  el.append(msg, empty, score, controls, changeBox)
 
   let card = null, xml = '', timing = null, bars = [], onsets = []
   // One renderer per score, kept for the last MAX_CACHED scores. A renderer
@@ -154,16 +164,41 @@ export function createNotationPanel(el, {
     }
   }
 
+  // A new score is drawn once before it is kept. A score that fails to draw
+  // leaves the card as it was.
+  async function accept(notation) {
+    const c = card
+    if (!c) return { ok: false, error: 'Open a clip first.' }
+    try { await loadLibrary() } catch (_) { return { ok: false, error: LOAD_MSG } }
+    if (destroyed) return { ok: false, error: RENDER_MSG }
+    try {
+      const entry = getEntry(notation.xml)
+      if (notation.xml !== xml) entry.host.hidden = true
+      await entry.promise
+    } catch (_) { return { ok: false, error: RENDER_MSG } }
+    if (card !== c) return { ok: false, error: 'This clip changed. Try again.' }
+    const keepTiming = !!(c.notation && c.notation.xml) && !!ask('Keep the current bar 1 and bar marks?')
+    c.notation = replaceNotation(c, notation, { keepTiming }).notation
+    changeBox.hidden = true
+    if (onNotationChange) onNotationChange(c.notation)
+    show(c)
+    return { ok: true }
+  }
+
   function show(next) {
     card = next || null
     el.hidden = false
     const n = card && card.notation
+    openScore.hidden = true
     if (!n || typeof n.xml !== 'string' || !n.xml) {
       token++; deactivate(); xml = ''; bars = []; onsets = []; timing = null
-      setMsg(''); empty.hidden = false; controls.hidden = true
+      setMsg(''); empty.hidden = false; controls.hidden = true; changeBox.hidden = true
       return
     }
     empty.hidden = true; controls.hidden = false
+    const href = openInScoreUrl(n.source)
+    openScore.hidden = !href
+    if (href) openScore.href = href
     const base = n.timing || {}
     const scoreBpm = readTempo(n.xml)
     const fallbackBpm = scoreBpm >= MIN_BPM && scoreBpm <= MAX_BPM ? scoreBpm : DEFAULT_BPM
@@ -233,6 +268,7 @@ export function createNotationPanel(el, {
     if (!(v >= MIN_BPM && v <= MAX_BPM)) { tempo.value = String(timing.bpm); return }
     commit({ ...timing, bpm: v })
   })
+  change.addEventListener('click', () => { changeBox.hidden = !changeBox.hidden })
   retry.addEventListener('click', () => { if (xml) render() })
   // Un-hiding the panel (or a parent), minimize/restore and window resizes all
   // change the score box's size without calling show(); re-check widths then.

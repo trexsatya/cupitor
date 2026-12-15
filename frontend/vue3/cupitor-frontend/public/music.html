@@ -7063,7 +7063,18 @@ Can you hear it?       &gt; ask()"></textarea>
     const entry = wantVocab ? vocab.find((v) => v.id === wantVocab) : null;
     // A vocab id that is gone still tells us which piece it belonged to — fall back to opening that.
     if (entry) { await openVocabEntry(entry); return; }
-    if (wantPiece && index.some((e) => e.id === wantPiece)) await openPreview(wantPiece);
+    if (wantPiece && index.some((e) => e.id === wantPiece)) {
+      await openPreview(wantPiece);
+      // ?bars=a-b (sequential bars, first bar is 1) shows just those bars; anything else is ignored.
+      const m = /^(\d+)-(\d+)$/.exec(q.get('bars') || '');
+      const a = m ? parseInt(m[1], 10) : 0, b = m ? parseInt(m[2], 10) : 0;
+      if (currentDetail && renderer && a >= 1 && b >= a && b <= totalMeasures) {
+        document.getElementById('segFrom').value = toPrintedMeasure(a);
+        document.getElementById('segTo').value = toPrintedMeasure(b);
+        renderer.showSegment([a, b]); renderer.highlightMeasures([a, b]);
+        onDrawnRangeChanged();
+      }
+    }
   }
 </script>
 </body>
