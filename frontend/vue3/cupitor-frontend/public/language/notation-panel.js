@@ -39,6 +39,7 @@ function button(doc, cls, text, title) {
 export function createNotationPanel(el, {
   getVideoTime, seekVideo, onTimingChange,
   loadLibrary = loadNotationLibrary, makeRenderer = createMusicRenderer,
+  ResizeObserver: RO = el.ownerDocument.defaultView && el.ownerDocument.defaultView.ResizeObserver,
 } = {}) {
   const doc = el.ownerDocument
   el.classList.add('notation-panel')
@@ -82,15 +83,18 @@ export function createNotationPanel(el, {
     ready = false; renderer = null; lastKey = null
     cache.forEach((e) => { e.host.hidden = true })
   }
-  // A score laid out while hidden has zero width. Each entry records the width
-  // it was laid out at; whenever it is the visible one at a different width
-  // (and there is a real width), lay it out again.
-  const width = () => (el.hidden ? 0 : (score.clientWidth || el.clientWidth || 0))
+  // Each entry records the width of its own host (the box the score is drawn
+  // in) right after a layout. The host measures 0 while it or any ancestor is
+  // hidden, so a score laid out while hidden records 0. Whenever the host has a
+  // real width that differs from the recorded one, lay the score out again.
+  // A layout that throws records nothing, so the next trigger retries.
+  function layout(e, w) {
+    try { e.r.applyResponsiveZoom(w); e.laidW = e.host.clientWidth } catch (_) {}
+  }
   function relayout(e) {
-    const w = width()
-    if (!e || e.state !== 'ready' || e.host.hidden || !(w > 0) || w === e.laidW) return
-    e.laidW = w
-    try { e.r.applyResponsiveZoom(w) } catch (_) {}
+    if (!e || e.state !== 'ready') return
+    const w = e.host.clientWidth
+    if (w > 0 && w !== e.laidW) layout(e, w)
   }
   // An evicted renderer has no destroy: its container is removed so it can be
   // collected, but any window listeners it added stay until the page closes.
@@ -109,8 +113,7 @@ export function createNotationPanel(el, {
     e = { key, host, r, state: 'loading' }
     cache.set(key, e)
     e.promise = Promise.resolve(r.loadDetail({ format: 'musicxml', source: key, meta: {} })).then(() => {
-      e.laidW = width()
-      try { r.applyResponsiveZoom(e.laidW || 600) } catch (_) {}
+      layout(e, host.clientWidth || 600)
       e.state = 'ready'
     }, (err) => { e.state = 'failed'; discard(e); throw err })
     e.promise.catch(() => {})
@@ -231,9 +234,14 @@ export function createNotationPanel(el, {
     commit({ ...timing, bpm: v })
   })
   retry.addEventListener('click', () => { if (xml) render() })
+  // Un-hiding the panel (or a parent), minimize/restore and window resizes all
+  // change the score box's size without calling show(); re-check widths then.
+  const ro = typeof RO === 'function' ? new RO(() => { cache.forEach((e) => relayout(e)) }) : null
+  if (ro) ro.observe(score)
 
   function destroy() {
     destroyed = true; token++
+    if (ro) ro.disconnect()
     deactivate()
     Array.from(cache.values()).forEach(discard)
     el.innerHTML = ''

@@ -196,44 +196,138 @@ test('controls and tick do nothing, without throwing, when video time is unavail
   expect(onTimingChange.mock.calls[0][0].anchor).toBeCloseTo(10.05)
 })
 
-function widthSetup(gate) {
-  const r = { loadDetail: jest.fn(() => gate || Promise.resolve()), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+// jsdom has no layout, so each score host reports a fake width: 0 while the
+// host, the panel or an outer box (`s.outerHidden`) is hidden, else `s.w`.
+// A fake ResizeObserver lets a test fire the "score box changed size" callback.
+function widthSetup({ gates = [], RO = 'fake' } = {}) {
+  const s = { w: 0, outerHidden: false, renderers: [], observers: [] }
   const el = document.createElement('div')
-  const panel = createNotationPanel(el, {
-    getVideoTime: () => 0, onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(), makeRenderer: () => r,
+  class FakeRO {
+    constructor(cb) { this.cb = cb; this.disconnect = jest.fn(); s.observers.push(this) }
+    observe(t) { this.target = t }
+  }
+  s.fire = () => s.observers.forEach((o) => o.cb([]))
+  s.panel = createNotationPanel(el, {
+    getVideoTime: () => 0, onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(),
+    makeRenderer: (host) => {
+      Object.defineProperty(host, 'clientWidth', { get: () => (host.hidden || el.hidden || s.outerHidden ? 0 : s.w) })
+      const i = s.renderers.length
+      const r = { loadDetail: jest.fn(() => gates[i] || Promise.resolve()), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+      s.renderers.push(r)
+      return r
+    },
+    ResizeObserver: RO === 'fake' ? FakeRO : RO,
   })
-  const w = { v: 0 }
-  Object.defineProperty(el.querySelector('.notation-score'), 'clientWidth', { get: () => w.v })
-  return { r, el, panel, w }
+  s.el = el
+  return s
 }
+const gate = () => { let release; const p = new Promise((r) => { release = r }); return { p, release } }
+const zooms = (r) => r.applyResponsiveZoom.mock.calls.length
+
+test('the panel watches the score box with a ResizeObserver and stops on destroy', () => {
+  const s = widthSetup()
+  expect(s.observers.length).toBe(1)
+  expect(s.observers[0].target).toBe(s.el.querySelector('.notation-score'))
+  s.panel.destroy()
+  expect(s.observers[0].disconnect).toHaveBeenCalled()
+})
 
 test('hide() during a load, then show again after it finished, lays the score out once', async () => {
-  let release
-  const s = widthSetup(new Promise((r) => { release = r }))
+  const g = gate()
+  const s = widthSetup({ gates: [g.p] }); s.w = 500
   const c = cardOf(xml)
   s.panel.show(c); await flush()
-  s.panel.hide(); release(); await flush()
-  expect(s.r.applyResponsiveZoom).toHaveBeenCalledTimes(1)
-  s.w.v = 500
+  s.panel.hide(); g.release(); await flush()
+  const [r] = s.renderers
+  expect(zooms(r)).toBe(1)
+  expect(r.applyResponsiveZoom).toHaveBeenLastCalledWith(600)
   s.panel.show(c); await flush()
-  expect(s.r.applyResponsiveZoom).toHaveBeenCalledTimes(2)
-  expect(s.r.applyResponsiveZoom).toHaveBeenLastCalledWith(500)
+  expect(zooms(r)).toBe(2)
+  expect(r.applyResponsiveZoom).toHaveBeenLastCalledWith(500)
   s.panel.show(c); await flush()
-  expect(s.r.applyResponsiveZoom).toHaveBeenCalledTimes(2)
+  expect(zooms(r)).toBe(2)
 })
 
 test('a cached score shown again at the same width is not laid out again; a new width is', async () => {
-  const s = widthSetup(); s.w.v = 400
+  const s = widthSetup(); s.w = 400
   const a = cardOf(xml)
   s.panel.show(a); await flush()
-  expect(s.r.applyResponsiveZoom).toHaveBeenCalledTimes(1)
   s.panel.show(cardOf(other)); await flush()
-  const afterB = s.r.applyResponsiveZoom.mock.calls.length
+  const [ra] = s.renderers
+  expect(zooms(ra)).toBe(1)
   s.panel.show(a); await flush()
-  expect(s.r.applyResponsiveZoom).toHaveBeenCalledTimes(afterB)
-  s.w.v = 600
+  expect(zooms(ra)).toBe(1)
+  s.w = 600
   s.panel.show(cardOf(other)); await flush(); s.panel.show(a); await flush()
-  expect(s.r.applyResponsiveZoom).toHaveBeenLastCalledWith(600)
+  expect(zooms(ra)).toBe(2)
+  expect(ra.applyResponsiveZoom).toHaveBeenLastCalledWith(600)
+})
+
+test('a score that finishes loading while a sibling is shown is laid out once when it is shown', async () => {
+  const g = gate()
+  const s = widthSetup({ gates: [undefined, g.p] }); s.w = 500
+  const b = cardOf(other), a = cardOf(xml)
+  s.panel.show(b); await flush()
+  s.panel.show(a); await flush()
+  s.panel.show(b); await flush()
+  g.release(); await flush()
+  const [rb, ra] = s.renderers
+  expect(zooms(ra)).toBe(1)
+  expect(ra.applyResponsiveZoom).toHaveBeenLastCalledWith(600)
+  expect(zooms(rb)).toBe(1)
+  s.panel.show(a); await flush()
+  expect(zooms(ra)).toBe(2)
+  expect(ra.applyResponsiveZoom).toHaveBeenLastCalledWith(500)
+  s.fire()
+  expect(zooms(ra)).toBe(2)
+  expect(zooms(rb)).toBe(1)
+})
+
+test('a panel un-hidden without show() is laid out once when its box gets a width', async () => {
+  const s = widthSetup(); s.outerHidden = true; s.w = 450
+  s.panel.show(cardOf(xml)); await flush()
+  const [r] = s.renderers
+  expect(zooms(r)).toBe(1)
+  s.fire()
+  expect(zooms(r)).toBe(1)
+  s.outerHidden = false; s.fire()
+  expect(zooms(r)).toBe(2)
+  expect(r.applyResponsiveZoom).toHaveBeenLastCalledWith(450)
+  s.fire()
+  expect(zooms(r)).toBe(2)
+})
+
+test('a resize lays the visible score out again; the same width does not', async () => {
+  const s = widthSetup(); s.w = 400
+  s.panel.show(cardOf(xml)); await flush()
+  const [r] = s.renderers
+  s.fire()
+  expect(zooms(r)).toBe(1)
+  s.w = 700; s.fire()
+  expect(zooms(r)).toBe(2)
+  expect(r.applyResponsiveZoom).toHaveBeenLastCalledWith(700)
+  s.fire()
+  expect(zooms(r)).toBe(2)
+})
+
+test('a layout that throws is retried on the next trigger', async () => {
+  const s = widthSetup(); s.w = 400
+  s.panel.show(cardOf(xml)); await flush()
+  const [r] = s.renderers
+  r.applyResponsiveZoom.mockImplementationOnce(() => { throw new Error('boom') })
+  s.w = 500; s.fire()
+  expect(zooms(r)).toBe(2)
+  s.fire()
+  expect(zooms(r)).toBe(3)
+  s.fire()
+  expect(zooms(r)).toBe(3)
+})
+
+test('without ResizeObserver the panel still works and destroy does not throw', async () => {
+  const s = widthSetup({ RO: undefined }); s.w = 400
+  s.panel.show(cardOf(xml)); await flush()
+  expect(zooms(s.renderers[0])).toBe(1)
+  expect(() => s.panel.destroy()).not.toThrow()
 })
 
 test('a score tempo outside 20-300 falls back to 90', async () => {
