@@ -17803,9 +17803,12 @@ function _localClipLink(card) {
   const media = _parseMediaUrl(card && card.mediaUrl)
   return media && media.kind === 'local' ? media.link : (card && card.mediaVideoId) || null
 }
-// The element the last local clip played in; the score panels steer it.
+// The element a local clip has loaded its file into; the score panels steer it.
+// Null while no clip's file is loaded (a card waiting on its pick prompt), so a
+// panel then reads no time and saves nothing.
 let _localClipElement = null
-const _localClipMedia = createSongMedia({ element: () => _localClipElement })
+const _localClipElementMedia = createSongMedia({ element: () => _localClipElement })
+const _localClipMedia = { ..._localClipElementMedia, time: () => (_localClipElement ? _localClipElementMedia.time() : NaN) }
 // One object URL per picked file, so replaying a clip does not leak a new one.
 const _localClipUrls = new WeakMap()
 function _localFileUrl(file) {
@@ -17813,85 +17816,88 @@ function _localFileUrl(file) {
   if (!url) { url = URL.createObjectURL(file); _localClipUrls.set(file, url) }
   return url
 }
+// How long a local file may take to report its length before it counts as failed.
+const LOCAL_CLIP_LOAD_MS = 10000
 
-// Plays `card` from its start to its end, then stops (or, with `loop`, goes
-// back to its start). Speed is `speed`. A stop, next, previous or a newer item
-// of the playlist session cancels it. Resolves false, after showing the clip's
-// pick prompt, when the file is not in the session list; otherwise true.
-async function _playLocalClip(card, { loop = false, speed = 1, onEnd } = {}) {
+// Plays `card` from its start to its end in a native media element, then stops
+// it (or, with `loop`, goes back to the start). Used by the Playlist player and
+// Practice; it touches none of their state. Options:
+//   element(file)   -> the <audio>/<video> to play in (may also be an element)
+//   isCurrent()     -> false cancels the clip (stop, next, another card)
+//   isPaused()      -> true holds the clip; it is followed while it plays
+//   pauseElement(el)   how to pause the element (default el.pause())
+//   loop, speed        the clip rules; speed is the playback rate
+//   onProgress(time, start, end)  about every 50 ms while it plays
+//   onEnd()            the clip reached its end (not called with loop)
+//   onError(message)   the file could not be loaded or played
+// Resolves false, after showing the clip's pick prompt, when the file is not in
+// the session list. Otherwise resolves true when the clip ended, failed or was
+// cancelled.
+async function _playLocalClip(card, { element, isCurrent = () => true, isPaused = () => false, pauseElement = el => el.pause(),
+  loop = false, speed = 1, onProgress, onEnd, onError } = {}) {
+  _localClipElement = null
   const link = _localClipLink(card)
   const file = link && _localSongFiles.fileFor(link)
   if (!file) { if (link) _promptForLocalClip(link); return false }
   _closeLocalClipPrompt()
-  const sessionToken = window._recPlaySessionToken
-  const itemToken = window._recPlayItemToken
-  const current = () => window._playingRecording && window._recPlaySessionToken === sessionToken &&
-    window._recPlayItemToken === itemToken && !window._practiceActive &&
-    !window._recNavRequest && !Number.isInteger(window._recNavGotoIndex)
+  const el = typeof element === 'function' ? element(file) : element
+  if (!el || !isCurrent()) return true
+  const fail = () => { try { onError && onError(`Couldn't play ${file.name}.`) } catch (e) { console.warn('[localClip] onError failed', e) } return true }
+  const stop = () => { try { pauseElement(el) } catch (_) {} }
   const start = Math.max(0, Number(card.startTimestamp) || 0)
   const end = Number(card.endTimestamp)
-  _silenceOtherAudio('deck')
-  const el = _showManualAudioPlayer(true, '', { video: /\.mp4$/i.test(file.name) })
-  el._recPlayItemToken = itemToken
-  _localClipElement = el
   const url = _localFileUrl(file)
-  if (el.src !== url) { _recPaExpectPause(el); el.src = url }
+  // An element left in error by an earlier try still has this src: load it again.
+  if (el.src !== url || el.error) { if (!el.paused) stop(); el.src = url }
   // Seeking before the length is known is dropped by the element.
   if (el.readyState < 1) {
     const loaded = await new Promise(resolve => {
+      const since = Date.now()
       const done = ok => { el.removeEventListener('loadedmetadata', yes); el.removeEventListener('error', no); clearInterval(id); resolve(ok) }
       const yes = () => done(true), no = () => done(false)
       el.addEventListener('loadedmetadata', yes)
       el.addEventListener('error', no)
-      const id = setInterval(() => { if (!current()) done(false) }, 150)
+      const id = setInterval(() => { if (!isCurrent() || el.error || Date.now() - since > LOCAL_CLIP_LOAD_MS) done(false) }, 150)
     })
-    if (!current()) return true
-    if (!loaded) { _recPlayToast(`Couldn't play ${file.name}.`); return true }
+    if (!isCurrent()) return true
+    if (!loaded) return fail()
   }
-  if (!current()) return true
-  _applyRecordingAudioRate(el, speed)
+  if (!isCurrent()) return true
+  _localClipElement = el
+  if (el.playbackRate !== speed) { try { el.defaultPlaybackRate = speed; el.playbackRate = speed } catch (_) {} }
   el.currentTime = start
-  _setRecPlayPhase('clip')
-  if (!window._recPlayPaused) { try { await el.play() } catch (e) { console.warn('[localClip] play failed', e) } }
+  if (!isPaused()) { try { await el.play() } catch (e) { console.warn('[localClip] play failed', e) } }
+  let failed = false
   await new Promise(resolve => {
-    let appliedPaused = !!window._recPlayPaused
-    const finish = () => {
-      clearInterval(id)
-      el.removeEventListener('error', failed)
-      _recPaExpectPause(el)
-      try { el.pause() } catch (_) {}
-      resolve()
-    }
-    const failed = () => { _recPlayToast(`Couldn't play ${file.name}.`); finish() }
+    let appliedPaused = !!isPaused()
+    const finish = () => { clearInterval(id); el.removeEventListener('error', onFail); stop(); resolve() }
+    const onFail = () => { failed = true; finish() }
     const id = setInterval(() => {
-      if (!current()) return finish()
-      const nowPaused = !!window._recPlayPaused
+      if (!isCurrent()) return finish()
+      const nowPaused = !!isPaused()
       if (nowPaused !== appliedPaused) {
         appliedPaused = nowPaused
-        if (nowPaused) { _recPaExpectPause(el); try { el.pause() } catch (_) {} }
+        if (nowPaused) stop()
         else el.play().catch(() => {})
       }
-      _notationTick()
       const t = el.currentTime
-      if (Number.isFinite(end) && end > start) {
-        $('#recPlayingBanner .rec-pb-bar').css('width', (Math.max(0, Math.min(1, (t - start) / (end - start))) * 100).toFixed(1) + '%')
-      }
+      try { onProgress && onProgress(t, start, end) } catch (e) { console.warn('[localClip] onProgress failed', e) }
       if ((Number.isFinite(end) && end > start && t >= end) || el.ended) {
         if (loop) { el.currentTime = start; if (el.paused && !nowPaused) el.play().catch(() => {}); return }
         try { onEnd && onEnd() } catch (e) { console.warn('[localClip] onEnd failed', e) }
         finish()
       }
     }, 50)
-    el.addEventListener('error', failed)
+    el.addEventListener('error', onFail)
   })
-  // The clip is over: a resume in the card's gap must not play on past its end.
-  if (el._recPlayItemToken === itemToken) el._recPlayItemToken = null
-  return true
+  return failed ? fail() : true
 }
 
-// The playlist's local clip: a missing file stops the player on this card
-// behind the pick prompt. Picking the right file plays the card; a stop, next
-// or previous leaves it.
+// The playlist's local clip: it plays in the player panel's element (the audio
+// bar, or the panel's video for an MP4), which the player's Pause, the headset
+// and Stop already address. A missing file stops the player on this card behind
+// the pick prompt, with an empty panel. Picking the right file plays the card;
+// a stop, next or previous leaves it.
 async function _playPlaylistLocalClip(it) {
   const sessionToken = window._recPlaySessionToken
   const itemToken = window._recPlayItemToken
@@ -17899,13 +17905,42 @@ async function _playPlaylistLocalClip(it) {
     window._recPlayItemToken === itemToken && !window._practiceActive &&
     !window._recNavRequest && !Number.isInteger(window._recNavGotoIndex)
   const link = _localClipLink(it)
+  // A pause we make is not the user pausing the session.
+  const pauseElement = el => { _recPaExpectPause(el); el.pause() }
+  let used = null, speed = 1
+  const element = file => {
+    _silenceOtherAudio('deck')
+    used = _showManualAudioPlayer(true, '', { video: /\.mp4$/i.test(file.name) })
+    used._recPlayItemToken = itemToken
+    // Set here so the panel's speed memory knows it is not a hand change.
+    _applyRecordingAudioRate(used, speed)
+    return used
+  }
+  const onProgress = (t, start, end) => {
+    _notationTick()
+    if (Number.isFinite(end) && end > start) {
+      $('#recPlayingBanner .rec-pb-bar').css('width', (Math.max(0, Math.min(1, (t - start) / (end - start))) * 100).toFixed(1) + '%')
+    }
+  }
   _setRecPlayPhase('clip')
   try {
     while (current()) {
-      const speed = window._recReplaySpeed ? 0.75 : _preferredRecordingAudioRate()
-      if (await _playLocalClip(it, { speed })) return
-      // The panel stays up, empty, so no other card's video shows behind the prompt.
+      speed = window._recReplaySpeed ? 0.75 : _preferredRecordingAudioRate()
+      const played = await _playLocalClip(it, { element, isCurrent: current, isPaused: () => !!window._recPlayPaused,
+        pauseElement, speed, onProgress, onError: message => _recPlayToast(message) })
+      if (played) {
+        // The clip is over: a resume in the card's gap must not play on past its end.
+        if (used && used._recPlayItemToken === itemToken) used._recPlayItemToken = null
+        return
+      }
+      // The panel stays up but empty: no other card's video behind the prompt,
+      // and its controls cannot play another clip's file.
       _showManualAudioPlayer(true, '')
+      $('#recPlayingAudio .rec-pa-el, #recPlayingAudio .rec-pa-video').each(function () {
+        if (!this.getAttribute('src')) return
+        if (!this.paused) pauseElement(this)
+        this.removeAttribute('src'); this.load()
+      })
       while (current() && !_localSongFiles.fileFor(link)) await new Promise(r => setTimeout(r, 200))
     }
   } finally {

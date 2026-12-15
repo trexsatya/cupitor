@@ -29,6 +29,12 @@ async function openMusicPage(browser, { width = 1641, height = 941, query = '', 
   if (signedIn) await page.addInitScript(() => localStorage.setItem('cupitor:account', JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null })))
   await page.goto('http://127.0.0.1:3000/language.html?lang=music' + query, { waitUntil: 'networkidle' })
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
+  await stubYoutube(page)
+  return { page, errors }
+}
+
+// The stub YouTube player: window.__yt holds its id, time, state and mute.
+async function stubYoutube(page) {
   await page.evaluate(() => {
     const s = window.__yt = { id: '', time: 0, state: 2, muted: false }
     window.ytPlayer = {
@@ -43,7 +49,6 @@ async function openMusicPage(browser, { width = 1641, height = 941, query = '', 
     }
     window.ytPlayerReady = true
   })
-  return { page, errors }
 }
 
 // A playlist with one music clip that carries a score, opened in Practice.
@@ -123,4 +128,4 @@ function serveMusicApp(xml) {
   }
 }
 
-module.exports = { serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+module.exports = { stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

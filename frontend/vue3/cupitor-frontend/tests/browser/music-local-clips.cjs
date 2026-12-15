@@ -7,7 +7,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, stubYoutube } = require('./music-page.cjs')
 
 const STEM = 'Moon River - practice'
 const LINK = 'local:' + STEM
@@ -192,7 +192,7 @@ async function desktop(browser, shots) {
   await page.reload({ waitUntil: 'load' })
   await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
-  await restub(page)
+  await stubYoutube(page)
   await spyYoutube(page)
   await seedSong(page)
   assert.deepEqual(await page.evaluate(() => window._recording.items.Manual.Card.map(c => c.source)), ['C', 'G', 'late', 'yt'], 'the cards survive the reload')
@@ -269,22 +269,56 @@ async function videoFile(browser) {
   await page.close()
 }
 
-// The YouTube stub of openMusicPage, again after a reload.
-async function restub(page) {
-  await page.evaluate(() => {
-    const s = window.__yt = { id: '', time: 0, state: 2, muted: false }
-    window.ytPlayer = {
-      mute: () => { s.muted = true }, unMute: () => { s.muted = false }, isMuted: () => s.muted,
-      pauseVideo: () => { s.state = 2 }, playVideo: () => { s.state = 1 },
-      cueVideoById: v => { s.id = v.videoId; s.time = v.startSeconds || 0; s.state = 5 },
-      loadVideoById: v => { s.id = typeof v === 'string' ? v : v.videoId; s.time = v.startSeconds || 0; s.state = 1 },
-      seekTo: t => { s.time = t }, getCurrentTime: () => s.time, getPlayerState: () => s.state,
-      getVideoData: () => ({ video_id: s.id }), getVideoUrl: () => 'https://youtube.com/watch?v=' + s.id,
-      getIframe: () => document.getElementById('youtubePlayer'), getDuration: () => 600,
-      getAvailablePlaybackRates: () => [0.5, 0.75, 1], getPlaybackRate: () => 1, setPlaybackRate: () => {}, addEventListener: () => {}
-    }
-    window.ytPlayerReady = true
-  })
+// Clip A played, then clip B of a file not picked: B's prompt shows and the
+// Player panel has no media, so Bar 1 saves nothing to B and the bar is empty.
+// A corrupt file shows an error and the player moves on, also on a replay.
+async function staleAndCorrupt(browser) {
+  const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720, signedIn: true })
+  await spyYoutube(page)
+  await seedSong(page)
+  await pickSong(page, wav(STEM + '.wav'))
+  await page.evaluate(([link, xml]) => {
+    const name = window._recording.currentName
+    const score = anchor => ({ xml, source: { kind: 'file', name: 'study.musicxml' }, timing: { anchor, bpm: 60, marks: [] } })
+    window._addMusicClip(name, { videoId: link, start: 1, end: 3, label: 'A' }).notation = score(1)
+    window._addMusicClip(name, { videoId: 'local:Blue Bossa', start: 1, end: 3, label: 'B' }).notation = score(1)
+    window._addMusicClip(name, { videoId: 'local:Broken', start: 1, end: 3, label: 'C' })
+    window._addMusicClip(name, { videoId: 'testVideo01', start: 20, end: 40, label: 'D' })
+    window.__toasts = []
+    new MutationObserver(() => { const t = document.getElementById('recPlayNavToast'); if (t && t.textContent) window.__toasts.push(t.textContent) })
+      .observe(document.body, { subtree: true, childList: true, characterData: true })
+  }, [LINK, scoreXml])
+  const now = () => page.evaluate(() => window._recPlayCurrentItem && window._recPlayCurrentItem.source)
+  await playFrom(page, 0)
+  // A plays to its end; then B has no file.
+  const prompt = page.locator('#localClipPrompt')
+  await prompt.waitFor({ state: 'visible' })
+  assert.equal(await now(), 'B')
+  assert.equal((await prompt.locator('.local-song-prompt-text').innerText()).trim(), 'Pick Blue Bossa to play this clip')
+  const bar1 = page.locator('#notationPanel .notation-bar1')
+  await bar1.waitFor({ state: 'visible' })
+  await bar1.click()
+  await page.waitForTimeout(600)
+  const b = await page.evaluate(() => window._recording.items.Manual.Card.find(c => c.source === 'B').notation.timing.anchor)
+  assert.equal(b, 1, "Bar 1 does not save clip A's time to clip B")
+  assert.equal(await page.locator(clipEl).evaluate(a => a.getAttribute('src')), null, "the empty bar holds no other clip's file")
+  // Next leaves B; C's prompt takes a corrupt file: an error shows and the player moves on.
+  await page.locator('#recPlayingNextBtn').click()
+  await page.waitForFunction(() => window._recPlayCurrentItem && window._recPlayCurrentItem.source === 'C')
+  await page.waitForFunction(() => document.querySelector('#localClipPrompt .local-song-prompt-text').textContent === 'Pick Broken to play this clip')
+  await prompt.locator('input[type=file]').setInputFiles({ name: 'Broken.wav', mimeType: 'audio/wav', buffer: Buffer.from('not a wav file at all') })
+  await page.waitForFunction(() => window._recPlayCurrentItem && window._recPlayCurrentItem.source === 'D', null, { timeout: 15000 })
+  assert(await page.evaluate(() => window.__toasts.includes("Couldn't play Broken.wav.")), 'the error shows')
+  // Replaying C (the element still holds the failed file) fails again and moves on, never hangs.
+  await page.evaluate(() => { window.__toasts = [] })
+  await page.locator('#recPlayingPrevBtn').click()
+  await page.waitForFunction(() => window._recPlayCurrentItem && window._recPlayCurrentItem.source === 'C')
+  await page.waitForFunction(() => window._recPlayCurrentItem && window._recPlayCurrentItem.source === 'D', null, { timeout: 15000 })
+  assert(await page.evaluate(() => window.__toasts.includes("Couldn't play Broken.wav.")), 'the error shows on a replay')
+  await page.evaluate(() => window.stopPlayingRecording())
+  assert.deepEqual(await page.evaluate(() => window.__ytLocal), [])
+  assert.deepEqual(errors, [])
+  await page.close()
 }
 
 async function main() {
@@ -295,6 +329,7 @@ async function main() {
     await desktop(browser, shots)
     await phone(browser, shots)
     await videoFile(browser)
+    await staleAndCorrupt(browser)
     console.log('Local clips play in the Playlist player and wait on the pick prompt')
   } finally { await browser.close() }
 }
