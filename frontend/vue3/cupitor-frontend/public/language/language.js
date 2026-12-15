@@ -15,7 +15,7 @@ import { capturePracticeLogSession } from './practice-log-session.js';
 const _userData = await userDataReady();
 import { LANGUAGES, languageDefinition, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
-import { songFromOembed, chordCaptureDetail } from './music-song.js';
+import { songFromOembed, chordCaptureDetail, songTitle, filterSongs } from './music-song.js';
 import { createTapSession, recentChords, importChordLines, appendChordBlocks, lastLineEnd } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
@@ -2448,6 +2448,7 @@ async function makeHttpCallToUpdateVocab() {
 // Otherwise an older search can become the newest after its late await.
 async function doSearch(searchThis, el) {
   const query = typeof searchThis === 'string' ? searchThis : $('#searchText').val()
+  if (_isMusicPage()) { _searchSongs(query); return true }
   window._requestedSearchText = query
   const token = (window._subtitleSearchToken || 0) + 1
   window._subtitleSearchToken = token
@@ -4799,6 +4800,8 @@ _onPageReady('search and popovers', () => {
   $searchText1.on('input', () => {
     if (!String($searchText1.val() || '').trim()) searchTextChanged()
   })
+  // Music searches song titles as you type.
+  $searchText1.on('input', () => { if (_isMusicPage()) _searchSongs($searchText1.val()) })
   $searchTextClearBtn.click(() => {
     $searchText1.val('').trigger('change')
     $searchText1.focus()
@@ -21648,12 +21651,61 @@ async function addSongFromLink() {
   if (!(window.srts || []).some(s => s && s.link === id)) {
     _newSongs.set(id, songFromOembed(id, await _fetchYouTubeOembed(media.url)))
   }
-  // Settings (where the button can be) would stay open over the song.
+  await _playSong(id)
+}
+window.addSongFromLink = addSongFromLink
+// Open a song in the player view. Settings (where the Songs button can be)
+// would stay open over it.
+async function _playSong(id) {
   const $settings = $('#settingsPanel')
   if ($settings.hasClass('ui-dialog-content') && $settings.dialog('isOpen')) $settings.dialog('close')
   await playNewMedia(id, 'link')
 }
-window.addSongFromLink = addSongFromLink
+// The songs that match `query`, as buttons in `$box`; one click opens a song.
+function _renderSongList($box, query, onPick) {
+  const songs = filterSongs(window.srts, query)
+  $box.empty()
+  if (!songs.length) {
+    $('<p class="song-list-empty"></p>').text((window.srts || []).length ? 'No songs match' : 'No songs yet').appendTo($box)
+    return
+  }
+  songs.forEach(song => {
+    const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link)
+      .text(songTitle(song) + (song.readOnly ? ' (other library)' : '')).appendTo($box)
+    $b.on('click', () => onPick(song.link))
+  })
+}
+// The Songs dialog: the saved songs, a filter, and the add-by-link flow.
+function openSongsDialog() {
+  let $d = $('#songsDialog')
+  if (!$d.length) $d = $('<div id="songsDialog"></div>').appendTo('body')
+  if ($d.hasClass('ui-dialog-content') && $d.dialog('isOpen')) return
+  $d.empty()
+  const $filter = $('<input type="search" id="songsFilter" class="song-filter" placeholder="Filter songs" aria-label="Filter songs" autocomplete="off">').appendTo($d)
+  const $list = $('<div class="song-list"></div>').appendTo($d)
+  const pick = link => { $d.dialog('close'); _playSong(link) }
+  const draw = () => _renderSongList($list, $filter.val(), pick)
+  $filter.on('input', draw)
+  draw()
+  $('<button type="button" id="songsAddNew" class="lang-tool-btn"></button>').text('Add a new song')
+    .on('click', () => { $d.dialog('close'); addSongFromLink() }).appendTo($d)
+  $d.dialog({ title: 'Songs', modal: true, width: Math.min(480, $(window).width() - 20), draggable: false, resizable: false })
+}
+window.openSongsDialog = openSongsDialog
+// Music: the main search box finds songs by title.
+let _songSearchShown = null
+function _searchSongs(query) {
+  // Leaving the box (change) repeats the query already shown; redrawing would
+  // replace the song being clicked between its mouse-down and mouse-up.
+  const q = String(query || '')
+  if (q === _songSearchShown && $('#result .song-row, #result .song-list-empty').length) return
+  _songSearchShown = q
+  const $result = $('#result').empty()
+  $('#vocabularyResult').empty()
+  if (!String(query || '').trim()) return
+  showResultContainer()
+  _renderSongList($result, query, link => { $('#searchText').val(''); $result.empty(); _playSong(link) })
+}
 
 // Music: save chord lines {start, end, text} (seconds) for a song.
 // A song with no chord file yet is created with its first lines. Otherwise

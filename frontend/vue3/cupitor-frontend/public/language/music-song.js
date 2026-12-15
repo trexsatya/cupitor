@@ -28,3 +28,24 @@ export function chordCaptureDetail(song, lines) {
     lines,
   }
 }
+
+// Songs in the library, for the Songs dialog and the main search box. A title
+// matches when the query is anywhere in it, ignoring case and accents.
+const fold = v => String(v == null ? '' : v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+// An index name is "channel || title || id"; the title is what people read.
+export function songTitle(entry) {
+  const name = String((entry && entry.name) || '')
+  const parts = name.split('||').map(p => p.trim())
+  return (parts.length >= 3 ? parts.slice(1, -1).join(' || ') : name) || (entry && entry.link) || ''
+}
+
+export function songMatches(title, query) {
+  const q = fold(query).trim()
+  return !q || fold(title).includes(q)
+}
+
+// The songs whose title matches, newest (last added) first.
+export function filterSongs(entries, query) {
+  return (entries || []).filter(e => e && e.link).slice().reverse().filter(e => songMatches(songTitle(e), query))
+}

@@ -7199,3 +7199,10 @@ body.music-subject :is(
 #practiceMode .practice-notation .notation-empty { order: 3; }
 #practiceMode .practice-notation .notation-score { order: 4; flex: 1 1 auto; min-height: 60px; max-height: none; margin-top: 6px; overflow: auto; }
 #practiceMode.minimized .practice-notation { display: none !important; }
+
+/* Songs dialog and the song results of the main search (music). */
+#songsDialog .song-filter { box-sizing: border-box; width: 100%; margin-bottom: 8px; padding: 6px 8px; }
+.song-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
+.song-list .song-row { text-align: left; white-space: normal; }
+.song-list-empty { margin: 8px 0; color: #607267; }
+#songsDialog #songsAddNew { margin-top: 10px; }

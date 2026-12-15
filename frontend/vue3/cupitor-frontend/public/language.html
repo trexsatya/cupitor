@@ -270,8 +270,8 @@
                         <button type="button" id="headerPlaylistsBtn" class="lang-tool-btn lang-tool-btn--icon" title="Playlists" aria-label="Playlists">
                             <i class="fas fa-list-ul" aria-hidden="true"></i><span>Playlists</span>
                         </button>
-                        <button type="button" id="headerAddSongBtn" class="lang-tool-btn lang-tool-btn--icon" style="display:none;" onclick="addSongFromLink()" title="Add song" aria-label="Add song">
-                            <i class="fas fa-music" aria-hidden="true"></i><span>Add song</span>
+                        <button type="button" id="headerAddSongBtn" class="lang-tool-btn lang-tool-btn--icon" style="display:none;" onclick="openSongsDialog()" title="Songs" aria-label="Songs">
+                            <i class="fas fa-music" aria-hidden="true"></i><span>Songs</span>
                         </button>
                         <button type="button" id="headerWordMapsBtn" data-feature="wordMaps" class="lang-tool-btn lang-tool-btn--icon" onclick="openWordMaps()" title="Word Maps" aria-label="Word Maps">
                             <i class="fas fa-project-diagram" aria-hidden="true"></i><span>Word Maps</span>
@@ -523,7 +523,7 @@
                         <div id="notifBellPanel" class="notif-bell-panel" style="display:none;"></div>
                     </span>
                     <button type="button" id="notifSettingsBtn" class="lang-tool-btn" style="display:none;" onclick="_openNotifDialog()" title="Schedule study-reminder notifications for a Recorded Search playlist.">🔔 Notifications</button>
-                    <button type="button" id="addSongBtn" class="lang-tool-btn" style="display:none;" onclick="addSongFromLink()">Add song</button>
+                    <button type="button" id="addSongBtn" class="lang-tool-btn" style="display:none;" onclick="openSongsDialog()">Songs</button>
                     <button type="button" id="studyCallsBtn" data-feature="studyCalls" class="lang-tool-btn" style="display:none;">☎ Study calls</button>
                     <span class="manage-wrap" style="position:relative;display:inline-block;">
                         <button type="button" id="manageBtn" class="lang-tool-btn" title="Channels / Rare words / Duplicate SRTs">Manage…</button>
@@ -944,7 +944,7 @@
         <span class="search-nav-icon"><i class="fas fa-list-ul" aria-hidden="true"></i></span><span class="search-nav-label">Playlists</span>
     </button>
     <button type="button" id="mobileAddSongBtn" style="display:none;" data-search-action="headerAddSongBtn">
-        <span class="search-nav-icon"><i class="fas fa-music" aria-hidden="true"></i></span><span class="search-nav-label">Add song</span>
+        <span class="search-nav-icon"><i class="fas fa-music" aria-hidden="true"></i></span><span class="search-nav-label">Songs</span>
     </button>
     <button type="button" data-feature="wordMaps" data-search-action="headerWordMapsBtn" aria-haspopup="dialog">
         <span class="search-nav-icon"><i class="fas fa-project-diagram" aria-hidden="true"></i></span><span class="search-nav-label">Word Maps</span>

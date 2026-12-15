@@ -13,9 +13,9 @@ async function main() {
     await page.evaluate(() => { window.prompt = () => 'https://www.youtube.com/watch?v=newSong0001' })
     assert.equal(await page.locator('#headerPlaylistsBtn').isVisible(), true, 'the header shows Playlists')
     const add = page.locator('#headerAddSongBtn')
-    assert.equal(await add.isVisible(), true, 'the header shows Add song next to Playlists')
+    assert.equal(await add.isVisible(), true, 'the header shows Songs next to Playlists')
     const [p, a] = await Promise.all([page.locator('#headerPlaylistsBtn').boundingBox(), add.boundingBox()])
-    assert(Math.abs(p.y - a.y) < 20 && a.x > p.x, 'Add song sits beside Playlists')
+    assert(Math.abs(p.y - a.y) < 20 && a.x > p.x, 'Songs sits beside Playlists')
 
     // From Settings: it closes, and the player is titled by the song.
     await page.locator('#toggleSettingsPanelBtn').click()
@@ -24,6 +24,7 @@ async function main() {
     await page.locator('#addSongBtn').scrollIntoViewIfNeeded().catch(() => {})
     if (!await page.locator('#addSongBtn').isVisible()) await settings.getByText('Tools', { exact: true }).first().click()
     await page.locator('#addSongBtn').click()
+    await page.locator('#songsAddNew').click()
     await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode'))
     assert.equal(await settings.isVisible(), false, 'Settings closes when a song is added')
     await page.waitForFunction(() => document.getElementById('youtubeMediaName').textContent === 'Blue Bossa')
@@ -32,6 +33,7 @@ async function main() {
     await page.locator('#youtubeClosePlayer').click()
     await page.evaluate(() => { window.prompt = () => 'https://www.youtube.com/watch?v=newSong0002' })
     await add.click()
+    await page.locator('#songsAddNew').click()
     await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode') && window.mediaBeingPlayed?.link === 'newSong0002')
     await page.waitForFunction(() => document.getElementById('youtubeMediaName').textContent === 'Blue Bossa')
 

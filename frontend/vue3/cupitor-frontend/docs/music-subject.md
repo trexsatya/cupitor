@@ -34,14 +34,23 @@ Every other subject keeps all of them. A subject allows a feature unless its
 definition in `public/language/language-config.js` says `false`. The check is
 `subjectCan` in `public/language/subject-features.js`.
 
-## Adding a song
+## Songs
 
-Choose **Add song** in the header, next to Playlists (on a phone it is in the
-bottom bar; Settings has the same button), and paste a YouTube link. The app
-reads the title and channel from YouTube, shows the title above the player, and
-opens the video. Settings closes if it was open. If YouTube does not answer, the
-video id is used as the name. If the song is already in the library, it just
-opens.
+Choose **Songs** in the header, next to Playlists (on a phone it is in the
+bottom bar; Settings has the same button). A dialog lists your saved songs by
+title, newest first, with a filter box. Click a song to open it in the player
+view. The filter matches any part of the title and ignores case and accents.
+Songs from the other user's library open read-only. With no songs the dialog
+says "No songs yet".
+
+**Add a new song** asks for a YouTube link. The app reads the title and
+channel from YouTube, shows the title above the player, and opens the video.
+If YouTube does not answer, the video id is used as the name. If the song is
+already in the library, it just opens. Settings closes when a song opens.
+
+The main search box in the music subject finds songs by title the same way as
+you type. Click a result to open the song. It shows "No songs match" when
+nothing fits. The word, vocabulary and subtitle searches are not used.
 
 A new song is saved when its first chord lines are saved. The song entry and
 the chord file go to GitHub together. No empty chord file is ever written.
@@ -197,6 +206,27 @@ first and the score scrolls in its own box below them. The clip card sits under
 the panel, above the speak-over bar. The player takes about a third of the
 height until you drag the divider. The divider stops where the controls, one
 line of the score and the start of the clip card would no longer fit.
+
+## Song score
+
+A song can have its own score, shown under the video in the YouTube player
+view. The **Score** button in the chord row shows or hides it. It is shown on
+its own when the song has a score; with none, press **Score** to import a score
+or take bars from the music library. The panel has the same controls as in
+Practice. Fill chords from score works with bar 1 set anywhere in the song,
+and only offers lines that start before the end of the video.
+
+The score is stored next to the song's chord file as
+`<song name>.notation.json` (`source`, `xml`, `timing`). A new or changed score
+is saved at once. Timing changes (Bar 1, nudges, Tap bar, Clear marks, tempo)
+are saved 5 seconds after the last change, and when you leave the player view,
+switch song or close the page. The panel says "Saved score" or why a save
+failed. A song that is not on GitHub yet cannot take a score: the panel says
+"Save a chord first." A song from the other user's library shows its score
+without the controls that change it.
+
+A clip made from a song with a score gets a copy of the score, so the clip's
+own panel shows the same bars.
 
 ## Recording takes
 
