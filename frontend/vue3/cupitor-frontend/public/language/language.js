@@ -21,7 +21,7 @@ import { createTapSession, recentChords, importChordLines, appendChordBlocks, la
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
 import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
-import { youtubeMuteHolds } from './youtube-mute.js';
+import { createSongMedia } from './song-media.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -25662,6 +25662,13 @@ function _isMusicClipCard(it) {
 function _isMusicVideoCard(it) {
   return !!it && isMusicSubject(getLangFromUrl().definition) && _isManualItem(it) && _cardHasVideoLink(it)
 }
+// The media the music panels read and steer: the local file when one is
+// playing, else the YouTube player.
+const _ytSongMedia = createSongMedia({ youtube: () => window.ytPlayer })
+const _localSongMedia = createSongMedia({ element: () => _localMediaElement() })
+function _songMedia() {
+  return window.mediaBeingPlayed && window.mediaBeingPlayed.source === 'local' ? _localSongMedia : _ytSongMedia
+}
 // The video a music card is linked to; its chord track belongs to that video.
 function _cardVideoId(it) {
   if (!it) return null
@@ -25671,7 +25678,7 @@ function _cardVideoId(it) {
 }
 // Fill chords from the score: the end of the clip video's chord track, and the save.
 const _notationChordDeps = {
-  getVideoDuration: () => window.ytPlayer.getDuration(),
+  getVideoDuration: () => _songMedia().duration(),
   getChordFloor: async (card) => {
     const id = _cardVideoId(card)
     if (!id) throw new Error('This clip has no video.')
@@ -25728,9 +25735,9 @@ function _syncPlayerNotation() {
     if (!_notationPlayer) {
       _notationPlayer = createNotationPanel(el, {
         getVideoTime: () => getCurrentTime(),
-        seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
-        pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
-        muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
+        seekVideo: t => _songMedia().seek(t),
+        pauseVideo: () => _songMedia().pause(),
+        muteVideo: () => _songMedia().holdMute(),
         onTimingChange: _notationSaver(() => _notationPlayerCard),
         onNotationChange: _notationReplacer(() => _notationPlayerCard),
         ..._notationChordDeps,
@@ -25759,10 +25766,10 @@ function _syncPracticeNotation(it) {
     if (mine !== _notationPracticeSeq || !el.isConnected) return
     if (!_notationPractice) {
       _notationPractice = createNotationPanel(el, {
-        getVideoTime: () => window.ytPlayer.getCurrentTime(),
-        seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
-        pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} _pracRecFreshListen() },
-        muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
+        getVideoTime: () => _songMedia().time(),
+        seekVideo: t => _songMedia().seek(t),
+        pauseVideo: () => { _songMedia().pause(); _pracRecFreshListen() },
+        muteVideo: () => _songMedia().holdMute(),
         onTimingChange: _notationSaver(() => _notationPracticeCard),
         onNotationChange: _notationReplacer(() => _notationPracticeCard),
         ..._notationChordDeps,
@@ -25848,12 +25855,12 @@ function _showSongNotationPanel() {
     if (mine !== _songNotationSeq || !el.isConnected) return
     if (!_notationSong) {
       _notationSong = createNotationPanel(el, {
-        getVideoTime: () => window.ytPlayer.getCurrentTime(),
-        seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
-        pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
-        muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
+        getVideoTime: () => _songMedia().time(),
+        seekVideo: t => _songMedia().seek(t),
+        pauseVideo: () => _songMedia().pause(),
+        muteVideo: () => _songMedia().holdMute(),
         canEdit: () => _songCanEdit(_songShownCard),
-        getVideoDuration: () => window.ytPlayer.getDuration(),
+        getVideoDuration: () => _songMedia().duration(),
         // Timing changes wait 5 s; a new or changed score is written now.
         onTimingChange: () => { const c = _songShownCard; if (c && c.notation && _songCanEdit(c)) _songScores.queueTiming(c.link, c.notation, c.gen) },
         onNotationChange: notation => { const c = _songShownCard; if (_songCanEdit(c)) _songScores.replace(c.link, notation, c.gen) },
