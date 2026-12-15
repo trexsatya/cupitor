@@ -1,4 +1,4 @@
-import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, createTapSession, linesFromBarChords, recentChords, importChordLines, prepareChordAppend } from './chord-track.js'
+import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, createTapSession, linesFromBarChords, recentChords, importChordLines, appendChordBlocks } from './chord-track.js'
 
 const SRT = '1\n00:00:00,000 --> 00:00:05,000\nAm\n\n2\n00:00:05,000 --> 00:00:10,000\nG\n'
 
@@ -97,18 +97,51 @@ describe('importChordLines', () => {
   test('not an srt gives no lines', () => expect(importChordLines('hello', SRT)).toEqual({ lines: [], skipped: 0 }))
 })
 
-describe('prepareChordAppend', () => {
-  const lines = [{ index: 1, start: 10, end: 12, text: 'G' }, { index: 2, start: 12, end: 14, text: 'C' }]
-  test('numbers from the current track, ignoring caller indexes', () => {
-    const r = prepareChordAppend(SRT, lines)
-    expect(r.ok).toBe(true)
-    expect(r.lines.map(l => l.index)).toEqual([3, 4])
-    expect(r.lines[0]).toMatchObject({ start: 10, end: 12, text: 'G' })
+describe('appendChordBlocks', () => {
+  const lines = [{ start: 10, end: 12, text: 'G' }, { start: 12, end: 14, text: 'C' }]
+  test('appends after the current text, numbered from it', () => {
+    const out = appendChordBlocks(SRT, lines)
+    expect(out.startsWith(SRT)).toBe(true)
+    expect(out.slice(SRT.length)).toBe('\n3\n00:00:10,000 --> 00:00:12,000\nG\n\n4\n00:00:12,000 --> 00:00:14,000\nC\n')
   })
-  test('refuses a line starting before the track ends', () => {
-    const r = prepareChordAppend(SRT, [{ index: 3, start: 9, end: 11, text: 'F' }])
-    expect(r.ok).toBe(false)
-    expect(r.reason).toMatch(/0:10/)
+  test('a stale local copy cannot change a longer remote', () => {
+    const remote = SRT + '\n3\n00:00:10,000 --> 00:00:20,000\nF\n'
+    expect(() => appendChordBlocks(remote, lines)).toThrow(/0:20/)
+    const later = [{ start: 20, end: 22, text: 'G' }]
+    const out = appendChordBlocks(remote, later)
+    expect(out.startsWith(remote)).toBe(true)
+    expect(out.slice(remote.length)).toBe('\n4\n00:00:20,000 --> 00:00:22,000\nG\n')
   })
-  test('empty track starts at 1', () => expect(prepareChordAppend('', lines).lines.map(l => l.index)).toEqual([1, 2]))
+  test('numbers continue from the highest number, ignoring caller indexes', () => {
+    const remote = '7\n00:00:00,000 --> 00:00:05,000\nAm\n'
+    const out = appendChordBlocks(remote, [{ index: 1, start: 5, end: 6, text: 'G' }])
+    expect(out).toBe(remote + '\n8\n00:00:05,000 --> 00:00:06,000\nG\n')
+  })
+  test('adds the separating newline when the text has none', () => {
+    const remote = '1\n00:00:00,000 --> 00:00:05,000\nAm'
+    expect(appendChordBlocks(remote, [{ start: 5, end: 6, text: 'G' }])).toBe(remote + '\n\n2\n00:00:05,000 --> 00:00:06,000\nG\n')
+  })
+  test('keeps CRLF text unchanged and uses CRLF', () => {
+    const remote = '1\r\n00:00:00,000 --> 00:00:05,000\r\nAm\r\n'
+    expect(appendChordBlocks(remote, [{ start: 5, end: 6, text: 'G' }])).toBe(remote + '\r\n2\r\n00:00:05,000 --> 00:00:06,000\r\nG\r\n')
+  })
+  test('empty remote starts at 1', () => {
+    expect(appendChordBlocks('', lines)).toBe('1\n00:00:10,000 --> 00:00:12,000\nG\n\n2\n00:00:12,000 --> 00:00:14,000\nC\n')
+    expect(appendChordBlocks(null, lines.slice(0, 1))).toBe('1\n00:00:10,000 --> 00:00:12,000\nG\n')
+  })
+  test('refuses overlapping or out-of-order lines', () => {
+    expect(() => appendChordBlocks('', [{ start: 0, end: 5, text: 'C' }, { start: 4, end: 6, text: 'G' }])).toThrow(/overlap|order/i)
+    expect(() => appendChordBlocks('', [{ start: 5, end: 6, text: 'C' }, { start: 0, end: 1, text: 'G' }])).toThrow(/overlap|order/i)
+  })
+  test.each([
+    [{ start: 2, end: 2, text: 'C' }],
+    [{ start: 3, end: 2, text: 'C' }],
+    [{ start: NaN, end: 2, text: 'C' }],
+    [{ start: 1, end: 2, text: '  ' }],
+    [{ start: 1, end: 2 }],
+  ])('refuses a bad line %o', line => expect(() => appendChordBlocks('', [line])).toThrow(Error))
+  test('refuses no lines', () => expect(() => appendChordBlocks(SRT, [])).toThrow(/No chord/))
+  test('a start a hair under the end (same millisecond) is accepted', () => {
+    expect(() => appendChordBlocks(SRT, [{ start: 9.9999, end: 11, text: 'G' }])).not.toThrow()
+  })
 })

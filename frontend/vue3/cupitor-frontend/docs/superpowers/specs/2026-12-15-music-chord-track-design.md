@@ -166,9 +166,12 @@ in.
      at each change. Each tap ends the previous line and starts a new one.
      Taps work at slowed speed; times are video times, so slowing down does
      not distort them. **Tap-along only adds lines after the last existing
-     line.** Line numbers identify lines (stars and queued edits use them),
-     and `upsertSrtEntry` never renumbers. So tap-along never overwrites or
-     renumbers earlier lines. Earlier lines are fixed with the line editor.
+     line.** Line numbers identify lines (stars and queued edits use them).
+     A chord save is one commit whose check runs on the file's text on GitHub
+     at commit time (`appendChordBlocks` in `chord-track.js`): new lines are
+     numbered after the highest number there and added at the end, and the
+     existing text is kept as it is. So a save never overwrites or renumbers
+     earlier lines. Earlier lines are fixed with the line editor.
   3. **Edit lines** with the existing line editor (`upsertSrtEntry`).
 - **Chord symbols are checked, not enforced.** Each line is parsed with the
   music app's chord names (`chordByAnyName` in `music-reference-data.js`).

@@ -55,9 +55,22 @@ Tapping and importing only add lines after the end of the last chord. Lines
 that are already there are never moved or overwritten. An imported file keeps
 only the lines that start after the last chord, and says how many it skipped.
 
-All saves go through one check. It numbers the new lines after the last line
-that exists. It refuses lines that start before the end of the track and says
-where the track ends.
+All saves go through one check. It runs on the chord file as it is on GitHub
+when the save is made, not on the copy in the page. It numbers the new lines
+after the highest line number in that file and adds them at its end. The
+lines already in the file stay exactly as they are. It refuses lines that
+start before the end of the track and says where the track ends. It also
+refuses lines that overlap, are out of order, or end before they start. A
+refused or failed save changes nothing, on GitHub or in the page.
+
+A chord save is its own commit. It does not wait in the subtitle edits queue.
+
+Before you tap, import or fill, the page loads the song's whole chord file to
+find where the track ends. If it cannot load it, it says so and stops.
+
+The first save of a song checks the song list on GitHub. If the song is
+already there, the lines are added to its chord file. Otherwise the song is
+created.
 
 ## Clips
 

@@ -16,7 +16,7 @@ const _userData = await userDataReady();
 import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
 import { songFromOembed, chordCaptureDetail } from './music-song.js';
-import { createTapSession, recentChords, importChordLines, prepareChordAppend, lastLineEnd } from './chord-track.js';
+import { createTapSession, recentChords, importChordLines, appendChordBlocks, lastLineEnd } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { clipLabel, clipRangeOfLines, clipRangeFromHere } from './music-clip.js';
 import { createNotationPanel } from './notation-panel.js';
@@ -21570,27 +21570,32 @@ async function addSongFromLink() {
 }
 window.addSongFromLink = addSongFromLink
 
-// Music: save chord lines {index, start, end, text} (seconds) for a song.
-// A song with no chord file yet is created with its first lines; otherwise
-// the lines are added to the existing file. Then the chord display reloads.
+// Music: save chord lines {start, end, text} (seconds) for a song.
+// A song with no chord file yet is created with its first lines. Otherwise
+// the lines are added after the last line of the file as it is on GitHub
+// when the commit is made; existing lines are never changed. Then the chord
+// display reloads. Returns false when nothing was saved.
+const CHORD_LANG = 'music'
 async function _saveChordLines(link, lines) {
   if (!_requireSelf()) return false
-  const prepared = prepareChordAppend(await _chordRawText(link), lines)
-  if (!prepared.ok) throw new Error(prepared.reason)
-  lines = prepared.lines
-  if (!(window.srts || []).some(s => s && s.link === link)) {
+  if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
+  let entry = (window.srts || []).find(s => s && s.link === link)
+  if (!entry) {
+    // Not known here: check the index on GitHub before creating a new file.
+    const remote = await fetchSrtIndexEntry(link)
+    if (remote) {
+      entry = { ...remote, src: 'self', owner: _sourceOwner('self'), readOnly: false }
+      if (!(window.srts || []).some(s => s && s.link === link)) (window.srts = window.srts || []).push(entry)
+    }
+  }
+  if (!entry) {
     const song = _newSongs.get(link) || songFromOembed(link, null)
     const plain = lines.map(l => ({ start: l.start, end: l.end, text: l.text }))
-    await pushCapturedSubtitlesBatched([{ id: uuid(), detail: chordCaptureDetail(song, plain) }])
+    const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail: chordCaptureDetail(song, plain) }])
+    if (!result || result.committed === false) return false
     _newSongs.delete(link)
-  } else {
-    for (const l of lines) await _saveSubtitleEdit(link, 'music', l.index, l.text, { start: l.start, end: l.end })
-    // Only the chord file is sent; other unreviewed subtitle edits stay queued.
-    const path = _srtPathFor(link, 'music')
-    const queued = path && _loadPendingSrtEdits()[path]
-    if (!queued) return false
-    const result = await flushPendingSrtEdits({ [path]: queued })
-    if (result && result.committed === false) return false
+  } else if (!(await _appendChordLines(link, entry, lines))) {
+    return false
   }
   _chordLinesFor = null
   _practiceChordVideo = null
@@ -21598,6 +21603,35 @@ async function _saveChordLines(link, lines) {
   if (doc && doc.sv && window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
     loadSubtitlesForLink(doc.sv, '', null)
   }
+  return true
+}
+// One commit that adds the lines to the song's chord file. The check and the
+// numbering run on the file's text on GitHub, so a stale copy here can never
+// overwrite or renumber a line. A refusal aborts the commit.
+async function _appendChordLines(link, entry, lines) {
+  const context = _dsCaptureSourceContext()
+  const name = _nfc(entry.name)
+  if (!name) throw new Error('No chord file name for this song.')
+  const path = `${_langRepoDir()}/srts/${name}.${CHORD_LANG}.srt`
+  let committed = null
+  const result = await window.GitHubUtils.commitMultipleFiles({
+    ..._dsWriteTarget(),
+    commitMessage: `music: add ${lines.length} chord line${lines.length === 1 ? '' : 's'} — ${name}`,
+    files: [{
+      path,
+      getContent: current => {
+        context.assertCurrent()
+        committed = appendChordBlocks(current || '', lines)
+        return committed
+      },
+    }],
+  })
+  context.assertCurrent()
+  if (!result || result.committed === false || committed == null) return false
+  // The committed text is the whole file: keep it in memory and in the cache.
+  const prev = (await _restoreSubtitleDocument(link)) || {}
+  _applySubtitleSnapshot(link, { ...prev, sv: committed, fileName: prev.fileName || name, source: prev.source || entry.source })
+  await _cacheWriteSubtitleFromMemory(link)
   return true
 }
 window._saveChordLines = _saveChordLines
@@ -21614,12 +21648,26 @@ function _tapRenderRecent() {
   _tapRecent().forEach(chord => $('<button type="button" class="lang-tool-btn"></button>').text(chord).appendTo($box)
     .on('click', function () { $('#tapChord').val(chord); this.blur(); $('#tapChord').trigger('focus') }))
 }
+// The song's whole chord file, for the "only after the last line" floor. A
+// song known here but not fully loaded is loaded first; if that fails the
+// caller is told, rather than treating the track as empty.
+const CHORD_TRACK_UNREADABLE = "Couldn't load this song's chord track. Try again."
 async function _chordRawText(link) {
-  const doc = await _restoreSubtitleDocument(link)
-  return (doc && doc.sv) || ''
+  let doc = await _restoreSubtitleDocument(link)
+  if (doc && !doc._partial) return doc.sv || ''
+  if (!doc && !(window.srts || []).some(s => s && s.link === link)) return ''
+  try { doc = await getSubtitlesForLink(link, 'link') } catch (error) {
+    console.warn('chord track load failed', error)
+    throw new Error(CHORD_TRACK_UNREADABLE)
+  }
+  if (!doc || doc._partial) throw new Error(CHORD_TRACK_UNREADABLE)
+  return doc.sv || ''
 }
 function _chordSaveError(error) {
   _tapMessage("Couldn't save the chords. " + ((error && error.message) || 'Try again.'))
+}
+function _chordLoadError(error) {
+  _tapMessage((error && error.message) || CHORD_TRACK_UNREADABLE)
 }
 function _tapStop() {
   _tap = null
@@ -21631,7 +21679,7 @@ async function startTapAlong() {
   if (!link) return _tapMessage('Play a song first.')
   if (!_requireSelf()) return
   let raw
-  try { raw = await _chordRawText(link) } catch (error) { return _chordSaveError(error) }
+  try { raw = await _chordRawText(link) } catch (error) { return _chordLoadError(error) }
   _tap = { link, session: createTapSession(raw), count: 0, lines: null }
   _tapMessage('')
   $('#tapChordsBtn, #importChordsBtn').hide()
@@ -21720,8 +21768,10 @@ async function importChordFile(file) {
   if (!link) return _tapMessage('Play a song first.')
   if (_tap) return _tapMessage('Finish or cancel tap mode first.')
   if (!_requireSelf()) return
+  let raw
+  try { raw = await _chordRawText(link) } catch (error) { return _chordLoadError(error) }
   try {
-    const { lines, skipped } = importChordLines(await readLocalSubtitleText(file), await _chordRawText(link))
+    const { lines, skipped } = importChordLines(await readLocalSubtitleText(file), raw)
     if (!lines.length) return _tapMessage(skipped ? `Nothing to add. All ${skipped} lines start before the end of the chord track.` : 'No chords found in that file.')
     const ok = await _saveChordLines(link, lines)
     if (!ok) return _tapMessage("Couldn't save the chords. Nothing was changed on GitHub.")

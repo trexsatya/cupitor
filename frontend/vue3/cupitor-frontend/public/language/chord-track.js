@@ -1,6 +1,6 @@
 // Chord track: a music video's subtitle file holds one chord symbol per line.
 import { chordByAnyName } from '../music-reference-data.js'
-import { parseSrtEntries, srtTimeToSeconds } from './srt-parser.js'
+import { parseSrtEntries, srtTimeToSeconds, srtTimeFromValue } from './srt-parser.js'
 
 const MIN_LINE = 0.05
 
@@ -90,13 +90,34 @@ export function importChordLines(importedSrt, rawSrt) {
   }
 }
 
-// The save gate: lines may only be added after the track as it is now.
-// Numbers come from the current track, never from the caller.
-export function prepareChordAppend(rawSrt, lines) {
-  const floor = lastLineEnd(rawSrt)
-  if (lines.some(l => l.start < floor)) {
-    return { ok: false, reason: `The chord track already runs until ${mmss(floor)}. New chords must start after that.` }
+// The save gate, run on the chord file as it is on GitHub at commit time.
+// Lines {start, end, text} (seconds) are added after the last existing line,
+// numbered after the highest existing number. The existing text is kept
+// exactly as it is; only a separating line break may be added. Throws with a
+// plain reason when the lines cannot be added.
+const ms = s => Math.round(s * 1000) / 1000
+export function appendChordBlocks(currentSrt, lines) {
+  const current = currentSrt == null ? '' : String(currentSrt)
+  if (!Array.isArray(lines) || !lines.length) throw new Error('No chord lines to save.')
+  const eol = current.includes('\r\n') ? '\r\n' : '\n'
+  const clean = lines.map(l => {
+    const start = ms(Number(l && l.start)), end = ms(Number(l && l.end))
+    const text = String((l && l.text) == null ? '' : l.text).split(/\r?\n/).map(s => s.trim()).filter(Boolean).join(eol)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || !text) throw new Error('A chord line has no time or no chord.')
+    if (!(end > start)) throw new Error(`The chord at ${mmss(start)} ends before it starts.`)
+    return { start, end, text }
+  })
+  clean.forEach((l, i) => {
+    if (i && l.start < clean[i - 1].end) throw new Error(`The chord at ${mmss(l.start)} overlaps the one before it or is out of order.`)
+  })
+  const floor = lastLineEnd(current)
+  if (clean[0].start < floor) {
+    throw new Error(`The chord track already runs until ${mmss(floor)}. New chords must start after that.`)
   }
-  const first = nextLineNumber(rawSrt)
-  return { ok: true, lines: lines.map((l, i) => ({ ...l, index: first + i })) }
+  const first = nextLineNumber(current)
+  const blocks = clean.map((l, i) => [first + i, `${srtTimeFromValue(l.start)} --> ${srtTimeFromValue(l.end)}`, l.text].join(eol))
+  const added = blocks.join(eol + eol) + eol
+  if (!current.trim()) return added
+  const sep = /\r?\n[ \t]*\r?\n\s*$/.test(current) ? '' : /\r?\n\s*$/.test(current) ? eol : eol + eol
+  return current + sep + added
 }
