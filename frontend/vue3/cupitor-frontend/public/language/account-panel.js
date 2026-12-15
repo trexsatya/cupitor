@@ -147,16 +147,19 @@ export const USER_SORTS = [
   { value: 'wordMaps', label: 'Most word maps' },
 ]
 
+// The page marks subjects without word maps on <body> (see subject-features.js).
+const noWordMaps = () => typeof document !== 'undefined' && !!document.body?.classList.contains('no-wordMaps')
+
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 function statsSuffix(stats) {
   if (!stats || !stats.public) return ''
-  return ` · ${plural(stats.srts, 'SRT', 'SRTs')} · ${plural(stats.playlists, 'playlist', 'playlists')} · ${plural(stats.wordMaps, 'word map', 'word maps')}`
+  return ` · ${plural(stats.srts, 'SRT', 'SRTs')} · ${plural(stats.playlists, 'playlist', 'playlists')}${noWordMaps() ? '' : ` · ${plural(stats.wordMaps, 'word map', 'word maps')}`}`
 }
 
 // Sorts in place by the chosen count, largest first; equal counts keep the
 // listed order and users without counts go last. 'listed' keeps the order.
 export function sortUsers(list, by, statsOf) {
-  const key = USER_SORTS.some(o => o.value === by) && by !== 'listed' ? by : null
+  const key = USER_SORTS.some(o => o.value === by) && by !== 'listed' && !(by === 'wordMaps' && noWordMaps()) ? by : null
   if (!key) return list
   return list.sort((a, b) => {
     const av = statsOf(a)?.[key], bv = statsOf(b)?.[key]
@@ -264,7 +267,7 @@ export function accountPanelVM({
     otherData: normalizeOtherData(state.otherData),
     // A visitor already reads the owner's library and cannot add another.
     showOtherPicker: !visitor,
-    userSortOptions: USER_SORTS.map(o => ({ ...o, selected: o.value === userSort })),
+    userSortOptions: USER_SORTS.filter(o => o.value !== 'wordMaps' || !noWordMaps()).map(o => ({ ...o, selected: o.value === userSort })),
     showUserSort: !!userStats,
     setupSteps,
     setupError: err ? { step: err.step, code: err.code, text: setupErrorText(err) } : null,
