@@ -21858,17 +21858,21 @@ function _endTapModeForStudy() {
 }
 window.cancelTapAlong = cancelTapAlong
 // Make a clip of the song that is playing and add it to a playlist.
-function _makeMusicClip(range, emptyMessage) {
+async function _makeMusicClip(range, emptyMessage) {
   const videoId = window.mediaBeingPlayed && window.mediaBeingPlayed.link
   if (!videoId) return _tapMessage('Play a song first.')
   if (window.mediaBeingPlayed.source !== 'link') return _tapMessage('Clips work for YouTube songs.')
   if (!range || !(range.end > range.start)) return _tapMessage(emptyMessage)
   if (!_requireSelf()) return
   _tapMessage('')
+  // A clip carries the song's score, so its own panel shows the same bars.
+  let songScore = null
+  try { songScore = await _songScores.load(videoId) } catch (_) {}
   const names = _captionDestinations()
   _openCardDestinationDialog('Make a clip', _preferredCardPlaylist(names, ''), at => {
     const card = _addMusicClip(at.name, { videoId, start: range.start, end: range.end, insertIndex: at.index })
     if (!card) return false
+    if (songScore) { card.notation = JSON.parse(JSON.stringify(songScore)); _saveRecording() }
     selectRecording(at.name)
     _updateRecordingUI()
     _tapMessage(`Clip "${card.source}" added to ${at.name}.`)
