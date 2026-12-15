@@ -4,9 +4,29 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const { openMusicPage, openMusicClipPractice } = require('./music-page.cjs')
 
+// On a phone the sides of the bar must stay clear of the centred record button.
+async function phone(browser) {
+  const { page, errors } = await openMusicPage(browser, { width: 390, height: 844, mobile: true })
+  try {
+    await openMusicClipPractice(page)
+    const loop = page.locator('#practiceMode .practice-rec-bar .prec-loop-toggle')
+    await loop.waitFor({ state: 'visible' })
+    const hit = await loop.evaluate(el => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el })
+    assert.equal(hit, true, 'the phone Loop switch is what a tap reaches')
+    const boxes = await page.locator('#practiceMode .prec-side button:visible, #practiceMode .prec-toggle').evaluateAll(n => n.map(e => { const r = e.getBoundingClientRect(); return { cls: e.className, l: r.left, r: r.right } }))
+    const rec = boxes.find(b => b.cls.includes('prec-toggle'))
+    for (const b of boxes.filter(b => b !== rec)) assert(b.r <= rec.l + 1 || b.l >= rec.r - 1, b.cls + ' stays clear of the record button')
+    await loop.tap()
+    await page.waitForFunction(() => document.querySelector('#practiceMode .practice-speakover-mode').value === 'loop')
+    assert.equal(await page.locator('#practiceMode .prec-toggle.on').count(), 0, 'turning Loop on does not start a recording')
+    assert.deepEqual(errors, [])
+  } finally { await page.close() }
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
   try {
+    await phone(browser)
     const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720 })
     await openMusicClipPractice(page)
     const loop = page.locator('#practiceMode .practice-rec-bar .prec-loop-toggle')

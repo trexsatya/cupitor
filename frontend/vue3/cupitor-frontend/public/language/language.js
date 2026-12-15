@@ -25528,19 +25528,21 @@ function _renderPracticeRecBar(note) {
   // nothing beside it can push it off centre — a column that refuses to shrink
   // to its share leaves the button wherever the leftovers put it, and which
   // engine does that is not worth finding out one device at a time.
-  $bar.empty().append(
+  $bar.toggleClass('prec-music-bar', musicClip).empty().append(
     $('<div class="prec-row"></div>').append(
       $('<span class="prec-status"></span>').text(status),
       $('<span class="prec-side"></span>').toggle(!st.loop || musicClip).append(
         // Play-along recording: the clip loops while the learner records.
         // Takes mode, the default, pauses the video for each take.
-        musicClip ? $('<button type="button" class="prec-btn prec-loop-toggle">⟲ Loop</button>')
+        musicClip ? $('<button type="button" class="prec-btn prec-loop-toggle">⟲</button>')
           .attr('aria-pressed', st.loop ? 'true' : 'false')
+          .attr('aria-label', 'Loop the clip while you record')
           .toggleClass('active', !!st.loop)
           .prop('disabled', st.phase !== 'idle')
-          .attr('title', st.loop ? 'Stop looping; record timestamped takes' : 'Loop the clip and record along with it') : null,
+          .attr('title', 'Loop the clip while you record') : null,
         $('<button type="button" class="prec-btn prec-keep"></button>')
-          .text(unkept ? '✔ Keep ' + unkept : '✔ Keep')
+          .append('✔', $('<span class="prec-keep-label"></span>').text(' Keep' + (unkept ? ' ' + unkept : '')))
+          .attr('aria-label', 'Keep' + (unkept ? ' ' + unkept : ''))
           .prop('disabled', !unkept || rec || starting || busy)
           .toggle(!st.loop)
           .attr('title', 'Save these takes on the card'),

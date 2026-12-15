@@ -18,8 +18,8 @@ async function serveMusic(route) {
   return serveFixtures(route)
 }
 
-async function openMusicPage(browser, { width = 1641, height = 941, query = '', signedIn = false } = {}) {
-  const page = await browser.newPage({ viewport: { width, height } })
+async function openMusicPage(browser, { width = 1641, height = 941, query = '', signedIn = false, mobile = false } = {}) {
+  const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile })
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
   page.on('dialog', d => { errors.push(d.message()); d.dismiss() })

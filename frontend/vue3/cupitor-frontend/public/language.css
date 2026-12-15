@@ -3577,6 +3577,9 @@ body.practice-mode #mediaContainer #youtubePlayer iframe {
 }
 
 #practiceMode .prec-btn.prec-loop-toggle.active { background: #1b7f4b; border-color: #2fa866; color: #fff; }
+#practiceMode .prec-btn.prec-loop-toggle { min-width: 34px; padding: 0 8px; font-size: 16px; }
+/* On a narrow bar the sides must stay clear of the centred record button, so Keep shows only its tick. */
+@media (max-width: 480px) { #practiceMode .prec-music-bar .prec-keep-label { display: none; } }
 #practiceMode .prec-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
 #practiceMode .prec-btn:disabled { opacity: 0.4; cursor: default; }
 /* The one control the thumb goes for without looking: a round button in the
