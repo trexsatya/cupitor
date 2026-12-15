@@ -67,7 +67,7 @@ function button(doc, cls, text, title) {
 }
 
 export function createNotationPanel(el, {
-  getVideoTime, seekVideo, onTimingChange, onNotationChange, getChordFloor, saveChordLines,
+  getVideoTime, seekVideo, onTimingChange, onNotationChange, getChordFloor, saveChordLines, canEdit,
   confirm: ask = (m) => (el.ownerDocument.defaultView || window).confirm(m), loadIndex, fetchJson,
   loadLibrary = loadNotationLibrary, makeRenderer = createMusicRenderer,
   pauseVideo, muteVideo, loadTone = loadToneLibrary, makePlayer = createMusicPlayer, buildSchedule = buildScheduleFromMusicXml,
@@ -364,6 +364,12 @@ export function createNotationPanel(el, {
     if (!sameCard) { stopPlayback(); closeFill(); fillNote.hidden = true }
     card = next || null
     el.hidden = false
+    // A score the learner may not change (another user's song) keeps only the
+    // controls that read: the score, Play notation and Mute.
+    const editable = !canEdit || !!canEdit()
+    for (const node of [bar1, back, fwd, tap, clear, tempoLabel, change, sources]) node.hidden = !editable
+    fillBtn.hidden = !(getChordFloor && saveChordLines && editable)
+    if (!editable) changeBox.hidden = true
     const n = card && card.notation
     openScore.hidden = true
     if (!n || typeof n.xml !== 'string' || !n.xml) {
@@ -471,5 +477,5 @@ export function createNotationPanel(el, {
   }
 
   el.hidden = true
-  return { show, hide, tick, tapBar, destroy, isVisible: () => !el.hidden && !!timing, seekVideo }
+  return { show, hide, tick, tapBar, destroy, notice: (text) => setMsg(text), isVisible: () => !el.hidden && !!timing, seekVideo }
 }

@@ -48,7 +48,7 @@ async function fixture({ srts = [{ link: 'vid', name: 'Song' }], remote = REMOTE
     _cacheWriteSubtitleFromMemory: async link => { cacheWrites.push(link) },
     loadSubtitlesForLink: () => {},
     _refreshMediaSubtitleLanguage: jest.fn(async () => {}),
-    createSongScoreStore: () => ({}), songScoreFromText: () => null, songScoreToText: () => '',
+    _showSongNotationPanel: () => {}, createSongScoreStore: () => ({}), songScoreFromText: () => null, songScoreToText: () => '',
     console: { warn: jest.fn() },
     _chordLinesFor: 'x', _practiceChordVideo: 'x',
   }

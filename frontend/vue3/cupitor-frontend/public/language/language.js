@@ -7174,6 +7174,7 @@ function _mediaTitle(link) {
 function _youtubeMediaLayout(on) {
   document.body.classList.toggle('youtube-media-mode', on)
   _placeChordRow(on)
+  _syncSongNotation(on)
   if (on) {
     $('#mediaControlPanel').stop(true, true).hide()
     _youtubeCaptionMedia.start()
@@ -21692,6 +21693,7 @@ async function _saveChordLines(link, lines) {
   if (window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
     try { await _refreshMediaSubtitleLanguage() } catch (error) { console.warn('chord lines: caption panel not reloaded', error) }
   }
+  if (window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) _showSongNotationPanel()
   return true
 }
 // One commit that adds the lines to the song's chord file. The check and the
@@ -25244,9 +25246,87 @@ function _syncPracticeNotation(it) {
   })
 }
 function _notationTick() {
+  if (_notationSong) { try { _notationSong.tick() } catch (_) {} }
   if (_notationPractice) { try { _notationPractice.tick() } catch (_) {} }
   if (_notationPlayer) { try { _notationPlayer.tick() } catch (_) {} }
 }
+// Music: the song's own score, in the YouTube player view. The panel works on a
+// song-level "card" ({ mediaUrl, notation }); the score and its timing are
+// saved to the song's score file, not to a playlist card.
+let _notationSong = null, _songCard = null, _songNotationSeq = 0, _songNotationNoticeTimer = null
+let _songScoreShown = false, _songScoreFailed = false
+function _songLink() { return window.mediaBeingPlayed && window.mediaBeingPlayed.source === 'link' ? window.mediaBeingPlayed.link : null }
+function _songNotationHere() {
+  return isMusicSubject(getLangFromUrl().definition) && document.body.classList.contains('youtube-media-mode') && !!_songLink()
+}
+_songNotationNotice = (kind, text) => {
+  if (!_notationSong) return
+  _notationSong.notice(text)
+  clearTimeout(_songNotationNoticeTimer)
+  if (kind === 'saved') _songNotationNoticeTimer = setTimeout(() => _notationSong && _notationSong.notice(''), 3000)
+}
+function _songCanEdit() {
+  const link = _songLink()
+  return !!link && !_songScoreFailed && !_isReadOnlyLink(link) && !!_songEntry(link)
+}
+function _setSongScoreShown(on) {
+  _songScoreShown = on
+  $('#songScoreBtn').attr('aria-pressed', on ? 'true' : 'false')
+  _showSongNotationPanel()
+}
+function _showSongNotationPanel() {
+  const el = document.getElementById('songNotationPanel')
+  if (!el) return
+  if (!_songNotationHere() || !_songScoreShown || !_songCard) { if (_notationSong) _notationSong.hide(); else el.hidden = true; return }
+  const mine = ++_songNotationSeq
+  const show = () => {
+    _notationSong.show(_songCard)
+    if (!_songEntry(_songLink())) _notationSong.notice(SONG_NEEDS_CHORD)
+    else if (_songScoreFailed) _notationSong.notice("Couldn't load this song's score.")
+  }
+  if (_notationSong) return show()
+  _loadNotationPanel().then(({ createNotationPanel }) => {
+    if (mine !== _songNotationSeq || !el.isConnected) return
+    if (!_notationSong) {
+      _notationSong = createNotationPanel(el, {
+        getVideoTime: () => window.ytPlayer.getCurrentTime(),
+        seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
+        pauseVideo: () => { try { window.ytPlayer.pauseVideo() } catch (_) {} },
+        muteVideo: () => youtubeMuteHolds.hold(window.ytPlayer),
+        canEdit: _songCanEdit,
+        // Timing changes wait 5 s; a new or changed score is written now.
+        onTimingChange: () => { if (_songCard && _songCard.notation && _songCanEdit()) _songScores.queueTiming(_songLink(), _songCard.notation) },
+        onNotationChange: notation => { if (_songCanEdit()) _songScores.replace(_songLink(), notation) },
+        getChordFloor: async () => lastLineEnd(await _chordRawText(_songLink())),
+        saveChordLines: (card, lines) => _saveChordLines(_songLink(), lines),
+      })
+    }
+    if (mine === _songNotationSeq) show()
+  }).catch(error => {
+    console.warn('notation panel load failed', error)
+    if (mine !== _songNotationSeq || _notationSong) return
+    el.textContent = NOTATION_LOAD_MSG
+    el.hidden = false
+  })
+}
+// Called whenever the YouTube view turns on or off.
+async function _syncSongNotation(on) {
+  const mine = ++_songNotationSeq
+  const btn = $('#songScoreBtn')
+  _songScores.flush()
+  _songCard = null
+  if (!on || !_songNotationHere()) { btn.hide(); _showSongNotationPanel(); return }
+  btn.show()
+  const link = _songLink()
+  _songScoreFailed = false
+  let notation = null
+  try { notation = await _songScores.load(link) } catch (error) { console.warn('song score not loaded', error); _songScoreFailed = true }
+  if (mine !== _songNotationSeq || _songLink() !== link) return
+  _songCard = { mediaUrl: 'https://www.youtube.com/watch?v=' + link, mediaKind: 'youtube', mediaVideoId: link, notation: notation ? JSON.parse(JSON.stringify(notation)) : undefined }
+  _setSongScoreShown(!!notation)
+}
+$(document).on('click', '#songScoreBtn', () => _setSongScoreShown(!_songScoreShown))
+window.addEventListener('pagehide', () => { _songScores.flush() })
 // B taps a bar start while a score is on screen. Typing in a field is left alone.
 $(document).on('keydown', function (e) {
   if (String(e.key).toLowerCase() !== 'b' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat ||

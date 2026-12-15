@@ -7101,6 +7101,21 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 /* Starring needs the main page's line list; the player view picks lines in its own list. */
 body.youtube-media-mode #clipFromStarredBtn { display: none; }
 
+/* The song's score under the video in the YouTube view. */
+#songScoreBtn { order: 3; flex: 0 0 auto; }
+#songScoreBtn[aria-pressed="true"] { background: #1b7f4b; border-color: #2fa866; color: #fff; }
+#songNotationPanel[hidden] { display: none; }
+#songNotationPanel {
+  flex: 0 1 auto; display: flex; flex-direction: column; overflow-y: auto;
+  max-height: 40%; margin: 6px 0 0;
+}
+#songNotationPanel > * { flex: 0 0 auto; }
+#songNotationPanel .notation-controls { order: 0; margin-top: 0; }
+#songNotationPanel .notation-msg { order: 1; }
+#songNotationPanel .notation-fill-box { order: 2; }
+#songNotationPanel .notation-change-box, #songNotationPanel .notation-empty { order: 3; }
+#songNotationPanel .notation-score { order: 4; flex: 1 1 auto; min-height: 60px; max-height: none; margin-top: 6px; overflow: auto; }
+
 /* Music has no word lists, dictionary, word forms or reveal/flip, so the
    controls that only serve them are not shown. Playlists, practice, speed,
    loop, recording, sync, chord tools and notation are untouched. */

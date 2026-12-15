@@ -44,6 +44,7 @@ export function createSongScoreStore({ read, write, onStatus = () => {}, delay =
   function queueTiming(link, notation) {
     if (pending && pending.link !== link) flush()
     pending = { link, notation }
+    cache.set(link, Promise.resolve(notation))
     cancel()
     timer = setTimer(flush, delay)
   }
