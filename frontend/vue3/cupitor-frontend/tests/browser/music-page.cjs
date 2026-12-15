@@ -7,7 +7,7 @@ const pitched = (step, octave, duration) => `<note><pitch><step>${step}</step><o
 const bar = (n, steps, attrs = '') => `<measure number="${n}">${attrs}${steps.map(s => pitched(s, 4, 1)).join('')}</measure>`
 const scoreXml = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">`
   + bar(1, ['C', 'D', 'E', 'F'], '<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>')
-  + bar(2, ['G', 'A', 'B', 'C']) + bar(3, ['C', 'E', 'G', 'E']) + bar(4, ['F', 'A', 'C', 'A']) + `</part></score-partwise>`
+  + Array.from({ length: 23 }, (_, i) => bar(i + 2, [['G', 'A', 'B', 'C'], ['C', 'E', 'G', 'E'], ['F', 'A', 'C', 'A']][i % 3])).join('') + `</part></score-partwise>`
 
 const chordSrt = '1\n00:00:01,000 --> 00:00:03,000\nC\n\n2\n00:00:03,000 --> 00:00:05,000\nG\n\n3\n00:00:05,000 --> 00:00:07,000\nAm\n\n4\n00:00:07,000 --> 00:00:09,000\nF\n'
 

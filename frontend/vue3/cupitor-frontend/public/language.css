@@ -7118,14 +7118,30 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 .notation-panel .notation-lib-from, .notation-panel .notation-lib-to { width: 4em; }
 .notation-panel .notation-open-score { align-self: center; }
 .notation-panel .notation-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* The panel spans the practice area. Its control rows come first and always
+   show; the score sits below them in a box that scrolls on its own. It ends
+   above the clip card's reserved strip, which itself ends above the speak-over
+   bar (--prec-bar-h), so nothing here can cover the bar or the card. */
 #practiceMode .practice-notation {
     position: absolute;
     top: var(--pcard-top);
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(94vw, 680px);
+    left: 8px;
+    right: 8px;
+    width: auto;
     margin: 0;
     z-index: 100003;
     pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    max-height: calc(100% - var(--pcard-top) - max(64px, calc(60px + var(--prec-bar-h, 0px) + 6px)) - 72px);
 }
+#practiceMode .practice-notation[hidden] { display: none; }
+#practiceMode .practice-notation > * { flex: 0 0 auto; }
+#practiceMode .practice-notation .notation-controls { order: 0; margin-top: 0; }
+#practiceMode .practice-notation .notation-msg { order: 1; }
+#practiceMode .practice-notation .notation-fill-box { order: 2; }
+#practiceMode .practice-notation .notation-change-box { order: 3; }
+#practiceMode .practice-notation .notation-empty { order: 3; }
+#practiceMode .practice-notation .notation-score { order: 4; flex: 1 1 auto; min-height: 60px; max-height: none; margin-top: 6px; overflow: auto; }
 #practiceMode.minimized .practice-notation { display: none !important; }

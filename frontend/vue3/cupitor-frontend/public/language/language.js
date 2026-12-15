@@ -3176,8 +3176,16 @@ function _musicVolume() {
   return _musicVolumeForPhase(_musicSettings(), phase)
 }
 
-installStudyDivider({
-  readRatio: view => window._appSettings[`studySplit_${view}`],
+// A music clip with a score needs room under the player for the score, its
+// controls and the card, so until the learner drags the divider the player
+// takes a third of the space instead of its full 16:9 height.
+const MUSIC_NOTATION_SPLIT = 0.35
+const _studyDivider = installStudyDivider({
+  readRatio: view => {
+    const saved = window._appSettings[`studySplit_${view}`]
+    if (Number.isFinite(saved) || view !== 'practice') return saved
+    return document.body.classList.contains('practice-music-notation') ? MUSIC_NOTATION_SPLIT : saved
+  },
   saveRatio: (view, ratio) => { window._appSettings[`studySplit_${view}`] = ratio; saveAppSettings() }
 })
 const _studyChrome = installStudyChrome()
@@ -25103,7 +25111,11 @@ function _syncPracticeNotation(it) {
   const el = document.querySelector('#practiceMode .practice-notation')
   if (!el) return
   const mine = ++_notationPracticeSeq
-  if (!_isMusicClipCard(it)) { if (_notationPractice) _notationPractice.hide(); else el.hidden = true; return }
+  const scored = _isMusicClipCard(it)
+  const wasScored = document.body.classList.contains('practice-music-notation')
+  document.body.classList.toggle('practice-music-notation', scored)
+  if (wasScored !== scored) _studyDivider.refresh()
+  if (!scored) { if (_notationPractice) _notationPractice.hide(); else el.hidden = true; return }
   const show = () => { _notationPracticeCard = it; _notationPractice.show(it) }
   if (_notationPractice) return show()
   _loadNotationPanel().then(({ createNotationPanel }) => {
