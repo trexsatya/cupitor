@@ -13,14 +13,42 @@ const NAME = `On this device || ${STEM} || local-${hex8(STEM)}`
 const wav = name => ({ name, mimeType: 'audio/wav', buffer: makeWav(5) })
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}.png` }) } }
 
+// Media panel: select the local song and press Play; the pick prompt shows.
+async function mediaPanel(page) {
+  // The picker is filled when the index loads; add the entry the way it does.
+  await page.evaluate(([l, n]) => window.$('#mp3Choice').append(new Option(n, l)), ['local:' + STEM, NAME])
+  await page.locator('#toggleMediaPanelBtn').click()
+  await page.locator('#select2-mp3Choice-container').click()
+  await page.locator('.select2-results__option', { hasText: /local-/ }).first().click()
+  await page.getByRole('button', { name: '▶ Play', exact: true }).click()
+  const prompt = page.locator('#localSongPrompt')
+  await prompt.waitFor({ state: 'visible' })
+  assert.equal(await prompt.locator('.local-song-prompt-text').innerText(), 'Pick Moon River - practice (MP3, WAV or MP4) to open this song')
+  await page.locator('.ui-dialog:has(#localSongPrompt) .ui-dialog-titlebar-close').click()
+  await prompt.waitFor({ state: 'hidden' })
+}
+
 async function run(browser, width, height, mobile) {
   const { page, errors } = await openMusicPage(browser, { width, height, signedIn: true, mobile })
   const urls = []
   page.on('request', r => urls.push(r.url()))
   await page.route(/On(%20| )this(%20| )device/i, route => route.fulfill({ status: 404, body: '' }))
   await fakeScoreRepo(page)
+  // loadYoutubeVideo is module-private. Its first calls are ensureYoutubePlayer
+  // and a main-media mediaBeingPlayed of source 'link'; both are spied on.
+  await page.evaluate(() => {
+    window.__ytLocal = []
+    const ensure = window.ensureYoutubePlayer
+    window.ensureYoutubePlayer = (...a) => { if (String(window.mediaBeingPlayed?.link).startsWith('local:') && window.mediaBeingPlayed.source === 'link') window.__ytLocal.push('ensure'); return ensure && ensure(...a) }
+    let mbp = window.mediaBeingPlayed
+    Object.defineProperty(window, 'mediaBeingPlayed', { configurable: true, get: () => mbp, set: v => { if (v && v.source === 'link' && String(v.link).startsWith('local:')) window.__ytLocal.push(v.link); mbp = v } })
+    const lv = window.ytPlayer.loadVideoById, cv = window.ytPlayer.cueVideoById
+    window.ytPlayer.loadVideoById = v => { const id = typeof v === 'string' ? v : v.videoId; if (String(id).startsWith('local:')) window.__ytLocal.push(id); return lv(v) }
+    window.ytPlayer.cueVideoById = v => { if (String(v.videoId).startsWith('local:')) window.__ytLocal.push(v.videoId); return cv(v) }
+  })
   await page.evaluate(([l, n]) => window.srts.push({ link: l, name: n, source: 'local' }), ['local:' + STEM, NAME])
   const tag = `${width}: `
+  if (!mobile) await mediaPanel(page) // before any file is picked
 
   const openSongs = async () => { await page.locator(mobile ? '#mobileAddSongBtn' : '#headerAddSongBtn').click(); await page.locator('#songsDialog .song-row').first().waitFor({ state: 'visible' }) }
   await openSongs()
@@ -82,6 +110,7 @@ async function run(browser, width, height, mobile) {
   await chooser.setFiles(wav('Fresh Song.wav'))
   await page.waitForFunction(() => window.mediaBeingPlayed && window.mediaBeingPlayed.link === 'local:Fresh Song')
 
+  assert.deepEqual(await page.evaluate(() => window.__ytLocal), [], tag + 'YouTube is never loaded with a local link')
   assert.equal(urls.filter(u => /youtube\.com|ytimg|youtu\.be/.test(u) && /local/i.test(decodeURIComponent(u))).length, 0, 'no YouTube request for a local link')
   assert.deepEqual(errors, [])
 }

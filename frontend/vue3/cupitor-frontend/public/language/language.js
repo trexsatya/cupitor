@@ -940,6 +940,8 @@ window.addEventListener('cupitorMediaKey', () => _ytReturnGuard.cancel(), true)
 async function playSelectedMedia() {
   const sel = window.mediaSelected || {}
   if (!sel.link) { playMedia(); return }
+  // A local song is opened as a song: its file, or the prompt for it.
+  if (isLocalSongLink(sel.link)) { await _playSong(sel.link); return }
   const $status = $('#mediaPlaybackStatus').empty()
   const playback = playNewMedia(sel.link, sel.source || 'link', null, true)
   const loadSeq = _mainMediaLoadSeq
@@ -7612,6 +7614,8 @@ function hideMediaContainer() {
 }
 
 async function playNewMedia(link, source, mediaFile, autoPlay = true) {
+  // No caller can reach YouTube with a local link.
+  if (source === 'link' && isLocalSongLink(link)) return _playSong(link)
   const loadSeq = ++_mainMediaLoadSeq
   const isCurrent = () => loadSeq === _mainMediaLoadSeq
   _localSpeakOver.detach()
@@ -22138,11 +22142,17 @@ function _promptForLocalSong(link) {
     const file = Array.from(this.files || [])[0]
     this.value = ''
     if (!file) return
-    // The stem is compared as a stem: it is never stripped like a file name.
-    if (localSongKey(file.name) !== localSongStemKey(stem)) { $text.text(`That is ${file.name}; this song needs ${stem}.`); return }
-    _localSongFiles.add([file])
-    $d.dialog('close')
-    await _openLocalSong(link, file)
+    try {
+      // The stem is compared as a stem: it is never stripped like a file name.
+      if (localSongKey(file.name) !== localSongStemKey(stem)) { $text.text(`That is ${file.name}; this song needs ${stem}.`); return }
+      _localSongFiles.add([file])
+      $d.dialog('close')
+      await _openLocalSong(link, file)
+    } catch (e) {
+      console.warn('opening the picked song failed', e)
+      $text.text(`Could not open ${file.name}: ${e && e.message || e}`)
+      if (!$d.dialog('isOpen')) $d.dialog('open')
+    }
   })
   if (!$d.hasClass('ui-dialog-content')) $d.dialog({ title: 'Open song', modal: true, autoOpen: false, width: Math.min(420, $(window).width() - 20), draggable: false, resizable: false })
   if (!$d.dialog('isOpen')) $d.dialog('open')
