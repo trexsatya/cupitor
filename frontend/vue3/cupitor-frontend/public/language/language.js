@@ -26479,7 +26479,9 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
       if (spotifyClips(it).length) { spotifyPlayer.show(); return }
 
       if (isYT) {
-        _playPracticeManualVideo(it)
+        // A music clip plays, pauses and resumes like Space does.
+        if (_isMusicVideoCard(it)) _togglePracticePlayback()
+        else _playPracticeManualVideo(it)
       } else if (isAudio) {
         // Bridge-loaded preview with toggle: click while playing stops it;
         // navigating away or closing Practice also stops it.
@@ -26735,6 +26737,13 @@ function _togglePracticePlayback() {
     spotifyPlayer.togglePractice(it, _practiceSpotifyOptions(it))
     return
   }
+  // A music clip toggles like a YouTube clip card: a loop goes back to its
+  // start, playing pauses, a pause of this clip resumes, otherwise it plays.
+  if (_isMusicVideoCard(it)) {
+    if (_pracRec?.loop && _pracRec.key === _pracRecKey(it)) { _pracRecLoopSeek(_pracRec); return }
+    _toggleYoutubeClip(it)
+    return
+  }
   if (_isManualItem(it)) {
     if (window._practicePlayPending) { _renderPracticeCard(); return }
     const audio = $('#practiceAudio .rec-pa-el')[0]
@@ -26749,6 +26758,9 @@ function _togglePracticePlayback() {
     }
     return
   }
+  _toggleYoutubeClip(it)
+}
+function _toggleYoutubeClip(it) {
   const player = window.ytPlayer
   let state = -1
   try { state = player?.getPlayerState() } catch (_) {}

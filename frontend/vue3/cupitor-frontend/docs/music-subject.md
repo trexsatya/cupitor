@@ -97,7 +97,9 @@ A music clip card has two fields:
 - **Notes.** Free text. Notes are always visible in Practice, below the
   notation. The card is not flipped to show them.
 
-A music clip shows play, speed and loop buttons, and takes.
+A music clip shows play, speed and loop buttons, and takes. In Practice,
+Space plays the clip, pauses it, and resumes it from where it paused. With
+loop on, Space goes back to the start of the loop.
 
 ## Notation
 
