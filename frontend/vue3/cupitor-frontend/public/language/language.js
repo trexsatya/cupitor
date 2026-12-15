@@ -16,7 +16,7 @@ const _userData = await userDataReady();
 import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
 import { songFromOembed, chordCaptureDetail } from './music-song.js';
-import { createTapSession, recentChords, importChordLines } from './chord-track.js';
+import { createTapSession, recentChords, importChordLines, prepareChordAppend } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
@@ -21532,6 +21532,9 @@ window.addSongFromLink = addSongFromLink
 // the lines are added to the existing file. Then the chord display reloads.
 async function _saveChordLines(link, lines) {
   if (!_requireSelf()) return false
+  const prepared = prepareChordAppend(await _chordRawText(link), lines)
+  if (!prepared.ok) throw new Error(prepared.reason)
+  lines = prepared.lines
   if (!(window.srts || []).some(s => s && s.link === link)) {
     const song = _newSongs.get(link) || songFromOembed(link, null)
     const plain = lines.map(l => ({ start: l.start, end: l.end, text: l.text }))
@@ -21578,7 +21581,7 @@ function _chordSaveError(error) {
 function _tapStop() {
   _tap = null
   $('#tapPanel').hide()
-  $('#tapChordsBtn').show()
+  $('#tapChordsBtn, #importChordsBtn').show()
 }
 async function startTapAlong() {
   const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
@@ -21586,17 +21589,26 @@ async function startTapAlong() {
   if (!_requireSelf()) return
   let raw
   try { raw = await _chordRawText(link) } catch (error) { return _chordSaveError(error) }
-  _tap = { link, session: createTapSession(raw), count: 0 }
+  _tap = { link, session: createTapSession(raw), count: 0, lines: null }
   _tapMessage('')
-  $('#tapChordsBtn').hide()
+  $('#tapChordsBtn, #importChordsBtn').hide()
   _tapRenderRecent()
   $('#tapCount').text('0 chords tapped')
   $('#tapPanel').show()
   $('#tapChord').trigger('focus')
 }
 window.startTapAlong = startTapAlong
+// Tap mode belongs to one song. If another one is playing, it ends.
+function _tapStillHere() {
+  if (!_tap) return false
+  const now = window.mediaBeingPlayed && window.mediaBeingPlayed.link
+  if (now === _tap.link) return true
+  _tapStop()
+  _tapMessage('Tap mode ended because the song changed. Nothing was saved.')
+  return false
+}
 function tapChordNow() {
-  if (!_tap) return
+  if (!_tapStillHere()) return
   const chord = String($('#tapChord').val() || '').trim()
   if (!chord) return _tapMessage('Type a chord first.')
   const result = _tap.session.tap(getCurrentTime() || 0, chord)
@@ -21609,9 +21621,11 @@ function tapChordNow() {
 }
 window.tapChordNow = tapChordNow
 async function finishTapAlong() {
-  if (!_tap) return
+  if (!_tapStillHere()) return
   const { link, session } = _tap
-  const lines = session.finish(getCurrentTime() || 0)
+  // finish() runs once; a retry after a failed save reuses its result.
+  if (!_tap.lines) _tap.lines = session.finish(getCurrentTime() || 0)
+  const lines = _tap.lines
   if (!lines.length) { _tapStop(); return _tapMessage('No chords were tapped.') }
   $('#tapDoneBtn').prop('disabled', true)
   try {
@@ -21624,7 +21638,10 @@ function cancelTapAlong() { _tapStop(); _tapMessage('') }
 window.cancelTapAlong = cancelTapAlong
 async function importChordFile(file) {
   const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
-  if (!file || !link || !_requireSelf()) return
+  if (!file) return
+  if (!link) return _tapMessage('Play a song first.')
+  if (_tap) return _tapMessage('Finish or cancel tap mode first.')
+  if (!_requireSelf()) return
   try {
     const { lines, skipped } = importChordLines(await readLocalSubtitleText(file), await _chordRawText(link))
     if (!lines.length) return _tapMessage(skipped ? `Nothing to add. All ${skipped} lines start before the end of the chord track.` : 'No chords found in that file.')

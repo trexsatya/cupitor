@@ -89,3 +89,14 @@ export function importChordLines(importedSrt, rawSrt) {
     skipped: entries.length - kept.length,
   }
 }
+
+// The save gate: lines may only be added after the track as it is now.
+// Numbers come from the current track, never from the caller.
+export function prepareChordAppend(rawSrt, lines) {
+  const floor = lastLineEnd(rawSrt)
+  if (lines.some(l => l.start < floor)) {
+    return { ok: false, reason: `The chord track already runs until ${mmss(floor)}. New chords must start after that.` }
+  }
+  const first = nextLineNumber(rawSrt)
+  return { ok: true, lines: lines.map((l, i) => ({ ...l, index: first + i })) }
+}

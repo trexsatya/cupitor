@@ -1,4 +1,4 @@
-import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, createTapSession, linesFromBarChords, recentChords, importChordLines } from './chord-track.js'
+import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, createTapSession, linesFromBarChords, recentChords, importChordLines, prepareChordAppend } from './chord-track.js'
 
 const SRT = '1\n00:00:00,000 --> 00:00:05,000\nAm\n\n2\n00:00:05,000 --> 00:00:10,000\nG\n'
 
@@ -95,4 +95,20 @@ describe('importChordLines', () => {
     expect(r.lines.map(l => l.index)).toEqual([1, 2, 3, 4])
   })
   test('not an srt gives no lines', () => expect(importChordLines('hello', SRT)).toEqual({ lines: [], skipped: 0 }))
+})
+
+describe('prepareChordAppend', () => {
+  const lines = [{ index: 1, start: 10, end: 12, text: 'G' }, { index: 2, start: 12, end: 14, text: 'C' }]
+  test('numbers from the current track, ignoring caller indexes', () => {
+    const r = prepareChordAppend(SRT, lines)
+    expect(r.ok).toBe(true)
+    expect(r.lines.map(l => l.index)).toEqual([3, 4])
+    expect(r.lines[0]).toMatchObject({ start: 10, end: 12, text: 'G' })
+  })
+  test('refuses a line starting before the track ends', () => {
+    const r = prepareChordAppend(SRT, [{ index: 3, start: 9, end: 11, text: 'F' }])
+    expect(r.ok).toBe(false)
+    expect(r.reason).toMatch(/0:10/)
+  })
+  test('empty track starts at 1', () => expect(prepareChordAppend('', lines).lines.map(l => l.index)).toEqual([1, 2]))
 })
