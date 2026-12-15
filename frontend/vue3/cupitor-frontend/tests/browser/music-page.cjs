@@ -1,0 +1,62 @@
+// Shared by the music browser tests: the real language page in the Music
+// subject, a stub YouTube player, and helpers that open a music clip in
+// Practice. Pointer input in tests must be real (page.mouse / locator.click).
+const { serveFixtures } = require('./language-dialogs.cjs')
+
+const pitched = (step, octave, duration) => `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${duration}</duration><type>quarter</type></note>`
+const bar = (n, steps, attrs = '') => `<measure number="${n}">${attrs}${steps.map(s => pitched(s, 4, 1)).join('')}</measure>`
+const scoreXml = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">`
+  + bar(1, ['C', 'D', 'E', 'F'], '<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>')
+  + bar(2, ['G', 'A', 'B', 'C']) + bar(3, ['C', 'E', 'G', 'E']) + bar(4, ['F', 'A', 'C', 'A']) + `</part></score-partwise>`
+
+const chordSrt = '1\n00:00:01,000 --> 00:00:03,000\nC\n\n2\n00:00:03,000 --> 00:00:05,000\nG\n\n3\n00:00:05,000 --> 00:00:07,000\nAm\n\n4\n00:00:07,000 --> 00:00:09,000\nF\n'
+
+async function serveMusic(route) {
+  const url = new URL(route.request().url())
+  if (url.pathname.endsWith('.music.srt')) return route.fulfill({ body: chordSrt, contentType: 'text/plain' })
+  if (url.pathname.includes('/vendor/') || url.pathname.endsWith('.map')) return serveFixtures(route)
+  return serveFixtures(route)
+}
+
+async function openMusicPage(browser, { width = 1641, height = 941, query = '' } = {}) {
+  const page = await browser.newPage({ viewport: { width, height } })
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('dialog', d => { errors.push(d.message()); d.dismiss() })
+  page.setDefaultTimeout(15000)
+  await page.route('**/*', serveMusic)
+  await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
+  await page.goto('http://127.0.0.1:3000/language.html?lang=music' + query, { waitUntil: 'networkidle' })
+  await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
+  await page.evaluate(() => {
+    const s = window.__yt = { id: '', time: 0, state: 2, muted: false }
+    window.ytPlayer = {
+      mute: () => { s.muted = true }, unMute: () => { s.muted = false }, isMuted: () => s.muted,
+      pauseVideo: () => { s.state = 2 }, playVideo: () => { s.state = 1 },
+      cueVideoById: v => { s.id = v.videoId; s.time = v.startSeconds || 0; s.state = 5 },
+      loadVideoById: v => { s.id = typeof v === 'string' ? v : v.videoId; s.time = v.startSeconds || 0; s.state = 1 },
+      seekTo: t => { s.time = t }, getCurrentTime: () => s.time, getPlayerState: () => s.state,
+      getVideoData: () => ({ video_id: s.id }), getVideoUrl: () => 'https://youtube.com/watch?v=' + s.id,
+      getIframe: () => document.getElementById('youtubePlayer'), getDuration: () => 600,
+      getAvailablePlaybackRates: () => [0.5, 0.75, 1], getPlaybackRate: () => 1, setPlaybackRate: () => {}, addEventListener: () => {}
+    }
+    window.ytPlayerReady = true
+  })
+  return { page, errors }
+}
+
+// A playlist with one music clip that carries a score, opened in Practice.
+async function openMusicClipPractice(page) {
+  await page.evaluate(xml => {
+    const rec = { items: { Manual: { Card: [{ manual: true, id: 'mc-music-1', source: 'C G Am F', target: '', enabled: true,
+      mediaUrl: 'https://www.youtube.com/watch?v=musicSong01', mediaKind: 'youtube', mediaVideoId: 'musicSong01',
+      startTimestamp: 1, endTimestamp: 9,
+      notation: { xml, source: { kind: 'file', name: 'study.musicxml' }, timing: { anchor: 1, bpm: 60, marks: [] } } }] } } }
+    window._recordings['Songs'] = rec
+    const queue = rec.items.Manual.Card.map((it, i) => ({ ...it, _recName: 'Songs', _st: 'Manual', _w: 'Card', _idx: i }))
+    window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
+  }, scoreXml)
+  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor()
+}
+
+module.exports = { openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
