@@ -50,7 +50,7 @@ describe('Showing the notation panel while its module loads', () => {
   function fixture() {
     let release, fail
     const shown = []
-    const el = { hidden: true, isConnected: true, textContent: '' }
+    const el = { hidden: true, isConnected: true, textContent: '', insertBefore() {} }
     const panel = { show: it => shown.push(it), hide: jest.fn() }
     const createNotationPanel = jest.fn(() => panel)
     const imports = jest.fn(() => new Promise((res, rej) => { release = () => res({ createNotationPanel }); fail = rej }))

@@ -27,6 +27,7 @@ function fixture({ pauseOnRecordStart = false } = {}) {
   const context = {
     _pracRec:state,
     isYoutubeAdPlaying:()=>false,
+    _pracRecLocal:()=>false,
     window: { _practiceActive:true, _practiceMinimized:false, _appSettings:{},
       ytPlayer: {seekTo:(t, play)=>{calls.push(['seek',t,play]); position=t}} },
     _pracRecTakeOverPlayhead:()=>calls.push(['takeover']),
