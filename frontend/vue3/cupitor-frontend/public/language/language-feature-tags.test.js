@@ -4,6 +4,7 @@
 import fs from 'fs'
 import path from 'path'
 import { SUBJECT_FEATURES } from './subject-features.js'
+import { KEYBOARD_SHORTCUTS } from './keyboard-shortcuts.js'
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const doc = new DOMParser().parseFromString(read('language.html'), 'text/html')
@@ -21,7 +22,7 @@ describe('language-only features are tagged in the page', () => {
     ['translationSlot', 'translation'],
     ['searchLanguageSelect', 'translation'],
     ['toggleLangCb', 'translation'],
-    ['vocabularyLanguages', 'translation'],
+    ['vocabularyLookupLanguage', 'translation'],
     ['vocabAskAiBtn', 'ai'],
     ['hintsAskAiBtn', 'ai'],
     ['rareWordsDialog', 'rareWords'],
@@ -30,6 +31,10 @@ describe('language-only features are tagged in the page', () => {
     ['recPlayTtsFallback', 'speech'],
   ])('#%s carries %s', (id, feature) => {
     expect(featureOf(id)).toBe(feature)
+  })
+
+  test('the Learning subject picker stays visible in every subject', () => {
+    expect(doc.getElementById('vocabularyLearningLanguage').closest('[data-feature]')).toBeNull()
   })
 
   test('Manage menu "Rare words" item', () => {
@@ -47,5 +52,13 @@ describe('language.css hides each feature', () => {
   const css = read('language.css')
   test.each(SUBJECT_FEATURES)('%s', feature => {
     expect(css).toContain(`body.no-${feature} [data-feature~="${feature}"]`)
+  })
+})
+
+describe('keyboard shortcut help', () => {
+  test('word map shortcuts and the direction key name their feature', () => {
+    expect(KEYBOARD_SHORTCUTS.filter(x => x.scope === 'Word maps').every(x => x.feature === 'wordMaps')).toBe(true)
+    expect(KEYBOARD_SHORTCUTS.find(x => x.scope === 'Practice' && x.keys.includes('D')).feature).toBe('translation')
+    expect(KEYBOARD_SHORTCUTS.every(x => !x.feature || SUBJECT_FEATURES.includes(x.feature))).toBe(true)
   })
 })

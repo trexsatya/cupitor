@@ -105,8 +105,8 @@ describe('native filterData handoff', () => {
   function attachRealHandler(ui) {
     const code = bodyBetween(source, 'function _applyIncomingLookup(rawText) {',
       "window.addEventListener('capturedSubtitle',")
-    return new Function('window', '$', '_minimizeMainMedia', code + ';return _flushPendingLookup')(
-      ui.win, ui.$, ui.minimizeMainMedia)
+    return new Function('window', '$', '_minimizeMainMedia', '_can', code + ';return _flushPendingLookup')(
+      ui.win, ui.$, ui.minimizeMainMedia, () => true)
   }
 
   test('native lookup clears the stale dropdown and searches the input term', () => {

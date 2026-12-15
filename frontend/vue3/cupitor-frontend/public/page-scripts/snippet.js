@@ -361,6 +361,7 @@
       ].map(([act, label, title]) => node('button', {
         'data-act': act, title, type: 'button',
         class: ['split', 'scroll'].includes(act) ? 'cup-on' : null,
+        'data-feature': act === 'translate' ? 'translation' : null,
         style: ['download', 'save-srt', 'open-srt', 'all', 'send'].includes(act) ? 'display:none' : null,
       }, [label]));
       sb.append(

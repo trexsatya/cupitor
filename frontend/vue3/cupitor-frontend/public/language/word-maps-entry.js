@@ -2,9 +2,12 @@ import { userDataReady } from './user-data.js'
 import { githubWordMapSync } from './word-maps-github.js'
 import { wordMapStorageKey } from './word-map-search.js'
 import { openWordMaps, hostBridge } from './word-maps.js'
+import { languageFromLocation } from './language-config.js'
+import { subjectCan } from './subject-features.js'
 
 // Resolve the account and studied language at open time, just like other tools.
 window.openWordMaps = async (focus) => {
+  if (!subjectCan(languageFromLocation(window.location).definition, 'wordMaps')) return
   const storage = await userDataReady()
   const storageKey = wordMapStorageKey()
   return openWordMaps({

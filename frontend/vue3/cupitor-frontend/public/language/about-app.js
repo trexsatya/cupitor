@@ -75,6 +75,7 @@ export function renderAboutApp(container, { pageUrl, inApp, loadVideoUrl, copyTe
   const actions = element('div', null, 'about-app-actions')
   const askAi = element('button', '', 'lang-tool-btn')
   askAi.type = 'button'
+  askAi.dataset.feature = 'ai'
   const wand = element('i', '', 'fas fa-magic')
   wand.setAttribute('aria-hidden', 'true')
   askAi.append(wand, ' Ask AI')
@@ -89,6 +90,7 @@ export function renderAboutApp(container, { pageUrl, inApp, loadVideoUrl, copyTe
 
   const ai = element('div', null, 'about-app-ai')
   ai.id = 'aboutAppAi'
+  ai.dataset.feature = 'ai'
   ai.hidden = true
   const how = element('p', 'Opens the chat with the question already written. Sign in there if it asks.')
   const chats = element('div', null, 'about-app-actions')

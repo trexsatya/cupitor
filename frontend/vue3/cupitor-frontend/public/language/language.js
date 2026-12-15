@@ -14,7 +14,7 @@ import { userDataReady } from './user-data.js';
 import { capturePracticeLogSession } from './practice-log-session.js';
 const _userData = await userDataReady();
 import { LANGUAGES, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
-import { subjectCan } from './subject-features.js';
+import { subjectCan, disabledFeatures } from './subject-features.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -660,7 +660,7 @@ function _flushPendingLookup() {
 }
 window.addEventListener('filterData', e => {
   const term = e.detail && e.detail.text
-  if (!term) return
+  if (!term || !_can('dictionary')) return
   if (!window.__cupitorSearchReady) {
     window.__cupitorPendingLookup = term
     return
@@ -1186,6 +1186,7 @@ window._rareWordsScanToken = 0
 // RARE_WORDS_PAGE_SIZE imported from ./renderer/rare-words-vm.js
 
 function openRareWordsDialog() {
+  if (!_can('rareWords')) return
   // Hide the minimize-restore pill if it's lingering — opening the dialog
   // implicitly restores it.
   $('#rareWordsRestorePill').css('display', 'none')
@@ -4024,6 +4025,7 @@ function _loadSharedHintTable(language) {
 }
 
 async function _loadSharedHintTranslations(language) {
+  if (!_can('translation')) return
   const context = _dsCaptureSourceContext()
   await Promise.all([_loadSharedHintTable(language), ...[..._vocabularyStorageReaders.values()].map(reader => reader.loadLanguage(language))])
   context.assertCurrent()
@@ -4043,7 +4045,7 @@ async function _loadVocabularyCatalog() {
   _vocabularyCatalogSelf = parseVocabularyCatalog(null)
   _vocabularyCatalogOther = parseVocabularyCatalog(null)
   const generated = new Map()
-  const languagesReady = _dsReadLayers(SHARED_HINTS_DIRECTORY + '/languages.txt', {
+  const languagesReady = !_can('translation') ? Promise.resolve([]) : _dsReadLayers(SHARED_HINTS_DIRECTORY + '/languages.txt', {
     lang: 'shared', retry: { tries: 1, timeoutMs: 4000 },
   }).then(layers => {
     context.assertCurrent()
@@ -5265,6 +5267,7 @@ const clearSubtitles = () => {
 }
 
 function getWikiLink(word, uri = null, cls = 'link', index = null) {
+  if (!_can('dictionary')) return `<span> <span>${_subtitleText(word)}</span></span>`
   let uriComponent = uri || word;
   uriComponent = uriComponent.toLowerCase()
   // `word` is subtitle / vocabulary text (possibly another user's): text only.
@@ -5273,7 +5276,7 @@ function getWikiLink(word, uri = null, cls = 'link', index = null) {
 
 function getWikiShortcut(word) {
   const term = word.trim()
-  if (!term) return ''
+  if (!term || !_can('dictionary')) return ''
   const wiki = `https://${getLangFromUrl().code}.wiktionary.org`
   const path = /\s/.test(term)
     ? `w/index.php?search=${encodeURIComponent(term).replace(/%20/g, '+')}`
@@ -5283,7 +5286,7 @@ function getWikiShortcut(word) {
 
 function getSwedishDictionaryUrl(word, language = getLangFromUrl().code) {
   const term = String(word || '').trim().toLowerCase().normalize('NFC').replace(/\s+/g, ' ')
-  if (language !== 'sv' || !term) return ''
+  if (language !== 'sv' || !term || !_can('dictionary')) return ''
   return `https://spraakbanken.gu.se/resurser/data/karp/so-2009-webbversion/${encodeURIComponent(term)}.html`
 }
 
@@ -5296,6 +5299,7 @@ function getSwedishDictionaryLink(word, language = getLangFromUrl().code) {
 // "Search here" (populate the search box) and "Search on wiki" (open the
 // stored Wiktionary URL), plus Svensk ordbok for Swedish words.
 function _showSubtitleWordPopover(pageX, pageY, word, href, index = null, wordLang = null, lookupWord = word, anchor = null) {
+  if (!_can('dictionary')) return
   let popoverId = 'subtitleWordPopover'
   if(index != null) {
     popoverId = 'subtitleWordPopoverSpecial'
@@ -5974,6 +5978,9 @@ const _wordMapsAdopt = next => {
 }
 const _wordMapsDone = sync => unsentChanges.update('wordMaps', !!sync.dirty(_wordMapsNow()))
 
+function _syncKinds() {
+  return Object.fromEntries(Object.entries(_SYNC_KINDS).filter(([kind]) => kind !== 'wordMaps' || _can('wordMaps')))
+}
 const _SYNC_KINDS = {
   vocabulary: {
     pending: () => !!window._vocabHasPendingChanges,
@@ -6157,13 +6164,13 @@ const _SYNC_KINDS = {
 // The button shows while changes wait on this device, or while GitHub can be
 // checked for newer ones. Signed out with nothing waiting, it has nothing to do.
 function _refreshSyncCenterBtn() {
-  const count = Object.values(_SYNC_KINDS).filter(kind => { try { return kind.pending() } catch (_) { return false } }).length
+  const count = Object.values(_syncKinds()).filter(kind => { try { return kind.pending() } catch (_) { return false } }).length
   $('#syncCenterBtn').text(syncButtonLabel(count))
     .attr('title', count ? 'Send or discard the changes waiting on this device' : 'Nothing is waiting. Open to check.')
     .prop('hidden', !count && !_canCheckGithub())
 }
 function _openSyncCenter() {
-  openSyncCenterDialog({ adapters: _SYNC_KINDS, onChange: _refreshSyncCenterBtn })
+  openSyncCenterDialog({ adapters: _syncKinds(), onChange: _refreshSyncCenterBtn })
 }
 unsentChanges.onChange(_refreshSyncCenterBtn)
 _onPageReady('sync center button', _refreshSyncCenterBtn)
@@ -6886,6 +6893,7 @@ function _pendingCompanionCues(link, language) {
 }
 
 async function _loadPreferredSubtitleTrack(link) {
+  if (!_can('translation')) return undefined
   const language = _vocabularyLookupLanguage()
   if (!link || language === 'en' || language === getLangFromUrl().code) return undefined
   const entry = window.srts?.find(item => item.link === link)
@@ -6964,7 +6972,7 @@ async function getSubtitlesForLink(link, source, {prepareOnly=false}={}) {
   let en = null
   try {
     context.assertCurrent()
-    en = await _fetchIndexedSrt(srt, 'en')
+    if (_can('translation')) en = await _fetchIndexedSrt(srt, 'en')
   } catch (e) {
     if (!(e && e.kind === 'notfound')) throw e
   }
@@ -7373,14 +7381,14 @@ async function playNewMedia(link, source, mediaFile, autoPlay = true) {
   if ($('#onlySubsCheckbox').is(':checked')) {
     showOnlySubtitle();
     $('#sv-sub-mirror').show()
-    $('#toggleEnSubBtn').show()
+    $('#toggleEnSubBtn').toggle(_can('translation'))
   } else {
     await _playMedia();
     if (!isCurrent()) return
     if (source === 'local' || source === 'link') hideMediaRelatedContainer()
     else showMediaRelatedContainer()
     $('#sv-sub-mirror').show()
-    $('#toggleEnSubBtn').show()
+    $('#toggleEnSubBtn').toggle(_can('translation'))
   }
 
   // getSubtitlesForLink now throws a classified error on a failed fetch
@@ -7412,6 +7420,11 @@ function getLangFromUrl() {
   return languageFromLocation(window.location)
 }
 
+// Whether the current subject supports a language-study feature.
+function _can(feature) {
+  return subjectCan(getLangFromUrl().definition, feature)
+}
+
 // Unsupported URLs retain their own data key, but cannot silently run the
 // Swedish study pipeline or send edits to an unsupported dataset.
 $(function () {
@@ -7441,6 +7454,7 @@ $(function () {
 function _publishLanguageMeta() {
   try {
     const lang = getLangFromUrl()
+    disabledFeatures(lang.definition).forEach(feature => document.body?.classList.add(`no-${feature}`))
     const tags = {
       'cupitor-target-lang': lang.code || '',
       'cupitor-target-lang-name': lang.fullName || '',
@@ -8656,7 +8670,7 @@ async function renderLines(id, url, preferred = null) {
      ${ownerTag}
   </span>
   <span class="capture-btn btn" title="Add this match to the current recording">●</span>
-  ${readOnly ? '' : `<span class="translate-lines-btn btn" data-id="${eId}" data-url="${eUrl}" title="Translate the visible lines to ${_.escape(_vocabularyLanguageName(translationLanguage))}">🌐</span>`}
+  ${readOnly ? '' : `<span class="translate-lines-btn btn" data-feature="translation" data-id="${eId}" data-url="${eUrl}" title="Translate the visible lines to ${_.escape(_vocabularyLanguageName(translationLanguage))}">🌐</span>`}
   <span style="float: right;">
     <span class="remove-prev-btn btn" > - </span>
     <span class="add-next-btn btn"> + </span>
@@ -9314,7 +9328,7 @@ function _getVocabularyMatcher() {
     const expansions = getExpansionForWords()
     const matcher = createVocabularyMatcher(window.vocabulary, {
       lang, expansions, hiddenCategories: VOCAB_HIDDEN_CATEGORIES,
-      expandLine: line => _sharedExpandWords(line, lang, expansions, lang === 'es' ? conjugateTableSpanish : null)
+      expandLine: line => _sharedExpandWords(line, lang, expansions, lang === 'es' && _can('stemming') ? conjugateTableSpanish : null)
     })
     _vocabularyMatcherCache = { signature, matcher }
   }
@@ -10651,6 +10665,7 @@ function _repaintTranslationPanelIfCurrent(from, to, text) {
 }
 
 async function _renderTranslationPanel(token) {
+  if (!_can('dictionary') && !_can('translation')) return
   const dir = _translationPanelDirection()
   const word = dir ? _translationPanelWord() : ''
   _hideStaleTranslationPanel()
@@ -11020,7 +11035,7 @@ export function expandWords(txt, lang='sv') {
     txt,
     lang,
     getExpansionForWords(),
-    lang === 'es' ? conjugateTableSpanish : null
+    lang === 'es' && _can('stemming') ? conjugateTableSpanish : null
   )
 }
 
@@ -11216,7 +11231,7 @@ async function fetchSRTs(searchText, requestToken) {
     if (myToken !== window._subtitleSearchToken) return false
     const primaryHits = Object.values(words).flat().length
     console.log("[stem-fallback] primary hits:", primaryHits, "searchText:", window.searchText)
-    if (!familiarSearch && !window._resultsSearchRegex && !window.searchText.includes(SEPARATOR_PIPE) && window.searchText.trim().length > 4 && primaryHits === 0) {
+    if (_can('stemming') && !familiarSearch && !window._resultsSearchRegex && !window.searchText.includes(SEPARATOR_PIPE) && window.searchText.trim().length > 4 && primaryHits === 0) {
       // Honor forceLangForNextSearch via getSelectedLang() so a "Search here"
       // on an EN word stems against English even when the UI toggle is on SV
       // (and vice-versa). Non-en uses the URL's lang for language-specific
@@ -13853,7 +13868,7 @@ $(document).on('click', '#manualResults .manual-head', e => {
 function _ensureWordMapSearchBar() {
   const $result = $('#result')
   if (!$result.length) return
-  if (window._appSettings?.includeWordMapsInSearch === false) {
+  if (!_can('wordMaps') || window._appSettings?.includeWordMapsInSearch === false) {
     $result.children('#wordMapResults').remove()
     return
   }
@@ -16659,7 +16674,7 @@ window._openVirtualPlaylistEditor = _openVirtualPlaylistEditor
 const _TRANSLATE_PENDING = Object.create(null)
 let _translateReqSeq = 1
 function _haveTranslateBridge() {
-  return !!(window.TranslateRequest && typeof window.TranslateRequest.postMessage === 'function')
+  return _can('translation') && !!(window.TranslateRequest && typeof window.TranslateRequest.postMessage === 'function')
 }
 
 // A fourth positional argument, `detail`, carries per-sense dictionary data —
@@ -16820,7 +16835,7 @@ window.translateVisibleLines = translateVisibleLines
 const _SPEECH_PENDING = Object.create(null)
 let _speechReqSeq = 1
 function _nextSpeechRid() { return 's' + (_speechReqSeq++) + '_' + Date.now().toString(36) }
-function _haveSpeechBridge() { return !!(window.SpeechBridge && typeof window.SpeechBridge.postMessage === 'function') }
+function _haveSpeechBridge() { return _can('speech') && !!(window.SpeechBridge && typeof window.SpeechBridge.postMessage === 'function') }
 
 window.__cupSpeech = function (envelope) {
   if (!envelope || !envelope.rid) return
@@ -17149,7 +17164,7 @@ function _canSpeakSilentCard(it) {
   return cardCanUseTts(it, {
     enabled: window._appSettings?.recPlayTtsFallback === true,
     hasLinked: !!spotifyClips(it).length || _cardHasVideoLink(it) || media?.kind === 'audio',
-    canSpeak: !!(window.speechSynthesis?.speak && typeof window.SpeechSynthesisUtterance === 'function'),
+    canSpeak: _can('speech') && !!(window.speechSynthesis?.speak && typeof window.SpeechSynthesisUtterance === 'function'),
   })
 }
 
@@ -17708,7 +17723,7 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
       <textarea id="meeTarget" class="mee-input" rows="2" placeholder="Answer, target text, translation… (HTML allowed)"></textarea>
       <div id="meeTargetPreview" class="mee-html-preview card-html" style="display:none;"></div>
       </div>
-    <fieldset class="mee-tts-languages">
+    <fieldset class="mee-tts-languages" data-feature="speech">
       <legend>Text-to-speech</legend>
       <div class="mee-tts-fields">
         <div>
@@ -18943,7 +18958,7 @@ function _openNotifDialog() {
   _notifBootCapabilities().finally(() => $(window).trigger('resize'))
 }
 window._openNotifDialog = _openNotifDialog
-installStudyCalls(window, $)
+installStudyCalls(window, $, _can('studyCalls'))
 
 // Browser test helper (no NotifBridge needed): simulate a notification tap for
 // a playlist item by dispatching the real cupitorNotificationOpened event, so
@@ -19240,8 +19255,8 @@ function _mountPlaylistLibrary($dialog) {
     onSelect:name=>{_collapsePlaylistBrowser();if(selectRecording(name))openRecordingReviewDialog()},
     onNew:()=>{const name=prompt('Name for the new playlist:');if(name&&createRecording(name)){_collapsePlaylistBrowser();openRecordingReviewDialog()}},
     onCreate:parent=>_openPlaylistFolderEditor(null,parent),onEdit:from=>_openPlaylistFolderEditor(from),
-    onAskAi:()=>openAskAi('playlist'),
-    onRefine:()=>openAiSubtitleRefine({playlist:window._recording.currentName}),
+    onAskAi:_can('ai') ? ()=>openAskAi('playlist') : undefined,
+    onRefine:_can('ai') ? ()=>openAiSubtitleRefine({playlist:window._recording.currentName}) : undefined,
     onDelete:from=>{
       try {
         const result=folderChange(window._recordings,_playlistFolderState().catalog,{from,remove:true})
@@ -19330,7 +19345,7 @@ function openRecordingReviewDialog() {
     <button type="button" id="recRecRandom"     class="btn rec-rec-btn" title="Build a random-sample playlist from all real playlists" aria-label="Practice Random"><span class="rec-rec-ico">🎲</span><span class="rec-rec-lbl">Practice Random</span></button>
     <button type="button" id="recRecFromCategory" class="btn rec-rec-btn" title="Build a playlist of subtitle examples for every word in one vocabulary category" aria-label="Build playlist from category"><span class="rec-rec-ico">📚</span><span class="rec-rec-lbl">From Category</span></button>
     <button type="button" id="recRecAddManual"  class="btn rec-rec-btn" title="Add a manual flashcard entry (source/target + optional media link)" aria-label="Add manual entry"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">📝</span><span class="rec-rec-lbl">Add card</span></button>
-    <button type="button" id="recRecTranslate" class="btn rec-rec-btn" title="Translate each word/phrase (only where a translation is missing) and store it as a placeholder translation" aria-label="Translate phrases"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">🌐</span><span class="rec-rec-lbl">Translate</span></button>
+    <button type="button" id="recRecTranslate" data-feature="translation" class="btn rec-rec-btn" title="Translate each word/phrase (only where a translation is missing) and store it as a placeholder translation" aria-label="Translate phrases"${itemsLocked ? ' disabled' : ''}><span class="rec-rec-ico">🌐</span><span class="rec-rec-lbl">Translate</span></button>
     <button type="button" id="playlistMove" class="btn rec-rec-btn" aria-label="Move playlist to folder"${isReadOnlyCurrent || window._recordings[currentName]?.external ? ' disabled' : ''}>▱ Move to folder</button>
     <button type="button" id="recRecRename"    class="btn rec-rec-btn" title="Rename this playlist" aria-label="Rename this playlist"${isReadOnlyCurrent ? ' disabled' : ''}><span class="rec-rec-ico">✎</span><span class="rec-rec-lbl">Rename</span></button>
     <button type="button" id="recRecDuplicate" class="btn rec-rec-btn" title="Duplicate this playlist" aria-label="Duplicate this playlist"><span class="rec-rec-ico">⎘</span><span class="rec-rec-lbl">Duplicate</span></button>
@@ -20002,7 +20017,7 @@ function _sanitizeWordForTTS(text) {
 
 function _speakWord(text) {
   const clean = _sanitizeWordForTTS(text)
-  if (!clean) return Promise.resolve()
+  if (!clean || !_can('speech')) return Promise.resolve()
   return _speakWordGoogle(clean).catch(() => _speakWordBrowser(clean))
 }
 
@@ -22271,7 +22286,7 @@ async function _showPracticeAudioPanel(it) {
 // headset Pause share the existing _recTTS state, so no old card keeps
 // speaking over the next one.
 async function _playSilentCardTtsAndWait(item, face, itemToken) {
-  if (!face?.tts) return
+  if (!face?.tts || !_can('speech')) return
   const current = () => window._playingRecording && !window._practiceActive &&
     window._recPlayItemToken === itemToken && !window._recNavRequest &&
     !Number.isInteger(window._recNavGotoIndex)
@@ -23812,7 +23827,7 @@ function openPracticeMode(opts) {
         </label>
         <div class="practice-settings-row">
           <span class="practice-settings-lbl">Direction</span>
-          <button type="button" class="practice-dir" title="Flip which language is shown first"></button>
+          <button type="button" class="practice-dir" data-feature="translation" title="Flip which language is shown first"></button>
         </div>
         <div class="practice-settings-row">
           <span class="practice-settings-lbl">Item</span>
@@ -23830,7 +23845,7 @@ function openPracticeMode(opts) {
               <button type="button" class="practice-ctx-before" title="Show one more line before" aria-label="Show one more line before">↑＋</button>
               <button type="button" class="practice-ctx-after" title="Show one more line after" aria-label="Show one more line after">↓＋</button>
               <button type="button" class="practice-ctx-reset" title="Reset to the matched line only" aria-label="Reset context">↺</button>
-              <button type="button" class="practice-ctx-refine" title="Refine with AI" aria-label="Refine with AI"><i class="fas fa-magic" aria-hidden="true"></i></button>
+              <button type="button" class="practice-ctx-refine" data-feature="ai" title="Refine with AI" aria-label="Refine with AI"><i class="fas fa-magic" aria-hidden="true"></i></button>
             </div>
             <div class="practice-front"></div>
             
@@ -24539,6 +24554,7 @@ function _updatePracticeInfo() {
 }
 
 function togglePracticeDir() {
+  if (!_can('translation')) return
   window._practiceFrontIsSource = !window._practiceFrontIsSource
   // Persist so the next session opens with the user's preferred direction.
   if (window._appSettings) {
@@ -26091,10 +26107,11 @@ async function _practiceCardLines(it, before, after) {
 
 function _renderKeyboardShortcuts($container) {
   $container.empty()
-  for (const scope of [...new Set(KEYBOARD_SHORTCUTS.map(shortcut => shortcut.scope))]) {
+  const shortcuts = KEYBOARD_SHORTCUTS.filter(shortcut => !shortcut.feature || _can(shortcut.feature))
+  for (const scope of [...new Set(shortcuts.map(shortcut => shortcut.scope))]) {
     $container.append($('<h4></h4>').text(scope))
     const $table = $('<table class="keyboard-shortcuts-table"></table>').appendTo($container)
-    KEYBOARD_SHORTCUTS.filter(s => s.scope === scope).forEach(s => {
+    shortcuts.filter(s => s.scope === scope).forEach(s => {
       const $row = $('<tr></tr>').appendTo($table)
       $('<td></td>').append(s.keys.map(key => $('<kbd></kbd>').text(key).get(0))).appendTo($row)
       $('<td></td>').text(s.label).appendTo($row)
@@ -26725,6 +26742,7 @@ function _importAiVocabulary(text) {
 // chat that links to the Cupitor guide, and an import for what the AI makes.
 // Word maps hand over their own import, which opens the map in Word maps.
 function openAskAi(kind, { importContent } = {}) {
+  if (!_can('ai')) return
   const imports = {
     playlist: (text, folder) => _playlistExchangeProvider().importNew(text, { folder }),
     vocabulary: _importAiVocabulary,
@@ -27003,6 +27021,7 @@ async function _prepareHintLanguage(code) {
 
 // Ask AI to write hints in another language for the words in the vocabulary.
 async function openAiHints() {
+  if (!_can('ai')) return
   if (!_requireSelf()) return
   await _vocabularyCatalogReady
   const languages = _vocabularyLookupChoices.filter(choice => choice !== 'en')
@@ -27088,6 +27107,7 @@ function _currentRawLine(link, code, index) {
 // One card's clips (`items`, `scopeName`), or a playlist (`playlist`): then
 // the window offers every playlist of the learner's own to choose from.
 async function openAiSubtitleRefine({ items, scopeName, playlist }) {
+  if (!_can('ai')) return
   if (!_requireSelf()) return
   const code = getLangFromUrl().code || 'sv'
   const language = _dsLangFromLocation()
@@ -27117,6 +27137,7 @@ window.openAiSubtitleRefine = openAiSubtitleRefine;
 // learner ticks come back into it. Growing takes words from the learner's
 // own vocabulary.
 function openAiWordMapEdit(host) {
+  if (!_can('ai')) return
   return openAiWordMapDialog({
     replyLanguage: _aiReplyLanguage,
     studyLanguage: _dsLangFromLocation(),
