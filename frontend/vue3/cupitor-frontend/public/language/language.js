@@ -18,6 +18,7 @@ import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features
 import { songFromOembed, chordCaptureDetail } from './music-song.js';
 import { createTapSession, recentChords, importChordLines, prepareChordAppend } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
+import { createNotationPanel } from './notation-panel.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -11413,6 +11414,7 @@ setInterval(() => {
   //Check time
   if (window.playingYoutubeVideo || window.playingAudio || window.playingVideo) {
     ontimeupdate()
+    _notationTick()
   }
 }, 100)
 
@@ -22766,6 +22768,7 @@ async function playRecording(opts) {
   window._recPlayUnavailableSeen = new Set()
   window._recPlayForceVideoReload = true
   window._recPlayCurrentItem = null
+  _syncPlayerNotation()
   _recPlayCardReversed = null
   // Expose the queue so the player-overlay Shuffle button can re-randomise
   // the unplayed tail without restarting playback.
@@ -22876,6 +22879,7 @@ async function playRecording(opts) {
     // failed (and can label the delete prompt), and pin the direction for this
     // card — see _cardFacesReversed.
     window._recPlayCurrentItem = it
+    _syncPlayerNotation()
     _recPlayCardReversed = _recPlayReversed()
     // A card can name its own background music, so the answer to "what should
     // be sounding" changes with the card and not only with the phase — and two
@@ -23279,6 +23283,7 @@ async function playRecording(opts) {
   window._recPlaySlowdown = false
   window._recNavRequest = null
   window._recPlayCurrentItem = null
+  _syncPlayerNotation()
   _recPlayCardReversed = null
   window._recPlayMinimized = false
   window._recPlayGapGuard = false
@@ -23755,6 +23760,7 @@ function stopPlayingRecording() {
   if (window._recPlayTemporary) {
     window._recPlayQueue = null
     window._recPlayCurrentItem = null
+    _syncPlayerNotation()
     window._recPlayTemporary = false
   }
   window._playingRecording = false
@@ -24022,6 +24028,7 @@ function openPracticeMode(opts) {
         </div>
       </div>
       <div class="practice-rec-bar" style="display:none;"></div>
+      <div class="practice-notation" hidden></div>
       <div class="practice-card">
         <div class="practice-flipper">
           <div class="practice-face practice-front-face">
@@ -24248,7 +24255,9 @@ function closePracticeMode() {
     window._practiceViewportWired = false
   }
   $('body').removeClass('practice-mode')
+  if (_notationPractice) { try { _notationPractice.destroy() } catch (_) {} _notationPractice = null; _notationPracticeCard = null }
   $('#practiceMode').remove()
+  _syncPlayerNotation()
   // Restore normal playback rate — a practice slowdown shouldn't bleed into
   // regular search-result / recording playback after the session ends.
   try { window.ytPlayer && window.ytPlayer.setPlaybackRate && window.ytPlayer.setPlaybackRate(_recordingVideoRate()) } catch (_) {}
@@ -24825,6 +24834,82 @@ function _updatePracticeChords(time, videoId) {
   $c.find('.practice-chord-next').html(html.next)
 }
 
+// Music: the score and its playhead. A music clip card is one that carries
+// notation, or a manual card linked to a video in the music subject. Practice
+// and the player each own a panel; both are moved by _notationTick() from the
+// loops that already follow the video.
+let _notationPlayer = null, _notationPlayerCard = null
+let _notationPractice = null, _notationPracticeCard = null
+function _isMusicClipCard(it) {
+  if (!it || !isMusicSubject(getLangFromUrl().definition)) return false
+  return !!it.notation || (_isManualItem(it) && _cardHasVideoLink(it))
+}
+function _notationSaver(getCard) {
+  return () => {
+    // The panel already updated the card it shows; copy the timing onto the
+    // stored card too when Practice works on a copy.
+    const it = getCard()
+    const found = it && it.notation && _storedManualCard(it)
+    if (found && found.item !== it && found.item.notation) found.item.notation.timing = it.notation.timing
+    _saveRecording()
+  }
+}
+function _syncPlayerNotation() {
+  const el = document.getElementById('notationPanel')
+  if (!el) return
+  const it = window._playingRecording && !window._practiceActive ? window._recPlayCurrentItem : null
+  if (!_isMusicClipCard(it)) { if (_notationPlayer) _notationPlayer.hide(); else el.hidden = true; return }
+  if (!_notationPlayer) {
+    _notationPlayer = createNotationPanel(el, {
+      getVideoTime: () => getCurrentTime(),
+      seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
+      onTimingChange: _notationSaver(() => _notationPlayerCard),
+    })
+  }
+  _notationPlayerCard = it
+  _notationPlayer.show(it)
+}
+function _syncPracticeNotation(it) {
+  const el = document.querySelector('#practiceMode .practice-notation')
+  if (!el) return
+  if (!_isMusicClipCard(it)) { if (_notationPractice) _notationPractice.hide(); else el.hidden = true; return }
+  if (!_notationPractice) {
+    _notationPractice = createNotationPanel(el, {
+      getVideoTime: () => window.ytPlayer.getCurrentTime(),
+      seekVideo: t => { try { window.ytPlayer.seekTo(t, true) } catch (_) {} },
+      onTimingChange: _notationSaver(() => _notationPracticeCard),
+    })
+    // The card sits below the panel, so it follows the panel's height.
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(() => {
+        const host = document.getElementById('practiceMode')
+        if (!host) return
+        if (el.hidden || !el.offsetHeight) host.style.removeProperty('--pnot-h')
+        else host.style.setProperty('--pnot-h', el.offsetHeight + 'px')
+      }).observe(el)
+    }
+  }
+  _notationPracticeCard = it
+  _notationPractice.show(it)
+}
+function _notationTick() {
+  if (_notationPractice) { try { _notationPractice.tick() } catch (_) {} }
+  if (_notationPlayer) { try { _notationPlayer.tick() } catch (_) {} }
+}
+// B taps a bar start while a score is on screen. Typing in a field is left alone.
+$(document).on('keydown', function (e) {
+  if (String(e.key).toLowerCase() !== 'b' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat ||
+      e.originalEvent?.isComposing || e.isDefaultPrevented()) return
+  if (!isMusicSubject(getLangFromUrl().definition)) return
+  if ($('.ui-dialog:visible').not('.behind-study-view').length) return
+  const t = e.target
+  if (t && (t.isContentEditable || $(t).closest('input,textarea,select,audio,video,[role="textbox"],[role="combobox"],[role="slider"],.ck').length)) return
+  const practiceUp = !!window._practiceActive && !window._practiceMinimized
+  const panel = practiceUp ? _notationPractice
+    : (window._playingRecording && !window._practiceActive && !window._recPlayMinimized ? _notationPlayer : null)
+  if (panel && panel.isVisible() && panel.tapBar()) e.preventDefault()
+})
+
 // Poll the YouTube playhead and pause once it passes `stop`. Practice mode runs
 // with syncSubtitle=false, so the global ontimeupdate interval-stopper is
 // inactive — this is the practice-specific equivalent. Cancelled when a newer
@@ -24858,6 +24943,7 @@ function _watchPracticeClipEnd(stop, token, { videoId, start, recover } = {}) {
       if (!player || (videoId && getYoutubeVideoId(player) !== videoId)) return
       const time = player.getCurrentTime()
       _updatePracticeChords(time, videoId)
+      _notationTick()
       const duration = player.getDuration?.()
       const end = duration > 0 ? Math.min(stop, duration) : stop
       if (time >= end) {
@@ -25938,6 +26024,8 @@ async function _renderPracticeCard() {
     if (_pracRecEligible(it)) _pracRecBegin(it)
   }
   _renderPracticeRecBar()
+  _syncPlayerNotation()
+  _syncPracticeNotation(it)
   const srcCode = ((typeof getLangFromUrl === 'function' && getLangFromUrl().code) || 'sv').toUpperCase()
   const frontIsSource = window._practiceFrontIsSource
   const mode = (window._appSettings && window._appSettings.practiceRevealMode) || 'flip'

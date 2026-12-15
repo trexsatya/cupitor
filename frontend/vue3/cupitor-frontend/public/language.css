@@ -3757,7 +3757,7 @@ body.practice-manual #practiceMode .practice-card {
 }
 #practiceMode .practice-card {
     position: absolute;
-    top: calc(64px + min(100vw, 900px) * 0.5625 + 12px);
+    top: calc(64px + min(100vw, 900px) * 0.5625 + 12px + var(--pnot-h, 0px));
     /* Fill the full height between the video (top) and the bottom nav
        (fixed at bottom:16px, ~48px tall — clear ~64px). Content scrolls
        within the card when it overflows. The shadowing bar, when shown, is
@@ -7072,3 +7072,25 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 #tapRecent { margin: 0.4em 0; }
 #tapRecent .lang-tool-btn { margin: 0 0.2em; }
 #chordToolsMsg { margin-top: 0.4em; min-height: 1.2em; }
+
+/* ── Notation panel (music clips): score with a playhead ───────────── */
+.notation-panel[hidden] { display: none; }
+.notation-panel { box-sizing: border-box; margin: 8px 0; padding: 6px; background: #fff; color: #222; border-radius: 8px; }
+.notation-panel .notation-score { max-height: 38vh; overflow: auto; }
+.notation-panel .notation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.notation-panel .notation-controls[hidden], .notation-panel .notation-msg[hidden], .notation-panel .notation-empty[hidden] { display: none; }
+.notation-panel button { min-height: 30px; padding: 4px 10px; border: none; border-radius: 16px; color: #f5f5f5; background: #304b69; cursor: pointer; }
+.notation-panel .notation-tempo { width: 4.5em; }
+.notation-panel .notation-msg, .notation-panel .notation-empty { padding: 8px; }
+.notation-panel .notation-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#practiceMode .practice-notation {
+    position: absolute;
+    top: calc(64px + min(100vw, 900px) * 0.5625 + 12px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(94vw, 680px);
+    margin: 0;
+    z-index: 100003;
+    pointer-events: auto;
+}
+#practiceMode.minimized .practice-notation { display: none !important; }
