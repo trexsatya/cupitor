@@ -74,7 +74,8 @@ the chords and the chord tools sit in one row under the song title: the
 current chord and the next two on the left, the tools on the right. The chord
 there is only a display. Clicking it does nothing. The row goes back to the
 main page when the player closes. The player's line list shows the chord
-lines of the song, and it reloads after a chord save.
+lines of the song, and it reloads after a chord save. Clicking a line, or a
+chord in it, seeks to that line.
 
 Chord symbols are checked against the music app's chord names. A symbol that
 is not known, such as `N.C.` or `A/C#`, is still kept.
@@ -213,15 +214,30 @@ A song can have its own score, shown under the video in the YouTube player
 view. The **Score** button in the chord row shows or hides it. It is shown on
 its own when the song has a score; with none, press **Score** to import a score
 or take bars from the music library. The panel has the same controls as in
-Practice. Fill chords from score works with bar 1 set anywhere in the song,
-and only offers lines that start before the end of the video.
+Practice. Fill chords from score works when bar 1 is at or after the end of the chord
+track, anywhere later in the song, and only offers lines that start before the
+end of the video.
 
 The score is stored next to the song's chord file as
 `<song name>.notation.json` (`source`, `xml`, `timing`). A new or changed score
 is saved at once. Timing changes (Bar 1, nudges, Tap bar, Clear marks, tempo)
 are saved 5 seconds after the last change, and when you leave the player view,
 switch song or close the page. The panel says "Saved score" or why a save
-failed. A song that is not on GitHub yet cannot take a score: the panel says
+failed. A save never overwrites newer data. Each song remembers the file text it was
+built from. At save time the app compares it with the file on GitHub. If the
+file changed on another device, nothing is written, the score is reloaded and
+the panel says "This song's score was changed on another device. It has been
+reloaded; redo your last change." A save that changes nothing counts as saved.
+Timing changes are also kept on the device until they are saved. When you open
+the song again, a kept change that still matches GitHub is saved, and one that
+no longer matches is dropped with the same message. Your own scores are read
+through GitHub's API, not a cached copy.
+
+On a phone the score starts hidden. **Score** opens it: the video keeps a third
+of the screen, the line list and chord tools step aside, and the score scrolls
+inside the panel.
+
+A song that is not on GitHub yet cannot take a score: the panel says
 "Save a chord first." A song from the other user's library shows its score
 without the controls that change it.
 
