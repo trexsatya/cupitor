@@ -189,7 +189,7 @@ test("given a song's changes are dropped, then the store forgets them", async ()
   await h.context._addChordLines('vid', [{ start: 5, end: 7, text: 'G' }])
   h.context._dropPendingSongChanges('vid')
   expect(h.context.window._songChanges.count('vid')).toBe(0)
-  expect(h.context._endTapModeForReplacedChords).toHaveBeenCalledWith('vid')
+  expect(h.context._endTapModeForReplacedChords).toHaveBeenCalledWith('vid', 'the song was deleted')
 })
 test('given another user or language, then the device copy is kept under a different key', async () => {
   const kept = {}

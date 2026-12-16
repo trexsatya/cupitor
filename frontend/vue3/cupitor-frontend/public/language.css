@@ -7244,6 +7244,10 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 
 /* Music: tap along and import */
 .chord-tools { text-align: center; margin: 0.5em 0; }
+#chordEditRow[hidden] { display: none; }
+#chordEditRow { margin-top: 0.5em; }
+.chord-edit-name { font-weight: 700; }
+.chord-edit-start { font-variant-numeric: tabular-nums; }
 #tapPanel { margin-top: 0.5em; }
 #tapChord { width: 10em; font-size: 1.2em; }
 #tapPosition { margin: 0 0.6em; white-space: nowrap; }
@@ -7259,6 +7263,8 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 .media-chord-row #chordNow .chord { font-size: 1.9em; line-height: 1.1; }
 .media-chord-row #chordNext { margin: 0; font-size: 1.05em; white-space: nowrap; }
 .media-chord-row .chord-tools { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin: 0; text-align: right; }
+.media-chord-row #chordEditRow { flex: 1 0 100%; margin: 4px 0 0; text-align: right; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 6px; }
+.media-chord-row #chordEditRow[hidden] { display: none; }
 .media-chord-row #tapPanel { flex: 1 0 100%; margin: 4px 0 0; text-align: right; }
 .media-chord-row #tapChord { width: 8em; font-size: 1em; color: #111; }
 .media-chord-row #chordToolsMsg { flex: 1 0 100%; margin: 0; min-height: 0; font-size: 12px; color: #c2d6ca; }

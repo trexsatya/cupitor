@@ -17,7 +17,7 @@ const _userData = await userDataReady();
 import { LANGUAGES, languageDefinition, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
 import { songFromOembed, chordCaptureDetail, songTitle, filterSongs } from './music-song.js';
-import { createTapEditSession, formatChordStart, recentChords, importChordLines, appendChordBlocks, lastLineEnd, chordLinesOf, chordSrtText } from './chord-track.js';
+import { createTapEditSession, formatChordStart, recentChords, importChordLines, appendChordBlocks, lastLineEnd, chordLinesOf, chordSrtText, chordIndexAt, moveChordStart, renameChord, deleteChord } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { songScoreToText } from './song-score.js';
 import { createSongChangesStore, SONG_CHANGED } from './song-changes.js';
@@ -22614,7 +22614,7 @@ function _dropPendingSongChanges(link) {
   _songChanges.discard(link)
   _songWarned.delete(link)
   if (_songConflictLink === link) _songConflictLink = null
-  _endTapModeForReplacedChords(link)
+  _endTapModeForReplacedChords(link, 'the song was deleted')
   _renderSongChanges()
 }
 window._dropPendingSongChanges = _dropPendingSongChanges
@@ -22744,6 +22744,10 @@ function _tapMessage(text) { $('#chordToolsMsg').text(text || '') }
 function _tapRecent() {
   try { return JSON.parse(localStorage.getItem(_TAP_RECENT_KEY) || '[]').filter(x => typeof x === 'string') } catch (_) { return [] }
 }
+// A mouse click on a tap-panel button hands the keyboard back to the chord box, so the next Space taps.
+$(document).on('click', '#tapEarlierBtn, #tapLaterBtn, #tapHereBtn', function (e) {
+  if (e.originalEvent && e.originalEvent.detail > 0) { this.blur(); $('#tapChord').trigger('focus') }
+})
 function _tapRenderRecent() {
   const $box = $('#tapRecent').empty()
   _tapRecent().forEach(chord => $('<button type="button" class="lang-tool-btn"></button>').text(chord).appendTo($box)
@@ -22768,6 +22772,7 @@ function _tapStop() {
   _tap = null
   $('#tapPanel').hide()
   $('#tapChordsBtn, #importChordsBtn').show()
+  _refreshChordEditRow()
 }
 async function startTapAlong() {
   const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
@@ -22783,6 +22788,7 @@ async function startTapAlong() {
   $('#tapCount').text('0 chords tapped')
   $('#tapPanel').show()
   _renderTapPosition()
+  _refreshChordEditRow()
   $('#tapChord').trigger('focus')
 }
 window.startTapAlong = startTapAlong
@@ -22797,10 +22803,10 @@ function _tapStillHere() {
 }
 // The taps were made on the chords as they were when tap mode started. If those
 // chords are replaced (Reload theirs, song delete), the taps are dropped.
-function _endTapModeForReplacedChords(link) {
+function _endTapModeForReplacedChords(link, why = "the song's chords were reloaded") {
   if (!_tap || _tap.link !== link) return
   _tapStop()
-  _tapMessage("Tap mode ended because the song's chords were reloaded. Your taps were not kept.")
+  _tapMessage(`Tap mode ended because ${why}. Your taps were not kept.`)
 }
 // The position setter shows the start of the chord it acts on: the one just
 // tapped, or before any tap the one playing now.
@@ -22877,6 +22883,73 @@ function _endTapModeForStudy() {
   _tapMessage('Tap mode ended. Nothing was saved.')
 }
 window.cancelTapAlong = cancelTapAlong
+// The edit row: nudge, move, rename or delete the chord playing now. Each
+// change waits on the device with the song's other changes.
+let _chordEditKey = null
+function _chordEditLines() {
+  const link = _songNotationHere() ? _songLink() : null
+  if (!link || !_dsHasSelf() || _isReadOnlyLink(link) || _tap) return null
+  const view = _songChanges.shown(link)
+  if (!view) return null
+  const lines = chordLinesOf(view.chords || '')
+  const i = chordIndexAt(lines, getCurrentTime() || 0)
+  return i < 0 ? null : { link, lines, i }
+}
+// The chord Start here moves: the one whose start is nearest to the current time.
+function _chordStartHereIndex(lines, now) {
+  let best = 0
+  lines.forEach((l, k) => { if (Math.abs(l.start - now) < Math.abs(lines[best].start - now)) best = k })
+  return best
+}
+function _refreshChordEditRow() {
+  const at = _chordEditLines()
+  const key = at ? `${at.link}|${at.i}|${at.lines[at.i].start}|${at.lines[at.i].text}` : null
+  if (key === _chordEditKey) return
+  _chordEditKey = key
+  const $row = $('#chordEditRow')
+  $row.prop('hidden', !at)
+  if (!at) return
+  const line = at.lines[at.i]
+  $row.find('.chord-edit-name').text(String(line.text).split(/\r?\n/)[0])
+  $row.find('.chord-edit-start').text(formatChordStart(line.start))
+}
+let _chordEditBusy = false
+async function _chordEdit(change) {
+  if (_chordEditBusy) return
+  const at = _chordEditLines()
+  if (!at) return
+  const result = change(at.lines, at.i, getCurrentTime() || 0)
+  if (!result) return
+  if (!result.ok) return _tapMessage(result.reason)
+  _chordEditBusy = true
+  try {
+    const entry = await _songNewEntry(at.link)
+    const text = chordSrtText(result.lines)
+    _tapMessage('')
+    $('#songSaveMsg').text('')
+    _songChanges.editChords(at.link, text, 1, entry)
+    await _showSongChords(at.link, text)
+    _renderSongChanges()
+  } catch (error) { _chordSaveError(error) } finally { _chordEditBusy = false }
+  _refreshChordEditRow()
+}
+// A mouse click leaves the button focused, where Space would repeat it; Space goes back to the player.
+$(document).on('click', '#chordEditRow button', function (e) {
+  if (e.originalEvent && e.originalEvent.detail > 0) this.blur()
+})
+function nudgeChordStart(delta) { return _chordEdit((lines, i) => moveChordStart(lines, i, lines[i].start + delta)) }
+window.nudgeChordStart = nudgeChordStart
+function chordStartHere() { return _chordEdit((lines, i, now) => moveChordStart(lines, _chordStartHereIndex(lines, now), now)) }
+window.chordStartHere = chordStartHere
+function renameChordNow() {
+  return _chordEdit((lines, i) => {
+    const text = prompt('Change chord to', lines[i].text)
+    return text === null ? null : renameChord(lines, i, text)
+  })
+}
+window.renameChordNow = renameChordNow
+function deleteChordNow() { return _chordEdit((lines, i) => deleteChord(lines, i)) }
+window.deleteChordNow = deleteChordNow
 // Make a clip of the song that is playing and add it to a playlist.
 async function _makeMusicClip(range, emptyMessage) {
   const videoId = window.mediaBeingPlayed && window.mediaBeingPlayed.link
@@ -22939,7 +23012,7 @@ function _tapSpace(e) {
   return true
 }
 // A pause or a seek does not tick the notation, so the setter follows the clock too.
-setInterval(() => { if (_tap) _renderTapPosition() }, 250)
+setInterval(() => { if (_tap) _renderTapPosition(); _refreshChordEditRow() }, 250)
 window.addEventListener('keydown', e => {
   if (!_tapSpace(e)) return
   e.preventDefault(); e.stopPropagation()
@@ -26555,6 +26628,7 @@ function _syncPracticeNotation(it) {
 }
 function _notationTick() {
   if (_tap) _renderTapPosition()
+  _refreshChordEditRow()
   if (_notationSong) { try { _notationSong.tick() } catch (_) {} }
   if (_notationPractice) { try { _notationPractice.tick() } catch (_) {} }
   if (_notationPlayer) { try { _notationPlayer.tick() } catch (_) {} }

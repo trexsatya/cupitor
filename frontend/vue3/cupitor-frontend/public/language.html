@@ -911,6 +911,14 @@
                 <button type="button" id="importChordsBtn" class="lang-tool-btn" onclick="$('#importChordsInput').click()">Import chords (.srt)</button>
                 <input type="file" id="importChordsInput" accept=".srt" style="display: none;">
                 <button type="button" id="clipFromHereBtn" class="lang-tool-btn" onclick="makeClipFromHere()" title="Clip from the chord line playing now to a few lines later">Make clip from here</button>
+                <div id="chordEditRow" hidden>
+                    <span class="chord-edit-name"></span> starts <span class="chord-edit-start"></span>
+                    <button type="button" id="chordEarlierBtn" class="lang-tool-btn" aria-label="Start 0.05 s earlier" onclick="nudgeChordStart(-0.05)">−0.05 s</button>
+                    <button type="button" id="chordLaterBtn" class="lang-tool-btn" aria-label="Start 0.05 s later" onclick="nudgeChordStart(0.05)">+0.05 s</button>
+                    <button type="button" id="chordHereBtn" class="lang-tool-btn" title="Move the nearest chord start to here" onclick="chordStartHere()">Start here</button>
+                    <button type="button" id="chordRenameBtn" class="lang-tool-btn" onclick="renameChordNow()">Change chord</button>
+                    <button type="button" id="chordDeleteBtn" class="lang-tool-btn" onclick="deleteChordNow()">Delete</button>
+                </div>
                 <div id="tapPanel" style="display: none;">
                     <input type="text" id="tapChord" placeholder="Chord, e.g. Am7" autocomplete="off" aria-label="Chord">
                     <button type="button" class="lang-tool-btn" onclick="tapChordNow()">Tap (Space)</button>
