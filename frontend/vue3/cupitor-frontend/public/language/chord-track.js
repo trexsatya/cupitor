@@ -72,8 +72,9 @@ export function chordLinesOf(rawSrt) {
 
 export function chordSrtText(lines, eol = '\n') {
   if (!lines.length) return ''
+  if (lines.some(l => l.end == null)) throw new Error('Finish tapping before saving.')
   const block = (l, i) => {
-    const end = l.end == null ? l.start : l.end
+    const end = l.end
     const text = String(l.text).split(/\r?\n/).join(eol)
     return [i + 1, `${srtTimeFromValue(ms3(l.start))} --> ${srtTimeFromValue(ms3(end))}`, text].join(eol)
   }
@@ -88,7 +89,9 @@ export function chordIndexAt(lines, t) {
   return -1
 }
 
-export function tapChord(lines, t, chord) {
+export function tapChord(lines, t, chordText) {
+  const chord = String(chordText == null ? '' : chordText).trim()
+  if (!chord) return { ok: false, reason: 'Type a chord first.' }
   const out = copyLines(lines)
   const near = out.findIndex(l => Math.abs(t - l.start) < MIN_LINE)
   if (near >= 0) { out[near].text = chord; return { ok: true, lines: out, at: near } }
@@ -101,7 +104,7 @@ export function tapChord(lines, t, chord) {
   } else if (prev && prev.end != null && t < prev.end - MIN_LINE) {
     line.end = prev.end
     prev.end = t
-  } else if (prev && prev.end == null) {
+  } else if (prev && (prev.end == null || prev.end > t)) {
     prev.end = t
   }
   out.splice(i, 0, line)
@@ -166,6 +169,7 @@ export function createTapEditSession(lines) {
     tap(t, chord) {
       history.push({ lines: working, at, taps, changes })
       const r = tapChord(working, t, chord)
+      if (!r.ok) { history.pop(); return r }
       working = r.lines; at = r.at; taps += 1; changes += 1
       return { ok: true }
     },

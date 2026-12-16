@@ -178,6 +178,21 @@ describe('chord track editing', () => {
     expect(a.lines.at(-1).end).toBeNull()
     expect(b.lines.slice(-2).map(l => [l.start, l.end])).toEqual([[10, 12], [12, null]])
   })
+  test('a tap in the last 0.05 s of the last chord ends that chord there', () => {
+    const r = tapChord(L, 8.97, 'E')
+    expect(r.lines.slice(-2).map(l => [l.start, l.end])).toEqual([[7, 8.97], [8.97, null]])
+  })
+  test('a blank chord tap is refused; chord text is trimmed', () => {
+    expect(tapChord(L, 4, '  ')).toEqual({ ok: false, reason: 'Type a chord first.' })
+    expect(tapChord(L, 4, ' Em ').lines[2].text).toBe('Em')
+    expect(createTapEditSession(L).tap(4, '')).toEqual({ ok: false, reason: 'Type a chord first.' })
+  })
+  test('chordSrtText refuses an open chord', () =>
+    expect(() => chordSrtText(tapChord(L, 10, 'C').lines)).toThrow('Finish tapping before saving.'))
+  test('finishTaps with no open chord changes nothing', () =>
+    expect(finishTaps(L, 20)).toEqual({ ok: true, lines: L }))
+  test('deleting an open last chord leaves the one before it open', () =>
+    expect(deleteChord(tapChord(L, 10, 'C').lines, 4).lines.at(-1)).toEqual({ start: 7, end: null, text: 'F' }))
   test('Done closes the open chord, drops a too-short one, and refuses one before it', () => {
     const open = tapChord(L, 10, 'C').lines
     expect(finishTaps(open, 11).lines.at(-1)).toEqual({ start: 10, end: 11, text: 'C' })
