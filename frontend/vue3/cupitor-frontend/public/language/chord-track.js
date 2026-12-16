@@ -200,11 +200,11 @@ export function importChordLines(importedSrt, rawSrt) {
   }
 }
 
-// The save gate, run on the chord file as it is on GitHub at commit time.
-// Lines {start, end, text} (seconds) are added after the last existing line,
-// numbered after the highest existing number. The existing text is kept
-// exactly as it is; only a separating line break may be added. Throws with a
-// plain reason when the lines cannot be added.
+// Adds lines {start, end, text} (seconds) after the last existing line of the
+// chord text given (the shown track, with its waiting changes), numbered after
+// the highest existing number. The existing text is kept exactly as it is; only
+// a separating line break may be added. Throws with a plain reason when the
+// lines cannot be added.
 const ms = s => Math.round(s * 1000) / 1000
 export function appendChordBlocks(currentSrt, lines) {
   const current = currentSrt == null ? '' : String(currentSrt)

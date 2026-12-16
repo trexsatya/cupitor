@@ -2,7 +2,7 @@
 // (no Delete); a song on GitHub has Delete (no Discard). Discarding writes nothing.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, stubYoutube, fakeScoreRepo } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav } = require('./music-page.cjs')
 
 const KEY = 'cupitor:songChanges:trexsatya/trexsatya.github.io:music'
 const ENTRY = { name: 'On this device || Bar || local-0badc0de', source: 'local' }
@@ -44,6 +44,48 @@ async function main() {
     assert.deepEqual(await page.evaluate(() => window.__repo.batches), [])
     assert.deepEqual(await page.evaluate(() => window.__repo.commits), [])
     assert.equal(await page.locator('#songsDialog .song-row[data-link="testVideo01"]').count(), 1, 'other songs stay')
+
+    // Given a waiting-only song that is open in the player
+    const openBar = async () => {
+      await page.setInputFiles('#localFiles', { name: 'Baz.wav', mimeType: 'audio/wav', buffer: makeWav(5) })
+      await page.waitForFunction(() => window.mediaBeingPlayed?.link === 'local:Baz' && document.body.classList.contains('local-media-mode'))
+      await page.evaluate(async e => {
+        await window._songChanges.open('local:Baz')
+        window._songChanges.editScore('local:Baz', { source: null, xml: '<score-partwise/>', timing: { anchor: 1, bpm: 60, marks: [] } }, e)
+      }, { name: 'On this device || Baz || local-0badc0de', source: 'local' })
+    }
+    await openBar()
+    // When a save is running for it, Then it has no Discard button
+    await page.evaluate(() => {
+      const orig = window.GitHubUtils.commitMultipleFiles
+      window.__hold = new Promise(r => { window.__release = r })
+      window.GitHubUtils.commitMultipleFiles = async o => { window.__held = true; await window.__hold; return orig(o) }
+    })
+    await page.evaluate(() => { window.saveSongChanges() })
+    await page.waitForFunction(() => window.__held === true)
+    await page.evaluate(() => { $('#songsDialog').dialog('close'); window.openSongsDialog() })
+    await page.locator('#songsDialog .song-row[data-link="local:Baz"]').waitFor()
+    assert.equal(await page.locator('#songsDialog .song-discard').count(), 0, 'no Discard while its save runs')
+    await page.evaluate(() => { $('#songsDialog').dialog('close'); window.__release() })
+    await page.waitForFunction(() => window.__repo.batches.length === 1)
+    await page.waitForFunction(() => window._songChanges.count('local:Baz') === 0)
+    // Given another waiting-only song open in the player
+    await page.evaluate(() => { window.GitHubUtils.commitMultipleFiles = async () => { throw new Error('no write expected') } })
+    await page.setInputFiles('#localFiles', { name: 'Qux.wav', mimeType: 'audio/wav', buffer: makeWav(5) })
+    await page.waitForFunction(() => window.mediaBeingPlayed?.link === 'local:Qux')
+    await page.evaluate(async e => {
+      await window._songChanges.open('local:Qux')
+      window._songChanges.editScore('local:Qux', { source: null, xml: '<score-partwise/>', timing: { anchor: 1, bpm: 60, marks: [] } }, e)
+    }, { name: 'On this device || Qux || local-0badc0df', source: 'local' })
+    // When it is discarded
+    await page.evaluate(() => { window.__confirmAnswer = true; window.openSongsDialog() })
+    await page.locator('#songsDialog .song-item:has(.song-row[data-link="local:Qux"]) .song-discard').click()
+    // Then the player closes and no waiting change comes back
+    await page.waitForFunction(() => window.mediaBeingPlayed == null)
+    assert.equal(await page.evaluate(() => document.body.classList.contains('local-media-mode')), false)
+    await page.waitForTimeout(800)
+    assert.deepEqual(await page.evaluate(() => window._songChanges.pending().map(p => p.link)), [])
+    assert.equal(await page.evaluate(k => 'local:Qux' in JSON.parse(localStorage.getItem(k) || '{}'), KEY), false)
     assert.deepEqual(errors, [])
     await page.close()
   } finally { await browser.close() }

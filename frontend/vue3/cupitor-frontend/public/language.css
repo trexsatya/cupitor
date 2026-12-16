@@ -7321,6 +7321,7 @@ body.music-subject.local-media-mode #localMedia > * { flex: 0 0 auto; }
 body.music-subject.local-media-mode #localSubtitleStatus { display: none; }
 body.music-subject.local-media-mode #localVideoContainer { flex: 1 1 0; min-height: 0; max-height: none; }
 body.music-subject.local-media-mode #localVideo { max-height: 100%; }
+body.song-score-open.local-media-mode #localVideoContainer { min-height: 120px; }
 body.music-subject.local-media-mode #songNotationPanel { flex: 1 1 0; min-height: 0; max-height: none; }
 
 /* Music has no word lists, dictionary, word forms or reveal/flip, so the

@@ -22432,7 +22432,7 @@ function _renderSongList($box, query, onPick, onDelete = null, onDiscard = null)
     const unsaved = waiting.has(song.link) && waiting.get(song.link).count > 0
     const only = waitingOnly.includes(song)
     const deletable = !!onDelete && !song.readOnly && !only
-    const discardable = !!onDiscard && only
+    const discardable = !!onDiscard && only && _songSavingLink !== song.link
     const $item = deletable || discardable ? $('<div class="song-item"></div>').appendTo($box) : $box
     const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link).appendTo($item)
     const title = songTitle(song) + (song.readOnly ? ' (other library)' : '')
@@ -22455,10 +22455,20 @@ function _renderSongList($box, query, onPick, onDelete = null, onDiscard = null)
 // Discards the waiting chord and score changes of a song that is not on GitHub.
 // Nothing is written anywhere. True when they are gone.
 function _discardSongChanges(link) {
+  if (_songSavingLink === link) return false
   const waiting = _songChanges.pending().find(p => p.link === link)
   const name = waiting && waiting.entry ? songTitle(waiting.entry) : link
   if (!confirm(`Discard unsaved chords and score for ${name}? This can't be undone.`)) return false
   _dropPendingSongChanges(link, 'its unsaved changes were discarded')
+  // The player must not keep showing, or editing, what was discarded.
+  try { delete window.allSubtitles[link] } catch (_) {}
+  _chordLinesFor = null
+  _practiceChordVideo = null
+  if (sameSongLink(window.mediaBeingPlayed?.link, link)) {
+    _minimizeMainMedia()
+    window.mediaBeingPlayed = null
+    _updateMediaReturnButton()
+  }
   return true
 }
 // The Songs dialog: the saved songs, a filter, and the add-by-link flow.
@@ -22717,6 +22727,17 @@ function _renderSongChanges() {
   $('#songConflict').prop('hidden', !conflict)
   $('#songReloadTheirsBtn, #songKeepMineBtn').prop('disabled', saving)
 }
+// The chord display shows the store's chords. A save writes the text it sent
+// to the cache only; an edit made during the save is in the store, and is shown
+// here once the save has settled.
+async function _showWaitingSongChords(link) {
+  if (!link || link !== _songLink()) return
+  const view = _songChanges.shown(link)
+  if (!view || view.chords == null) return
+  const doc = window.allSubtitles && window.allSubtitles[link]
+  if (doc && doc.sv === view.chords) return
+  try { await _showSongChords(link, view.chords) } catch (error) { console.warn('chords not shown', error) }
+}
 async function _runSongSave(run) {
   const link = _songLink()
   if (!link || _songSavingLink) return
@@ -22733,6 +22754,7 @@ async function _runSongSave(run) {
       _songWarned.delete(link)
       _songSaveMessage(link, `Saved ${count} ${count === 1 ? 'change' : 'changes'}.`)
     }
+    await _showWaitingSongChords(link)
   } catch (error) {
     _songSaveMessage(link, `Couldn't save the changes. ${(error && error.message) || 'Try again.'}`)
   } finally {
@@ -22777,7 +22799,7 @@ async function _deleteSong(link) {
   if (!entry || entry.readOnly) return false
   if (!confirm(`Delete "${songTitle(entry)}" from GitHub? This removes its chords and score and can't be undone here.`)) return false
   const ownLink = entry.link // the index entry's own spelling, as the score store keys it
-  await _dropPendingSongChanges(ownLink)
+  _endTapModeForReplacedChords(ownLink, 'the song was deleted')
   const name = _nfc(entry.name)
   const srtsDir = `${_langRepoDir()}/srts`
   try {
@@ -22802,6 +22824,7 @@ async function _deleteSong(link) {
     alert(SONG_DELETE_FAILED)
     return false
   }
+  _dropPendingSongChanges(ownLink) // the waiting changes go only once the song is gone from GitHub
   window.srts = songIndexWithout(window.srts, ownLink)
   try { delete window.allSubtitles[ownLink] } catch (_) {}
   _cacheDeleteOne(ownLink).catch(e => console.warn('[cache] delete failed', e))
@@ -22823,6 +22846,8 @@ async function _deleteSong(link) {
 
 // Music: tap along to write a chord track, or import one from a file.
 let _tap = null // { link, session, chord }
+// The chord text as a save writes it (renumbered, one line ending), so texts compare by their chords.
+const _normalChords = text => { try { return chordSrtText(chordLinesOf(text || '')) } catch (_) { return String(text || '') } }
 const _TAP_RECENT_KEY = 'cupitor:recentChords'
 function _tapMessage(text) { $('#chordToolsMsg').text(text || '') }
 function _tapRecent() {
@@ -22939,7 +22964,7 @@ async function finishTapAlong() {
   const tap = _tap, { link, session } = tap
   if (session.changes() === 0) { _tapStop(); return _tapMessage('No chords were tapped.') }
   const shown = _songChanges.shown(link)
-  if (!shown || (shown.chords || '') !== tap.base) {
+  if (!shown || _normalChords(shown.chords) !== _normalChords(tap.base)) {
     _tapStop()
     return _tapMessage("The song's chords changed while you were tapping. Your taps were not kept.")
   }

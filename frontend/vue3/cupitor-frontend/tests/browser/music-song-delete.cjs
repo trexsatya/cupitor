@@ -125,7 +125,11 @@ async function main() {
     await page.locator('#returnToMediaPlayer').waitFor({ state: 'hidden' })
     assert.equal(await page.evaluate(() => window.mediaBeingPlayed), null)
 
-    // 8. A failed commit leaves everything as it was.
+    // 8. A failed commit leaves everything as it was, and the song's waiting changes stay.
+    await page.evaluate(async () => {
+      await window._songChanges.open('testVideo01')
+      window._songChanges.editChords('testVideo01', '1\n00:00:01,000 --> 00:00:02,000\nX\n', 1, null)
+    })
     await page.evaluate(() => { window.__repo.failNext = true })
     await dialog.locator('.song-item', { hasText: 'HARRY POTTER' }).locator('.song-delete').click()
     await page.waitForFunction(() => window.__alerts.length === 1)
@@ -133,6 +137,8 @@ async function main() {
     assert.equal(await dialog.locator('.song-row', { hasText: 'HARRY POTTER' }).count(), 1)
     assert.equal(await page.evaluate(() => window.srts.some(s => s.link === 'testVideo01')), true)
     assert.equal(await page.evaluate(() => window.__repo.batches.length), 2)
+    assert.equal(await page.evaluate(() => window._songChanges.count('testVideo01')), 1, 'the waiting changes are kept')
+    assert.ok(await page.evaluate(k => (JSON.parse(localStorage.getItem(k) || '{}')).testVideo01, PENDING), 'the device copy is kept')
     assert.deepEqual(errors, [])
 
     // 9. Signed out: the setup prompt, no confirm.

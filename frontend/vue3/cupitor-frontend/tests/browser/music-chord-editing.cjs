@@ -4,12 +4,12 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const { openMusicPage, stubYoutube, fakeScoreRepo, chordSrt, makeWav } = require('./music-page.cjs')
 
-async function setup(browser) {
+async function setup(browser, chordText = chordSrt) {
   const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720, signedIn: true })
   await page.waitForFunction(() => (window.srts || []).some(s => s.link === 'testVideo02'))
   const name = await page.evaluate(() => window.srts.find(s => s.link === 'testVideo01').name)
   const chordPath = 'db/language/music/srts/' + name + '.music.srt'
-  await fakeScoreRepo(page, { [chordPath]: chordSrt })
+  await fakeScoreRepo(page, { [chordPath]: chordText })
   await page.evaluate(() => window.openSongsDialog())
   await page.locator('#songsDialog .song-row', { hasText: 'HARRY' }).first().click()
   await page.waitForFunction(() => window.mediaBeingPlayed?.link === 'testVideo01' && document.body.classList.contains('youtube-media-mode'))
@@ -317,6 +317,53 @@ async function main() {
       assert.equal(await page.locator('#songsDialog .song-item:has(.song-row[data-link="local:Bar"]) .song-discard').innerText(), 'Discard changes')
       await page.locator('#songsFilter').fill('Bar')
       assert.equal(await page.locator('#songsDialog .song-row').count(), 1, 'the filter finds it')
+      assert.deepEqual(errors, [])
+      await page.close()
+    })
+    await run('saveWhileEditing', async () => {
+      const { page, errors } = await setup(browser)
+      await at(page, 3.5)
+      await page.evaluate(() => { window.prompt = () => 'G7' })
+      await page.locator('#chordRenameBtn').click()
+      await page.waitForFunction(() => document.querySelector('#chordEditRow .chord-edit-name').textContent === 'G7')
+      // Given a commit that is held
+      await page.evaluate(() => {
+        const orig = window.GitHubUtils.commitMultipleFiles
+        window.__hold = new Promise(r => { window.__release = r })
+        window.GitHubUtils.commitMultipleFiles = async o => { const r = await orig(o); window.__held = true; await window.__hold; return r }
+      })
+      await page.locator('#songSaveBtn').click()
+      await page.waitForFunction(() => window.__held === true)
+      // When another edit is made while the save runs, and the commit then finishes
+      await page.evaluate(() => { window.prompt = () => 'Am' })
+      await page.locator('#chordRenameBtn').click()
+      await page.waitForFunction(() => document.querySelector('#chordEditRow .chord-edit-name').textContent === 'Am')
+      await page.evaluate(() => window.__release())
+      await page.locator('#songSaveMsg', { hasText: 'Saved 1 change.' }).waitFor({ state: 'visible' })
+      // Then the newer chords stay on screen and the edit is still waiting
+      assert.equal(await page.locator('#songSaveBtn').innerText(), 'Save changes (1)')
+      assert.match(await page.evaluate(() => window.allSubtitles.testVideo01.sv), /Am/)
+      assert.doesNotMatch(await page.evaluate(() => window.allSubtitles.testVideo01.sv), /G7/)
+      assert.deepEqual(errors, [])
+      await page.close()
+    })
+    await run('doneAfterSaveWithCrlf', async () => {
+      // Given a chord file with CRLF line endings and a waiting rename
+      const { page, errors } = await setup(browser, chordSrt.replace(/\n/g, '\r\n'))
+      await at(page, 3.5)
+      await page.evaluate(() => { window.prompt = () => 'G7' })
+      await page.locator('#chordRenameBtn').click()
+      await page.waitForFunction(() => document.querySelector('#chordEditRow .chord-edit-name').textContent === 'G7')
+      await page.locator('#tapChordsBtn').click()
+      await page.locator('#tapStart').waitFor({ state: 'visible' })
+      await tap(page, 20, 'A')
+      // When a save runs during tap mode (it writes the file with CRLF)
+      await page.evaluate(() => window.saveSongChanges())
+      await page.locator('#songSaveMsg', { hasText: 'Saved 1 change.' }).waitFor({ state: 'visible' })
+      // Then Done keeps the taps
+      await at(page, 22)
+      await page.locator('#tapDoneBtn').click()
+      await page.locator('#chordToolsMsg', { hasText: 'Done. Press Save changes to save your chords.' }).waitFor({ state: 'visible' })
       assert.deepEqual(errors, [])
       await page.close()
     })
