@@ -17,7 +17,7 @@ const _userData = await userDataReady();
 import { LANGUAGES, languageDefinition, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
 import { songFromOembed, chordCaptureDetail, songTitle, filterSongs } from './music-song.js';
-import { createTapSession, recentChords, importChordLines, appendChordBlocks, lastLineEnd, chordLinesOf, chordSrtText } from './chord-track.js';
+import { createTapEditSession, formatChordStart, recentChords, importChordLines, appendChordBlocks, lastLineEnd, chordLinesOf, chordSrtText } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { songScoreToText } from './song-score.js';
 import { createSongChangesStore, SONG_CHANGED } from './song-changes.js';
@@ -651,6 +651,8 @@ function _hasUnsavedOpenWork() {
   if (open('manualEntryEditor') || open('richCardEditor')) return true
   // A recording in progress, and a word map with changes not saved yet.
   if (window._recording?.state === 'recording') return true
+  // Chords tapped or moved in tap mode, not yet kept as waiting changes.
+  if (_tap && _tap.session.changes() > 0) return true
   if (document.getElementById('wordMapsDialog')?.hasUnsavedMap?.()) return true
   return open('addToVocabularyDialog') && !!String($('#vocabularySegmentTextarea').val() || '').trim()
 }
@@ -22649,6 +22651,7 @@ async function _showSongChords(link, text, { cache = false } = {}) {
 // track as it is shown; earlier lines are refused. They wait on the device
 // until Save changes. Resolves with the number of lines added.
 async function _addChordLines(link, lines) {
+  if (_tap && _tap.link === link) throw new Error('Finish or cancel tap mode first.')
   if (!_requireSelf()) throw new Error(SETUP_REPO_MSG)
   if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
   await _songChanges.open(link)
@@ -22768,14 +22771,16 @@ async function startTapAlong() {
   const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
   if (!link) return _tapMessage('Play a song first.')
   if (!_requireSelf()) return
-  let raw
-  try { raw = await _songChordText(link) } catch (error) { return _chordLoadError(error) }
-  _tap = { link, session: createTapSession(raw), count: 0, lines: null }
+  if (_isReadOnlyLink(link)) return _tapMessage("This song is from the other user's library and is read-only.")
+  let chords
+  try { chords = await _songChordText(link) } catch (error) { return _chordLoadError(error) }
+  _tap = { link, session: createTapEditSession(chordLinesOf(chords)) }
   _tapMessage('')
   $('#tapChordsBtn, #importChordsBtn').hide()
   _tapRenderRecent()
   $('#tapCount').text('0 chords tapped')
   $('#tapPanel').show()
+  _renderTapPosition()
   $('#tapChord').trigger('focus')
 }
 window.startTapAlong = startTapAlong
@@ -22788,29 +22793,62 @@ function _tapStillHere() {
   _tapMessage('Tap mode ended because the song changed. Nothing was saved.')
   return false
 }
+// The position setter shows the start of the chord it acts on: the one just
+// tapped, or before any tap the one playing now.
+function _renderTapPosition() {
+  if (!_tap) return
+  const session = _tap.session
+  const line = session.lines()[session.target(getCurrentTime() || 0)]
+  $('#tapStart').text(line ? formatChordStart(line.start) : '—')
+  $('#tapEarlierBtn, #tapLaterBtn, #tapHereBtn').prop('disabled', !line)
+  const taps = session.taps()
+  $('#tapCount').text(taps + (taps === 1 ? ' chord tapped' : ' chords tapped'))
+}
 function tapChordNow() {
   if (!_tapStillHere()) return
   const chord = String($('#tapChord').val() || '').trim()
   if (!chord) return _tapMessage('Type a chord first.')
   const result = _tap.session.tap(getCurrentTime() || 0, chord)
   if (!result.ok) return _tapMessage(result.reason)
-  _tap.count++
   _tapMessage('')
-  $('#tapCount').text(_tap.count + (_tap.count === 1 ? ' chord tapped' : ' chords tapped'))
+  _renderTapPosition()
   localStorage.setItem(_TAP_RECENT_KEY, JSON.stringify(recentChords(_tapRecent(), chord)))
   _tapRenderRecent()
 }
 window.tapChordNow = tapChordNow
+function _tapMoveTo(startOf) {
+  if (!_tapStillHere()) return
+  const now = getCurrentTime() || 0
+  const line = _tap.session.lines()[_tap.session.target(now)]
+  const result = _tap.session.move(now, startOf(line, now))
+  _tapMessage(result.ok ? '' : result.reason)
+  _renderTapPosition()
+}
+function nudgeTapStart(delta) { _tapMoveTo(line => line.start + delta) }
+window.nudgeTapStart = nudgeTapStart
+function tapStartHere() { _tapMoveTo((line, now) => now) }
+window.tapStartHere = tapStartHere
+function undoLastTap() {
+  if (!_tapStillHere()) return
+  const result = _tap.session.undo()
+  _tapMessage(result.ok ? '' : result.reason)
+  _renderTapPosition()
+}
+window.undoLastTap = undoLastTap
 async function finishTapAlong() {
   if (!_tapStillHere()) return
   const { link, session } = _tap
-  // finish() runs once; a retry after a failed save reuses its result.
-  if (!_tap.lines) _tap.lines = session.finish(getCurrentTime() || 0)
-  const lines = _tap.lines
-  if (!lines.length) { _tapStop(); return _tapMessage('No chords were tapped.') }
+  if (session.changes() === 0) { _tapStop(); return _tapMessage('No chords were tapped.') }
+  const done = session.finish(getCurrentTime() || 0)
+  if (!done.ok) return _tapMessage(done.reason)
   $('#tapDoneBtn').prop('disabled', true)
   try {
-    await _addChordLines(link, lines)
+    const entry = await _songNewEntry(link)
+    const text = chordSrtText(done.lines)
+    $('#songSaveMsg').text('')
+    _songChanges.editChords(link, text, session.changes(), entry)
+    await _showSongChords(link, text)
+    _renderSongChanges()
     _tapStop()
     _tapMessage('Done. Press Save changes to save your chords.')
   } catch (error) { _chordSaveError(error) } finally { $('#tapDoneBtn').prop('disabled', false) }
@@ -26499,6 +26537,7 @@ function _syncPracticeNotation(it) {
   })
 }
 function _notationTick() {
+  if (_tap) _renderTapPosition()
   if (_notationSong) { try { _notationSong.tick() } catch (_) {} }
   if (_notationPractice) { try { _notationPractice.tick() } catch (_) {} }
   if (_notationPlayer) { try { _notationPlayer.tick() } catch (_) {} }

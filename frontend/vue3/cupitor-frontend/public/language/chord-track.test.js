@@ -1,4 +1,4 @@
-import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, createTapSession, linesFromBarChords, recentChords, importChordLines, appendChordBlocks, chordLinesOf, chordSrtText, chordIndexAt, tapChord, finishTaps, moveChordStart, renameChord, deleteChord, formatChordStart, createTapEditSession } from './chord-track.js'
+import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, linesFromBarChords, recentChords, importChordLines, appendChordBlocks, chordLinesOf, chordSrtText, chordIndexAt, tapChord, finishTaps, moveChordStart, renameChord, deleteChord, formatChordStart, createTapEditSession } from './chord-track.js'
 
 const SRT = '1\n00:00:00,000 --> 00:00:05,000\nAm\n\n2\n00:00:05,000 --> 00:00:10,000\nG\n'
 
@@ -34,32 +34,6 @@ describe('srt helpers', () => {
   test('empty', () => {
     expect(lastLineEnd('')).toBe(0)
     expect(nextLineNumber('')).toBe(1)
-  })
-})
-
-describe('createTapSession', () => {
-  test('refuses a tap before the last line end', () => {
-    const r = createTapSession(SRT).tap(9, 'G')
-    expect(r.ok).toBe(false)
-    expect(r.reason).toMatch(/0:10/)
-  })
-  test('builds lines and leaves the input alone', () => {
-    const copy = SRT
-    const s = createTapSession(SRT)
-    expect(s.tap(10, 'G')).toEqual({ ok: true })
-    expect(s.tap(12, 'C')).toEqual({ ok: true })
-    expect(s.finish(15)).toEqual([{ index: 3, start: 10, end: 12, text: 'G' }, { index: 4, start: 12, end: 15, text: 'C' }])
-    expect(SRT).toBe(copy)
-  })
-  test('refuses a too-quick second tap', () => {
-    const s = createTapSession('')
-    s.tap(1, 'C')
-    expect(s.tap(1.03, 'G').ok).toBe(false)
-  })
-  test('drops a too-short last line', () => {
-    const s = createTapSession('')
-    s.tap(1, 'C')
-    expect(s.finish(1.02)).toEqual([])
   })
 })
 

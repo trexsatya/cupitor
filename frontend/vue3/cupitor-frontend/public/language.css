@@ -7246,6 +7246,8 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 .chord-tools { text-align: center; margin: 0.5em 0; }
 #tapPanel { margin-top: 0.5em; }
 #tapChord { width: 10em; font-size: 1.2em; }
+#tapPosition { margin: 0 0.6em; white-space: nowrap; }
+#tapStart { font-variant-numeric: tabular-nums; }
 #tapRecent { margin: 0.4em 0; }
 #tapRecent .lang-tool-btn { margin: 0 0.2em; }
 #chordToolsMsg { margin-top: 0.4em; min-height: 1.2em; }

@@ -37,7 +37,7 @@ async function fixture({ srts = [{ link: 'vid', name: 'Song', source: 'youtube',
     _selfGetFile: jest.fn(async p => { apiReads.push(p); if (apiError) throw apiError; if (!(p in files)) throw new Error('GitHub API error 404: Not Found'); return { content: files[p] } }),
     _dsHasSelf: () => self,
     _dsReadUrl: (who, dir) => `https://raw.test/${who}/${dir}`, _dsLangFromLocation: () => 'music', _nfc: s => s,
-    _requireSelf: () => self, _isReadOnlyLink: () => readOnly, SETUP_REPO_MSG: 'Set up your repo to save changes.',
+    _tap: null, _requireSelf: () => self, _isReadOnlyLink: () => readOnly, SETUP_REPO_MSG: 'Set up your repo to save changes.',
     _dsCaptureSourceContext: () => ({ assertCurrent() {} }), _dsWriteTarget: () => ({ owner: 'o', repo: 'r', branch: 'b' }),
     _langRepoDir: () => 'db/language/music', encodeURIComponent,
     localStorage: storage || { getItem: () => null, setItem() {}, removeItem() {} },
@@ -160,6 +160,12 @@ test('given GitHub makes no commit because nothing changed, then it is a success
   expect((await h.context._writeSongChanges('vid', { chords: CHORDS }, { chords: CHORDS, score: null })).status).toBe('saved')
   const bad = await fixture({ files: { [own().chords]: CHORDS }, commitResult: { committed: false, reason: 'other' } })
   await expect(bad.context._writeSongChanges('vid', { chords: CHORDS }, { chords: CHORDS, score: null })).rejects.toThrow('Nothing was changed on GitHub.')
+})
+test('given tap mode is on for the song, then chord lines are refused', async () => {
+  const h = await fixture({ files: { [own().chords]: CHORDS } })
+  h.context._tap = { link: 'vid' }
+  await expect(h.context._addChordLines('vid', [{ start: 5, end: 7, text: 'G' }])).rejects.toThrow('Finish or cancel tap mode first.')
+  expect(h.context.window._songChanges.count('vid')).toBe(0)
 })
 test("given chord lines added, then they go after the shown track's end and lines before it are refused", async () => {
   const h = await fixture({ files: { [own().chords]: CHORDS } })

@@ -33,32 +33,6 @@ export function nextLineNumber(rawSrt) {
 
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-export function createTapSession(rawSrt) {
-  const floor = lastLineEnd(rawSrt)
-  const first = nextLineNumber(rawSrt)
-  const done = []
-  let pending = null
-  let prev = null
-  const close = t => {
-    if (pending && t - pending.start >= MIN_LINE) done.push({ ...pending, end: t })
-    pending = null
-  }
-  return {
-    tap(t, chord) {
-      if (prev === null && t < floor) return { ok: false, reason: `The chord track already runs until ${mmss(floor)}. Tap after that.` }
-      if (prev !== null && !(t > prev + MIN_LINE)) return { ok: false, reason: 'Too soon after the last tap.' }
-      close(t)
-      pending = { start: t, text: chord }
-      prev = t
-      return { ok: true }
-    },
-    finish(t) {
-      close(t)
-      return done.map((l, i) => ({ index: first + i, start: l.start, end: l.end, text: l.text }))
-    },
-  }
-}
-
 // ---- Editing model: lines are {start, end, text} in seconds; end null = open
 // chord of a tap session. Every function returns new arrays of new objects.
 const ms3 = s => Math.round(s * 1000) / 1000

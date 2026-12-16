@@ -914,6 +914,11 @@
                 <div id="tapPanel" style="display: none;">
                     <input type="text" id="tapChord" placeholder="Chord, e.g. Am7" autocomplete="off" aria-label="Chord">
                     <button type="button" class="lang-tool-btn" onclick="tapChordNow()">Tap (Space)</button>
+                    <span id="tapPosition">starts <span id="tapStart">—</span>
+                        <button type="button" id="tapEarlierBtn" class="lang-tool-btn" aria-label="Start 0.05 s earlier" onclick="nudgeTapStart(-0.05)">−0.05 s</button>
+                        <button type="button" id="tapLaterBtn" class="lang-tool-btn" aria-label="Start 0.05 s later" onclick="nudgeTapStart(0.05)">+0.05 s</button>
+                        <button type="button" id="tapHereBtn" class="lang-tool-btn" onclick="tapStartHere()">Start here</button></span>
+                    <button type="button" id="tapUndoBtn" class="lang-tool-btn" onclick="undoLastTap()">Undo last tap</button>
                     <button type="button" id="tapDoneBtn" class="lang-tool-btn" onclick="finishTapAlong()">Done</button>
                     <button type="button" class="lang-tool-btn" onclick="cancelTapAlong()">Cancel</button>
                     <div id="tapRecent"></div>
