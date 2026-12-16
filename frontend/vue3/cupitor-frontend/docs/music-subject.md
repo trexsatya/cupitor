@@ -236,13 +236,19 @@ each other join into one line.
 
 You see the list first. Press **Save** to add it or **Cancel** to drop it.
 
-The **Note names** box next to Mute video writes each note's name above it in the score. It is off by default, the choice is remembered on the device, and both score panels share it. In the panels the score renderer sizes the labels of each staff line to fit the room between that line's notes, from 11.5 down to 8 screen pixels, so a busy line can have smaller labels than its neighbours. Where even 8 pixels would touch, every label on that line shows only its letter ("F#" instead of "F#4"). The sizes are worked out once per layout and kept until the score is laid out again or its width on screen changes; a hidden score keeps its last sizes and is measured when it is shown. A label with a staff or ledger line running through it has a small white background; the others have only a soft white outline. The score leaves room above the first line for the highest label, and the play cursor moves down with the staff. The music app's own note names are unchanged.
+The **Note names** box next to Mute video writes each note's name above it in the score. It is off by default, the choice is remembered on the device, and every score panel shares it. In the panels the score renderer sizes the labels of each staff line to fit the room between that line's notes, from 11.5 down to 8 screen pixels, so a busy line can have smaller labels than its neighbours. Where even 8 pixels would touch, every label on that line shows only its letter ("F#" instead of "F#4"). The sizes are worked out once per layout and kept until the score is laid out again or its width on screen changes; a hidden score keeps its last sizes and is measured when it is shown. A label with a staff or ledger line running through it has a small white background; the others have only a soft white outline. The score leaves room above the first line for the highest label, and the play cursor moves down with the staff. The music app's own note names are unchanged.
 
 In Practice the score panel spans the width of the screen. Its controls come
 first and the score scrolls in its own box below them. The clip card sits under
 the panel, above the speak-over bar. The player takes about a third of the
 height until you drag the divider. The divider stops where the controls, one
 line of the score and the start of the clip card would no longer fit.
+
+In the Playlist player, a music clip shows its score panel in the text pane,
+below the card's text. The panel has the same controls as in Practice. It
+steers the clip's own media: the YouTube video for a YouTube clip, and the
+picked file for a clip of a song from a file. The pane scrolls, so drag the
+divider for more room. When the player stops, the panel leaves the pane.
 
 ## Song score
 
@@ -281,9 +287,10 @@ On a phone the score starts hidden. **Score** opens it: the video keeps a third
 of the screen, the line list and chord tools step aside, and the score scrolls
 inside the panel.
 
-A song that is not on GitHub yet cannot take a score: the panel says
-"Save a chord first." A song from the other user's library shows its score
-without the controls that change it.
+A YouTube song that is not on GitHub yet cannot take a score: the panel says
+"Save a chord first." A song from a file can take a score at once. Its first
+score save adds the song to GitHub. A song from the other user's library shows
+its score without the controls that change it.
 
 A clip made from a song with a score gets a copy of the score, so the clip's
 own panel shows the same bars.
