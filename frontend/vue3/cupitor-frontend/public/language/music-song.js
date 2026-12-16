@@ -1,7 +1,7 @@
 // A song in the music subject is a YouTube video whose study subtitle file
 // (`<base>.music.srt`) holds its chord lines.
 
-import { localSongBaseName } from './local-song.js'
+import { localSongBaseName, isLocalSongLink, localSongStemKey } from './local-song.js'
 
 const _text = v => (v == null ? '' : String(v)).trim()
 
@@ -62,4 +62,16 @@ export function songMatches(title, query) {
 // The songs whose title matches, newest (last added) first.
 export function filterSongs(entries, query) {
   return (entries || []).filter(e => e && e.link).slice().reverse().filter(e => songMatches(songTitle(e), query))
+}
+
+// Local links match by stem key (any letter case); other links exactly.
+export function sameSongLink(a, b) {
+  if (isLocalSongLink(a) && isLocalSongLink(b)) return localSongStemKey(a.slice('local:'.length)) === localSongStemKey(b.slice('local:'.length))
+  return a === b
+}
+
+// The index without the user's own entry for this song; the other library's entries stay.
+export function songIndexWithout(list, link) {
+  // An entry that is not an object is kept as it is, not matched.
+  return (list || []).filter(entry => !(entry && typeof entry === 'object' && !entry.readOnly && sameSongLink(entry.link, link)))
 }

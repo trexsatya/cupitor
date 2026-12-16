@@ -16,7 +16,7 @@ import { capturePracticeLogSession } from './practice-log-session.js';
 const _userData = await userDataReady();
 import { LANGUAGES, languageDefinition, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
-import { songFromOembed, chordCaptureDetail, songTitle, filterSongs } from './music-song.js';
+import { songFromOembed, chordCaptureDetail, songTitle, filterSongs, sameSongLink, songIndexWithout } from './music-song.js';
 import { createTapEditSession, formatChordStart, recentChords, importChordLines, appendChordBlocks, lastLineEnd, chordLinesOf, chordSrtText, chordIndexAt, moveChordStart, renameChord, deleteChord } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { songScoreToText } from './song-score.js';
@@ -22413,7 +22413,8 @@ function _localFilePrompt({ id, pickId, title, text, link, onFile, modal }) {
   if (!$d.dialog('isOpen')) $d.dialog('open')
 }
 // The songs that match `query`, as buttons in `$box`; one click opens a song.
-function _renderSongList($box, query, onPick) {
+// With `onDelete`, each of the user's own songs also gets a Delete button.
+function _renderSongList($box, query, onPick, onDelete = null) {
   const songs = filterSongs(window.srts, query)
   $box.empty()
   if (!songs.length) {
@@ -22421,13 +22422,19 @@ function _renderSongList($box, query, onPick) {
     return
   }
   songs.forEach(song => {
-    const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link).appendTo($box)
+    const deletable = !!onDelete && !song.readOnly
+    const $item = deletable ? $('<div class="song-item"></div>').appendTo($box) : $box
+    const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link).appendTo($item)
     const title = songTitle(song) + (song.readOnly ? ' (other library)' : '')
     if (_isLocalSongHere(song.link)) {
       $('<span class="song-title"></span>').text(title).appendTo($b)
       $('<span class="song-tag"></span>').text(LOCAL_SONG_TAG).appendTo($b)
     } else $b.text(title)
     $b.on('click', () => onPick(song.link))
+    if (deletable) {
+      $('<button type="button" class="song-delete">Delete</button>').attr('aria-label', `Delete ${songTitle(song)}`)
+        .on('click', event => { event.stopPropagation(); onDelete(song.link) }).appendTo($item)
+    }
   })
 }
 // The Songs dialog: the saved songs, a filter, and the add-by-link flow.
@@ -22439,7 +22446,7 @@ function openSongsDialog() {
   const $filter = $('<input type="search" id="songsFilter" class="song-filter" placeholder="Filter songs" aria-label="Filter songs" autocomplete="off">').appendTo($d)
   const $list = $('<div class="song-list"></div>').appendTo($d)
   const pick = link => { $d.dialog('close'); _playSong(link) }
-  const draw = () => _renderSongList($list, $filter.val(), pick)
+  const draw = () => _renderSongList($list, $filter.val(), pick, async link => { if (await _deleteSong(link)) draw() })
   $filter.on('input', draw)
   draw()
   const $choices = $('<div class="song-add-choices" hidden></div>').appendTo($d)
@@ -22736,6 +22743,59 @@ function keepMySong() {
   return _runSongSave(link => _songChanges.keepMine(link))
 }
 window.keepMySong = keepMySong
+
+// Music: deletes one of the user's own songs: its index entry, chord file and
+// score file go in one commit. Clips made from it stay. True when it is gone.
+const SONG_DELETE_FAILED = "Couldn't delete this song. Nothing was changed on GitHub."
+async function _deleteSong(link) {
+  if (!_requireSelf()) return false
+  const entry = _songEntry(link)
+  if (!entry || entry.readOnly) return false
+  if (!confirm(`Delete "${songTitle(entry)}" from GitHub? This removes its chords and score and can't be undone here.`)) return false
+  const ownLink = entry.link // the index entry's own spelling, as the score store keys it
+  await _dropPendingSongChanges(ownLink)
+  const name = _nfc(entry.name)
+  const srtsDir = `${_langRepoDir()}/srts`
+  try {
+    const context = _dsCaptureSourceContext()
+    await window.GitHubUtils.commitMultipleFiles({
+      ..._dsWriteTarget(),
+      commitMessage: `music: delete song — ${name}`,
+      files: [
+        { path: `${srtsDir}/index.json`, getContent: current => {
+          context.assertCurrent()
+          const list = parseRemoteList(current, 'index.json')
+          const next = songIndexWithout(list, ownLink)
+          return next.length === list.length ? null : JSON.stringify(next, null, 2) + '\n'
+        } },
+        { path: `${srtsDir}/${name}.${CHORD_LANG}.srt`, delete: true },
+        { path: `${srtsDir}/${name}.notation.json`, delete: true },
+      ],
+    })
+    context.assertCurrent()
+  } catch (error) {
+    console.warn('song delete failed', error)
+    alert(SONG_DELETE_FAILED)
+    return false
+  }
+  window.srts = songIndexWithout(window.srts, ownLink)
+  try { delete window.allSubtitles[ownLink] } catch (_) {}
+  _cacheDeleteOne(ownLink).catch(e => console.warn('[cache] delete failed', e))
+  _newSongs.delete(ownLink)
+  $('#mp3Choice option').filter((_, o) => sameSongLink(o.value, ownLink)).remove()
+  _chordLinesFor = null
+  _practiceChordVideo = null
+  if (sameSongLink(window.mediaBeingPlayed?.link, ownLink)) {
+    _minimizeMainMedia()
+    window.mediaBeingPlayed = null
+    _updateMediaReturnButton()
+  }
+  if ($('#result .song-row, #result .song-list-empty').length) {
+    _songSearchShown = null
+    _searchSongs($('#searchText').val())
+  }
+  return true
+}
 
 // Music: tap along to write a chord track, or import one from a file.
 let _tap = null // { link, session, chord }
