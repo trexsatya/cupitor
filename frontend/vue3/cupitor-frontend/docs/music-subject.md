@@ -65,7 +65,7 @@ and so is tap mode for it. An open player closes. Clips made from the song stay
 in their playlists with their own score and an empty chord row. A local song's
 clip still asks for its file. If GitHub refuses the commit, the app says
 "Couldn't delete this song. Nothing was changed on GitHub." and the song stays.
-Signed out, the button says "Set up your repo to save changes."
+Signed out (with no repo of your own), no song has a Delete button.
 
 ### Songs from files on your device
 

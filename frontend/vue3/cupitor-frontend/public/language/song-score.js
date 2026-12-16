@@ -175,6 +175,8 @@ export function createSongScoreStore({ read, write, storage = null, onStatus = (
   // The song is gone: nothing of it is written or kept, now or later.
   async function discard(link) {
     const rec = songs.get(link)
+    // The device copy goes first: opening the song while a save is in flight must not restore it.
+    try { storage && storage.remove(link) } catch (_) {}
     if (rec) {
       rec.gone = true
       stopTimer(rec)

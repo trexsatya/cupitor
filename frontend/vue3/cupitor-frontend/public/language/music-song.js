@@ -72,5 +72,6 @@ export function sameSongLink(a, b) {
 
 // The index without the user's own entry for this song; the other library's entries stay.
 export function songIndexWithout(list, link) {
-  return (list || []).filter(entry => !(!entry.readOnly && sameSongLink(entry.link, link)))
+  // An entry that is not an object is kept as it is, not matched.
+  return (list || []).filter(entry => !(entry && typeof entry === 'object' && !entry.readOnly && sameSongLink(entry.link, link)))
 }

@@ -22419,7 +22419,8 @@ function _renderSongList($box, query, onPick, onDelete = null) {
     return
   }
   songs.forEach(song => {
-    const $item = $('<div class="song-item"></div>').appendTo($box)
+    const deletable = !!onDelete && !song.readOnly
+    const $item = deletable ? $('<div class="song-item"></div>').appendTo($box) : $box
     const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link).appendTo($item)
     const title = songTitle(song) + (song.readOnly ? ' (other library)' : '')
     if (_isLocalSongHere(song.link)) {
@@ -22427,7 +22428,7 @@ function _renderSongList($box, query, onPick, onDelete = null) {
       $('<span class="song-tag"></span>').text(LOCAL_SONG_TAG).appendTo($b)
     } else $b.text(title)
     $b.on('click', () => onPick(song.link))
-    if (onDelete && !song.readOnly) {
+    if (deletable) {
       $('<button type="button" class="song-delete">Delete</button>').attr('aria-label', `Delete ${songTitle(song)}`)
         .on('click', event => { event.stopPropagation(); onDelete(song.link) }).appendTo($item)
     }

@@ -51,6 +51,10 @@ describe('songIndexWithout', () => {
     expect(songIndexWithout(list, 'a')).toEqual([{ link: 'b', name: 'B' }])
     expect(list).toHaveLength(2)
   })
+  test('skips entries that are not objects instead of failing', () => {
+    const list = [null, 'x', { link: 'a' }, { link: 'b' }]
+    expect(songIndexWithout(list, 'a')).toEqual([null, 'x', { link: 'b' }])
+  })
   test("keeps the other library's entry with the same link", () => {
     const list = [{ link: 'a', readOnly: true }, { link: 'a', readOnly: false }]
     expect(songIndexWithout(list, 'a')).toEqual([{ link: 'a', readOnly: true }])

@@ -291,6 +291,7 @@ test('discard waits for a save in flight and keeps nothing after it', async () =
   const d = store.discard('a').then(() => { done = true })
   await settle()
   expect(done).toBe(false)
+  expect(storage.get('a')).toBeUndefined() // already gone while the save is still in flight
   gh.release()
   await d
   expect(storage.get('a')).toBeUndefined()
