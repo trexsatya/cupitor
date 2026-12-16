@@ -22415,8 +22415,9 @@ function _localFilePrompt({ id, pickId, title, text, link, onFile, modal }) {
 // The songs that match `query`, as buttons in `$box`; one click opens a song.
 // With `onDelete`, each of the user's own songs also gets a Delete button.
 // A song with unsaved changes is marked; one that exists only as waiting
-// changes (no index entry yet) is listed too, without a Delete button.
-function _renderSongList($box, query, onPick, onDelete = null) {
+// changes (no index entry yet) is listed too, with a Discard changes button
+// (when `onDelete` is given) in place of Delete.
+function _renderSongList($box, query, onPick, onDelete = null, onDiscard = null) {
   const waiting = new Map(_songChanges.pending().map(p => [p.link, p]))
   const waitingOnly = [...waiting.values()].filter(p => p.entry && !_songEntry(p.link))
     .map(p => ({ link: p.link, name: p.entry.name, source: p.entry.source }))
@@ -22429,8 +22430,10 @@ function _renderSongList($box, query, onPick, onDelete = null) {
   }
   songs.forEach(song => {
     const unsaved = waiting.has(song.link) && waiting.get(song.link).count > 0
-    const deletable = !!onDelete && !song.readOnly && !waitingOnly.includes(song)
-    const $item = deletable ? $('<div class="song-item"></div>').appendTo($box) : $box
+    const only = waitingOnly.includes(song)
+    const deletable = !!onDelete && !song.readOnly && !only
+    const discardable = !!onDiscard && only
+    const $item = deletable || discardable ? $('<div class="song-item"></div>').appendTo($box) : $box
     const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link).appendTo($item)
     const title = songTitle(song) + (song.readOnly ? ' (other library)' : '')
     if (_isLocalSongHere(song.link) || unsaved) {
@@ -22443,7 +22446,20 @@ function _renderSongList($box, query, onPick, onDelete = null) {
       $('<button type="button" class="song-delete">Delete</button>').attr('aria-label', `Delete ${songTitle(song)}`)
         .on('click', event => { event.stopPropagation(); onDelete(song.link) }).appendTo($item)
     }
+    if (discardable) {
+      $('<button type="button" class="song-delete song-discard">Discard changes</button>').attr('aria-label', `Discard changes to ${songTitle(song)}`)
+        .on('click', event => { event.stopPropagation(); onDiscard(song.link) }).appendTo($item)
+    }
   })
+}
+// Discards the waiting chord and score changes of a song that is not on GitHub.
+// Nothing is written anywhere. True when they are gone.
+function _discardSongChanges(link) {
+  const waiting = _songChanges.pending().find(p => p.link === link)
+  const name = waiting && waiting.entry ? songTitle(waiting.entry) : link
+  if (!confirm(`Discard unsaved chords and score for ${name}? This can't be undone.`)) return false
+  _dropPendingSongChanges(link, 'its unsaved changes were discarded')
+  return true
 }
 // The Songs dialog: the saved songs, a filter, and the add-by-link flow.
 function openSongsDialog() {
@@ -22454,7 +22470,7 @@ function openSongsDialog() {
   const $filter = $('<input type="search" id="songsFilter" class="song-filter" placeholder="Filter songs" aria-label="Filter songs" autocomplete="off">').appendTo($d)
   const $list = $('<div class="song-list"></div>').appendTo($d)
   const pick = link => { $d.dialog('close'); _playSong(link) }
-  const draw = () => _renderSongList($list, $filter.val(), pick, async link => { if (await _deleteSong(link)) draw() })
+  const draw = () => _renderSongList($list, $filter.val(), pick, async link => { if (await _deleteSong(link)) draw() }, link => { if (_discardSongChanges(link)) draw() })
   $filter.on('input', draw)
   draw()
   const $choices = $('<div class="song-add-choices" hidden></div>').appendTo($d)
@@ -22624,12 +22640,12 @@ const _songChanges = createSongChangesStore({
 // Songs whose waiting changes could not be kept on this device; the warning shows with each when it is on screen.
 const _songWarned = new Set()
 window._songChanges = _songChanges // browser tests choose a score through it
-// A deleted song's waiting changes go with it.
-function _dropPendingSongChanges(link) {
+// A deleted song's waiting changes go with it; so do the ones the learner discards.
+function _dropPendingSongChanges(link, why = 'the song was deleted') {
   _songChanges.discard(link)
   _songWarned.delete(link)
   if (_songConflictLink === link) _songConflictLink = null
-  _endTapModeForReplacedChords(link, 'the song was deleted')
+  _endTapModeForReplacedChords(link, why)
   _renderSongChanges()
 }
 window._dropPendingSongChanges = _dropPendingSongChanges
