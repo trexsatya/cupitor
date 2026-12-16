@@ -9,6 +9,7 @@ const slice = source.slice(begin, source.indexOf('// Music: tap along to write',
 
 async function fixture({ srts = [{ link: 'vid', name: 'Song', src: 'self' }], files = {}, readOnly = false, self = true, rawStatus = 200, rawBody = '', apiError = null } = {}) {
   const { songScoreFromText, songScoreToText, createSongScoreStore } = await import('./song-score.js')
+  const { findLocalSongByLink } = await import('./local-song.js')
   const commits = [], urls = [], apiReads = []
   const P = 'db/language/music/srts/Song.notation.json'
   const context = {
@@ -30,6 +31,7 @@ async function fixture({ srts = [{ link: 'vid', name: 'Song', src: 'self' }], fi
     _langRepoDir: () => 'db/language/music', encodeURIComponent, localStorage: { getItem: () => null, setItem() {} },
     isLocalSongLink: l => String(l).startsWith('local:'), _isLocalSongHere: l => String(l).startsWith('local:'), songFromLocalFile: () => ({}), fetchSrtIndexEntry: async () => null,
     _tapMessage() {}, _songLink: () => 'vid', _songCard: null,
+    _indexEntryFor: (list, link) => String(link).startsWith('local:') ? findLocalSongByLink(list, link) : (list || []).find(it => it && it.link === link) || null,
   }
   vm.createContext(context)
   vm.runInContext(slice, context)
