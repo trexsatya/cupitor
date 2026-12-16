@@ -57,17 +57,17 @@ const clampVolume = (v) => Math.min(100, Math.max(0, v));
 
 // The stored click volume (0-100), shared by the music page and the language app. 70 when nothing
 // usable is stored.
-export function loadMetronomeVolume(storage = globalThis.localStorage) {
+export function loadMetronomeVolume(storage) {
   try {
-    const v = parseInt(storage.getItem(METRONOME_VOLUME_KEY), 10);
+    const v = parseInt((storage ?? globalThis.localStorage).getItem(METRONOME_VOLUME_KEY), 10);
     return Number.isFinite(v) ? clampVolume(v) : DEFAULT_METRONOME_VOLUME;
   } catch (_) { return DEFAULT_METRONOME_VOLUME; }
 }
 
 // Clamps, stores and returns the volume. Storage failures are ignored.
-export function saveMetronomeVolume(v, storage = globalThis.localStorage) {
+export function saveMetronomeVolume(v, storage) {
   const n = clampVolume(Math.round(Number(v)) || 0);
-  try { storage.setItem(METRONOME_VOLUME_KEY, String(n)); } catch (_) {}
+  try { (storage ?? globalThis.localStorage).setItem(METRONOME_VOLUME_KEY, String(n)); } catch (_) {}
   return n;
 }
 

@@ -142,3 +142,30 @@ describe('scheduleClick', () => {
     expect(calls.length).toBe(1);
   });
 });
+
+describe('volume robustness and the steady click', () => {
+  test('a localStorage that throws on access gives the default and a silent save', () => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
+    try {
+      expect(loadMetronomeVolume()).toBe(70);
+      expect(saveMetronomeVolume(40)).toBe(40);
+    } finally {
+      if (saved) Object.defineProperty(globalThis, 'localStorage', saved); else delete globalThis.localStorage;
+    }
+  });
+
+  test('the steady click skips volume 0 and scales its velocity', () => {
+    jest.useFakeTimers();
+    try {
+      const calls = [];
+      const Tone = { now: () => 10, start() {}, Synth: class { toDestination() { return this; } triggerAttackRelease(...a) { calls.push(a); } } };
+      const m = createMetronome({ Tone });
+      m.setVolume(0); m.start(0, 0); jest.advanceTimersByTime(100); m.stop();
+      expect(calls).toEqual([]);
+      m.setVolume(50); m.start(0, 0); m.stop();
+      expect(calls[0][0]).toBe(1760);
+      expect(calls[0][3]).toBe(0.5);
+    } finally { jest.useRealTimers(); }
+  });
+});
