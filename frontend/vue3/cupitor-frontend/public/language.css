@@ -7305,6 +7305,8 @@ body.music-subject :is(
   flex: 0 1 auto; display: flex; flex-direction: column; overflow-y: auto;
   max-height: 40%; margin: 6px 0 0;
 }
+/* With the score open, the video keeps a minimum height and the score panel gives up room first. */
+body.song-score-open #youtubePlayer { min-height: 120px; }
 #songNotationPanel > * { flex: 0 0 auto; }
 #songNotationPanel .notation-controls { order: 0; margin-top: 0; }
 #songNotationPanel .notation-msg { order: 1; }
