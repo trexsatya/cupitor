@@ -1,4 +1,4 @@
-import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, createTapSession, linesFromBarChords, recentChords, importChordLines, appendChordBlocks } from './chord-track.js'
+import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, createTapSession, linesFromBarChords, recentChords, importChordLines, appendChordBlocks, chordLinesOf, chordSrtText, chordIndexAt, tapChord, finishTaps, moveChordStart, renameChord, deleteChord, formatChordStart, createTapEditSession } from './chord-track.js'
 
 const SRT = '1\n00:00:00,000 --> 00:00:05,000\nAm\n\n2\n00:00:05,000 --> 00:00:10,000\nG\n'
 
@@ -143,5 +143,99 @@ describe('appendChordBlocks', () => {
   test('refuses no lines', () => expect(() => appendChordBlocks(SRT, [])).toThrow(/No chord/))
   test('a start a hair under the end (same millisecond) is accepted', () => {
     expect(() => appendChordBlocks(SRT, [{ start: 9.9999, end: 11, text: 'G' }])).not.toThrow()
+  })
+})
+
+const chordSrt = '1\n00:00:01,000 --> 00:00:03,000\nC\n\n2\n00:00:03,000 --> 00:00:05,000\nG\n\n3\n00:00:05,000 --> 00:00:07,000\nAm\n\n4\n00:00:07,000 --> 00:00:09,000\nF\n'
+const L = chordLinesOf(chordSrt)
+
+describe('chord track editing', () => {
+  test('chordLinesOf and chordSrtText round-trip, renumbered from 1', () => {
+    const out = chordSrtText(chordLinesOf('7\n00:00:03,000 --> 00:00:05,000\nG\n\n2\n00:00:01,000 --> 00:00:03,000\nC\n'))
+    expect(out).toBe('1\n00:00:01,000 --> 00:00:03,000\nC\n\n2\n00:00:03,000 --> 00:00:05,000\nG\n')
+    expect(chordSrtText([], '\r\n')).toBe('')
+    expect(chordSrtText(chordLinesOf(out), '\r\n')).toMatch(/^1\r\n00:00:01,000 --> 00:00:03,000\r\nC\r\n\r\n2\r\n/)
+  })
+  test('chordIndexAt finds the chord playing now, with a hair of tolerance', () => {
+    expect(chordIndexAt(L, 4.999)).toBe(2); expect(chordIndexAt(L, 3)).toBe(1)
+    expect(chordIndexAt(L, 0.5)).toBe(-1); expect(chordIndexAt(L, 9.5)).toBe(-1)
+  })
+  test('a tap between two chords starts one there and the chord before ends there', () => {
+    const r = tapChord(L, 4, 'Em')
+    expect(r.lines.map(l => [l.start, l.end, l.text])).toEqual([[1, 3, 'C'], [3, 4, 'G'], [4, 5, 'Em'], [5, 7, 'Am'], [7, 9, 'F']])
+    expect(r.at).toBe(2); expect(L[1].end).toBe(5)
+  })
+  test('a tap within 0.05 s of a start replaces that chord, timing kept', () => {
+    expect(tapChord(L, 5.03, 'Dm').lines[2]).toEqual({ start: 5, end: 7, text: 'Dm' })
+    expect(tapChord(L, 4.97, 'Dm').lines).toHaveLength(4)
+  })
+  test('before the first chord it lasts until the first chord', () =>
+    expect(tapChord(L, 0.5, 'N.C.').lines[0]).toEqual({ start: 0.5, end: 1, text: 'N.C.' }))
+  test('inside the last chord it keeps the old end', () =>
+    expect(tapChord(L, 8, 'E').lines.slice(-2).map(l => [l.start, l.end])).toEqual([[7, 8], [8, 9]]))
+  test('after the last chord it stays open until the next tap', () => {
+    const a = tapChord(L, 10, 'C'), b = tapChord(a.lines, 12, 'G')
+    expect(a.lines.at(-1).end).toBeNull()
+    expect(b.lines.slice(-2).map(l => [l.start, l.end])).toEqual([[10, 12], [12, null]])
+  })
+  test('Done closes the open chord, drops a too-short one, and refuses one before it', () => {
+    const open = tapChord(L, 10, 'C').lines
+    expect(finishTaps(open, 11).lines.at(-1)).toEqual({ start: 10, end: 11, text: 'C' })
+    expect(finishTaps(open, 10.02).lines).toHaveLength(4)
+    expect(finishTaps(open, 9)).toEqual({ ok: false, reason: 'Play past the last tapped chord, then press Done.' })
+  })
+  test('moving a start moves the end of the chord before, within its neighbours', () => {
+    expect(moveChordStart(L, 1, 2.5).lines.slice(0, 2).map(l => [l.start, l.end])).toEqual([[1, 2.5], [2.5, 5]])
+    expect(moveChordStart(L, 1, 1.04).reason).toBe("Can't move it onto or past the chord before.")
+    expect(moveChordStart(L, 1, 4.96).reason).toBe("Can't move it onto or past the next chord.")
+    expect(moveChordStart(L, 0, -0.1).reason).toBe("Can't move it before the start of the song.")
+    expect(moveChordStart(L, 3, 8.96).reason).toBe("Can't move it past its end.")
+  })
+  test('moving a start closes a gap before it', () => {
+    const gap = chordLinesOf('1\n00:00:01,000 --> 00:00:02,000\nC\n\n2\n00:00:03,000 --> 00:00:05,000\nG\n')
+    expect(moveChordStart(gap, 1, 2.8).lines[0].end).toBe(2.8)
+  })
+  test('ten +0.05 s nudges land exactly 0.5 s later in the file', () => {
+    let lines = L
+    for (let k = 0; k < 10; k++) lines = moveChordStart(lines, 1, lines[1].start + 0.05).lines
+    expect(lines[1].start).toBe(3.5)
+    expect(chordSrtText(lines)).toContain('00:00:03,500 --> 00:00:05,000\nG')
+  })
+  test('rename keeps the timing; blank is refused', () => {
+    expect(renameChord(L, 2, ' Am7 ').lines[2]).toEqual({ start: 5, end: 7, text: 'Am7' })
+    expect(renameChord(L, 2, '  ').reason).toBe('Type a chord first.')
+  })
+  test('delete: the chord before lasts until the next one', () => {
+    expect(deleteChord(L, 1).lines.map(l => [l.start, l.end])).toEqual([[1, 5], [5, 7], [7, 9]])
+    expect(deleteChord(L, 3).lines.at(-1)).toEqual({ start: 5, end: 9, text: 'Am' })
+    expect(deleteChord(L, 0).lines[0]).toEqual({ start: 3, end: 5, text: 'G' })
+  })
+  test('formatChordStart', () => { expect(formatChordStart(65.3)).toBe('1:05.30'); expect(formatChordStart(5)).toBe('0:05.00') })
+})
+
+describe('createTapEditSession', () => {
+  test('before the first tap the target is the chord playing now; after, the last tap', () => {
+    const s = createTapEditSession(L)
+    expect(s.target(4)).toBe(1)
+    s.tap(6, 'Dm'); expect(s.target(1)).toBe(3)
+  })
+  test('move acts on the last tap and counts as a change', () => {
+    const s = createTapEditSession(L); s.tap(6, 'Dm')
+    expect(s.move(0, 5.8)).toEqual({ ok: true })
+    expect(s.lines()[3]).toEqual({ start: 5.8, end: 7, text: 'Dm' }); expect(s.lines()[2].end).toBe(5.8)
+    expect([s.taps(), s.changes()]).toEqual([1, 2])
+  })
+  test('undo removes the last tap with its moves; nothing to undo is refused', () => {
+    const s = createTapEditSession(L)
+    expect(s.undo()).toEqual({ ok: false, reason: 'No taps to undo.' })
+    s.move(4, 2.9); s.tap(6, 'Dm'); s.move(0, 5.8); s.undo()
+    expect(s.lines().map(l => l.text)).toEqual(['C', 'G', 'Am', 'F']); expect(s.lines()[1].start).toBe(2.9)
+    expect([s.taps(), s.changes()]).toEqual([0, 1])
+  })
+  test('move with no chord to act on is refused', () =>
+    expect(createTapEditSession(L).move(0.5, 0.4)).toEqual({ ok: false, reason: 'There is no chord here.' }))
+  test('finish closes the open chord and leaves the input alone', () => {
+    const s = createTapEditSession(L); s.tap(10, 'C')
+    expect(s.finish(11).lines.at(-1)).toEqual({ start: 10, end: 11, text: 'C' }); expect(L).toHaveLength(4)
   })
 })
