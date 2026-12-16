@@ -1,6 +1,6 @@
 // Given another device saved the song "Moon River" from a file, and this
 // device's song list does not have it yet, when this device picks
-// "moon river.wav" and saves a chord or a score, then the save goes to the
+// "moon river.wav" and presses Save changes for a chord or a score, then the save goes to the
 // existing entry's files. GitHub never gets a second entry for the same song.
 // Chords are tapped with real clicks in the local view's chord row.
 const { chromium } = require('playwright')
@@ -52,6 +52,10 @@ async function main() {
     const moon = await open(page, 'moon river.wav')
     assert.equal(moon, 'local:moon river', 'not in this device\'s list: keyed by this file\'s stem')
     await tap(page, 'G', 1, 3)
+    await page.locator('#songSaveBtn').waitFor({ state: 'visible' })
+    await page.waitForTimeout(500)
+    assert.equal(await page.evaluate(() => window.__repo.batches.length), 0, 'Done writes nothing')
+    await page.locator('#songSaveBtn').click()
     await page.waitForFunction(() => window.__repo.batches.length >= 1)
     let r = await repo()
     assert.deepEqual(entries(r.files).map(e => e.link), ['local:Moon River'], 'one entry for the song')
@@ -66,8 +70,10 @@ async function main() {
     })
     const autumn = await open(page, 'AUTUMN LEAVES.wav')
     assert.equal(autumn, 'local:AUTUMN LEAVES')
-    const opened = await page.evaluate(l => window._songScores.open(l), autumn)
-    await page.evaluate(([l, n, g]) => window._songScores.replace(l, n, g), [autumn, score, opened.gen])
+    await page.evaluate(async ([l, n]) => { await window._songChanges.open(l); window._songChanges.editScore(l, n, null) }, [autumn, score])
+    await page.waitForTimeout(500)
+    assert.equal(await page.evaluate(() => window.__repo.batches.length), 0, 'a chosen score writes nothing')
+    await page.evaluate(() => window.saveSongChanges())
     await page.waitForFunction(() => window.__repo.batches.length >= 1)
     r = await repo()
     assert.deepEqual(entries(r.files).map(e => e.link), ['local:Autumn Leaves'], 'one entry for the song')

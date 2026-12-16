@@ -7287,6 +7287,11 @@ body.music-subject :is(
 /* The song's score under the player in the YouTube and local views. */
 #songScoreBtn { order: 3; flex: 0 0 auto; }
 #songScoreBtn[aria-pressed="true"] { background: #1b7f4b; border-color: #2fa866; color: #fff; }
+/* Save changes: inline in the chord row; it stays in view on a phone when the score hides the chord tools. */
+#songChanges[hidden], #songConflict[hidden] { display: none; }
+#songChanges { order: 4; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
+#songSaveMsg { font-size: 12px; color: #c2d6ca; }
+#songSaveMsg:empty { display: none; }
 #songNotationPanel[hidden] { display: none; }
 #songNotationPanel {
   flex: 0 1 auto; display: flex; flex-direction: column; overflow-y: auto;

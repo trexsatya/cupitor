@@ -845,7 +845,14 @@
                 <strong id="youtubeMediaName">YouTube</strong>
                 <button type="button" id="youtubeClosePlayer" class="lang-tool-btn" aria-label="Minimize YouTube player">−</button>
             </div>
-            <div id="mediaChordRow" class="media-chord-row" hidden><button type="button" id="songScoreBtn" class="lang-tool-btn" aria-pressed="false" title="Show the song's score">Score</button></div>
+            <div id="mediaChordRow" class="media-chord-row" hidden><button type="button" id="songScoreBtn" class="lang-tool-btn" aria-pressed="false" title="Show the song's score">Score</button>
+              <div id="songChanges" class="song-changes" hidden>
+                <button type="button" id="songSaveBtn" class="lang-tool-btn" onclick="saveSongChanges()">Save changes (0)</button>
+                <span id="songConflict" hidden>This song changed on another device.
+                  <button type="button" id="songReloadTheirsBtn" class="lang-tool-btn" onclick="reloadTheirSong()">Reload theirs</button>
+                  <button type="button" id="songKeepMineBtn" class="lang-tool-btn" onclick="keepMySong()">Keep mine</button></span>
+                <span id="songSaveMsg" role="status"></span>
+              </div></div>
             <div id="youtubePlayer" style="margin-top: 2em;"></div>
             <div id="songNotationPanel" hidden></div>
         </div>

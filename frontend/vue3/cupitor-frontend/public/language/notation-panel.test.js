@@ -628,7 +628,7 @@ describe('Fill chords from score', () => {
       { start: 65, end: 69, text: 'C' }, { start: 69, end: 73, text: 'F' }, { start: 73, end: 77, text: 'G' }, { start: 77, end: 81, text: 'A' },
     ])
     expect(s.el.querySelector('.notation-fill-box').hidden).toBe(true)
-    expect(s.el.querySelector('.notation-fill-note').textContent).toBe('Saved 4 chords.')
+    expect(s.el.querySelector('.notation-fill-note').textContent).toBe('Added 4 chords. Press Save changes in the song player to save them.')
   })
   test('lines at or after the end of the video are dropped and the last one ends there', async () => {
     const s = fillSetup({ anchor: 65, getVideoDuration: () => 75 }); s.panel.show(s.card); await flush()
