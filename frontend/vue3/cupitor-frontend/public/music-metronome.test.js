@@ -143,6 +143,23 @@ describe('scheduleClick', () => {
   });
 });
 
+describe('dispose', () => {
+  test('stops and disposes the click synth once; safe to call twice', () => {
+    const disposed = [];
+    const Tone = { now: () => 10, start() {}, Synth: class { toDestination() { return this; } triggerAttackRelease() {} dispose() { disposed.push(1); } } };
+    const m = createMetronome({ Tone });
+    m.scheduleClick(11, true);
+    m.start(0, 0);
+    m.dispose(); m.dispose();
+    expect(m.isRunning()).toBe(false);
+    expect(disposed.length).toBe(1);
+  });
+  test('works when no click was ever made', () => {
+    const m = createMetronome({ Tone: { now: () => 10, start() {}, Synth: class {} } });
+    expect(() => m.dispose()).not.toThrow();
+  });
+});
+
 describe('volume robustness and the steady click', () => {
   test('a localStorage that throws on access gives the default and a silent save', () => {
     const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

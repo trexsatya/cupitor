@@ -145,5 +145,10 @@ export function createMetronome({ Tone } = {}) {
       running = false;
       if (timer) { clearInterval(timer); timer = null; }
     },
+    // Stops, then frees the click synth. Safe to call twice.
+    dispose() {
+      this.stop();
+      if (click) { try { click.dispose(); } catch (_) {} click = null; }
+    },
   };
 }

@@ -86,7 +86,7 @@ export function createNotationPanel(el, {
     try { const c = T && (T.context || (T.getContext && T.getContext())); return !c || !c.state || c.state === 'running' } catch (_) { return true }
   },
   isVideoPlaying = () => false, getPlaybackRate = () => 1, makeMetronome = (opts) => createMetronome(opts),
-  now = () => el.ownerDocument.defaultView.Tone.now(),
+  now = () => el.ownerDocument.defaultView.Tone.immediate(),
   setTimer = (fn, ms) => setInterval(fn, ms), clearTimer = (id) => clearInterval(id),
   audioCheckMs = 1500, syncLimitBytes = RECORDINGS_PART_BYTES,
   ResizeObserver: RO = el.ownerDocument.defaultView && el.ownerDocument.defaultView.ResizeObserver,
@@ -138,6 +138,7 @@ export function createNotationPanel(el, {
   openScore.target = '_blank'; openScore.rel = 'noopener'; openScore.hidden = true
   // A narrow panel hides these behind the More button; `hidden` still wins.
   const moreBtn = button(doc, 'notation-more', MORE_TEXT)
+  moreBtn.setAttribute('aria-expanded', 'false')
   for (const node of [back, fwd, clear, tempoLabel, muteLabel, namesLabel, metroVolLabel, change, fillBtn, openScore]) node.classList.add('notation-extra')
   controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, namesLabel, metroLabel, metroVolLabel, moreBtn, change, fillBtn, fillNote, openScore)
   const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
@@ -266,7 +267,9 @@ export function createNotationPanel(el, {
   }
   function metroTick() {
     if (!metro || !metroBox.checked || el.hidden || !timing) return
-    if (playing || pending || !isVideoPlaying()) { scheduledUntil = null; lastT = null; noAnchorShown = false; return }
+    // A minimized player hides its view without calling hide().
+    if (!el.isConnected || !el.getClientRects().length) { scheduledUntil = null; lastT = null; return }
+    if (playing || pending || !isVideoPlaying()) { scheduledUntil = null; lastT = null; return }
     const t = time()
     if (!Number.isFinite(t)) return
     if (!Number.isFinite(timing.anchor)) {
@@ -487,6 +490,7 @@ export function createNotationPanel(el, {
   function setMoreOpen(open) {
     el.classList.toggle('notation-more-open', open)
     moreBtn.textContent = open ? LESS_TEXT : MORE_TEXT
+    moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false')
   }
   // A width of 0 (panel hidden) keeps the current state.
   function syncNarrow() {
@@ -616,6 +620,7 @@ export function createNotationPanel(el, {
   function destroy() {
     destroyed = true; token++; fillSeq++
     stopPlayback(); metroOff()
+    if (metro) { try { metro.dispose() } catch (_) {} }
     if (ro) ro.disconnect()
     deactivate()
     Array.from(cache.values()).forEach(discard)

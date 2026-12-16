@@ -778,8 +778,10 @@ describe('Note names', () => {
 })
 
 describe('metronome', () => {
-  function metroSetup({ anchor = 2, video = { t: 0, on: true }, rate = { v: 1 }, loadTone = jest.fn().mockResolvedValue() } = {}) {
+  function metroSetup({ anchor = 2, video = { t: 0, on: true }, rate = { v: 1 }, loadTone = jest.fn().mockResolvedValue(), defaultClock = false } = {}) {
     const el = document.createElement('div'); document.body.appendChild(el)
+    const vis = { on: true }
+    el.getClientRects = () => (vis.on ? [{}] : [])
     const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), osmd: { cursor: {} }, anacrusisBeats: () => 4 }
     const clicks = []
     const metro = {
@@ -794,14 +796,14 @@ describe('metronome', () => {
       getVideoTime: () => video.t, seekVideo: jest.fn(), onTimingChange: jest.fn(),
       loadLibrary: () => Promise.resolve(), makeRenderer: () => r, loadTone,
       isVideoPlaying: () => video.on, getPlaybackRate: () => rate.v, resumeAudio,
-       makeMetronome: () => metro, now: () => 100,
+      makeMetronome: () => metro, ...(defaultClock ? {} : { now: () => 100 }),
       setTimer: (fn) => { timers.push(fn); return timers.length }, clearTimer,
       makePlayer: () => fake, buildSchedule: () => [{ midi: 60, time: 0, duration: 1, beat: 0 }],
       pauseVideo: jest.fn(),
     })
     const card = { notation: { xml, source: 'import', timing: { anchor, bpm: 60, marks: [] } } }
     const run = () => timers.forEach((f) => f())
-    return { el, panel, card, clicks, metro, video, run, timers, fake, resumeAudio, clearTimer }
+    return { el, panel, card, clicks, metro, video, run, timers, fake, resumeAudio, clearTimer, vis }
   }
   const tickOn = async (s) => {
     s.panel.show(s.card); await flush()
@@ -868,9 +870,50 @@ describe('metronome', () => {
   test('a click already in the past is dropped', async () => {
     const s = metroSetup(); await tickOn(s)
     s.video.t = 1.0; s.run()
-    s.video.t = 1.45; s.run()
-    s.video.t = 3.2; s.run()
+    s.video.t = 1.6; s.run()
+    s.video.t = 2.1; s.run()
+    expect(s.clicks.filter(([t]) => t < 100)).toEqual([])
     expect(s.clicks.length).toBe(0)
+  })
+  test('song clicks use the audio clock without the Tone look-ahead', async () => {
+    window.Tone = { now: () => 10.1, immediate: () => 10 }
+    try {
+      const s = metroSetup({ defaultClock: true }); await tickOn(s)
+      s.video.t = 1.95; s.run()
+      near(s.clicks, [[10.05, true]])
+    } finally { delete window.Tone }
+  })
+  test('a panel that is not on screen schedules no clicks', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.vis.on = false
+    s.video.t = 1.95; s.run()
+    expect(s.clicks).toEqual([])
+    s.vis.on = true
+    s.video.t = 1.96; s.run()
+    near(s.clicks, [[100.04, true]])
+  })
+  test('the Set bar 1 message is gone after pause, Bar 1 set, play', async () => {
+    const s = metroSetup({ anchor: null }); await tickOn(s)
+    const msg = () => s.el.querySelector('.notation-msg-text').textContent
+    s.video.t = 3; s.run()
+    expect(msg()).toBe('Set bar 1 first.')
+    s.video.on = false; s.run()
+    s.panel.tick(); click(s.el, '.notation-bar1')
+    s.video.on = true; s.video.t = 3.5; s.run()
+    expect(msg()).not.toBe('Set bar 1 first.')
+  })
+  test('the Set bar 1 message is gone after pause then unticking', async () => {
+    const s = metroSetup({ anchor: null }); await tickOn(s)
+    s.video.t = 3; s.run()
+    s.video.on = false; s.run()
+    const box = s.el.querySelector('.notation-metro'); box.checked = false; box.dispatchEvent(new Event('change'))
+    expect(s.el.querySelector('.notation-msg').hidden).toBe(true)
+  })
+  test('destroy disposes the metronome', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.metro.dispose = jest.fn()
+    s.panel.destroy()
+    expect(s.metro.dispose).toHaveBeenCalledTimes(1)
   })
   test('unticking stops the timer and the steady metronome', async () => {
     const s = metroSetup(); await tickOn(s)
@@ -922,12 +965,15 @@ test('a narrow score box shows a More button that opens and closes the extra con
   const more = s.el.querySelector('.notation-more')
   expect(s.el.classList.contains('notation-narrow')).toBe(true)
   expect(more.textContent).toBe('More…')
+  expect(more.getAttribute('aria-expanded')).toBe('false')
   more.click()
   expect(s.el.classList.contains('notation-more-open')).toBe(true)
   expect(more.textContent).toBe('Less')
+  expect(more.getAttribute('aria-expanded')).toBe('true')
   more.click()
   expect(s.el.classList.contains('notation-more-open')).toBe(false)
   expect(more.textContent).toBe('More…')
+  expect(more.getAttribute('aria-expanded')).toBe('false')
   w.v = 900; s.fire()
   expect(s.el.classList.contains('notation-narrow')).toBe(false)
   w.v = 500; s.fire()
