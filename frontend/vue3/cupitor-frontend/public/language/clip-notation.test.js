@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, positionAt, addMark, noteOnsets, landingBeat, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
+  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, noteOnsets, landingBeat, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -258,5 +258,44 @@ describe('clipLinesToDuration', () => {
   })
   test('without a usable duration the lines are kept as they are', () => {
     for (const d of [undefined, null, NaN, 0, -1, 'x']) expect(clipLinesToDuration(lines, d)).toBe(lines)
+  })
+})
+
+describe('beatClicks', () => {
+  const mk = (beats) => beats.map((b, i) => ({ written: i, beats: b, startBeat: i * 4 }))
+  const bars = mk([4, 4])
+  const timing = { anchor: 2, bpm: 60, marks: [] }
+
+  test('clicks every beat, accent on the first', () => {
+    const c = beatClicks(timing, bars, 2, 4)
+    expect(c.map((x) => x.time)).toEqual([2, 3])
+    expect(c.map((x) => x.accent)).toEqual([true, false])
+  })
+  test('window across a bar line', () => {
+    expect(beatClicks(timing, bars, 5.5, 6.5)).toEqual([{ time: 6, accent: true }])
+  })
+  test('last beat of the score', () => {
+    expect(beatClicks(timing, bars, 9, 20)).toEqual([{ time: 9, accent: false }])
+  })
+  test('nothing after the last bar or before bar 1', () => {
+    expect(beatClicks(timing, bars, 10, 20)).toEqual([])
+    expect(beatClicks(timing, bars, 0, 2)).toEqual([])
+  })
+  test('nothing without an anchor or bars', () => {
+    expect(beatClicks({ anchor: null, bpm: 60, marks: [] }, bars, 0, 100)).toEqual([])
+    expect(beatClicks(timing, [], 0, 100)).toEqual([])
+  })
+  test('a tapped mark stretches the bar', () => {
+    const tm = addMark(timing, bars, 7)
+    const c = beatClicks(tm, bars, 0, 20)
+    const t = c.map((x) => x.time)
+    ;[2, 3.25, 4.5, 5.75].forEach((v, i) => expect(t[i]).toBeCloseTo(v))
+    expect(t[4]).toBeCloseTo(7)
+    expect(c[4].accent).toBe(true)
+  })
+  test('a 3/8 bar clicks at 0 and 1 only', () => {
+    const c = beatClicks({ anchor: 0, bpm: 60, marks: [] }, mk([1.5]), 0, 1.5)
+    expect(c.map((x) => x.time)).toEqual([0, 1])
+    expect(c.map((x) => x.accent)).toEqual([true, false])
   })
 })

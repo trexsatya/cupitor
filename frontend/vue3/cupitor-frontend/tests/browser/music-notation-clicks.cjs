@@ -13,7 +13,7 @@ async function main() {
     await page.locator('#practiceMode .practice-notation .notation-play').waitFor()
     await page.evaluate(() => {
       window.__clicks = {}
-      document.addEventListener('click', e => { const b = e.target.closest('.practice-notation button'); if (b) window.__clicks[b.className] = (window.__clicks[b.className] || 0) + 1 }, true)
+      document.addEventListener('click', e => { const b = e.target.closest('.practice-notation button'); if (b) { const k = b.classList[0]; window.__clicks[k] = (window.__clicks[k] || 0) + 1 } }, true)
     })
     await page.waitForFunction(() => document.body.classList.contains('study-controls-hidden'), null, { timeout: 8000 })
     for (const cls of ['notation-bar1', 'notation-tap', 'notation-clear']) {

@@ -2,6 +2,7 @@
 import fs from 'fs'
 import path from 'path'
 import { createNotationPanel, loadNotationLibrary, loadToneLibrary } from './notation-panel.js'
+import { downbeatAlignment } from '../music-metronome.js'
 import { playedBars, positionAt, noteOnsets, landingBeat } from './clip-notation.js'
 
 const xml = fs.readFileSync(path.join(__dirname, 'fixtures/notation/simple-4-4.musicxml'), 'utf8')
@@ -710,7 +711,7 @@ describe('Note names', () => {
     const s = setup({ renderer: fakeRenderer() }); s.panel.show(s.card); await flush()
     expect(names(s).checked).toBe(false)
     expect(s.r.setNoteNames).not.toHaveBeenCalled()
-    expect(s.el.querySelector('.notation-mute-label').nextElementSibling.className).toBe('notation-names-label')
+    expect(s.el.querySelector('.notation-mute-label').nextElementSibling.classList.contains('notation-names-label')).toBe(true)
     names(s).click()
     expect(s.r.setNoteNames).toHaveBeenLastCalledWith(true)
     expect(localStorage.getItem(KEY)).toBe('1')
@@ -774,4 +775,226 @@ describe('Note names', () => {
     const s = setup(); s.panel.show(s.card); await flush()
     expect(() => names(s).click()).not.toThrow()
   })
+})
+
+describe('metronome', () => {
+  function metroSetup({ anchor = 2, video = { t: 0, on: true }, rate = { v: 1 }, loadTone = jest.fn().mockResolvedValue(), defaultClock = false } = {}) {
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const vis = { on: true }
+    el.getClientRects = () => (vis.on ? [{}] : [])
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), osmd: { cursor: {} }, anacrusisBeats: () => 4 }
+    const clicks = []
+    const metro = {
+      setTempo: jest.fn(), setBeatsPerMeasure: jest.fn(), setVolume: jest.fn(), restart: jest.fn(), start: jest.fn(), stop: jest.fn(),
+      scheduleClick: (t, a) => clicks.push([t, a]), isRunning: () => false,
+    }
+    const timers = []
+    const clearTimer = jest.fn()
+    const resumeAudio = jest.fn()
+    const fake = { setSchedule: jest.fn(), play: jest.fn().mockResolvedValue(), stop: jest.fn() }
+    const panel = createNotationPanel(el, {
+      getVideoTime: () => video.t, seekVideo: jest.fn(), onTimingChange: jest.fn(),
+      loadLibrary: () => Promise.resolve(), makeRenderer: () => r, loadTone,
+      isVideoPlaying: () => video.on, getPlaybackRate: () => rate.v, resumeAudio,
+      makeMetronome: () => metro, ...(defaultClock ? {} : { now: () => 100 }),
+      setTimer: (fn) => { timers.push(fn); return timers.length }, clearTimer,
+      makePlayer: () => fake, buildSchedule: () => [{ midi: 60, time: 0, duration: 1, beat: 0 }],
+      pauseVideo: jest.fn(),
+    })
+    const card = { notation: { xml, source: 'import', timing: { anchor, bpm: 60, marks: [] } } }
+    const run = () => timers.forEach((f) => f())
+    return { el, panel, card, clicks, metro, video, run, timers, fake, resumeAudio, clearTimer, vis }
+  }
+  const tickOn = async (s) => {
+    s.panel.show(s.card); await flush()
+    const box = s.el.querySelector('.notation-metro'); box.checked = true; box.dispatchEvent(new Event('change')); await flush()
+  }
+  const near = (got, want) => { expect(got.length).toBe(want.length); got.forEach((g, i) => { expect(g[0]).toBeCloseTo(want[i][0], 5); expect(g[1]).toBe(want[i][1]) }) }
+
+  test('song clicks follow the bars', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.video.t = 1.95; s.run()
+    near(s.clicks, [[100.05, true]])
+  })
+  test('no clicks while the song is paused', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.video.on = false; s.video.t = 3; s.run()
+    expect(s.clicks).toEqual([])
+  })
+  test('song clicks restart after a seek', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.video.t = 2.0; s.run()
+    const before = s.clicks.length
+    s.video.t = 6.95; s.run()
+    near(s.clicks.slice(before), [[100.05, false]])
+  })
+  test('bar 1 not set', async () => {
+    const s = metroSetup({ anchor: null }); await tickOn(s)
+    s.video.t = 3; s.run(); s.run()
+    expect(s.clicks).toEqual([])
+    expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Set bar 1 first.')
+  })
+  test('metronome turns off for a new card', async () => {
+    const s = metroSetup(); await tickOn(s)
+    const other = { notation: { xml, source: 'import', timing: { anchor: 2, bpm: 60, marks: [] } } }
+    s.panel.show(other); await flush()
+    expect(s.el.querySelector('.notation-metro').checked).toBe(false)
+    expect(s.metro.stop).toHaveBeenCalled()
+  })
+  test('play notation stops its metronome', async () => {
+    const s = metroSetup(); await tickOn(s)
+    click(s.el, '.notation-play'); await flush()
+    const a = downbeatAlignment(0, 4, 4)
+    expect(s.metro.restart).toHaveBeenCalledTimes(1)
+    expect(s.metro.restart).toHaveBeenCalledWith(a.phase, a.beatOffset)
+    expect(s.metro.setTempo).toHaveBeenCalledWith(60)
+    click(s.el, '.notation-play')
+    expect(s.metro.stop).toHaveBeenCalled()
+  })
+  test('volume slider saves and applies', async () => {
+    const s = metroSetup(); await tickOn(s)
+    const v = s.el.querySelector('.notation-metro-vol')
+    v.value = '30'; v.dispatchEvent(new Event('input'))
+    expect(localStorage.getItem('musicMetronomeVolume')).toBe('30')
+    expect(s.metro.setVolume).toHaveBeenCalledWith(30)
+  })
+  test('clicks are spaced by the playback speed', async () => {
+    const s = metroSetup({ rate: { v: 0.5 } }); await tickOn(s)
+    s.video.t = 1.95; s.run()
+    near(s.clicks, [[100.1, true]])
+  })
+  test('ticking the box resumes the audio', async () => {
+    const s = metroSetup(); await tickOn(s)
+    expect(s.resumeAudio).toHaveBeenCalled()
+  })
+  test('a click already in the past is dropped', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.video.t = 1.0; s.run()
+    s.video.t = 1.6; s.run()
+    s.video.t = 2.1; s.run()
+    expect(s.clicks.filter(([t]) => t < 100)).toEqual([])
+    expect(s.clicks.length).toBe(0)
+  })
+  test('song clicks use the audio clock without the Tone look-ahead', async () => {
+    window.Tone = { now: () => 10.1, immediate: () => 10 }
+    try {
+      const s = metroSetup({ defaultClock: true }); await tickOn(s)
+      s.video.t = 1.95; s.run()
+      near(s.clicks, [[10.05, true]])
+    } finally { delete window.Tone }
+  })
+  test('a panel that is not on screen schedules no clicks', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.vis.on = false
+    s.video.t = 1.95; s.run()
+    expect(s.clicks).toEqual([])
+    s.vis.on = true
+    s.video.t = 1.96; s.run()
+    near(s.clicks, [[100.04, true]])
+  })
+  test('the Set bar 1 message is gone after pause, Bar 1 set, play', async () => {
+    const s = metroSetup({ anchor: null }); await tickOn(s)
+    const msg = () => s.el.querySelector('.notation-msg-text').textContent
+    s.video.t = 3; s.run()
+    expect(msg()).toBe('Set bar 1 first.')
+    s.video.on = false; s.run()
+    s.panel.tick(); click(s.el, '.notation-bar1')
+    s.video.on = true; s.video.t = 3.5; s.run()
+    expect(msg()).not.toBe('Set bar 1 first.')
+  })
+  test('the Set bar 1 message is gone after pause then unticking', async () => {
+    const s = metroSetup({ anchor: null }); await tickOn(s)
+    s.video.t = 3; s.run()
+    s.video.on = false; s.run()
+    const box = s.el.querySelector('.notation-metro'); box.checked = false; box.dispatchEvent(new Event('change'))
+    expect(s.el.querySelector('.notation-msg').hidden).toBe(true)
+  })
+  test('destroy disposes the metronome', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.metro.dispose = jest.fn()
+    s.panel.destroy()
+    expect(s.metro.dispose).toHaveBeenCalledTimes(1)
+  })
+  test('unticking stops the timer and the steady metronome', async () => {
+    const s = metroSetup(); await tickOn(s)
+    const box = s.el.querySelector('.notation-metro'); box.checked = false; box.dispatchEvent(new Event('change'))
+    expect(s.clearTimer).toHaveBeenCalled()
+    expect(s.metro.stop).toHaveBeenCalled()
+  })
+  test('hide stops the timer and the steady metronome', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.panel.hide()
+    expect(s.clearTimer).toHaveBeenCalled()
+    expect(s.metro.stop).toHaveBeenCalled()
+  })
+  test('tick, untick, tick during a slow load makes one metronome', async () => {
+    let release
+    const loadTone = jest.fn(() => new Promise((r) => { release = r }))
+    const s = metroSetup({ loadTone }); s.panel.show(s.card); await flush()
+    const box = s.el.querySelector('.notation-metro')
+    for (const on of [true, false, true]) { box.checked = on; box.dispatchEvent(new Event('change')) }
+    release(); await flush()
+    expect(s.timers.length).toBe(1)
+  })
+  test('hiding during a slow load starts no timer', async () => {
+    let release
+    const loadTone = jest.fn(() => new Promise((r) => { release = r }))
+    const s = metroSetup({ loadTone }); s.panel.show(s.card); await flush()
+    const box = s.el.querySelector('.notation-metro'); box.checked = true; box.dispatchEvent(new Event('change'))
+    s.panel.hide(); release(); await flush()
+    expect(s.timers.length).toBe(0)
+  })
+  test('the Set bar 1 message goes when the metronome is unticked', async () => {
+    const s = metroSetup({ anchor: null }); await tickOn(s)
+    s.video.t = 3; s.run()
+    expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Set bar 1 first.')
+    const box = s.el.querySelector('.notation-metro'); box.checked = false; box.dispatchEvent(new Event('change'))
+    expect(s.el.querySelector('.notation-msg').hidden).toBe(true)
+  })
+})
+
+// "More" button: a narrow score box hides the rarely used controls.
+function scoreWidth(s, w) {
+  const score = s.el.querySelector('.notation-score')
+  Object.defineProperty(score, 'clientWidth', { configurable: true, get: () => w.v })
+}
+test('a narrow score box shows a More button that opens and closes the extra controls', async () => {
+  const s = widthSetup(); s.w = 500
+  const w = { v: 500 }; scoreWidth(s, w)
+  s.panel.show(cardOf(xml)); await flush()
+  const more = s.el.querySelector('.notation-more')
+  expect(s.el.classList.contains('notation-narrow')).toBe(true)
+  expect(more.textContent).toBe('More…')
+  expect(more.getAttribute('aria-expanded')).toBe('false')
+  more.click()
+  expect(s.el.classList.contains('notation-more-open')).toBe(true)
+  expect(more.textContent).toBe('Less')
+  expect(more.getAttribute('aria-expanded')).toBe('true')
+  more.click()
+  expect(s.el.classList.contains('notation-more-open')).toBe(false)
+  expect(more.textContent).toBe('More…')
+  expect(more.getAttribute('aria-expanded')).toBe('false')
+  w.v = 900; s.fire()
+  expect(s.el.classList.contains('notation-narrow')).toBe(false)
+  w.v = 500; s.fire()
+  expect(s.el.classList.contains('notation-narrow')).toBe(true)
+  w.v = 0; s.fire()
+  expect(s.el.classList.contains('notation-narrow')).toBe(true)
+})
+
+test('More starts closed for a new card and the extras are marked', async () => {
+  const s = widthSetup(); s.w = 500
+  scoreWidth(s, { v: 500 })
+  s.panel.show(cardOf(xml)); await flush()
+  s.el.querySelector('.notation-more').click()
+  expect(s.el.classList.contains('notation-more-open')).toBe(true)
+  s.panel.show(cardOf(other)); await flush()
+  expect(s.el.classList.contains('notation-more-open')).toBe(false)
+  for (const c of ['notation-tempo-label', 'notation-metro-vol-label', 'notation-nudge-back', 'notation-nudge-fwd', 'notation-clear',
+    'notation-mute-label', 'notation-names-label', 'notation-change', 'notation-fill', 'notation-open-score']) {
+    expect(s.el.querySelector('.' + c).classList.contains('notation-extra')).toBe(true)
+  }
+  for (const c of ['notation-bar1', 'notation-tap', 'notation-play', 'notation-metro-label']) {
+    expect(s.el.querySelector('.' + c).classList.contains('notation-extra')).toBe(false)
+  }
 })

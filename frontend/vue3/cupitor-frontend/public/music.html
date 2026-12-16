@@ -755,6 +755,7 @@
     <input type="checkbox" id="metroChk" hidden>   <!-- standalone metronome on/off -->
     <button class="btn toggle" data-for="metroPlayChk" title="Click on play: metronome runs only while the piece/segment plays — starts on the first beat, stops at the end, and repeats with Loop." aria-pressed="false"><span class="ic">🎵</span><span class="txt">🎵 on play</span></button>
     <input type="checkbox" id="metroPlayChk" hidden>   <!-- click-along-with-playback on/off -->
+    <label class="metro-vol" title="Metronome click volume">Click volume <input type="range" id="metroVol" min="0" max="100" step="1"></label>
 
     <label> <input id="tempoInput" type="number" min="20" max="300" style="width:4em"></label>
     <label>
@@ -1271,7 +1272,7 @@ Can you hear it?       &gt; ask()"></textarea>
   import { createMusicStore } from './music-local-store.js';
   import { PRACTICE_STATUSES, statusMeta, weekStart, weekLabel, makeEntry, upsertEntry, removeEntry, sortEntries, mergeFieldName } from './music-practice.js';
   import { buildSchedule, buildScheduleFromMusicXml, concatSchedules, createMusicPlayer, createYouTubeController, parseYouTubeId, instrumentVoiceKey } from './music-player.js';
-  import { createMetronome, downbeatAlignment } from './music-metronome.js';
+  import { createMetronome, downbeatAlignment, loadMetronomeVolume, saveMetronomeVolume } from './music-metronome.js';
   import { guessSegmentStart, linkYouTubeLocal } from './music-media.js';
   import { buildSnapshot, buildVocabEntry, upsertVocab, uniqueVocabId, loadVocab, loadRemoteVocab, groupVocabByCategory,
     vocabItemStatus, revertVocabEntry, vocabMatchesRemote } from './music-vocab.js';
@@ -2007,7 +2008,10 @@ Can you hear it?       &gt; ask()"></textarea>
   let midiPlaying = false;   // MIDI playback is active (drives the "on play" metronome)
   let metroPhase = 0;        // beat phase of the current playback start within its measure (0 = downbeat)
   let metroBeatOffset = 0;   // sub-beat delay (beats) so the first click lands on the beat grid
-  function ensureMetro() { if (!metro) metro = createMetronome({}); return metro; }
+  function ensureMetro() { if (!metro) { metro = createMetronome({}); metro.setVolume(loadMetronomeVolume()); } return metro; }
+  const metroVol = document.getElementById('metroVol');
+  metroVol.value = loadMetronomeVolume();
+  metroVol.addEventListener('input', () => { const v = saveMetronomeVolume(metroVol.value); if (metro) metro.setVolume(v); });
   function beatsPerMeasureFromSource() {
     try {
       const src = currentDetail && currentDetail.source;

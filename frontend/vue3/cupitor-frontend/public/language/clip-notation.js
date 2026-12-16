@@ -220,6 +220,25 @@ export function barStartTimes(timing, bars) {
   return times
 }
 
+// The beat clicks with from <= time < to, sorted: every beat of every played bar, accent on the first. Beats sit evenly
+// between a bar's start and the next bar's start, so tapped marks move them. Empty before Bar 1 is set or outside the score.
+export function beatClicks(timing, bars, from, to) {
+  const times = barStartTimes(timing, bars)
+  if (!times.length) return []
+  const out = []
+  for (let p = 0; p < bars.length; p++) {
+    if (times[p + 1] <= from || times[p] >= to) continue
+    const span = times[p + 1] - times[p]
+    const n = Math.ceil(bars[p].beats)
+    for (let k = 0; k < n; k++) {
+      const time = times[p] + (k * span) / bars[p].beats
+      if (time >= times[p + 1]) break
+      if (time >= from && time < to) out.push({ time, accent: k === 0 })
+    }
+  }
+  return out
+}
+
 export function positionAt(timing, bars, t) {
   if (!bars.length || !Number.isFinite(timing.anchor) || !(t >= timing.anchor)) return null
   const times = barStartTimes(timing, bars)
