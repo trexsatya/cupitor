@@ -22892,8 +22892,11 @@ function _chordEditLines() {
   const view = _songChanges.shown(link)
   if (!view) return null
   const lines = chordLinesOf(view.chords || '')
-  const i = chordIndexAt(lines, getCurrentTime() || 0)
-  return i < 0 ? null : { link, lines, i }
+  if (!lines.length) return null
+  const now = getCurrentTime() || 0
+  const playing = chordIndexAt(lines, now)
+  // Before the first chord or in a gap no chord plays; Start here still works, on the nearest one.
+  return { link, lines, i: playing >= 0 ? playing : _chordStartHereIndex(lines, now), playing: playing >= 0 }
 }
 // The chord Start here moves: the one whose start is nearest to the current time.
 function _chordStartHereIndex(lines, now) {
@@ -22903,7 +22906,7 @@ function _chordStartHereIndex(lines, now) {
 }
 function _refreshChordEditRow() {
   const at = _chordEditLines()
-  const key = at ? `${at.link}|${at.i}|${at.lines[at.i].start}|${at.lines[at.i].text}` : null
+  const key = at ? `${at.link}|${at.i}|${at.playing}|${at.lines[at.i].start}|${at.lines[at.i].text}` : null
   if (key === _chordEditKey) return
   _chordEditKey = key
   const $row = $('#chordEditRow')
@@ -22912,25 +22915,29 @@ function _refreshChordEditRow() {
   const line = at.lines[at.i]
   $row.find('.chord-edit-name').text(String(line.text).split(/\r?\n/)[0])
   $row.find('.chord-edit-start').text(formatChordStart(line.start))
+  $('#chordEarlierBtn, #chordLaterBtn, #chordRenameBtn, #chordDeleteBtn').prop('disabled', !at.playing)
 }
 let _chordEditBusy = false
-async function _chordEdit(change) {
+async function _chordEdit(change, { needsPlaying = true } = {}) {
   if (_chordEditBusy) return
-  const at = _chordEditLines()
-  if (!at) return
-  const result = change(at.lines, at.i, getCurrentTime() || 0)
-  if (!result) return
-  if (!result.ok) return _tapMessage(result.reason)
+  const first = _chordEditLines()
+  if (!first || (needsPlaying && !first.playing)) return
   _chordEditBusy = true
   try {
-    const entry = await _songNewEntry(at.link)
+    // The index entry is awaited first, so the change is made on the chords as they are after the wait.
+    const entry = await _songNewEntry(first.link)
+    const at = _chordEditLines()
+    if (!at || at.link !== first.link || (needsPlaying && !at.playing)) return
+    const result = change(at.lines, at.i, getCurrentTime() || 0)
+    if (!result) return
+    if (!result.ok) return _tapMessage(result.reason)
     const text = chordSrtText(result.lines)
-    _tapMessage('')
     $('#songSaveMsg').text('')
     _songChanges.editChords(at.link, text, 1, entry)
     await _showSongChords(at.link, text)
     _renderSongChanges()
-  } catch (error) { _chordSaveError(error) } finally { _chordEditBusy = false }
+    _tapMessage(result.moved || '')
+  } catch (error) { _tapMessage("Couldn't change the chord. " + ((error && error.message) || 'Try again.')) } finally { _chordEditBusy = false }
   _refreshChordEditRow()
 }
 // A mouse click leaves the button focused, where Space would repeat it; Space goes back to the player.
@@ -22939,7 +22946,14 @@ $(document).on('click', '#chordEditRow button', function (e) {
 })
 function nudgeChordStart(delta) { return _chordEdit((lines, i) => moveChordStart(lines, i, lines[i].start + delta)) }
 window.nudgeChordStart = nudgeChordStart
-function chordStartHere() { return _chordEdit((lines, i, now) => moveChordStart(lines, _chordStartHereIndex(lines, now), now)) }
+function chordStartHere() {
+  return _chordEdit((lines, i, now) => {
+    const k = _chordStartHereIndex(lines, now)
+    const result = moveChordStart(lines, k, now)
+    if (result.ok) result.moved = `Moved ${String(lines[k].text).split(/\r?\n/)[0]} to ${formatChordStart(now)}.`
+    return result
+  }, { needsPlaying: false })
+}
 window.chordStartHere = chordStartHere
 function renameChordNow() {
   return _chordEdit((lines, i) => {
