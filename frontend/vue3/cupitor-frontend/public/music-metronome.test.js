@@ -1,4 +1,4 @@
-import { ticksInWindow, downbeatAlignment } from './music-metronome.js';
+import { ticksInWindow, downbeatAlignment, clickVelocity, loadMetronomeVolume, saveMetronomeVolume, createMetronome, METRONOME_VOLUME_KEY } from './music-metronome.js';
 
 describe('ticksInWindow', () => {
   test('emits one tick per beat within the window (bpm=60 → 1s per beat)', () => {
@@ -96,5 +96,49 @@ describe('downbeatAlignment', () => {
     const { phase, beatOffset } = downbeatAlignment(6 + 1e-9, 3, 3);
     expect(phase).toBe(0);
     expect(beatOffset).toBeCloseTo(0, 6);
+  });
+});
+
+const fakeStorage = (init) => {
+  const data = { ...init };
+  return { data, getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); } };
+};
+
+describe('clickVelocity', () => {
+  test('accent is twice the other beats and both scale with the volume', () => {
+    expect(clickVelocity(true, 100)).toBe(1);
+    expect(clickVelocity(false, 100)).toBe(0.5);
+    expect(clickVelocity(true, 70)).toBe(0.7);
+    expect(clickVelocity(false, 0)).toBe(0);
+    expect(clickVelocity(true, 150)).toBe(1);
+  });
+});
+
+describe('metronome volume storage', () => {
+  test('loads a stored integer clamped to 0-100, else 70', () => {
+    expect(loadMetronomeVolume(fakeStorage({}))).toBe(70);
+    expect(loadMetronomeVolume(fakeStorage({ [METRONOME_VOLUME_KEY]: '35' }))).toBe(35);
+    expect(loadMetronomeVolume(fakeStorage({ [METRONOME_VOLUME_KEY]: 'abc' }))).toBe(70);
+    expect(loadMetronomeVolume(fakeStorage({ [METRONOME_VOLUME_KEY]: '250' }))).toBe(100);
+    expect(loadMetronomeVolume({ getItem() { throw new Error('no'); } })).toBe(70);
+  });
+
+  test('save clamps, stores and returns the value; never throws', () => {
+    const s = fakeStorage({});
+    expect(saveMetronomeVolume(-5, s)).toBe(0);
+    expect(s.data.musicMetronomeVolume).toBe('0');
+    expect(saveMetronomeVolume(50, { setItem() { throw new Error('full'); } })).toBe(50);
+  });
+});
+
+describe('scheduleClick', () => {
+  test('one click at the given time scaled by the volume; none at volume 0', () => {
+    const calls = [];
+    const Tone = { now: () => 10, start() {}, Synth: class { toDestination() { return this; } triggerAttackRelease(...a) { calls.push(a); } } };
+    const m = createMetronome({ Tone });
+    m.setVolume(50); m.scheduleClick(11, true);
+    expect(calls).toEqual([[1760, 0.03, 11, 0.5]]);
+    m.setVolume(0); m.scheduleClick(12, false);
+    expect(calls.length).toBe(1);
   });
 });

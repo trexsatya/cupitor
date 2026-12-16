@@ -103,3 +103,7 @@
 .beat-count-editor input[type=number] { width:5em; }
 #beatCountEditBtn[aria-pressed=true] { background:#dbeafe; border-color:#1d4ed8; }
 #osmdPreview [id^=osmdCanvasPage] { padding-bottom:40px; }
+
+/* Metronome click volume: a small slider in the transport row. */
+.metro-vol { display: inline-flex; align-items: center; gap: .3em; font-size: .85em; white-space: nowrap; }
+.metro-vol input[type=range] { width: 80px; }

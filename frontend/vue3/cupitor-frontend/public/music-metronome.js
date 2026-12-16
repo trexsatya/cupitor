@@ -51,12 +51,38 @@ export function downbeatAlignment(startAbsBeat, anacrusisBeats, beatsPerMeasure)
   return { phase, beatOffset };
 }
 
+export const METRONOME_VOLUME_KEY = 'musicMetronomeVolume';
+export const DEFAULT_METRONOME_VOLUME = 70;
+const clampVolume = (v) => Math.min(100, Math.max(0, v));
+
+// The stored click volume (0-100), shared by the music page and the language app. 70 when nothing
+// usable is stored.
+export function loadMetronomeVolume(storage = globalThis.localStorage) {
+  try {
+    const v = parseInt(storage.getItem(METRONOME_VOLUME_KEY), 10);
+    return Number.isFinite(v) ? clampVolume(v) : DEFAULT_METRONOME_VOLUME;
+  } catch (_) { return DEFAULT_METRONOME_VOLUME; }
+}
+
+// Clamps, stores and returns the volume. Storage failures are ignored.
+export function saveMetronomeVolume(v, storage = globalThis.localStorage) {
+  const n = clampVolume(Math.round(Number(v)) || 0);
+  try { storage.setItem(METRONOME_VOLUME_KEY, String(n)); } catch (_) {}
+  return n;
+}
+
+// Pure: click loudness (0..1). The accent is twice the other beats; both scale with the volume.
+export function clickVelocity(accent, volume) {
+  return (accent ? 1 : 0.5) * clampVolume(volume) / 100;
+}
+
 // Browser metronome. opts.Tone defaults to the global (vendored UMD). Clicks are short square-wave
 // blips: the downbeat is higher-pitched and louder than the other beats.
 export function createMetronome({ Tone } = {}) {
   const T = Tone || (typeof globalThis !== 'undefined' ? globalThis.Tone : undefined);
   if (!T) throw new Error('Tone.js is not available');
   let bpm = 90, beatsPerMeasure = 4;
+  let volume = loadMetronomeVolume();
   let running = false, beat = 0, nextTime = 0, timer = null, click = null;
   const LOOKAHEAD = 0.12;   // seconds of audio scheduled ahead of the clock
   const TIMER_MS = 25;      // how often the (coarse) scheduler wakes
@@ -74,8 +100,8 @@ export function createMetronome({ Tone } = {}) {
   function pump() {
     const c = ensureClick();
     const res = ticksInWindow(nextTime, T.now() + LOOKAHEAD, beat, bpm, beatsPerMeasure);
-    res.ticks.forEach((tk) => {
-      try { c.triggerAttackRelease(tk.accent ? 1760 : 1100, 0.03, tk.time, tk.accent ? 1 : 0.5); } catch (_) {}
+    if (volume > 0) res.ticks.forEach((tk) => {
+      try { c.triggerAttackRelease(tk.accent ? 1760 : 1100, 0.03, tk.time, clickVelocity(tk.accent, volume)); } catch (_) {}
     });
     nextTime = res.nextTime; beat = res.beat;
   }
@@ -95,6 +121,12 @@ export function createMetronome({ Tone } = {}) {
   }
 
   return {
+    setVolume(v) { volume = clampVolume(Number(v) || 0); },
+    // One click on the audio clock at `time` (nothing at volume 0).
+    scheduleClick(time, accent) {
+      if (volume <= 0) return;
+      try { ensureClick().triggerAttackRelease(accent ? 1760 : 1100, 0.03, time, clickVelocity(accent, volume)); } catch (_) {}
+    },
     setTempo(v) { if (v > 0) bpm = v; },
     setBeatsPerMeasure(n) { beatsPerMeasure = (n > 0) ? Math.floor(n) : 4; },
     isRunning() { return running; },
