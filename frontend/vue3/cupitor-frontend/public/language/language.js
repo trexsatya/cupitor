@@ -22614,6 +22614,7 @@ function _dropPendingSongChanges(link) {
   _songChanges.discard(link)
   _songWarned.delete(link)
   if (_songConflictLink === link) _songConflictLink = null
+  _endTapModeForReplacedChords(link)
   _renderSongChanges()
 }
 window._dropPendingSongChanges = _dropPendingSongChanges
@@ -22722,6 +22723,7 @@ async function reloadTheirSong() {
       _showSongNotationPanel()
     }
     _songConflictLink = null
+    _endTapModeForReplacedChords(link)
     _songSaveMessage(link, '')
   } catch (error) {
     _songSaveMessage(link, `Couldn't load their version. ${(error && error.message) || 'Try again.'}`)
@@ -22774,7 +22776,7 @@ async function startTapAlong() {
   if (_isReadOnlyLink(link)) return _tapMessage("This song is from the other user's library and is read-only.")
   let chords
   try { chords = await _songChordText(link) } catch (error) { return _chordLoadError(error) }
-  _tap = { link, session: createTapEditSession(chordLinesOf(chords)) }
+  _tap = { link, base: chords, busy: false, session: createTapEditSession(chordLinesOf(chords)) }
   _tapMessage('')
   $('#tapChordsBtn, #importChordsBtn').hide()
   _tapRenderRecent()
@@ -22793,6 +22795,13 @@ function _tapStillHere() {
   _tapMessage('Tap mode ended because the song changed. Nothing was saved.')
   return false
 }
+// The taps were made on the chords as they were when tap mode started. If those
+// chords are replaced (Reload theirs, song delete), the taps are dropped.
+function _endTapModeForReplacedChords(link) {
+  if (!_tap || _tap.link !== link) return
+  _tapStop()
+  _tapMessage("Tap mode ended because the song's chords were reloaded. Your taps were not kept.")
+}
 // The position setter shows the start of the chord it acts on: the one just
 // tapped, or before any tap the one playing now.
 function _renderTapPosition() {
@@ -22805,7 +22814,7 @@ function _renderTapPosition() {
   $('#tapCount').text(taps + (taps === 1 ? ' chord tapped' : ' chords tapped'))
 }
 function tapChordNow() {
-  if (!_tapStillHere()) return
+  if (!_tapStillHere() || _tap.busy) return
   const chord = String($('#tapChord').val() || '').trim()
   if (!chord) return _tapMessage('Type a chord first.')
   const result = _tap.session.tap(getCurrentTime() || 0, chord)
@@ -22817,7 +22826,7 @@ function tapChordNow() {
 }
 window.tapChordNow = tapChordNow
 function _tapMoveTo(startOf) {
-  if (!_tapStillHere()) return
+  if (!_tapStillHere() || _tap.busy) return
   const now = getCurrentTime() || 0
   const line = _tap.session.lines()[_tap.session.target(now)]
   const result = _tap.session.move(now, startOf(line, now))
@@ -22829,29 +22838,35 @@ window.nudgeTapStart = nudgeTapStart
 function tapStartHere() { _tapMoveTo((line, now) => now) }
 window.tapStartHere = tapStartHere
 function undoLastTap() {
-  if (!_tapStillHere()) return
+  if (!_tapStillHere() || _tap.busy) return
   const result = _tap.session.undo()
   _tapMessage(result.ok ? '' : result.reason)
   _renderTapPosition()
 }
 window.undoLastTap = undoLastTap
 async function finishTapAlong() {
-  if (!_tapStillHere()) return
-  const { link, session } = _tap
+  if (!_tapStillHere() || _tap.busy) return
+  const tap = _tap, { link, session } = tap
   if (session.changes() === 0) { _tapStop(); return _tapMessage('No chords were tapped.') }
+  const shown = _songChanges.shown(link)
+  if (!shown || (shown.chords || '') !== tap.base) {
+    _tapStop()
+    return _tapMessage("The song's chords changed while you were tapping. Your taps were not kept.")
+  }
   const done = session.finish(getCurrentTime() || 0)
   if (!done.ok) return _tapMessage(done.reason)
+  tap.busy = true
   $('#tapDoneBtn').prop('disabled', true)
   try {
     const entry = await _songNewEntry(link)
     const text = chordSrtText(done.lines)
     $('#songSaveMsg').text('')
     _songChanges.editChords(link, text, session.changes(), entry)
+    _tapStop() // the taps are kept now; Done must not store them twice
     await _showSongChords(link, text)
     _renderSongChanges()
-    _tapStop()
     _tapMessage('Done. Press Save changes to save your chords.')
-  } catch (error) { _chordSaveError(error) } finally { $('#tapDoneBtn').prop('disabled', false) }
+  } catch (error) { _chordSaveError(error) } finally { tap.busy = false; $('#tapDoneBtn').prop('disabled', false) }
 }
 window.finishTapAlong = finishTapAlong
 function cancelTapAlong() { _tapStop(); _tapMessage('') }
@@ -22920,9 +22935,11 @@ function _tapSpace(e) {
   if (!_tap || e.key !== ' ' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return false
   if (window._practiceActive || window._playingRecording) return false
   const t = e.target
-  if (t && t.id !== 'tapChord' && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false
+  if (t && t.id !== 'tapChord' && (t.isContentEditable || /^(BUTTON|A)$/.test(t.tagName) || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false
   return true
 }
+// A pause or a seek does not tick the notation, so the setter follows the clock too.
+setInterval(() => { if (_tap) _renderTapPosition() }, 250)
 window.addEventListener('keydown', e => {
   if (!_tapSpace(e)) return
   e.preventDefault(); e.stopPropagation()

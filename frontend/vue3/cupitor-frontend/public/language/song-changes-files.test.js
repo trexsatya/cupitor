@@ -37,7 +37,7 @@ async function fixture({ srts = [{ link: 'vid', name: 'Song', source: 'youtube',
     _selfGetFile: jest.fn(async p => { apiReads.push(p); if (apiError) throw apiError; if (!(p in files)) throw new Error('GitHub API error 404: Not Found'); return { content: files[p] } }),
     _dsHasSelf: () => self,
     _dsReadUrl: (who, dir) => `https://raw.test/${who}/${dir}`, _dsLangFromLocation: () => 'music', _nfc: s => s,
-    _tap: null, _requireSelf: () => self, _isReadOnlyLink: () => readOnly, SETUP_REPO_MSG: 'Set up your repo to save changes.',
+    _tap: null, _endTapModeForReplacedChords: jest.fn(), _requireSelf: () => self, _isReadOnlyLink: () => readOnly, SETUP_REPO_MSG: 'Set up your repo to save changes.',
     _dsCaptureSourceContext: () => ({ assertCurrent() {} }), _dsWriteTarget: () => ({ owner: 'o', repo: 'r', branch: 'b' }),
     _langRepoDir: () => 'db/language/music', encodeURIComponent,
     localStorage: storage || { getItem: () => null, setItem() {}, removeItem() {} },
@@ -189,6 +189,7 @@ test("given a song's changes are dropped, then the store forgets them", async ()
   await h.context._addChordLines('vid', [{ start: 5, end: 7, text: 'G' }])
   h.context._dropPendingSongChanges('vid')
   expect(h.context.window._songChanges.count('vid')).toBe(0)
+  expect(h.context._endTapModeForReplacedChords).toHaveBeenCalledWith('vid')
 })
 test('given another user or language, then the device copy is kept under a different key', async () => {
   const kept = {}
