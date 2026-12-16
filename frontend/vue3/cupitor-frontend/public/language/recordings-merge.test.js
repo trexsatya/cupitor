@@ -169,9 +169,13 @@ describe("parseMediaUrl", () => {
     expect(parseMediaUrl("https://www.youtube.com/shorts/aBcDeFgHiJk"))
       .toMatchObject({ kind: "youtube", id: "aBcDeFgHiJk" });
   });
-  test("a local song link → 'local', never a web link", () => {
-    expect(parseMediaUrl("local:x")).toEqual({ kind: "local", link: "local:x", url: "local:x" });
-    expect(parseMediaUrl(" local:Moon River - practice ")).toMatchObject({ kind: "local", link: "local:Moon River - practice" });
+  test("given music (local songs), a local song link → 'local', never a web link", () => {
+    expect(parseMediaUrl("local:x", { localSongs: true })).toEqual({ kind: "local", link: "local:x", url: "local:x" });
+    expect(parseMediaUrl(" local:Moon River - practice ", { localSongs: true })).toMatchObject({ kind: "local", link: "local:Moon River - practice" });
+  });
+  test("given a speech subject (no local songs), a local: link stays a plain link", () => {
+    expect(parseMediaUrl("local:lesson.wav")).toEqual({ kind: "link", url: "local:lesson.wav" });
+    expect(parseMediaUrl("local:lesson.wav", { localSongs: false })).toEqual({ kind: "link", url: "local:lesson.wav" });
   });
   test("non-YouTube URL → 'link'", () => {
     expect(parseMediaUrl("https://vimeo.com/12345"))

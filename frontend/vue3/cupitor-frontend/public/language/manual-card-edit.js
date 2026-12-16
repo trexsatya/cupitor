@@ -8,8 +8,9 @@ import { captionFieldOf } from './caption-capture.js'
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
 
 // `patch` holds only the fields to change: source, target, mediaUrl and
-// captionField. Text is trimmed.
-export function editManualCard(it, patch) {
+// captionField. Text is trimmed. `localSongs` says whether the subject has
+// local songs; only then does a `local:` link make the card a local clip.
+export function editManualCard(it, patch, { localSongs = false } = {}) {
   // Keep linked playback independent of caption-to-text row attribution.
   // Correcting text or swapping faces must not turn a Spotify clip into a
   // text-only card when the provenance below is invalidated.
@@ -33,7 +34,7 @@ export function editManualCard(it, patch) {
     it[k] = next
   })
   if (has(patch, 'mediaUrl')) {
-    const m = parseMediaUrl(patch.mediaUrl)
+    const m = parseMediaUrl(patch.mediaUrl, { localSongs })
     if (m) { it.mediaUrl = m.url; it.mediaKind = m.kind; if (m.kind === 'youtube') it.mediaVideoId = m.id; else if (m.kind === 'local') it.mediaVideoId = m.link; else delete it.mediaVideoId }
     else   { delete it.mediaUrl; delete it.mediaKind; delete it.mediaVideoId }
   }

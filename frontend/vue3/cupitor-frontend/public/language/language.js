@@ -3062,7 +3062,7 @@ function _manualPlaybackPreference() {
   return ['linked', 'recordings', 'both'].includes(mode) ? mode : 'both'
 }
 
-function _playlistPlaybackPlan(it) { return manualPlaybackPlan(it, _manualPlaybackPreference()) }
+function _playlistPlaybackPlan(it) { return manualPlaybackPlan(it, _manualPlaybackPreference(), { localClip: _isMusicLocalCard(it) }) }
 
 function _runtimeYouTubeClip(it, queue, index) {
   if (!queue) {
@@ -5670,8 +5670,10 @@ function populateSearchWords(sub, $el) {
 // A local song exists only in the music subject. Speech subjects also use the
 // `local:` prefix, for their own local media files; those are not songs.
 function _isLocalSongHere(link) {
-  return isLocalSongLink(link) && isMusicSubject(getLangFromUrl().definition)
+  return isLocalSongLink(link) && _localSongsHere()
 }
+// Whether this subject has local songs: the one answer every `local:` decision reads.
+function _localSongsHere() { return isMusicSubject(getLangFromUrl().definition) }
 // A link YouTube can be asked about. A `local:` link never is, in any subject.
 function _isYoutubeSongLink(link) {
   return !!link && !isLocalSongLink(link)
@@ -15699,7 +15701,7 @@ function addManualEntry(playlistName, opts) {
   const source = String(opts.source == null ? '' : opts.source).trim()
   const target = String(opts.target == null ? '' : opts.target).trim()
   if (!source && !target) { alert('At least one of Source / Target must be filled in.'); return null }
-  const media = _parseMediaUrl(opts.mediaUrl)
+  const media = _parseMediaUrl(opts.mediaUrl, { localSongs: _localSongsHere() })
   const it = {
     manual: true,
     id: _newManualId(),
@@ -15766,7 +15768,7 @@ function updateManualEntry(playlistName, card, patch) {
       'Copy any text you want to keep, then close the editor and open the card again.')
     return false
   }
-  _editManualCard(it, patch)
+  _editManualCard(it, patch, { localSongs: _localSongsHere() })
   _applyCardTtsLocales(it, patch)
   if (Object.prototype.hasOwnProperty.call(patch, 'musicTrackId')) {
     const m = String(patch.musicTrackId || '')
@@ -17738,7 +17740,7 @@ function _canSpeakSilentCard(it) {
   const media = _parseMediaUrl(it && it.mediaUrl)
   return cardCanUseTts(it, {
     enabled: window._appSettings?.recPlayTtsFallback === true,
-    hasLinked: !!spotifyClips(it).length || _cardHasVideoLink(it) || isLocalClip(it) || media?.kind === 'audio',
+    hasLinked: !!spotifyClips(it).length || _cardHasVideoLink(it) || _isMusicLocalCard(it) || media?.kind === 'audio',
     canSpeak: _can('speech') && !!(window.speechSynthesis?.speak && typeof window.SpeechSynthesisUtterance === 'function'),
   })
 }
@@ -17763,7 +17765,7 @@ function _cardHasPlayableMedia(it) {
   if (_cardHasVideoLink(it)) return true
   // A local clip plays from the session's file. A missing file stops the
   // player on the card's pick prompt; the card is never skipped.
-  if (isLocalClip(it)) return true
+  if (_isMusicLocalCard(it)) return true
   const media = _parseMediaUrl(it && it.mediaUrl)
   return (!!media && media.kind === 'audio') || _canSpeakSilentCard(it)
 }
@@ -17830,8 +17832,7 @@ async function _playPlaylistLinkedVideo(it, queue, index) {
 // MP4. That element is what the player's Pause, the headset and the face
 // buttons already address, and it leaves the local view's song alone.
 function _localClipLink(card) {
-  const media = _parseMediaUrl(card && card.mediaUrl)
-  return media && media.kind === 'local' ? media.link : (card && card.mediaVideoId) || null
+  return _isMusicLocalCard(card) ? card.mediaVideoId || card.mediaUrl || null : null
 }
 // The element a local clip has loaded its file into, and the card it is for;
 // the score panels steer it. A panel showing any other card gets no element,
@@ -20259,7 +20260,7 @@ function openRecordingReviewDialog() {
                              + audioBadge(_cardTargetAudio(it), '🎙ᵀ', 'Play the Target recording')
             // A link from a playlist file opens only as http(s) (no javascript: etc.).
             // A local clip names a file on this device: a tag, not a link.
-            const mediaBadge = isLocalClip(it)
+            const mediaBadge = _isMusicLocalCard(it)
               ? ` <span class="rec-item-media rec-item-local" title="${_.escape(LOCAL_SONG_TAG + ': ' + String(_localClipLink(it) || '').slice('local:'.length))}">♪</span>`
               : it.mediaUrl && (_isAudio || _isWebUrl(it.mediaUrl))
               ? (_isAudio
@@ -24222,7 +24223,7 @@ async function playRecording(opts) {
           }
         }
       }
-      if (playback.linked && isLocalClip(it)) {
+      if (playback.linked && _isMusicLocalCard(it)) {
         await _playPlaylistLocalClip(it)
         if (!sessionPlaying()) break
         if (window._recNavRequest || Number.isInteger(window._recNavGotoIndex)) continue
@@ -26076,7 +26077,7 @@ function _updatePracticeInfo() {
   if (it.manual) {
     const video = _manualCardVideo(it)
     const linkLbl = video ? ` · ▶ YouTube · ${fromSeconds(video.timeStart)}`
-      : isLocalClip(it) ? ` · ♪ ${LOCAL_SONG_TAG} · ${fromSeconds(Number(it.startTimestamp) || 0)}` : it.mediaUrl ? ' · 🔗 link' : ''
+      : _isMusicLocalCard(it) ? ` · ♪ ${LOCAL_SONG_TAG} · ${fromSeconds(Number(it.startTimestamp) || 0)}` : it.mediaUrl ? ' · 🔗 link' : ''
     $head.text(`📝 ${where}`)
     $meta.text(`${_truncatePreview(_cardPlainText(it.source), INFO_MAX) || '(empty)'}  →  ${_truncatePreview(_cardPlainText(it.target), INFO_MAX) || '(empty)'}${linkLbl}`)
   } else {
@@ -26131,7 +26132,7 @@ async function _practiceClipRange(it, before, after) {
     const clip = _runtimeYouTubeClip(it)
     return { start: clip.timeStart, stop: clip.timeEnd }
   }
-  if (it.manual && isLocalClip(it)) {
+  if (_isMusicLocalCard(it)) {
     const { start, stop } = _localClipRange(it)
     return { start, stop: stop ?? start + 4 }
   }
@@ -26194,7 +26195,7 @@ let _notationPlayer = null, _notationPlayerCard = null
 let _notationPractice = null, _notationPracticeCard = null
 function _isMusicClipCard(it) {
   if (!it || !isMusicSubject(getLangFromUrl().definition)) return false
-  return !!it.notation || (_isManualItem(it) && (_cardHasVideoLink(it) || isLocalClip(it)))
+  return !!it.notation || (_isManualItem(it) && (_cardHasVideoLink(it) || _isMusicLocalCard(it)))
 }
 // A music card linked to a song's video: plays its clip, with speed, loop,
 // takes, chords and the score. Its title and notes both stay in view.
@@ -26203,7 +26204,7 @@ function _isMusicVideoCard(it) {
 }
 // A music clip of a local song: it plays from the session's file.
 function _isMusicLocalCard(it) {
-  return !!it && isMusicSubject(getLangFromUrl().definition) && _isManualItem(it) && isLocalClip(it)
+  return !!it && _localSongsHere() && _isManualItem(it) && isLocalClip(it)
 }
 // A music clip with media to play, from YouTube or a local file.
 function _isMusicMediaCard(it) { return _isMusicVideoCard(it) || _isMusicLocalCard(it) }
@@ -26216,7 +26217,7 @@ function _songLinkMedia(link) { return _isLocalSongHere(link) ? _localSongMedia 
 // A local clip card plays in the element its own run or cue loaded (none for
 // any other card); a local song (the song panel's card) in the local view.
 function _cardSongMedia(card) {
-  if (isLocalClip(card)) return _localClipMediaFor(card)
+  if (_isMusicLocalCard(card)) return _localClipMediaFor(card)
   return card && _isLocalSongHere(card.link) ? _localSongMedia : _ytSongMedia
 }
 // The song panel shows the open song.
@@ -26225,7 +26226,7 @@ function _songPanelMedia() { return _songLinkMedia(_songShownCard && _songShownC
 // link); its chord track belongs to that song.
 function _cardVideoId(it) {
   if (!it) return null
-  if (isLocalClip(it)) return _localClipLink(it)
+  if (_isMusicLocalCard(it)) return _localClipLink(it)
   if (it.mediaKind === 'youtube' && it.mediaVideoId) return it.mediaVideoId
   const media = _parseMediaUrl(it.mediaUrl)
   return media && media.kind === 'youtube' ? media.id : null
