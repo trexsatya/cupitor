@@ -34,6 +34,15 @@ Every other subject keeps all of them. A subject allows a feature unless its
 definition in `public/language/language-config.js` says `false`. The check is
 `subjectCan` in `public/language/subject-features.js`.
 
+## Help
+
+The header **?** opens the help dialog. In the music subject it is titled
+**Music guide**. It shows one-at-a-time topics (Songs, Chord track, Tapping
+chords, Fixing a chord, Saving, Score and clips, Metronome, Recording takes),
+then Keyboard shortcuts. The "Tell me about this app" box and the
+language-study sections are hidden. The choice is made once at startup, from
+the subject.
+
 ## Songs
 
 Choose **Songs** in the header, next to Playlists (on a phone it is in the

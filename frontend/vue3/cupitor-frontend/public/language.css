@@ -7426,3 +7426,11 @@ body.music-subject :is(
   body.song-score-open #localCaptionPanel { display: none !important; }
 }
 
+
+/* Music guide topics in the help dialog */
+#searchHelpMusic[hidden], #searchHelpGeneral[hidden], #searchHelpAbout[hidden] { display: none; }
+.music-guide-topic { border-bottom: 1px solid rgba(128, 128, 128, 0.35); padding: 4px 0; }
+.music-guide-topic > summary { cursor: pointer; font-weight: 600; padding: 8px 0; min-height: 24px; }
+.music-guide-topic[open] > summary { color: var(--search-accent, inherit); }
+.music-guide-topic p, .music-guide-topic ul, .music-guide-topic ol { margin: 0 0 8px; overflow-wrap: anywhere; }
+.music-guide-topic ul, .music-guide-topic ol { padding-left: 1.4em; }

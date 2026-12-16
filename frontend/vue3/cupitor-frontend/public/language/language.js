@@ -4999,19 +4999,28 @@ _onPageReady('search and popovers', () => {
   })
   wireMobileSearch()
   _renderKeyboardShortcuts($('#searchHelpShortcuts'))
-  _renderAboutApp(document.getElementById('searchHelpAbout'), {
-    pageUrl: window.location.href,
-    inApp: _inCupitorApp,
-    loadVideoUrl: async () => (await fetchAppConfig()).introVideoUrl,
-    copyText: _copyForAi,
-    replyLanguage: _aiReplyLanguage,
-    fileSaver: () => _fileSaver('text/markdown'),
-    loadGuide: async () => {
-      const response = await fetch(new URL(_APP_GUIDE_PATH, window.location.href))
-      if (!response.ok) throw new Error(`Guide request failed (${response.status})`)
-      return response.text()
-    },
-  })
+  // The subject comes from the URL and cannot change without a reload, so the help is chosen once.
+  if (isMusicSubject(getLangFromUrl().definition)) {
+    document.getElementById('searchHelpTitle').textContent = 'Music guide'
+    document.getElementById('searchHelpBtn').setAttribute('aria-label', 'Music guide')
+    document.getElementById('searchHelpGeneral').hidden = true
+    document.getElementById('searchHelpAbout').hidden = true
+    document.getElementById('searchHelpMusic').hidden = false
+  } else {
+    _renderAboutApp(document.getElementById('searchHelpAbout'), {
+      pageUrl: window.location.href,
+      inApp: _inCupitorApp,
+      loadVideoUrl: async () => (await fetchAppConfig()).introVideoUrl,
+      copyText: _copyForAi,
+      replyLanguage: _aiReplyLanguage,
+      fileSaver: () => _fileSaver('text/markdown'),
+      loadGuide: async () => {
+        const response = await fetch(new URL(_APP_GUIDE_PATH, window.location.href))
+        if (!response.ok) throw new Error(`Guide request failed (${response.status})`)
+        return response.text()
+      },
+    })
+  }
 
   $('#showEditVocabulary').on('change', function () {
     window._appSettings.showEditVocabulary = this.checked
