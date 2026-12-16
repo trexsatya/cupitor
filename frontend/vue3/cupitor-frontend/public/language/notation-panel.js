@@ -428,7 +428,7 @@ export function createNotationPanel(el, {
     if (destroyed) return
     if (ok) {
       closeFill()
-      fillNote.textContent = `Saved ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}.`; fillNote.hidden = false
+      fillNote.textContent = `Added ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}. Press Save changes in the song player to save them.`; fillNote.hidden = false
       refreshFill()
     } else {
       fillSave.disabled = false

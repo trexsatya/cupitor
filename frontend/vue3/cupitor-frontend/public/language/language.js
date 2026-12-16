@@ -17,9 +17,10 @@ const _userData = await userDataReady();
 import { LANGUAGES, languageDefinition, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
 import { songFromOembed, chordCaptureDetail, songTitle, filterSongs, sameSongLink, songIndexWithout } from './music-song.js';
-import { createTapSession, recentChords, importChordLines, appendChordBlocks, lastLineEnd } from './chord-track.js';
+import { createTapEditSession, formatChordStart, recentChords, importChordLines, appendChordBlocks, lastLineEnd, chordLinesOf, chordSrtText, chordIndexAt, moveChordStart, renameChord, deleteChord } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
-import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
+import { songScoreToText } from './song-score.js';
+import { createSongChangesStore, SONG_CHANGED } from './song-changes.js';
 import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
 import { createSongMedia } from './song-media.js';
 import { isLocalSongLink, songFromLocalLink, localSongLink, localSongKey, localSongStemKey, findLocalSong, findLocalSongByLink, createLocalFileList, LOCAL_SONG_TAG } from './local-song.js';
@@ -650,6 +651,8 @@ function _hasUnsavedOpenWork() {
   if (open('manualEntryEditor') || open('richCardEditor')) return true
   // A recording in progress, and a word map with changes not saved yet.
   if (window._recording?.state === 'recording') return true
+  // Chords tapped or moved in tap mode, not yet kept as waiting changes.
+  if (_tap && _tap.session.changes() > 0) return true
   if (document.getElementById('wordMapsDialog')?.hasUnsavedMap?.()) return true
   return open('addToVocabularyDialog') && !!String($('#vocabularySegmentTextarea').val() || '').trim()
 }
@@ -22411,28 +22414,62 @@ function _localFilePrompt({ id, pickId, title, text, link, onFile, modal }) {
 }
 // The songs that match `query`, as buttons in `$box`; one click opens a song.
 // With `onDelete`, each of the user's own songs also gets a Delete button.
-function _renderSongList($box, query, onPick, onDelete = null) {
-  const songs = filterSongs(window.srts, query)
+// A song with unsaved changes is marked; one that exists only as waiting
+// changes (no index entry yet) is listed too, with a Discard changes button
+// (when `onDelete` is given) in place of Delete.
+function _renderSongList($box, query, onPick, onDelete = null, onDiscard = null) {
+  const waiting = new Map(_songChanges.pending().map(p => [p.link, p]))
+  const waitingOnly = [...waiting.values()].filter(p => p.entry && !_songEntry(p.link))
+    .map(p => ({ link: p.link, name: p.entry.name, source: p.entry.source }))
+  const all = [...(window.srts || []), ...waitingOnly]
+  const songs = filterSongs(all, query)
   $box.empty()
   if (!songs.length) {
-    $('<p class="song-list-empty"></p>').text((window.srts || []).length ? 'No songs match' : 'No songs yet').appendTo($box)
+    $('<p class="song-list-empty"></p>').text(all.length ? 'No songs match' : 'No songs yet').appendTo($box)
     return
   }
   songs.forEach(song => {
-    const deletable = !!onDelete && !song.readOnly
-    const $item = deletable ? $('<div class="song-item"></div>').appendTo($box) : $box
+    const unsaved = waiting.has(song.link) && waiting.get(song.link).count > 0
+    const only = waitingOnly.includes(song)
+    const deletable = !!onDelete && !song.readOnly && !only
+    const discardable = !!onDiscard && only && _songSavingLink !== song.link
+    const $item = deletable || discardable ? $('<div class="song-item"></div>').appendTo($box) : $box
     const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link).appendTo($item)
     const title = songTitle(song) + (song.readOnly ? ' (other library)' : '')
-    if (_isLocalSongHere(song.link)) {
+    if (_isLocalSongHere(song.link) || unsaved) {
       $('<span class="song-title"></span>').text(title).appendTo($b)
-      $('<span class="song-tag"></span>').text(LOCAL_SONG_TAG).appendTo($b)
+      if (_isLocalSongHere(song.link)) $('<span class="song-tag"></span>').text(LOCAL_SONG_TAG).appendTo($b)
+      if (unsaved) $('<span class="song-tag song-unsaved"></span>').text('Unsaved changes').appendTo($b)
     } else $b.text(title)
     $b.on('click', () => onPick(song.link))
     if (deletable) {
       $('<button type="button" class="song-delete">Delete</button>').attr('aria-label', `Delete ${songTitle(song)}`)
         .on('click', event => { event.stopPropagation(); onDelete(song.link) }).appendTo($item)
     }
+    if (discardable) {
+      $('<button type="button" class="song-delete song-discard">Discard changes</button>').attr('aria-label', `Discard changes to ${songTitle(song)}`)
+        .on('click', event => { event.stopPropagation(); onDiscard(song.link) }).appendTo($item)
+    }
   })
+}
+// Discards the waiting chord and score changes of a song that is not on GitHub.
+// Nothing is written anywhere. True when they are gone.
+function _discardSongChanges(link) {
+  if (_songSavingLink === link) return false
+  const waiting = _songChanges.pending().find(p => p.link === link)
+  const name = waiting && waiting.entry ? songTitle(waiting.entry) : link
+  if (!confirm(`Discard unsaved chords and score for ${name}? This can't be undone.`)) return false
+  _dropPendingSongChanges(link, 'its unsaved changes were discarded')
+  // The player must not keep showing, or editing, what was discarded.
+  try { delete window.allSubtitles[link] } catch (_) {}
+  _chordLinesFor = null
+  _practiceChordVideo = null
+  if (sameSongLink(window.mediaBeingPlayed?.link, link)) {
+    _minimizeMainMedia()
+    window.mediaBeingPlayed = null
+    _updateMediaReturnButton()
+  }
+  return true
 }
 // The Songs dialog: the saved songs, a filter, and the add-by-link flow.
 function openSongsDialog() {
@@ -22443,7 +22480,7 @@ function openSongsDialog() {
   const $filter = $('<input type="search" id="songsFilter" class="song-filter" placeholder="Filter songs" aria-label="Filter songs" autocomplete="off">').appendTo($d)
   const $list = $('<div class="song-list"></div>').appendTo($d)
   const pick = link => { $d.dialog('close'); _playSong(link) }
-  const draw = () => _renderSongList($list, $filter.val(), pick, async link => { if (await _deleteSong(link)) draw() })
+  const draw = () => _renderSongList($list, $filter.val(), pick, async link => { if (await _deleteSong(link)) draw() }, link => { if (_discardSongChanges(link)) draw() })
   $filter.on('input', draw)
   draw()
   const $choices = $('<div class="song-add-choices" hidden></div>').appendTo($d)
@@ -22471,12 +22508,15 @@ function _searchSongs(query) {
   _renderSongList($result, query, link => { $('#searchText').val(''); $result.empty(); _playSong(link) })
 }
 
-// Music: save chord lines {start, end, text} (seconds) for a song.
-// A song with no chord file yet is created with its first lines. Otherwise
-// the lines are added after the last line of the file as it is on GitHub
-// when the commit is made; existing lines are never changed. Then the chord
-// display reloads. Returns false when nothing was saved.
+// Music: song changes
+// A song's chord and score changes wait on this device until the learner
+// presses Save changes; then one commit writes the chord file, the score file
+// and (for a new song) its index entry. The store (song-changes.js) keeps the
+// waiting changes and the GitHub text they were made on; this region is its
+// host: it reads and writes the files and shows the Save row in the player.
 const CHORD_LANG = 'music'
+const SONG_NEEDS_CHORD = 'Save a chord first.'
+function _songEntry(link) { return _indexEntryFor(window.srts, link) }
 // The song's index entry here, or the one on GitHub that this device has not
 // loaded yet (added to the list). Null when the song has no entry anywhere.
 async function _indexedSongEntry(link) {
@@ -22490,35 +22530,157 @@ async function _indexedSongEntry(link) {
   ;(window.srts = window.srts || []).push(entry)
   return entry
 }
-// The first score save of a local song creates its entry: an empty chord track
-// (valid SRT, so chords can be added later) and the index entry, in one commit.
-async function _createLocalSongEntry(link) {
-  const existing = await _indexedSongEntry(link)
-  if (existing) return existing
-  const song = songFromLocalLink(link)
-  const detail = await chordCaptureDetail(song, [], { allowEmpty: true })
-  const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail }])
-  if (!result || result.committed === false) throw new Error("Couldn't save this song. Nothing was changed on GitHub.")
-  return _songEntry(link)
-}
-async function _saveChordLines(link, lines) {
-  if (!_requireSelf()) return false
-  if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
-  const entry = await _indexedSongEntry(link)
-  if (!entry) {
-    const song = _isLocalSongHere(link) ? songFromLocalLink(link) : (_newSongs.get(link) || songFromOembed(link, null))
-    const plain = lines.map(l => ({ start: l.start, end: l.end, text: l.text }))
-    const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail: await chordCaptureDetail(song, plain) }])
-    if (!result || result.committed === false) return false
-    _newSongs.delete(link)
-  } else if (!(await _appendChordLines(link, entry, lines))) {
-    return false
+// The song's chord and score files as they are on GitHub now: the user's own
+// songs through the authenticated API (never a cached copy), other libraries
+// through the raw URL. Missing files and songs with no entry are null. A song
+// this device does not list is looked up in the user's index on GitHub first,
+// so another device's files are the base, not "no file".
+async function _readSongFiles(link) {
+  let entry = _songEntry(link)
+  if (!entry && _dsHasSelf()) {
+    try { entry = await _indexedSongEntry(link) } catch (error) { console.warn('song index entry not read', error) }
   }
+  if (!entry) return { chords: null, score: null }
+  const name = _nfc(entry.name)
+  const names = { chords: `${name}.${CHORD_LANG}.srt`, score: `${name}.notation.json` }
+  const out = {}
+  try {
+    if (!entry.readOnly && _dsHasSelf()) {
+      for (const [kind, file] of Object.entries(names)) {
+        try { out[kind] = (await _selfGetFile(`${_langRepoDir()}/srts/${file}`)).content } catch (error) {
+          if (!/^GitHub API error 404\b/.test(String(error && error.message))) throw error
+          out[kind] = null
+        }
+      }
+    } else {
+      const base = _dsReadUrl(entry.src || 'primary', 'srts', _dsLangFromLocation())
+      for (const [kind, file] of Object.entries(names)) {
+        const res = await fetch(`${base}/${encodeURIComponent(file)}`, { cache: 'no-cache' })
+        if (res.status === 404) out[kind] = null
+        else if (!res.ok) throw new Error('read failed')
+        else out[kind] = await res.text()
+      }
+    }
+  } catch (error) {
+    console.warn('song files not read', error)
+    throw new Error("Couldn't load this song. Try again.")
+  }
+  return out
+}
+// Writes the waiting changes in ONE commit. Each file is compared with its
+// base text inside the commit, on the file as it is then; a different file
+// aborts the whole commit and the result is a conflict.
+async function _writeSongChanges(link, change, base) {
+  if (!_requireSelf()) throw new Error('Sign in and set up your repo first.')
+  if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
+  const indexed = await _indexedSongEntry(link)
+  const entry = indexed || change.entry
+  if (!entry) throw new Error(SONG_NEEDS_CHORD)
+  const context = _dsCaptureSourceContext()
+  const name = _nfc(entry.name)
+  if (!name) throw new Error('No chord file name for this song.')
+  const dir = `${_langRepoDir()}/srts`
+  const was = { chords: base && base.chords != null ? base.chords : null, score: base && base.score != null ? base.score : null }
+  const checked = (current, expected) => {
+    context.assertCurrent()
+    if ((current == null ? null : current) !== expected) {
+      const error = new Error(SONG_CHANGED)
+      error.songChanged = true
+      throw error
+    }
+  }
+  let chordText = null, scoreText = null
+  const files = [
+    { path: `${dir}/${name}.${CHORD_LANG}.srt`, getContent: current => {
+      checked(current, was.chords)
+      if (change.chords !== undefined) {
+        const eol = was.chords && was.chords.includes('\r\n') ? '\r\n' : '\n'
+        return (chordText = chordSrtText(chordLinesOf(change.chords), eol))
+      }
+      return indexed ? null : (chordText = '')
+    } },
+    { path: `${dir}/${name}.notation.json`, getContent: current => {
+      checked(current, was.score)
+      return change.score ? (scoreText = songScoreToText(change.score)) : null
+    } },
+  ]
+  if (!indexed) {
+    files.push({ path: `${dir}/index.json`, getContent: current => {
+      const arr = parseRemoteList(current, 'index.json')
+      if (!_indexEntryFor(arr, link)) arr.push({ link, name, source: entry.source })
+      return JSON.stringify(arr, null, 2) + '\n'
+    } })
+  }
+  let result
+  try {
+    result = await window.GitHubUtils.commitMultipleFiles({ ..._dsWriteTarget(), commitMessage: `music: save changes — ${name}`, files })
+  } catch (error) {
+    if (error && error.songChanged) return { status: 'conflict' }
+    throw error
+  }
+  context.assertCurrent()
+  if (!result || (result.committed === false && result.reason !== 'no-changes')) throw new Error('Nothing was changed on GitHub.')
+  if (!indexed) {
+    if (!_indexEntryFor(window.srts, link)) (window.srts = window.srts || []).push({ link, name, source: entry.source, src: 'self', owner: _sourceOwner('self'), readOnly: false })
+    _newSongs.delete(link)
+    _markPushedLink(link)
+  }
+  if (chordText != null) await _showSongChords(link, chordText, { cache: true })
+  return { status: 'saved', text: { chords: chordText != null ? chordText : was.chords, score: scoreText != null ? scoreText : was.score } }
+}
+// Changes not saved yet are kept here, per user, repo and language.
+const _songChangesStorage = {
+  key() { const t = _dsWriteTarget(); return `cupitor:songChanges:${t.owner}/${t.repo}:${_dsLangFromLocation()}` },
+  all() { try { return JSON.parse(localStorage.getItem(this.key()) || '{}') || {} } catch (_) { return {} } },
+  get(link) { return this.all()[link] },
+  set(link, entry) { const all = this.all(); all[link] = entry; localStorage.setItem(this.key(), JSON.stringify(all)) },
+  remove(link) { const all = this.all(); if (!(link in all)) return; delete all[link]; localStorage.setItem(this.key(), JSON.stringify(all)) },
+  links() { return Object.keys(this.all()) },
+}
+const SONG_STORAGE_WARNING = "This device couldn't keep your changes. Save them now so they aren't lost."
+const _songChanges = createSongChangesStore({
+  read: _readSongFiles, write: _writeSongChanges, storage: _songChangesStorage,
+  scope: () => _songChangesStorage.key(),
+  onStorageError: (error, link) => {
+    console.warn('song changes not kept on this device', error)
+    _songWarned.add(link)
+    _renderSongChanges()
+  },
+})
+// Songs whose waiting changes could not be kept on this device; the warning shows with each when it is on screen.
+const _songWarned = new Set()
+window._songChanges = _songChanges // browser tests choose a score through it
+// A deleted song's waiting changes go with it; so do the ones the learner discards.
+function _dropPendingSongChanges(link, why = 'the song was deleted') {
+  _songChanges.discard(link)
+  _songWarned.delete(link)
+  if (_songConflictLink === link) _songConflictLink = null
+  _endTapModeForReplacedChords(link, why)
+  _renderSongChanges()
+}
+window._dropPendingSongChanges = _dropPendingSongChanges
+// A song with no index entry yet gets its name and source from what is known
+// of it, so its first save can make the entry. Null when it has one.
+async function _songNewEntry(link) {
+  if (_songEntry(link)) return null
+  const song = _isLocalSongHere(link) ? songFromLocalLink(link) : (_newSongs.get(link) || songFromOembed(link, null))
+  const detail = await chordCaptureDetail(song, [], { allowEmpty: true })
+  return { name: _nfc(detail.baseName || buildCapturedSubtitleBaseName(detail)), source: inferSubtitleSource(detail) }
+}
+// Shows chord text as the song's track (memory, and the cache once it is on
+// GitHub) and reloads what lists its lines.
+async function _showSongChords(link, text, { cache = false } = {}) {
+  const entry = _songEntry(link) || await _songNewEntry(link)
+  const prev = (await _restoreSubtitleDocument(link)) || {}
+  _applySubtitleSnapshot(link, { ...prev, sv: text, fileName: prev.fileName || (entry && entry.name), source: prev.source || (entry && entry.source) })
+  // The snapshot turns an empty track into none; an empty track stays an empty text.
+  if (text === '' && window.allSubtitles[link]) window.allSubtitles[link].sv = ''
+  if (cache) await _cacheWriteSubtitleFromMemory(link)
   _chordLinesFor = null
   _practiceChordVideo = null
   const doc = window.allSubtitles && window.allSubtitles[link]
-  if (doc && doc.sv && window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
-    loadSubtitlesForLink(doc.sv, '', null)
+  if (doc && doc.sv != null && window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
+    if (doc.sv === '') { storeSubtitles([]); lastSub = null; renderSubtitles() } else loadSubtitlesForLink(doc.sv, '', null)
   }
   // The YouTube view lists its lines from the caption panel, which loads on
   // its own, so it is told about the new chords too.
@@ -22526,109 +22688,108 @@ async function _saveChordLines(link, lines) {
     try { await _refreshMediaSubtitleLanguage() } catch (error) { console.warn('chord lines: caption panel not reloaded', error) }
   }
   if (window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) _showSongNotationPanel()
-  return true
 }
-// One commit that adds the lines to the song's chord file. The check and the
-// numbering run on the file's text on GitHub, so a stale copy here can never
-// overwrite or renumber a line. A refusal aborts the commit.
-async function _appendChordLines(link, entry, lines) {
-  const context = _dsCaptureSourceContext()
-  const name = _nfc(entry.name)
-  if (!name) throw new Error('No chord file name for this song.')
-  const path = `${_langRepoDir()}/srts/${name}.${CHORD_LANG}.srt`
-  let committed = null
-  const result = await window.GitHubUtils.commitMultipleFiles({
-    ..._dsWriteTarget(),
-    commitMessage: `music: add ${lines.length} chord line${lines.length === 1 ? '' : 's'} — ${name}`,
-    files: [{
-      path,
-      getContent: current => {
-        context.assertCurrent()
-        committed = appendChordBlocks(current || '', lines)
-        return committed
-      },
-    }],
-  })
-  context.assertCurrent()
-  if (!result || result.committed === false || committed == null) return false
-  // The committed text is the whole file: keep it in memory and in the cache.
-  const prev = (await _restoreSubtitleDocument(link)) || {}
-  _applySubtitleSnapshot(link, { ...prev, sv: committed, fileName: prev.fileName || name, source: prev.source || entry.source })
-  await _cacheWriteSubtitleFromMemory(link)
-  return true
-}
-window._saveChordLines = _saveChordLines
-
-// Music: a song's score, in `<song name>.notation.json` next to its chord file.
-// It is read when the song opens in the player view and written to GitHub the
-// same way the chord file is. A song that is not on GitHub yet (no chord line
-// saved) cannot take a score; the panel says "Save a chord first.".
-const SONG_NEEDS_CHORD = 'Save a chord first.'
-function _songEntry(link) { return _indexEntryFor(window.srts, link) }
-// The file as it is on GitHub now: the user's own songs through the
-// authenticated API (never a cached copy), other libraries through the raw URL.
-async function _readSongScore(link) {
-  const entry = _songEntry(link)
-  if (!entry) return { text: null }
-  const file = `${_nfc(entry.name)}.notation.json`
-  if (!entry.readOnly && _dsHasSelf()) {
-    try { return { text: (await _selfGetFile(`${_langRepoDir()}/srts/${file}`)).content } } catch (error) {
-      if (/^GitHub API error 404\b/.test(String(error && error.message))) return { text: null }
-      throw new Error("Couldn't load this song's score.")
-    }
-  }
-  const base = _dsReadUrl(entry.src || 'primary', 'srts', _dsLangFromLocation())
-  const res = await fetch(`${base}/${encodeURIComponent(file)}`, { cache: 'no-cache' })
-  if (res.status === 404) return { text: null }
-  if (!res.ok) throw new Error("Couldn't load this song's score.")
-  return { text: await res.text() }
-}
-// Writes the score only if the file on GitHub is still the text `base` (null:
-// no file). Decided inside the commit, on the file as it is then.
-async function _writeSongScore(link, notation, base) {
-  if (!_requireSelf()) throw new Error('Sign in and set up your repo first.')
+// Chord lines {start, end, text} (seconds) are added after the end of the
+// track as it is shown; earlier lines are refused. They wait on the device
+// until Save changes. Resolves with the number of lines added.
+async function _addChordLines(link, lines) {
+  if (_tap && _tap.link === link) throw new Error('Finish or cancel tap mode first.')
+  if (!_requireSelf()) throw new Error(SETUP_REPO_MSG)
   if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
-  const entry = _songEntry(link) || (_isLocalSongHere(link) ? await _createLocalSongEntry(link) : null)
-  if (!entry) throw new Error(SONG_NEEDS_CHORD)
-  const context = _dsCaptureSourceContext()
-  const name = _nfc(entry.name)
-  const next = songScoreToText(notation)
-  let outcome = 'saved', seen = null
-  const result = await window.GitHubUtils.commitMultipleFiles({
-    ..._dsWriteTarget(),
-    commitMessage: `music: score — ${name}`,
-    files: [{ path: `${_langRepoDir()}/srts/${name}.notation.json`, getContent: current => {
-      context.assertCurrent()
-      seen = current == null ? null : current
-      if (seen === next) { outcome = 'same'; return null }
-      if (seen !== (base == null ? null : base)) { outcome = 'conflict'; return null }
-      return next
-    } }],
-  })
-  context.assertCurrent()
-  if (outcome === 'conflict') return { status: 'conflict', text: seen }
-  if (outcome === 'same') return { status: 'same', text: next }
-  if (!result || result.committed === false) throw new Error('Nothing was changed on GitHub.')
-  return { status: 'saved', text: next }
+  await _songChanges.open(link)
+  const entry = await _songNewEntry(link)
+  const view = _songChanges.shown(link)
+  if (!view) throw new Error("Couldn't add the chords. Open the song again and try.")
+  const text = appendChordBlocks(view.chords || '', lines)
+  $('#songSaveMsg').text('')
+  _songChanges.editChords(link, text, 1, entry)
+  await _showSongChords(link, text)
+  _renderSongChanges()
+  return lines.length
 }
-// Changes not saved yet are kept here, per user, repo and language.
-const _songScoreStorage = {
-  key() { const t = _dsWriteTarget(); return `cupitor:songScorePending:${t.owner}/${t.repo}:${_dsLangFromLocation()}` },
-  all() { try { return JSON.parse(localStorage.getItem(this.key()) || '{}') || {} } catch (_) { return {} } },
-  get(link) { return this.all()[link] },
-  set(link, entry) { const all = this.all(); all[link] = entry; localStorage.setItem(this.key(), JSON.stringify(all)) },
-  remove(link) { const all = this.all(); if (!(link in all)) return; delete all[link]; localStorage.setItem(this.key(), JSON.stringify(all)) },
-}
-let _songNotationNotice = () => {}
-const _songScores = createSongScoreStore({ read: _readSongScore, write: _writeSongScore, storage: _songScoreStorage, onStatus: status => _songNotationNotice(status) })
-window._songScores = _songScores // browser tests choose a score through it
+window._addChordLines = _addChordLines
 
-// Music: changes to a song kept on this device only (score changes waiting to
-// be saved, tap mode) are dropped when the song is deleted.
-async function _dropPendingSongChanges(link) {
-  await _songScores.discard(link)
-  if (_tap && sameSongLink(_tap.link, link)) _tapStop()
+// The Save changes row of the song player: the button with the number of
+// waiting changes, and the choices when GitHub's song is not the one the
+// changes were made on.
+let _songConflictLink = null, _songSavingLink = null
+function _songSaveMessage(link, text) { if (link === _songLink()) $('#songSaveMsg').text(text || '') }
+function _renderSongChanges() {
+  const link = _songNotationHere() ? _songLink() : null
+  const count = link ? _songChanges.count(link) : 0
+  const conflict = !!link && _songConflictLink === link
+  const saving = !!link && _songSavingLink === link
+  if (link && _songWarned.has(link) && !$('#songSaveMsg').text()) $('#songSaveMsg').text(SONG_STORAGE_WARNING)
+  // The row stays while its message has text (Saved N changes., a failure, the warning).
+  $('#songChanges').prop('hidden', !(count > 0 || conflict || ($('#songSaveMsg').text() && link)))
+  $('#songSaveBtn').text(saving ? 'Saving…' : `Save changes (${count})`).prop('disabled', saving)
+  $('#songSaveBtn').toggle(count > 0 || saving)
+  $('#songConflict').prop('hidden', !conflict)
+  $('#songReloadTheirsBtn, #songKeepMineBtn').prop('disabled', saving)
 }
+// The chord display shows the store's chords. A save writes the text it sent
+// to the cache only; an edit made during the save is in the store, and is shown
+// here once the save has settled.
+async function _showWaitingSongChords(link) {
+  if (!link || link !== _songLink()) return
+  const view = _songChanges.shown(link)
+  if (!view || view.chords == null) return
+  const doc = window.allSubtitles && window.allSubtitles[link]
+  if (doc && doc.sv === view.chords) return
+  try { await _showSongChords(link, view.chords) } catch (error) { console.warn('chords not shown', error) }
+}
+async function _runSongSave(run) {
+  const link = _songLink()
+  if (!link || _songSavingLink) return
+  const count = _songChanges.count(link)
+  _songSavingLink = link
+  _songSaveMessage(link, '')
+  _renderSongChanges()
+  try {
+    const result = await run(link)
+    if (result.status === 'conflict') {
+      _songConflictLink = link
+    } else if (result.status === 'saved') {
+      _songConflictLink = null
+      _songWarned.delete(link)
+      _songSaveMessage(link, `Saved ${count} ${count === 1 ? 'change' : 'changes'}.`)
+    }
+    await _showWaitingSongChords(link)
+  } catch (error) {
+    _songSaveMessage(link, `Couldn't save the changes. ${(error && error.message) || 'Try again.'}`)
+  } finally {
+    _songSavingLink = null
+    _renderSongChanges()
+  }
+}
+function saveSongChanges() { return _runSongSave(link => _songChanges.save(link)) }
+window.saveSongChanges = saveSongChanges
+// Drops the waiting changes and shows GitHub's song.
+async function reloadTheirSong() {
+  const link = _songLink()
+  if (!link || _songSavingLink) return
+  try {
+    const view = await _songChanges.reloadTheirs(link)
+    await _showSongChords(link, view.chords || '', { cache: true })
+    if (_songCard && _songCard.link === link) {
+      _songCard.notation = view.notation || undefined
+      _showSongNotationPanel()
+    }
+    _songConflictLink = null
+    _endTapModeForReplacedChords(link)
+    _songSaveMessage(link, '')
+  } catch (error) {
+    _songSaveMessage(link, `Couldn't load their version. ${(error && error.message) || 'Try again.'}`)
+  }
+  _renderSongChanges()
+}
+window.reloadTheirSong = reloadTheirSong
+function keepMySong() {
+  if (!confirm("Replace the song on GitHub with the version on this device? The other device's changes to this song will be lost.")) return
+  return _runSongSave(link => _songChanges.keepMine(link))
+}
+window.keepMySong = keepMySong
+
 // Music: deletes one of the user's own songs: its index entry, chord file and
 // score file go in one commit. Clips made from it stay. True when it is gone.
 const SONG_DELETE_FAILED = "Couldn't delete this song. Nothing was changed on GitHub."
@@ -22638,7 +22799,7 @@ async function _deleteSong(link) {
   if (!entry || entry.readOnly) return false
   if (!confirm(`Delete "${songTitle(entry)}" from GitHub? This removes its chords and score and can't be undone here.`)) return false
   const ownLink = entry.link // the index entry's own spelling, as the score store keys it
-  await _dropPendingSongChanges(ownLink)
+  _endTapModeForReplacedChords(ownLink, 'the song was deleted')
   const name = _nfc(entry.name)
   const srtsDir = `${_langRepoDir()}/srts`
   try {
@@ -22663,6 +22824,7 @@ async function _deleteSong(link) {
     alert(SONG_DELETE_FAILED)
     return false
   }
+  _dropPendingSongChanges(ownLink) // the waiting changes go only once the song is gone from GitHub
   window.srts = songIndexWithout(window.srts, ownLink)
   try { delete window.allSubtitles[ownLink] } catch (_) {}
   _cacheDeleteOne(ownLink).catch(e => console.warn('[cache] delete failed', e))
@@ -22684,30 +22846,30 @@ async function _deleteSong(link) {
 
 // Music: tap along to write a chord track, or import one from a file.
 let _tap = null // { link, session, chord }
+// The chord text as a save writes it (renumbered, one line ending), so texts compare by their chords.
+const _normalChords = text => { try { return chordSrtText(chordLinesOf(text || '')) } catch (_) { return String(text || '') } }
 const _TAP_RECENT_KEY = 'cupitor:recentChords'
 function _tapMessage(text) { $('#chordToolsMsg').text(text || '') }
 function _tapRecent() {
   try { return JSON.parse(localStorage.getItem(_TAP_RECENT_KEY) || '[]').filter(x => typeof x === 'string') } catch (_) { return [] }
 }
+// A mouse click on a tap-panel button hands the keyboard back to the chord box, so the next Space taps.
+$(document).on('click', '#tapEarlierBtn, #tapLaterBtn, #tapHereBtn', function (e) {
+  if (e.originalEvent && e.originalEvent.detail > 0) { this.blur(); $('#tapChord').trigger('focus') }
+})
 function _tapRenderRecent() {
   const $box = $('#tapRecent').empty()
   _tapRecent().forEach(chord => $('<button type="button" class="lang-tool-btn"></button>').text(chord).appendTo($box)
     .on('click', function () { $('#tapChord').val(chord); this.blur(); $('#tapChord').trigger('focus') }))
 }
-// The song's whole chord file, for the "only after the last line" floor. A
-// song known here but not fully loaded is loaded first; if that fails the
-// caller is told, rather than treating the track as empty.
+// The song's chord track as it is shown (waiting changes included). A song
+// that cannot be read is reported, not treated as empty.
 const CHORD_TRACK_UNREADABLE = "Couldn't load this song's chord track. Try again."
-async function _chordRawText(link) {
-  let doc = await _restoreSubtitleDocument(link)
-  if (doc && !doc._partial) return doc.sv || ''
-  if (!doc && !(window.srts || []).some(s => s && s.link === link)) return ''
-  try { doc = await getSubtitlesForLink(link, 'link') } catch (error) {
+async function _songChordText(link) {
+  try { return (await _songChanges.open(link)).chords || '' } catch (error) {
     console.warn('chord track load failed', error)
     throw new Error(CHORD_TRACK_UNREADABLE)
   }
-  if (!doc || doc._partial) throw new Error(CHORD_TRACK_UNREADABLE)
-  return doc.sv || ''
 }
 function _chordSaveError(error) {
   _tapMessage("Couldn't save the chords. " + ((error && error.message) || 'Try again.'))
@@ -22719,19 +22881,23 @@ function _tapStop() {
   _tap = null
   $('#tapPanel').hide()
   $('#tapChordsBtn, #importChordsBtn').show()
+  _refreshChordEditRow()
 }
 async function startTapAlong() {
   const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
   if (!link) return _tapMessage('Play a song first.')
   if (!_requireSelf()) return
-  let raw
-  try { raw = await _chordRawText(link) } catch (error) { return _chordLoadError(error) }
-  _tap = { link, session: createTapSession(raw), count: 0, lines: null }
+  if (_isReadOnlyLink(link)) return _tapMessage("This song is from the other user's library and is read-only.")
+  let chords
+  try { chords = await _songChordText(link) } catch (error) { return _chordLoadError(error) }
+  _tap = { link, base: chords, busy: false, session: createTapEditSession(chordLinesOf(chords)) }
   _tapMessage('')
   $('#tapChordsBtn, #importChordsBtn').hide()
   _tapRenderRecent()
   $('#tapCount').text('0 chords tapped')
   $('#tapPanel').show()
+  _renderTapPosition()
+  _refreshChordEditRow()
   $('#tapChord').trigger('focus')
 }
 window.startTapAlong = startTapAlong
@@ -22744,31 +22910,78 @@ function _tapStillHere() {
   _tapMessage('Tap mode ended because the song changed. Nothing was saved.')
   return false
 }
+// The taps were made on the chords as they were when tap mode started. If those
+// chords are replaced (Reload theirs, song delete), the taps are dropped.
+function _endTapModeForReplacedChords(link, why = "the song's chords were reloaded") {
+  if (!_tap || _tap.link !== link) return
+  _tapStop()
+  _tapMessage(`Tap mode ended because ${why}. Your taps were not kept.`)
+}
+// The position setter shows the start of the chord it acts on: the one just
+// tapped, or before any tap the one playing now.
+function _renderTapPosition() {
+  if (!_tap) return
+  const session = _tap.session
+  const line = session.lines()[session.target(getCurrentTime() || 0)]
+  $('#tapStart').text(line ? formatChordStart(line.start) : '—')
+  $('#tapEarlierBtn, #tapLaterBtn, #tapHereBtn').prop('disabled', !line)
+  const taps = session.taps()
+  $('#tapCount').text(taps + (taps === 1 ? ' chord tapped' : ' chords tapped'))
+}
 function tapChordNow() {
-  if (!_tapStillHere()) return
+  if (!_tapStillHere() || _tap.busy) return
   const chord = String($('#tapChord').val() || '').trim()
   if (!chord) return _tapMessage('Type a chord first.')
   const result = _tap.session.tap(getCurrentTime() || 0, chord)
   if (!result.ok) return _tapMessage(result.reason)
-  _tap.count++
   _tapMessage('')
-  $('#tapCount').text(_tap.count + (_tap.count === 1 ? ' chord tapped' : ' chords tapped'))
+  _renderTapPosition()
   localStorage.setItem(_TAP_RECENT_KEY, JSON.stringify(recentChords(_tapRecent(), chord)))
   _tapRenderRecent()
 }
 window.tapChordNow = tapChordNow
+function _tapMoveTo(startOf) {
+  if (!_tapStillHere() || _tap.busy) return
+  const now = getCurrentTime() || 0
+  const line = _tap.session.lines()[_tap.session.target(now)]
+  const result = _tap.session.move(now, startOf(line, now))
+  _tapMessage(result.ok ? '' : result.reason)
+  _renderTapPosition()
+}
+function nudgeTapStart(delta) { _tapMoveTo(line => line.start + delta) }
+window.nudgeTapStart = nudgeTapStart
+function tapStartHere() { _tapMoveTo((line, now) => now) }
+window.tapStartHere = tapStartHere
+function undoLastTap() {
+  if (!_tapStillHere() || _tap.busy) return
+  const result = _tap.session.undo()
+  _tapMessage(result.ok ? '' : result.reason)
+  _renderTapPosition()
+}
+window.undoLastTap = undoLastTap
 async function finishTapAlong() {
-  if (!_tapStillHere()) return
-  const { link, session } = _tap
-  // finish() runs once; a retry after a failed save reuses its result.
-  if (!_tap.lines) _tap.lines = session.finish(getCurrentTime() || 0)
-  const lines = _tap.lines
-  if (!lines.length) { _tapStop(); return _tapMessage('No chords were tapped.') }
+  if (!_tapStillHere() || _tap.busy) return
+  const tap = _tap, { link, session } = tap
+  if (session.changes() === 0) { _tapStop(); return _tapMessage('No chords were tapped.') }
+  const shown = _songChanges.shown(link)
+  if (!shown || _normalChords(shown.chords) !== _normalChords(tap.base)) {
+    _tapStop()
+    return _tapMessage("The song's chords changed while you were tapping. Your taps were not kept.")
+  }
+  const done = session.finish(getCurrentTime() || 0)
+  if (!done.ok) return _tapMessage(done.reason)
+  tap.busy = true
   $('#tapDoneBtn').prop('disabled', true)
   try {
-    if (await _saveChordLines(link, lines)) { _tapStop(); _tapMessage(`Saved ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}.`) }
-    else _tapMessage("Couldn't save the chords. Nothing was changed on GitHub.")
-  } catch (error) { _chordSaveError(error) } finally { $('#tapDoneBtn').prop('disabled', false) }
+    const entry = await _songNewEntry(link)
+    const text = chordSrtText(done.lines)
+    $('#songSaveMsg').text('')
+    _songChanges.editChords(link, text, session.changes(), entry)
+    _tapStop() // the taps are kept now; Done must not store them twice
+    await _showSongChords(link, text)
+    _renderSongChanges()
+    _tapMessage('Done. Press Save changes to save your chords.')
+  } catch (error) { _chordSaveError(error) } finally { tap.busy = false; $('#tapDoneBtn').prop('disabled', false) }
 }
 window.finishTapAlong = finishTapAlong
 function cancelTapAlong() { _tapStop(); _tapMessage('') }
@@ -22779,6 +22992,87 @@ function _endTapModeForStudy() {
   _tapMessage('Tap mode ended. Nothing was saved.')
 }
 window.cancelTapAlong = cancelTapAlong
+// The edit row: nudge, move, rename or delete the chord playing now. Each
+// change waits on the device with the song's other changes.
+let _chordEditKey = null
+function _chordEditLines() {
+  const link = _songNotationHere() ? _songLink() : null
+  if (!link || !_dsHasSelf() || _isReadOnlyLink(link) || _tap) return null
+  const view = _songChanges.shown(link)
+  if (!view) return null
+  const lines = chordLinesOf(view.chords || '')
+  if (!lines.length) return null
+  const now = getCurrentTime() || 0
+  const playing = chordIndexAt(lines, now)
+  // Before the first chord or in a gap no chord plays; Start here still works, on the nearest one.
+  return { link, lines, i: playing >= 0 ? playing : _chordStartHereIndex(lines, now), playing: playing >= 0 }
+}
+// The chord Start here moves: the one whose start is nearest to the current time.
+function _chordStartHereIndex(lines, now) {
+  let best = 0
+  lines.forEach((l, k) => { if (Math.abs(l.start - now) < Math.abs(lines[best].start - now)) best = k })
+  return best
+}
+function _refreshChordEditRow() {
+  const at = _chordEditLines()
+  const key = at ? `${at.link}|${at.i}|${at.playing}|${at.lines[at.i].start}|${at.lines[at.i].text}` : null
+  if (key === _chordEditKey) return
+  _chordEditKey = key
+  const $row = $('#chordEditRow')
+  $row.prop('hidden', !at)
+  if (!at) return
+  const line = at.lines[at.i]
+  $row.find('.chord-edit-name').text(String(line.text).split(/\r?\n/)[0])
+  $row.find('.chord-edit-start').text(formatChordStart(line.start))
+  $('#chordEarlierBtn, #chordLaterBtn, #chordRenameBtn, #chordDeleteBtn').prop('disabled', !at.playing)
+}
+let _chordEditBusy = false
+async function _chordEdit(change, { needsPlaying = true } = {}) {
+  if (_chordEditBusy) return
+  const first = _chordEditLines()
+  if (!first || (needsPlaying && !first.playing)) return
+  _chordEditBusy = true
+  try {
+    // The index entry is awaited first, so the change is made on the chords as they are after the wait.
+    const entry = await _songNewEntry(first.link)
+    const at = _chordEditLines()
+    if (!at || at.link !== first.link || (needsPlaying && !at.playing)) return
+    const result = change(at.lines, at.i, getCurrentTime() || 0)
+    if (!result) return
+    if (!result.ok) return _tapMessage(result.reason)
+    const text = chordSrtText(result.lines)
+    $('#songSaveMsg').text('')
+    _songChanges.editChords(at.link, text, 1, entry)
+    await _showSongChords(at.link, text)
+    _renderSongChanges()
+    _tapMessage(result.moved || '')
+  } catch (error) { _tapMessage("Couldn't change the chord. " + ((error && error.message) || 'Try again.')) } finally { _chordEditBusy = false }
+  _refreshChordEditRow()
+}
+// A mouse click leaves the button focused, where Space would repeat it; Space goes back to the player.
+$(document).on('click', '#chordEditRow button', function (e) {
+  if (e.originalEvent && e.originalEvent.detail > 0) this.blur()
+})
+function nudgeChordStart(delta) { return _chordEdit((lines, i) => moveChordStart(lines, i, lines[i].start + delta)) }
+window.nudgeChordStart = nudgeChordStart
+function chordStartHere() {
+  return _chordEdit((lines, i, now) => {
+    const k = _chordStartHereIndex(lines, now)
+    const result = moveChordStart(lines, k, now)
+    if (result.ok) result.moved = `Moved ${String(lines[k].text).split(/\r?\n/)[0]} to ${formatChordStart(now)}.`
+    return result
+  }, { needsPlaying: false })
+}
+window.chordStartHere = chordStartHere
+function renameChordNow() {
+  return _chordEdit((lines, i) => {
+    const text = prompt('Change chord to', lines[i].text)
+    return text === null ? null : renameChord(lines, i, text)
+  })
+}
+window.renameChordNow = renameChordNow
+function deleteChordNow() { return _chordEdit((lines, i) => deleteChord(lines, i)) }
+window.deleteChordNow = deleteChordNow
 // Make a clip of the song that is playing and add it to a playlist.
 async function _makeMusicClip(range, emptyMessage) {
   const videoId = window.mediaBeingPlayed && window.mediaBeingPlayed.link
@@ -22790,7 +23084,7 @@ async function _makeMusicClip(range, emptyMessage) {
   _tapMessage('')
   // A clip carries the song's score, so its own panel shows the same bars.
   let songScore = null
-  try { songScore = await _songScores.load(videoId) } catch (_) {}
+  try { songScore = (await _songChanges.open(videoId)).notation } catch (_) {}
   const names = _captionDestinations()
   _openCardDestinationDialog('Make a clip', _preferredCardPlaylist(names, ''), at => {
     const card = _addMusicClip(at.name, { videoId, start: range.start, end: range.end, insertIndex: at.index })
@@ -22818,13 +23112,12 @@ async function importChordFile(file) {
   if (_tap) return _tapMessage('Finish or cancel tap mode first.')
   if (!_requireSelf()) return
   let raw
-  try { raw = await _chordRawText(link) } catch (error) { return _chordLoadError(error) }
+  try { raw = await _songChordText(link) } catch (error) { return _chordLoadError(error) }
   try {
     const { lines, skipped } = importChordLines(await readLocalSubtitleText(file), raw)
     if (!lines.length) return _tapMessage(skipped ? `Nothing to add. All ${skipped} lines start before the end of the chord track.` : 'No chords found in that file.')
-    const ok = await _saveChordLines(link, lines)
-    if (!ok) return _tapMessage("Couldn't save the chords. Nothing was changed on GitHub.")
-    _tapMessage(`Added ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}.` + (skipped ? ` Skipped ${skipped} that start before the end of the chord track.` : ''))
+    await _addChordLines(link, lines)
+    _tapMessage(`Added ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}.` + (skipped ? ` Skipped ${skipped} that start before the end of the chord track.` : '') + ' Press Save changes to save them.')
   } catch (error) { _chordSaveError(error) }
 }
 $('#importChordsInput').on('change', async function () {
@@ -22838,9 +23131,11 @@ function _tapSpace(e) {
   if (!_tap || e.key !== ' ' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return false
   if (window._practiceActive || window._playingRecording) return false
   const t = e.target
-  if (t && t.id !== 'tapChord' && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false
+  if (t && t.id !== 'tapChord' && (t.isContentEditable || /^(BUTTON|A)$/.test(t.tagName) || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false
   return true
 }
+// A pause or a seek does not tick the notation, so the setter follows the clock too.
+setInterval(() => { if (_tap) _renderTapPosition(); _refreshChordEditRow() }, 250)
 window.addEventListener('keydown', e => {
   if (!_tapSpace(e)) return
   e.preventDefault(); e.stopPropagation()
@@ -26325,12 +26620,12 @@ const _notationChordDeps = {
   getChordFloor: async (card) => {
     const id = _cardVideoId(card)
     if (!id) throw new Error('This clip has no video.')
-    return lastLineEnd(await _chordRawText(id))
+    return lastLineEnd(await _songChordText(id))
   },
   saveChordLines: (card, lines) => {
     const id = _cardVideoId(card)
     if (!id) throw new Error('This clip has no video.')
-    return _saveChordLines(id, lines)
+    return _addChordLines(id, lines)
   },
 }
 function _notationSaver(getCard) {
@@ -26455,6 +26750,8 @@ function _syncPracticeNotation(it) {
   })
 }
 function _notationTick() {
+  if (_tap) _renderTapPosition()
+  _refreshChordEditRow()
   if (_notationSong) { try { _notationSong.tick() } catch (_) {} }
   if (_notationPractice) { try { _notationPractice.tick() } catch (_) {} }
   if (_notationPlayer) { try { _notationPlayer.tick() } catch (_) {} }
@@ -26462,9 +26759,9 @@ function _notationTick() {
 // Music: the song's own score, in the YouTube player view. The panel works on a
 // song-level "card" ({ mediaUrl, notation }); the score and its timing are
 // saved to the song's score file, not to a playlist card.
-// `_songCard` is the open song's card ({ link, gen, notation, failed }); the
-// panel's edits go to the card it was last shown, with that card's gen.
-let _notationSong = null, _songCard = null, _songShownCard = null, _songNotationSeq = 0, _songNotationNoticeTimer = null
+// `_songCard` is the open song's card ({ link, notation, failed }); the panel's
+// edits wait in the song's changes (Save changes writes them).
+let _notationSong = null, _songCard = null, _songShownCard = null, _songNotationSeq = 0
 let _songScoreShown = false, _songScoreFailed = false
 // The open song's link: a YouTube video id, or a local song's 'local:<stem>'.
 function _songLink() {
@@ -26475,30 +26772,25 @@ function _songNotationHere() {
   const classes = document.body.classList
   return isMusicSubject(getLangFromUrl().definition) && (classes.contains('youtube-media-mode') || classes.contains('local-media-mode')) && !!_songLink()
 }
-let _songPendingNotice = ''
-// A status from the store is applied only to the song on screen. Another
-// song's status is dropped: a refusal of it is already settled in the store.
-_songNotationNotice = ({ kind, text, link, gen, notation }) => {
-  if (!link || link !== _songLink()) return
-  // Failures and refusals are also shown in the chord row, which stays in view
-  // when the score panel is hidden.
-  if (kind === 'error' || kind === 'conflict') _tapMessage(text)
-  // A refused save reloads the song's score into the open panel, on the new gen.
-  if (kind === 'conflict' && _songCard && _songCard.link === link && gen > _songCard.gen) {
-    _songCard.notation = notation || undefined
-    _songCard.gen = gen
-    _showSongNotationPanel()
-  }
-  _songPendingNotice = text
-  if (!_notationSong) return
-  _notationSong.notice(text)
-  clearTimeout(_songNotationNoticeTimer)
-  if (kind === 'saved' || kind === 'restored') _songNotationNoticeTimer = setTimeout(() => { _songPendingNotice = ''; _notationSong && _notationSong.notice('') }, 3000)
-}
 // A local song with no entry yet is editable only with an own library: its
-// first save creates the entry there. A guest gets the read-only panel.
+// first save creates the entry there. A song whose chords wait for their first
+// save is editable too. A guest gets the read-only panel.
 function _songCanEdit(card) {
-  return !!card && !card.failed && !_isReadOnlyLink(card.link) && (!!_songEntry(card.link) || (_isLocalSongHere(card.link) && _dsHasSelf()))
+  return !!card && !card.failed && !_isReadOnlyLink(card.link) &&
+    (!!_songEntry(card.link) || _songChanges.count(card.link) > 0 || (_isLocalSongHere(card.link) && _dsHasSelf()))
+}
+// The panel changed the score of the card on screen: the change waits with the
+// song's other changes.
+async function _songScoreEdited(card, notation) {
+  if (!card || !_songCanEdit(card)) return
+  // An edit made while the song is still opening waits for the open, then goes to the card's own song.
+  try {
+    await _songChanges.open(card.link)
+    const entry = await _songNewEntry(card.link)
+    $('#songSaveMsg').text('')
+    _songChanges.editScore(card.link, notation, entry)
+  } catch (error) { console.warn('score change not kept', error); return }
+  _renderSongChanges()
 }
 function _setSongScoreShown(on) {
   _songScoreShown = on
@@ -26514,9 +26806,8 @@ function _showSongNotationPanel() {
   const show = () => {
     _songShownCard = _songCard
     _notationSong.show(_songCard)
-    if (!_songEntry(_songLink()) && !_isLocalSongHere(_songLink())) _notationSong.notice(SONG_NEEDS_CHORD)
+    if (!_songEntry(_songLink()) && !_isLocalSongHere(_songLink()) && !_songChanges.count(_songLink())) _notationSong.notice(SONG_NEEDS_CHORD)
     else if (_songScoreFailed) _notationSong.notice("Couldn't load this song's score.")
-    else if (_songPendingNotice) _notationSong.notice(_songPendingNotice)
   }
   if (_notationSong) return show()
   _loadNotationPanel().then(({ createNotationPanel }) => {
@@ -26531,11 +26822,10 @@ function _showSongNotationPanel() {
         muteVideo: () => _songPanelMedia().holdMute(),
         canEdit: () => _songCanEdit(_songShownCard),
         getVideoDuration: () => _songPanelMedia().duration(),
-        // Timing changes wait 5 s; a new or changed score is written now.
-        onTimingChange: () => { const c = _songShownCard; if (c && c.notation && _songCanEdit(c)) _songScores.queueTiming(c.link, c.notation, c.gen) },
-        onNotationChange: notation => { const c = _songShownCard; if (_songCanEdit(c)) _songScores.replace(c.link, notation, c.gen) },
-        getChordFloor: async () => lastLineEnd(await _chordRawText(_songLink())),
-        saveChordLines: (card, lines) => _saveChordLines(_songLink(), lines),
+        onTimingChange: () => { const c = _songShownCard; if (c && c.notation) _songScoreEdited(c, c.notation) },
+        onNotationChange: notation => _songScoreEdited(_songShownCard, notation),
+        getChordFloor: async () => lastLineEnd(await _songChordText(_songLink())),
+        saveChordLines: (card, lines) => _addChordLines(_songLink(), lines),
       })
     }
     if (mine === _songNotationSeq) show()
@@ -26550,26 +26840,28 @@ function _showSongNotationPanel() {
 async function _syncSongNotation(on) {
   const mine = ++_songNotationSeq
   const btn = $('#songScoreBtn')
-  _songScores.flush()
   _songCard = null
+  _songConflictLink = null
+  $('#songSaveMsg').text('')
   document.body.classList.remove('song-score-open')
-  _songPendingNotice = ''
-  if (!on || !_songNotationHere()) { btn.hide(); document.body.classList.remove('song-score-open'); _showSongNotationPanel(); return }
+  if (!on || !_songNotationHere()) { btn.hide(); document.body.classList.remove('song-score-open'); _renderSongChanges(); _showSongNotationPanel(); return }
   btn.show()
   const link = _songLink()
   _songScoreFailed = false
-  let opened = { notation: null, gen: 0 }
-  try { opened = await _songScores.open(link) } catch (error) { console.warn('song score not loaded', error); _songScoreFailed = true }
+  let opened = { notation: null, chords: null, count: 0 }
+  try { opened = await _songChanges.open(link) } catch (error) { console.warn('song not loaded', error); _songScoreFailed = true }
   if (mine !== _songNotationSeq || _songLink() !== link) return
+  // Chords that waited on this device since an earlier visit show instead of GitHub's.
+  if (opened.count > 0 && opened.chords != null) _showSongChords(link, opened.chords).catch(error => console.warn('waiting chords not shown', error))
   const notation = opened.notation
   const media = _isLocalSongHere(link) ? { mediaUrl: link, mediaKind: 'local' }
     : { mediaUrl: 'https://www.youtube.com/watch?v=' + link, mediaKind: 'youtube', mediaVideoId: link }
-  _songCard = { ...media, notation: notation || undefined, link, gen: opened.gen, failed: _songScoreFailed }
+  _songCard = { ...media, notation: notation || undefined, link, failed: _songScoreFailed }
   // On a phone the score waits for the Score button; the player needs the room.
   _setSongScoreShown(!!notation && !window.matchMedia('(max-width: 999px)').matches)
+  _renderSongChanges()
 }
 $(document).on('click', '#songScoreBtn', () => _setSongScoreShown(!_songScoreShown))
-window.addEventListener('pagehide', () => { _songScores.flush() })
 // B taps a bar start while a score is on screen. Typing in a field is left alone.
 $(document).on('keydown', function (e) {
   if (String(e.key).toLowerCase() !== 'b' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat ||

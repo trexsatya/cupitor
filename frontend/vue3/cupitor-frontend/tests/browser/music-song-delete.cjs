@@ -6,7 +6,7 @@ const assert = require('node:assert/strict')
 const { openMusicPage, fakeScoreRepo, chordSrt, scoreXml } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
-const PENDING = 'cupitor:songScorePending:trexsatya/trexsatya.github.io:music'
+const PENDING = 'cupitor:songChanges:trexsatya/trexsatya.github.io:music'
 const stored = { source: { kind: 'file', name: 'study.musicxml' }, xml: scoreXml, timing: { anchor: 10, bpm: 60, marks: [] } }
 const confirmText = title => `Delete "${title}" from GitHub? This removes its chords and score and can't be undone here.`
 
@@ -63,10 +63,12 @@ async function main() {
     await dialog.locator('.song-row', { hasText: 'ROBINSON CRUSOE' }).click()
     await page.waitForFunction(() => window.mediaBeingPlayed?.link === 'testVideo03' && document.body.classList.contains('youtube-media-mode'))
     await page.evaluate(async notation => {
-      const { gen } = await window._songScores.open('testVideo03')
-      window._songScores.queueTiming('testVideo03', { ...notation, timing: { ...notation.timing, anchor: 33 } }, gen)
+      await window._songChanges.open('testVideo03')
+      window._songChanges.editScore('testVideo03', { ...notation, timing: { ...notation.timing, anchor: 33 } })
+      window._songChanges.editChords('testVideo03', '1\n00:00:01,000 --> 00:00:02,000\nX\n', 1, null)
     }, stored)
-    assert.ok(await page.evaluate(k => (JSON.parse(localStorage.getItem(k) || '{}')).testVideo03, PENDING), 'the change is kept on the device')
+    assert.ok(await page.evaluate(k => (JSON.parse(localStorage.getItem(k) || '{}')).testVideo03, PENDING), 'the changes are kept on the device')
+    assert.equal(await page.evaluate(() => window._songChanges.count('testVideo03')), 2)
     await page.locator('#tapChordsBtn').click()
     await page.locator('#tapPanel').waitFor({ state: 'visible' })
 
@@ -92,9 +94,10 @@ async function main() {
     assert.equal(await page.evaluate(k => 'testVideo03' in JSON.parse(localStorage.getItem(k) || '{}'), PENDING), false)
     assert.equal(await page.evaluate(() => window._recordings['Songs'].items.Manual.Card.length), 1, 'the clip stays')
 
-    // 5. The waiting score change never comes back.
+    // 5. The waiting chord and score changes never come back.
     await page.waitForTimeout(6000)
-    await page.evaluate(() => window._songScores.flush())
+    assert.equal(await page.evaluate(() => window._songChanges.count('testVideo03')), 0, 'no waiting chord or score changes remain')
+    assert.equal(await page.evaluate(() => window._songChanges.shown('testVideo03')), null)
     assert.equal(await page.evaluate(() => window.__repo.batches.length), 1)
     assert.equal(score('testVideo03') in (await page.evaluate(() => window.__repo.files)), false)
 
@@ -122,7 +125,11 @@ async function main() {
     await page.locator('#returnToMediaPlayer').waitFor({ state: 'hidden' })
     assert.equal(await page.evaluate(() => window.mediaBeingPlayed), null)
 
-    // 8. A failed commit leaves everything as it was.
+    // 8. A failed commit leaves everything as it was, and the song's waiting changes stay.
+    await page.evaluate(async () => {
+      await window._songChanges.open('testVideo01')
+      window._songChanges.editChords('testVideo01', '1\n00:00:01,000 --> 00:00:02,000\nX\n', 1, null)
+    })
     await page.evaluate(() => { window.__repo.failNext = true })
     await dialog.locator('.song-item', { hasText: 'HARRY POTTER' }).locator('.song-delete').click()
     await page.waitForFunction(() => window.__alerts.length === 1)
@@ -130,6 +137,8 @@ async function main() {
     assert.equal(await dialog.locator('.song-row', { hasText: 'HARRY POTTER' }).count(), 1)
     assert.equal(await page.evaluate(() => window.srts.some(s => s.link === 'testVideo01')), true)
     assert.equal(await page.evaluate(() => window.__repo.batches.length), 2)
+    assert.equal(await page.evaluate(() => window._songChanges.count('testVideo01')), 1, 'the waiting changes are kept')
+    assert.ok(await page.evaluate(k => (JSON.parse(localStorage.getItem(k) || '{}')).testVideo01, PENDING), 'the device copy is kept')
     assert.deepEqual(errors, [])
 
     // 9. Signed out: the setup prompt, no confirm.

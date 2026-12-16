@@ -7244,8 +7244,14 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 
 /* Music: tap along and import */
 .chord-tools { text-align: center; margin: 0.5em 0; }
+#chordEditRow[hidden] { display: none; }
+#chordEditRow { margin-top: 0.5em; }
+.chord-edit-name { font-weight: 700; }
+.chord-edit-start { font-variant-numeric: tabular-nums; }
 #tapPanel { margin-top: 0.5em; }
 #tapChord { width: 10em; font-size: 1.2em; }
+#tapPosition { margin: 0 0.6em; white-space: nowrap; }
+#tapStart { font-variant-numeric: tabular-nums; }
 #tapRecent { margin: 0.4em 0; }
 #tapRecent .lang-tool-btn { margin: 0 0.2em; }
 #chordToolsMsg { margin-top: 0.4em; min-height: 1.2em; }
@@ -7257,6 +7263,8 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 .media-chord-row #chordNow .chord { font-size: 1.9em; line-height: 1.1; }
 .media-chord-row #chordNext { margin: 0; font-size: 1.05em; white-space: nowrap; }
 .media-chord-row .chord-tools { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin: 0; text-align: right; }
+.media-chord-row #chordEditRow { flex: 1 0 100%; margin: 4px 0 0; text-align: right; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 6px; }
+.media-chord-row #chordEditRow[hidden] { display: none; }
 .media-chord-row #tapPanel { flex: 1 0 100%; margin: 4px 0 0; text-align: right; }
 .media-chord-row #tapChord { width: 8em; font-size: 1em; color: #111; }
 .media-chord-row #chordToolsMsg { flex: 1 0 100%; margin: 0; min-height: 0; font-size: 12px; color: #c2d6ca; }
@@ -7287,11 +7295,18 @@ body.music-subject :is(
 /* The song's score under the player in the YouTube and local views. */
 #songScoreBtn { order: 3; flex: 0 0 auto; }
 #songScoreBtn[aria-pressed="true"] { background: #1b7f4b; border-color: #2fa866; color: #fff; }
+/* Save changes: inline in the chord row; it stays in view on a phone when the score hides the chord tools. */
+#songChanges[hidden], #songConflict[hidden] { display: none; }
+#songChanges { order: 4; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
+#songSaveMsg { font-size: 12px; color: #c2d6ca; }
+#songSaveMsg:empty { display: none; }
 #songNotationPanel[hidden] { display: none; }
 #songNotationPanel {
   flex: 0 1 auto; display: flex; flex-direction: column; overflow-y: auto;
   max-height: 40%; margin: 6px 0 0;
 }
+/* With the score open, the video keeps a minimum height and the score panel gives up room first. */
+body.song-score-open #youtubePlayer { min-height: 120px; }
 #songNotationPanel > * { flex: 0 0 auto; }
 #songNotationPanel .notation-controls { order: 0; margin-top: 0; }
 #songNotationPanel .notation-msg { order: 1; }
@@ -7306,6 +7321,7 @@ body.music-subject.local-media-mode #localMedia > * { flex: 0 0 auto; }
 body.music-subject.local-media-mode #localSubtitleStatus { display: none; }
 body.music-subject.local-media-mode #localVideoContainer { flex: 1 1 0; min-height: 0; max-height: none; }
 body.music-subject.local-media-mode #localVideo { max-height: 100%; }
+body.song-score-open.local-media-mode #localVideoContainer { min-height: 120px; }
 body.music-subject.local-media-mode #songNotationPanel { flex: 1 1 0; min-height: 0; max-height: none; }
 
 /* Music has no word lists, dictionary, word forms or reveal/flip, so the
@@ -7392,6 +7408,7 @@ body.music-subject :is(
 .song-list .song-delete { flex: none; padding: 4px 10px; border: 1px solid #d9b4b4; border-radius: 6px; background: transparent; color: #a33a3a; font: inherit; font-size: 0.85em; cursor: pointer; }
 .song-list .song-delete:hover, .song-list .song-delete:focus-visible { background: #fbeaea; }
 .song-list .song-tag { flex: none; font-size: 0.8em; padding: 1px 6px; border-radius: 8px; background: #e6efe9; color: #3f5a4a; }
+.song-list .song-tag.song-unsaved { background: #fbefd9; color: #7a5412; }
 .song-add-choices { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .local-file-prompt .local-song-prompt-text { margin: 0 0 10px; }
 .song-list-empty { margin: 8px 0; color: #607267; }

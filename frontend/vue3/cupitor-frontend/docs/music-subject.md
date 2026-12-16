@@ -60,12 +60,24 @@ Each of your own songs in the Songs dialog has a **Delete** button. Songs from
 the other user's library have none. The button asks: `Delete "<song>" from
 GitHub? This removes its chords and score and can't be undone here.` On
 confirm, one commit removes the song from the list and deletes its chord track
-and its score. Unsaved score changes for the song on this device are dropped,
-and so is tap mode for it. An open player closes. Clips made from the song stay
+and its score. Unsaved chord and score changes for the song on this device are
+dropped, and so is tap mode for it. An open player closes. Clips made from the song stay
 in their playlists with their own score and an empty chord row. A local song's
 clip still asks for its file. If GitHub refuses the commit, the app says
 "Couldn't delete this song. Nothing was changed on GitHub." and the song stays.
 Signed out (with no repo of your own), no song has a Delete button.
+
+### Unsaved changes in the Songs list
+
+A song with changes waiting on the device shows the tag **Unsaved changes**
+in the Songs list. A song that exists only as waiting changes (it is not on
+GitHub yet) is listed too, and has a **Discard changes** button in place of
+Delete. The button asks: `Discard unsaved chords and score for <song>? This
+can't be undone.` On confirm, the waiting chord and score changes are dropped
+from the device, the song leaves the list, and nothing is written to GitHub.
+Tap mode for that song ends with "Tap mode ended because its unsaved changes
+were discarded. Your taps were not kept." A song that is on GitHub has Delete
+and no Discard button.
 
 ### Songs from files on your device
 
@@ -81,18 +93,16 @@ Pick the file to open it. A file with another name is refused with "That is
 <file name>; this song needs <name>.", and the prompt stays open.
 
 The chords and the score of a song from a file are saved to GitHub, like those
-of a YouTube song. The media file itself is never uploaded.
+of a YouTube song, with **Save changes** (see Saving song changes). The media
+file itself is never uploaded.
 
 `.srt` files picked together with the media are ignored in music. The local
 player has no "Open an SRT file" option. The song's lines are its chord track.
 
-A new YouTube song is saved when its first chord lines are saved. The song
-entry and the chord file go to GitHub together. No empty chord file is written
-for it.
-
-A song from a file is saved when its first chord lines or its first score are
-saved. The first score save writes an empty chord track with the song entry, so
-chords can be added later.
+A new song (a YouTube link or a file) joins the song list on GitHub in the
+same commit as its first saved changes. No empty chord file is written for a
+YouTube song. A song from a file that has only a score gets an empty chord track
+with its entry, so chords can be added later.
 
 ## Chord track
 
@@ -123,33 +133,79 @@ is not known, such as `N.C.` or `A/C#`, is still kept.
 You can make a chord track in three ways:
 
 - **Tap chords.** Play the song, type or pick a chord, and press **Tap**
-  (or Space) at each change. Each tap ends the last chord and starts the next.
-  The chords you used last appear as quick buttons. Press **Done** to save.
-  Tap mode ends without saving if another song plays, Practice opens or a
-  playlist starts playing.
-- **Import chords (.srt).** Pick an `.srt` file of chords.
+  (or Space) at each change. The chords you used last appear as quick buttons.
+- **Import chords (.srt).** Pick an `.srt` file of chords. Only lines that
+  start after the end of the last chord are added; the app says how many it
+  skipped.
 - **Line editor.** Change a single line with the usual subtitle line editor.
 
-Tapping and importing only add lines after the end of the last chord. Lines
-that are already there are never moved or overwritten. An imported file keeps
-only the lines that start after the last chord, and says how many it skipped.
+### Tapping
 
-All saves go through one check. It runs on the chord file as it is on GitHub
-when the save is made, not on the copy in the page. It numbers the new lines
-after the highest line number in that file and adds them at its end. The
-lines already in the file stay exactly as they are. It refuses lines that
-start before the end of the track and says where the track ends. It also
-refuses lines that overlap, are out of order, or end before they start. A
-refused or failed save changes nothing, on GitHub or in the page.
+Tapping works anywhere in the song. A chord lasts until the next chord starts.
 
-A chord save is its own commit. It does not wait in the subtitle edits queue.
+- A tap between two chords starts a new chord there, and the chord before it
+  now ends there.
+- A tap within 0.05 s of a chord's start replaces that chord.
+- Before the first chord and after the last one, a tap adds a chord there.
 
-Before you tap, import or fill, the page loads the song's whole chord file to
+**Undo last tap** removes the last tap of this tap session. Next to the chord
+box, the position setter shows `starts <m:ss.cc>` with **-0.05 s**, **+0.05 s**
+and **Start here**. It acts on the chord just tapped. Before the first tap it
+acts on the saved chord playing now. Seeking updates it.
+
+**Done** ends tap mode and keeps the taps as waiting changes: "Done. Press Save
+changes to save your chords." The last tapped chord ends where you press Done.
+If you sought back before the last tapped chord, Done asks you to play past it.
+Tap mode ends without keeping the taps if another song plays, Practice opens, a
+playlist starts, the song's chords are reloaded or the song is deleted.
+
+### The edit row
+
+In the song player, an edit row shows the chord playing now (pause on it, or
+click a line in the line list, which seeks there):
+`<chord> starts <m:ss.cc>` with five buttons.
+
+- **-0.05 s** and **+0.05 s** move the chord's start.
+- **Start here** moves the nearest chord's start to the current time. It also
+  works before the first chord or in a gap, and says which chord moved.
+- **Change chord** renames the chord and keeps its timing.
+- **Delete** removes the chord. The chord before it then lasts until the next
+  one.
+
+The chord before a moved chord ends at the new start, so no gaps appear. A start
+cannot move onto or past its neighbours' starts (the minimum space is 0.05 s).
+The edit row is hidden when you are signed out or the song is from the other
+user's library. Tapping then says "Set up your repo to save changes."
+
+The chord file stays an `.srt`, and its lines are renumbered 1 to n on every save.
+
+### Saving song changes
+
+Chord changes (taps, edit row, import), the score (a new or changed score, Bar 1,
+nudges, Tap bar, Clear marks, tempo) and **Fill chords from score** all wait on
+the device. They are kept per user, repo and language, and survive a reload.
+Leaving the song keeps them. Nothing is written to GitHub until you press
+**Save changes (N)** in the song player; N is the number of waiting changes for
+that song. One press writes the chord file and the score file (and, for a new
+song, its entry in the song list) in one commit. The message "Saved N changes."
+follows. Clip scores in playlists save with their playlist.
+
+A save never overwrites newer data. Each song remembers the chord and score text
+its changes were made on. At save time the app compares it with the files on
+GitHub. If either changed on another device, nothing is written, the changes
+stay on the device, and the player says "This song changed on another device."
+with two choices:
+
+- **Reload theirs** drops the waiting changes and loads GitHub's version.
+- **Keep mine** asks first, then writes the device's version over GitHub's in
+  one commit, checked against the text just seen.
+
+An edit made while a save is running is kept and saved next. If the device has
+no room to keep the changes, they still wait in the page, and the player warns
+that a reload would lose them.
+
+Before you import or fill chords, the page loads the song's whole chord file to
 find where the track ends. If it cannot load it, it says so and stops.
-
-The first save of a song checks the song list on GitHub. If the song is
-already there, the lines are added to its chord file. Otherwise the song is
-created.
 
 ## Clips
 
@@ -247,7 +303,7 @@ guesses a chord only where the score has none: before the first written chord,
 or in every bar of a score with no written chords. Equal chords that follow
 each other join into one line.
 
-You see the list first. Press **Save** to add it or **Cancel** to drop it.
+You see the list first. Press **Save** to add it to the song's waiting changes or **Cancel** to drop it. It is written to GitHub with **Save changes**.
 
 The **Note names** box next to Mute video writes each note's name above it in the score. It is off by default, the choice is remembered on the device, and every score panel shares it. In the panels the score renderer sizes the labels of each staff line to fit the room between that line's notes, from 11.5 down to 8 screen pixels, so a busy line can have smaller labels than its neighbours. Where even 8 pixels would touch, every label on that line shows only its letter ("F#" instead of "F#4"). The sizes are worked out once per layout and kept until the score is laid out again or its width on screen changes; a hidden score keeps its last sizes and is measured when it is shown. A label with a staff or ledger line running through it has a small white background; the others have only a soft white outline. The score leaves room above the first line for the highest label, and the play cursor moves down with the staff. The music app's own note names are unchanged.
 
@@ -276,26 +332,9 @@ track, anywhere later in the song, and only offers lines that start before the
 end of the video.
 
 The score is stored next to the song's chord file as
-`<song name>.notation.json` (`source`, `xml`, `timing`). A new or changed score
-is saved at once. Timing changes (Bar 1, nudges, Tap bar, Clear marks, tempo)
-are saved 5 seconds after the last change, and when you leave the player view,
-switch song or close the page. Each song waits and saves on its own, to its
-own file, one save at a time. The panel says "Saved score" or why a save
-failed; messages about a song you have left are not shown.
-
-A save never overwrites newer data. Each song remembers the file text it was
-built from. At save time the app compares it with the file on GitHub. If the
-file changed on another device, nothing is written, the score is reloaded and
-the panel says "This song's score was changed on another device. It has been
-reloaded; redo your last change." Every change made on the old score is
-dropped then, including one made while that save was running. A change made
-while a save is running that then succeeds is saved next, on top of it. A save
-that changes nothing counts as saved.
-
-Changes are also kept on the device until they are saved. When you open the
-song again, a kept change that still matches GitHub is saved, and one that no
-longer matches is dropped with the same message. If the device has no room to
-keep a change, saving still works. Your own scores are read through GitHub's
+`<song name>.notation.json` (`source`, `xml`, `timing`). Every score change
+waits on the device with the song's chord changes until **Save changes**
+writes them (see Saving song changes). Your own scores are read through GitHub's
 API, not a cached copy.
 
 On a phone the score starts hidden. **Score** opens it: the video keeps a third
@@ -304,7 +343,7 @@ inside the panel.
 
 A YouTube song that is not on GitHub yet cannot take a score: the panel says
 "Save a chord first." A song from a file can take a score at once. Its first
-score save adds the song to GitHub. A song from the other user's library shows
+Save changes adds the song to GitHub. A song from the other user's library shows
 its score without the controls that change it.
 
 A clip made from a song with a score gets a copy of the score, so the clip's
