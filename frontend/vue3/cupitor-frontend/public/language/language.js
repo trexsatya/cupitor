@@ -22597,12 +22597,20 @@ const _songChangesStorage = {
 const SONG_STORAGE_WARNING = "This device couldn't keep your changes. Save them now so they aren't lost."
 const _songChanges = createSongChangesStore({
   read: _readSongFiles, write: _writeSongChanges, storage: _songChangesStorage,
-  onStorageError: error => { console.warn('song changes not kept on this device', error); $('#songSaveMsg').text(SONG_STORAGE_WARNING) },
+  scope: () => _songChangesStorage.key(),
+  onStorageError: (error, link) => {
+    console.warn('song changes not kept on this device', error)
+    _songWarned.add(link)
+    _renderSongChanges()
+  },
 })
+// Songs whose waiting changes could not be kept on this device; the warning shows with each when it is on screen.
+const _songWarned = new Set()
 window._songChanges = _songChanges // browser tests choose a score through it
 // A deleted song's waiting changes go with it.
 function _dropPendingSongChanges(link) {
   _songChanges.discard(link)
+  _songWarned.delete(link)
   if (_songConflictLink === link) _songConflictLink = null
   _renderSongChanges()
 }
@@ -22621,12 +22629,14 @@ async function _showSongChords(link, text, { cache = false } = {}) {
   const entry = _songEntry(link) || await _songNewEntry(link)
   const prev = (await _restoreSubtitleDocument(link)) || {}
   _applySubtitleSnapshot(link, { ...prev, sv: text, fileName: prev.fileName || (entry && entry.name), source: prev.source || (entry && entry.source) })
+  // The snapshot turns an empty track into none; an empty track stays an empty text.
+  if (text === '' && window.allSubtitles[link]) window.allSubtitles[link].sv = ''
   if (cache) await _cacheWriteSubtitleFromMemory(link)
   _chordLinesFor = null
   _practiceChordVideo = null
   const doc = window.allSubtitles && window.allSubtitles[link]
   if (doc && doc.sv != null && window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
-    loadSubtitlesForLink(doc.sv, '', null)
+    if (doc.sv === '') { storeSubtitles([]); lastSub = null; renderSubtitles() } else loadSubtitlesForLink(doc.sv, '', null)
   }
   // The YouTube view lists its lines from the caption panel, which loads on
   // its own, so it is told about the new chords too.
@@ -22643,7 +22653,10 @@ async function _addChordLines(link, lines) {
   if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
   await _songChanges.open(link)
   const entry = await _songNewEntry(link)
-  const text = appendChordBlocks(_songChanges.shown(link).chords || '', lines)
+  const view = _songChanges.shown(link)
+  if (!view) throw new Error("Couldn't add the chords. Open the song again and try.")
+  const text = appendChordBlocks(view.chords || '', lines)
+  $('#songSaveMsg').text('')
   _songChanges.editChords(link, text, 1, entry)
   await _showSongChords(link, text)
   _renderSongChanges()
@@ -22661,8 +22674,11 @@ function _renderSongChanges() {
   const count = link ? _songChanges.count(link) : 0
   const conflict = !!link && _songConflictLink === link
   const saving = !!link && _songSavingLink === link
-  $('#songChanges').prop('hidden', !(count > 0 || conflict))
+  if (link && _songWarned.has(link) && !$('#songSaveMsg').text()) $('#songSaveMsg').text(SONG_STORAGE_WARNING)
+  // The row stays while its message has text (Saved N changes., a failure, the warning).
+  $('#songChanges').prop('hidden', !(count > 0 || conflict || ($('#songSaveMsg').text() && link)))
   $('#songSaveBtn').text(saving ? 'Saving…' : `Save changes (${count})`).prop('disabled', saving)
+  $('#songSaveBtn').toggle(count > 0 || saving)
   $('#songConflict').prop('hidden', !conflict)
   $('#songReloadTheirsBtn, #songKeepMineBtn').prop('disabled', saving)
 }
@@ -22679,6 +22695,7 @@ async function _runSongSave(run) {
       _songConflictLink = link
     } else if (result.status === 'saved') {
       _songConflictLink = null
+      _songWarned.delete(link)
       _songSaveMessage(link, `Saved ${count} ${count === 1 ? 'change' : 'changes'}.`)
     }
   } catch (error) {
@@ -26512,8 +26529,14 @@ function _songCanEdit(card) {
 // The panel changed the score of the card on screen: the change waits with the
 // song's other changes.
 async function _songScoreEdited(card, notation) {
-  if (!card || card !== _songCard || !_songCanEdit(card)) return
-  try { _songChanges.editScore(card.link, notation, await _songNewEntry(card.link)) } catch (error) { console.warn('score change not kept', error); return }
+  if (!card || !_songCanEdit(card)) return
+  // An edit made while the song is still opening waits for the open, then goes to the card's own song.
+  try {
+    await _songChanges.open(card.link)
+    const entry = await _songNewEntry(card.link)
+    $('#songSaveMsg').text('')
+    _songChanges.editScore(card.link, notation, entry)
+  } catch (error) { console.warn('score change not kept', error); return }
   _renderSongChanges()
 }
 function _setSongScoreShown(on) {

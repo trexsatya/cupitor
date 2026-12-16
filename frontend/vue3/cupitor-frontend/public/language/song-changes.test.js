@@ -326,3 +326,26 @@ test('a save that returns no file text is an error and keeps the changes', async
   await expect(s.store.save(LINK)).rejects.toThrow(/no file text/)
   expect(s.store.count(LINK)).toBe(1)
 })
+
+test('a record opened in one repo is dropped when the scope changes; its device copy stays', async () => {
+  const s = setup()
+  let where = 'repoA'
+  const store = createSongChangesStore({ read: s.read, write: s.write, storage: s.storage, scope: () => where })
+  await store.open(LINK)
+  store.editChords(LINK, 'B', 1)
+  where = 'repoB'
+  expect(store.shown(LINK)).toBeNull()
+  expect(() => store.editChords(LINK, 'C')).toThrow('Open the song first.')
+  await expect(Promise.resolve().then(() => store.save(LINK))).rejects.toThrow('Open the song first.')
+  expect(s.write).not.toHaveBeenCalled()
+  expect(s.map.has(LINK)).toBe(true)
+})
+
+test('the storage error names the song', async () => {
+  const s = setup(), seen = []
+  s.storage.set = () => { throw new Error('full') }
+  const store = createSongChangesStore({ read: s.read, write: s.write, storage: s.storage, onStorageError: (e, link) => seen.push(link) })
+  await store.open(LINK)
+  store.editChords(LINK, 'B', 1)
+  expect(seen).toEqual([LINK])
+})

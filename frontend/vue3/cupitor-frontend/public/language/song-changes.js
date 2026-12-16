@@ -23,7 +23,9 @@
 //   write(link, change, base) -> { status: 'saved', text: { chords, score } } | { status: 'conflict' }
 //                                change: { chords?, score?, entry }; throws on any other failure
 //   storage { get(link), set(link, entry), remove(link), links() }   optional
-//   onStorageError(error)     called when the device copy could not be written
+//   scope()                   -> text naming the user, repo and language; records opened
+//                                in another scope are dropped from memory
+//   onStorageError(error, link) called when the device copy could not be written
 //                             (the changes still wait in memory, but a reload would lose them)
 // Scores are copied when stored and when shown, so a panel changing its own
 // copy never changes a waiting or sent score.
@@ -33,8 +35,16 @@ export const SONG_CHANGED = 'This song changed on another device.'
 
 const copy = value => (value == null ? value : JSON.parse(JSON.stringify(value)))
 
-export function createSongChangesStore({ read, write, storage = null, onStorageError = () => {} }) {
+export function createSongChangesStore({ read, write, storage = null, onStorageError = () => {}, scope = () => '' }) {
   const records = new Map()
+  // A record belongs to the scope (user, repo, language) it was opened in. After
+  // a switch it is dropped from memory; the other scope's device copy stays.
+  const scopeNow = () => { try { return String(scope()) } catch (_) { return '' } }
+  const live = link => {
+    const rec = records.get(link)
+    if (rec && rec.scope !== scopeNow()) { records.delete(link); return undefined }
+    return rec
+  }
   const opening = new Map()
 
   const kept = link => { try { return storage ? storage.get(link) || null : null } catch (_) { return null } }
@@ -43,7 +53,7 @@ export function createSongChangesStore({ read, write, storage = null, onStorageE
     if (rec.chords !== undefined) entry.chords = rec.chords
     if (rec.score !== undefined) entry.score = rec.score
     if (rec.entry) entry.entry = rec.entry
-    try { storage && storage.set(rec.link, entry) } catch (error) { try { onStorageError(error) } catch (_) {} }
+    try { storage && storage.set(rec.link, entry) } catch (error) { try { onStorageError(error, rec.link) } catch (_) {} }
   }
   const unkeep = link => { try { storage && storage.remove(link) } catch (_) {} }
 
@@ -54,7 +64,7 @@ export function createSongChangesStore({ read, write, storage = null, onStorageE
   })
   const baseOf = files => ({ chords: files && files.chords != null ? files.chords : null, score: files && files.score != null ? files.score : null })
   const need = link => {
-    const rec = records.get(link)
+    const rec = live(link)
     if (!rec) throw new Error('Open the song first.')
     return rec
   }
@@ -67,18 +77,19 @@ export function createSongChangesStore({ read, write, storage = null, onStorageE
   }
 
   function open(link) {
-    const rec = records.get(link)
+    const rec = live(link)
     if (rec) return Promise.resolve(viewOf(rec))
     if (opening.has(link)) return opening.get(link)
     const p = (async () => {
       const k = kept(link)
+      const at = scopeNow()
       let r
       if (k && k.base && k.count > 0) {
-        r = { link, base: baseOf(k.base), count: k.count || 0, entry: k.entry || null, seen: null, version: 0, saving: null }
+        r = { link, scope: at, base: baseOf(k.base), count: k.count || 0, entry: k.entry || null, seen: null, version: 0, saving: null }
         if (k.chords !== undefined) r.chords = k.chords
         if (k.score !== undefined) r.score = copy(k.score)
       } else {
-        r = { link, base: baseOf(await read(link)), count: 0, entry: null, seen: null, version: 0, saving: null }
+        r = { link, scope: at, base: baseOf(await read(link)), count: 0, entry: null, seen: null, version: 0, saving: null }
         if (opening.get(link) !== p) return viewOf(r)
       }
       records.set(link, r)
@@ -88,7 +99,7 @@ export function createSongChangesStore({ read, write, storage = null, onStorageE
     return p
   }
 
-  const shown = link => { const rec = records.get(link); return rec ? viewOf(rec) : null }
+  const shown = link => { const rec = live(link); return rec ? viewOf(rec) : null }
 
   function edited(rec, n, entry) {
     rec.count += n
@@ -109,7 +120,7 @@ export function createSongChangesStore({ read, write, storage = null, onStorageE
   }
 
   const count = link => {
-    const rec = records.get(link)
+    const rec = live(link)
     if (rec) return rec.count
     const k = kept(link)
     return k && k.base && k.count > 0 ? k.count : 0
@@ -120,12 +131,12 @@ export function createSongChangesStore({ read, write, storage = null, onStorageE
     let links = []
     try { links = storage ? storage.links() || [] : [] } catch (_) {}
     for (const link of links) {
-      if (records.has(link)) continue
+      if (live(link)) continue
       const k = kept(link)
       if (k && k.base && k.count > 0) out.set(link, { link, count: k.count, entry: k.entry || null })
     }
-    for (const rec of records.values()) {
-      if (rec.count > 0) out.set(rec.link, { link: rec.link, count: rec.count, entry: rec.entry || null })
+    for (const rec of [...records.values()]) {
+      if (rec.scope === scopeNow() && rec.count > 0) out.set(rec.link, { link: rec.link, count: rec.count, entry: rec.entry || null })
     }
     return [...out.values()]
   }

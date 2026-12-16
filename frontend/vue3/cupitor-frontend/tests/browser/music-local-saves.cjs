@@ -67,7 +67,7 @@ async function main() {
       [{ link: moon, name: baseOf('Moon River - practice'), source: 'local' }])
     assert(!urls.some(u => u.includes('youtube.com/oembed')), 'no oembed request')
     assert.equal(await page.evaluate(l => window.srts.some(s => s.link === l && s.source === 'local'), moon), true)
-    await page.locator('#songChanges').waitFor({ state: 'hidden' })
+    await page.locator('#songSaveMsg', { hasText: 'Saved 1 change.' }).waitFor({ state: 'visible' })
 
     // A second song with no chords: a chosen score waits; Save changes writes the empty chord track, the score and the entry in one commit.
     const autumn = await open(page, 'Autumn Leaves.wav')

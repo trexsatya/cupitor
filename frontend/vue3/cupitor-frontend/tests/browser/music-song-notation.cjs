@@ -64,8 +64,8 @@ async function main() {
     assert.equal(first.json.timing.anchor, 4.05)
     assert.equal(first.json.xml, scoreXml)
     assert.equal(await page.evaluate(() => window.__repo.batches.length), 1, 'one commit')
-    await page.locator('#songChanges').waitFor({ state: 'hidden' })
-    assert.equal(await page.locator('#songSaveMsg').innerText(), 'Saved 2 changes.')
+    await page.locator('#songSaveMsg', { hasText: 'Saved 2 changes.' }).waitFor({ state: 'visible' })
+    assert.equal(await page.locator('#songSaveBtn').isVisible(), false, 'no button when nothing waits')
 
     // Another device saved a newer score: Save writes nothing, the player offers the choice, the newer file is untouched.
     await page.evaluate(() => { const p = Object.keys(window.__repo.files).find(k => /\.notation\.json$/.test(k)); const j = JSON.parse(window.__repo.files[p]); j.timing.anchor = 77; window.__repo.files[p] = JSON.stringify(j, null, 1) + '\n' })

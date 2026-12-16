@@ -55,7 +55,7 @@ async function fixture({ srts = [{ link: 'vid', name: 'Song', source: 'youtube',
     _restoreSubtitleDocument: async link => context.window.allSubtitles[link],
     _applySubtitleSnapshot: (link, snap) => { context.window.allSubtitles[link] = { ...snap, _remoteComplete: true, _partial: false }; shown.push(link) },
     _cacheWriteSubtitleFromMemory: async link => { cacheWrites.push(link) },
-    loadSubtitlesForLink: () => {}, _refreshMediaSubtitleLanguage: jest.fn(async () => {}), _showSongNotationPanel: () => {},
+    loadSubtitlesForLink: jest.fn(), storeSubtitles: jest.fn(), renderSubtitles: jest.fn(), _refreshMediaSubtitleLanguage: jest.fn(async () => {}), _showSongNotationPanel: () => {},
     _songLink: () => (context.window.mediaBeingPlayed ? context.window.mediaBeingPlayed.link : null), _songNotationHere: () => true,
     $: new Proxy(function () {}, { get: () => () => context.$, apply: () => context.$ }),
     console: { warn: jest.fn(), log() {} },
@@ -190,4 +190,45 @@ test('given another user or language, then the device copy is kept under a diffe
   await h.context._addChordLines('vid', [{ start: 5, end: 7, text: 'G' }])
   expect(Object.keys(kept)).toEqual(['cupitor:songChanges:o/r:music'])
   expect(vm.runInContext('_songChangesStorage', h.context).links()).toEqual(['vid'])
+})
+
+test('given a discard while the song is opening, then adding chords is refused with a plain message', async () => {
+  const h = await fixture({ files: { [own().chords]: CHORDS } })
+  let release
+  const gate = new Promise(r => { release = r })
+  const real = h.context._selfGetFile
+  h.context._selfGetFile = jest.fn(async p => { await gate; return real(p) })
+  const adding = h.context._addChordLines('vid', [{ start: 5, end: 7, text: 'G' }])
+  h.context._dropPendingSongChanges('vid')
+  release()
+  await expect(adding).rejects.toThrow(/Open the song again/)
+})
+test('given an empty chord track is shown, then the shown lines are cleared and the cache is written', async () => {
+  const h = await fixture({ files: { [own().chords]: CHORDS } })
+  h.context.window.mediaBeingPlayed = { link: 'vid', source: 'link' }
+  h.context.window.allSubtitles.vid = { sv: CHORDS }
+  await vm.runInContext("_showSongChords('vid', '', { cache: true })", h.context)
+  expect(h.context.window.allSubtitles.vid.sv).toBe('')
+  expect(h.context.storeSubtitles).toHaveBeenCalledWith([])
+  expect(h.context.loadSubtitlesForLink).not.toHaveBeenCalled()
+  expect(h.cacheWrites).toEqual(['vid'])
+})
+test('given a panel edit while the song is still opening, then it is kept for that song once the open ends', async () => {
+  const begin2 = source.indexOf('// The panel changed the score of the card on screen')
+  const code = source.slice(begin2, source.indexOf('function _setSongScoreShown', begin2))
+  let release
+  const gate = new Promise(r => { release = r })
+  const edits = []
+  const context = {
+    _songCanEdit: () => true, _songNewEntry: async () => null, console: { warn() {} },
+    _renderSongChanges: jest.fn(), _songCard: null, $: () => ({ text() {} }),
+    _songChanges: { open: jest.fn(async () => { await gate }), editScore: (l, n) => edits.push([l, n]) },
+  }
+  vm.createContext(context)
+  vm.runInContext(code, context)
+  const pending = context._songScoreEdited({ link: 'vid' }, { xml: 'x' })
+  expect(edits).toEqual([])
+  release()
+  await pending
+  expect(edits).toEqual([['vid', { xml: 'x' }]])
 })
