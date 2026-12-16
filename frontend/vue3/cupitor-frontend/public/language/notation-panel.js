@@ -13,6 +13,9 @@ import { RECORDINGS_PART_BYTES } from './recordings-store.js'
 const OSMD_SRC = '/vendor/opensheetmusicdisplay.min.js'
 const TONE_SRC = '/vendor/tone.js'
 const NUDGE = 0.05
+const NARROW_PX = 640
+const MORE_TEXT = 'More…'
+const LESS_TEXT = 'Less'
 const MAX_CACHED = 3
 const MIN_BPM = 20
 const MAX_BPM = 300
@@ -133,7 +136,10 @@ export function createNotationPanel(el, {
   const fillNote = doc.createElement('span'); fillNote.className = 'notation-fill-note'; fillNote.hidden = true
   const openScore = doc.createElement('a'); openScore.className = 'notation-open-score'; openScore.textContent = 'Open in score'
   openScore.target = '_blank'; openScore.rel = 'noopener'; openScore.hidden = true
-  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, namesLabel, metroLabel, metroVolLabel, change, fillBtn, fillNote, openScore)
+  // A narrow panel hides these behind the More button; `hidden` still wins.
+  const moreBtn = button(doc, 'notation-more', MORE_TEXT)
+  for (const node of [back, fwd, clear, tempoLabel, muteLabel, namesLabel, metroVolLabel, change, fillBtn, openScore]) node.classList.add('notation-extra')
+  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, namesLabel, metroLabel, metroVolLabel, moreBtn, change, fillBtn, fillNote, openScore)
   const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
   const changeControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
   changeBox.append(changeControls.el)
@@ -478,12 +484,23 @@ export function createNotationPanel(el, {
     return { ok: true }
   }
 
+  function setMoreOpen(open) {
+    el.classList.toggle('notation-more-open', open)
+    moreBtn.textContent = open ? LESS_TEXT : MORE_TEXT
+  }
+  // A width of 0 (panel hidden) keeps the current state.
+  function syncNarrow() {
+    const w = score.clientWidth || score.getBoundingClientRect().width
+    if (w > 0) el.classList.toggle('notation-narrow', w < NARROW_PX)
+  }
+
   function show(next) {
     // Practice may pass a fresh copy of the same card; its notation is shared.
     const sameCard = next === card || (!!next && !!card && !!next.notation && next.notation === card.notation)
-    if (!sameCard) { stopPlayback(); closeFill(); fillNote.hidden = true; metroOff() }
+    if (!sameCard) { stopPlayback(); closeFill(); fillNote.hidden = true; metroOff(); setMoreOpen(false) }
     card = next || null
     el.hidden = false
+    syncNarrow()
     startMetroTimer()
     syncNames()
     // A score the learner may not change (another user's song) keeps only the
@@ -588,11 +605,12 @@ export function createNotationPanel(el, {
   fillBtn.addEventListener('click', openFill)
   fillSave.addEventListener('click', doFillSave)
   fillCancel.addEventListener('click', () => { if (!saving) closeFill() })
+  moreBtn.addEventListener('click', () => setMoreOpen(!el.classList.contains('notation-more-open')))
   change.addEventListener('click', () => { changeBox.hidden = !changeBox.hidden })
   retry.addEventListener('click', () => { if (xml) render() })
   // Un-hiding the panel (or a parent), minimize/restore and window resizes all
   // change the score box's size without calling show(); re-check widths then.
-  const ro = typeof RO === 'function' ? new RO(() => { cache.forEach((e) => relayout(e)); refreshNames(cache.get(xml)) }) : null
+  const ro = typeof RO === 'function' ? new RO(() => { syncNarrow(); cache.forEach((e) => relayout(e)); refreshNames(cache.get(xml)) }) : null
   if (ro) ro.observe(score)
 
   function destroy() {

@@ -711,7 +711,7 @@ describe('Note names', () => {
     const s = setup({ renderer: fakeRenderer() }); s.panel.show(s.card); await flush()
     expect(names(s).checked).toBe(false)
     expect(s.r.setNoteNames).not.toHaveBeenCalled()
-    expect(s.el.querySelector('.notation-mute-label').nextElementSibling.className).toBe('notation-names-label')
+    expect(s.el.querySelector('.notation-mute-label').nextElementSibling.classList.contains('notation-names-label')).toBe(true)
     names(s).click()
     expect(s.r.setNoteNames).toHaveBeenLastCalledWith(true)
     expect(localStorage.getItem(KEY)).toBe('1')
@@ -908,4 +908,47 @@ describe('metronome', () => {
     const box = s.el.querySelector('.notation-metro'); box.checked = false; box.dispatchEvent(new Event('change'))
     expect(s.el.querySelector('.notation-msg').hidden).toBe(true)
   })
+})
+
+// "More" button: a narrow score box hides the rarely used controls.
+function scoreWidth(s, w) {
+  const score = s.el.querySelector('.notation-score')
+  Object.defineProperty(score, 'clientWidth', { configurable: true, get: () => w.v })
+}
+test('a narrow score box shows a More button that opens and closes the extra controls', async () => {
+  const s = widthSetup(); s.w = 500
+  const w = { v: 500 }; scoreWidth(s, w)
+  s.panel.show(cardOf(xml)); await flush()
+  const more = s.el.querySelector('.notation-more')
+  expect(s.el.classList.contains('notation-narrow')).toBe(true)
+  expect(more.textContent).toBe('More…')
+  more.click()
+  expect(s.el.classList.contains('notation-more-open')).toBe(true)
+  expect(more.textContent).toBe('Less')
+  more.click()
+  expect(s.el.classList.contains('notation-more-open')).toBe(false)
+  expect(more.textContent).toBe('More…')
+  w.v = 900; s.fire()
+  expect(s.el.classList.contains('notation-narrow')).toBe(false)
+  w.v = 500; s.fire()
+  expect(s.el.classList.contains('notation-narrow')).toBe(true)
+  w.v = 0; s.fire()
+  expect(s.el.classList.contains('notation-narrow')).toBe(true)
+})
+
+test('More starts closed for a new card and the extras are marked', async () => {
+  const s = widthSetup(); s.w = 500
+  scoreWidth(s, { v: 500 })
+  s.panel.show(cardOf(xml)); await flush()
+  s.el.querySelector('.notation-more').click()
+  expect(s.el.classList.contains('notation-more-open')).toBe(true)
+  s.panel.show(cardOf(other)); await flush()
+  expect(s.el.classList.contains('notation-more-open')).toBe(false)
+  for (const c of ['notation-tempo-label', 'notation-metro-vol-label', 'notation-nudge-back', 'notation-nudge-fwd', 'notation-clear',
+    'notation-mute-label', 'notation-names-label', 'notation-change', 'notation-fill', 'notation-open-score']) {
+    expect(s.el.querySelector('.' + c).classList.contains('notation-extra')).toBe(true)
+  }
+  for (const c of ['notation-bar1', 'notation-tap', 'notation-play', 'notation-metro-label']) {
+    expect(s.el.querySelector('.' + c).classList.contains('notation-extra')).toBe(false)
+  }
 })

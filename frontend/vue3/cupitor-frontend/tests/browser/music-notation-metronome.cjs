@@ -41,8 +41,19 @@ async function main() {
     const n = await page.evaluate(() => window._notationMetronomeClicks.length)
     await page.waitForTimeout(1000)
     assert.equal(await page.evaluate(() => window._notationMetronomeClicks.length), n, 'no new clicks while paused')
+
+    const tempo = panel.locator('.notation-tempo'), more = panel.locator('.notation-more')
+    await page.setViewportSize({ width: 600, height: 800 })
+    await more.waitFor({ state: 'visible' })
+    assert.equal(await tempo.isVisible(), false, 'Tempo is behind More on a narrow screen')
+    await more.click()
+    await tempo.waitFor({ state: 'visible' })
+    assert.equal(await more.textContent(), 'Less')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await tempo.waitFor({ state: 'visible' })
+    assert.equal(await more.isVisible(), false, 'More is hidden on a wide screen')
     assert.deepEqual(errors, [])
-    console.log('The Score panel metronome clicks with a playing song and stops when it pauses')
+    console.log('The Score panel metronome clicks with a playing song and stops when it pauses; More hides extras when narrow')
   } finally { await browser.close() }
 }
 if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1 })
