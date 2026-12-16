@@ -43,17 +43,43 @@ view. The filter matches any part of the title and ignores case and accents.
 Songs from the other user's library open read-only. With no songs the dialog
 says "No songs yet".
 
-**Add a new song** asks for a YouTube link. The app reads the title and
-channel from YouTube, shows the title above the player, and opens the video.
-If YouTube does not answer, the video id is used as the name. If the song is
-already in the library, it just opens. Settings closes when a song opens.
+**Add a new song** offers two ways: **YouTube link** or **File on this
+device**. With a YouTube link, the app reads the title and channel from
+YouTube, shows the title above the player, and opens the video. If YouTube
+does not answer, the video id is used as the name. If the song is already in
+the library, it just opens. Settings closes when a song opens. Songs from a
+file are described below.
 
 The main search box in the music subject finds songs by title the same way as
 you type. Click a result to open the song. It shows "No songs match" when
 nothing fits. The word, vocabulary and subtitle searches are not used.
 
-A new song is saved when its first chord lines are saved. The song entry and
-the chord file go to GitHub together. No empty chord file is ever written.
+### Songs from files on your device
+
+Pick an MP3, WAV or MP4 file in the Media panel, or press **Add a new song**
+and choose **File on this device**. The file becomes a song. The song is keyed
+by the file's name. The extension is ignored, and so is letter case:
+`Moon River.mp3` and `moon river.WAV` are the same song.
+
+In the Songs list, a song from a file shows the tag **On this device**.
+Your browser does not keep the file between visits. After a reload, opening
+the song shows a prompt: "Pick <name> (MP3, WAV or MP4) to open this song".
+Pick the file to open it. A file with another name is refused with "That is
+<file name>; this song needs <name>.", and the prompt stays open.
+
+The chords and the score of a song from a file are saved to GitHub, like those
+of a YouTube song. The media file itself is never uploaded.
+
+`.srt` files picked together with the media are ignored in music. The local
+player has no "Open an SRT file" option. The song's lines are its chord track.
+
+A new YouTube song is saved when its first chord lines are saved. The song
+entry and the chord file go to GitHub together. No empty chord file is written
+for it.
+
+A song from a file is saved when its first chord lines or its first score are
+saved. The first score save writes an empty chord track with the song entry, so
+chords can be added later.
 
 ## Chord track
 
@@ -69,8 +95,9 @@ it does nothing, and the starred-lines controls are hidden. While a song is
 minimized, the main page shows no chord column; **Back to player** brings the
 player view back.
 
-In the YouTube player view (the view that opens when you add or play a song)
-the chords and the chord tools sit in one row under the song title: the
+In the YouTube player view (the view that opens when you add or play a song),
+and in the local player for a song from a file, the chords and the chord tools
+sit in one row under the song title: the
 current chord and the next two on the left, the tools on the right. The chord
 there is only a display. Clicking it does nothing. The row goes back to the
 main page when the player closes. The player's line list shows the chord
@@ -122,7 +149,14 @@ There are two ways to make one:
 - **Make clip from here.** The clip starts at the chord line playing now and
   runs a number of lines you choose.
 
-You then pick the playlist and position. Clips only work for YouTube songs.
+You then pick the playlist and position. Clips work for YouTube songs and for
+songs from files on your device. Both ways work in the local player too.
+
+A clip of a song from a file plays in Playlists and in Practice from the file
+you picked this session. If the file has not been picked (after a reload, say),
+the player stops on that clip and shows "Pick <name> to play this clip". It
+never skips the clip. Pick the right file and the clip plays. If you
+play the clip again, its prompt stays open.
 
 A clip does not follow the chord lines. If you edit the chord track later,
 the clip stays where it is.
@@ -202,7 +236,7 @@ each other join into one line.
 
 You see the list first. Press **Save** to add it or **Cancel** to drop it.
 
-The **Note names** box next to Mute video writes each note's name above it in the score. It is off by default, the choice is remembered on the device, and both score panels share it. In the panels the score renderer sizes the labels of each staff line to fit the room between that line's notes, from 11.5 down to 8 screen pixels, so a busy line can have smaller labels than its neighbours. Where even 8 pixels would touch, every label on that line shows only its letter ("F#" instead of "F#4"). The sizes are worked out once per layout and kept until the score is laid out again or its width on screen changes; a hidden score keeps its last sizes and is measured when it is shown. A label with a staff or ledger line running through it has a small white background; the others have only a soft white outline. The score leaves room above the first line for the highest label, and the play cursor moves down with the staff. The music app's own note names are unchanged.
+The **Note names** box next to Mute video writes each note's name above it in the score. It is off by default, the choice is remembered on the device, and every score panel shares it. In the panels the score renderer sizes the labels of each staff line to fit the room between that line's notes, from 11.5 down to 8 screen pixels, so a busy line can have smaller labels than its neighbours. Where even 8 pixels would touch, every label on that line shows only its letter ("F#" instead of "F#4"). The sizes are worked out once per layout and kept until the score is laid out again or its width on screen changes; a hidden score keeps its last sizes and is measured when it is shown. A label with a staff or ledger line running through it has a small white background; the others have only a soft white outline. The score leaves room above the first line for the highest label, and the play cursor moves down with the staff. The music app's own note names are unchanged.
 
 In Practice the score panel spans the width of the screen. Its controls come
 first and the score scrolls in its own box below them. The clip card sits under
@@ -210,10 +244,16 @@ the panel, above the speak-over bar. The player takes about a third of the
 height until you drag the divider. The divider stops where the controls, one
 line of the score and the start of the clip card would no longer fit.
 
+In the Playlist player, a music clip shows its score panel in the text pane,
+below the card's text. The panel has the same controls as in Practice. It
+steers the clip's own media: the YouTube video for a YouTube clip, and the
+picked file for a clip of a song from a file. The pane scrolls, so drag the
+divider for more room. When the player stops, the panel leaves the pane.
+
 ## Song score
 
 A song can have its own score, shown under the video in the YouTube player
-view. The **Score** button in the chord row shows or hides it. It is shown on
+view, or under the player of a song from a file. The **Score** button in the chord row shows or hides it. It is shown on
 its own when the song has a score; with none, press **Score** to import a score
 or take bars from the music library. The panel has the same controls as in
 Practice. Fill chords from score works when bar 1 is at or after the end of the chord
@@ -247,9 +287,10 @@ On a phone the score starts hidden. **Score** opens it: the video keeps a third
 of the screen, the line list and chord tools step aside, and the score scrolls
 inside the panel.
 
-A song that is not on GitHub yet cannot take a score: the panel says
-"Save a chord first." A song from the other user's library shows its score
-without the controls that change it.
+A YouTube song that is not on GitHub yet cannot take a score: the panel says
+"Save a chord first." A song from a file can take a score at once. Its first
+score save adds the song to GitHub. A song from the other user's library shows
+its score without the controls that change it.
 
 A clip made from a song with a score gets a copy of the score, so the clip's
 own panel shows the same bars.

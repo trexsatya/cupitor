@@ -3441,6 +3441,11 @@ body.practice-mode.practice-manual #practiceAudio { display: block; }
     margin-bottom: 6px;
 }
 #practiceAudio .rec-pa-el { width: 100%; display: block; }
+/* A clip of a local song plays in this panel: the audio bar for an MP3 or WAV,
+   its video for an MP4 (_practiceLocalClipEl). */
+#practiceAudio .rec-pa-clip, #practiceAudio .rec-pa-video { display: none; width: 100%; }
+#practiceAudio.pa-local-audio .rec-pa-clip { display: block; }
+#practiceAudio.pa-local-video .rec-pa-video { display: block; max-height: 50vh; background: #000; }
 #practiceAudio .rec-pa-faces {
     display: flex;
     gap: 8px;
@@ -3470,6 +3475,11 @@ body.practice-mode.practice-manual #practiceAudio { display: block; }
     width: 100%;
     display: block;
 }
+/* A local clip of a video file shows in the panel's <video>, in place of the
+   <audio> bar. */
+#recPlayingAudio .rec-pa-video { display: none; width: 100%; max-height: 50vh; background: #000; }
+#recPlayingAudio.rec-pa-video-on .rec-pa-video { display: block; }
+#recPlayingAudio.rec-pa-video-on .rec-pa-el { display: none; }
 /* Replay one face on demand. The card plays Source then Target and then holds
    on its text; during that hold these are the only way to hear a face again. */
 #recPlayingAudio .rec-pa-faces {
@@ -7274,7 +7284,7 @@ body.music-subject :is(
   #practiceMode label:has(> .practice-speakover-mode)    /* Practice settings: Speakover mode (the loop switch replaces it) */
 ) { display: none !important; }
 
-/* The song's score under the video in the YouTube view. */
+/* The song's score under the player in the YouTube and local views. */
 #songScoreBtn { order: 3; flex: 0 0 auto; }
 #songScoreBtn[aria-pressed="true"] { background: #1b7f4b; border-color: #2fa866; color: #fff; }
 #songNotationPanel[hidden] { display: none; }
@@ -7288,6 +7298,15 @@ body.music-subject :is(
 #songNotationPanel .notation-fill-box { order: 2; }
 #songNotationPanel .notation-change-box, #songNotationPanel .notation-empty { order: 3; }
 #songNotationPanel .notation-score { order: 4; flex: 1 1 auto; min-height: 60px; max-height: none; margin-top: 6px; overflow: auto; }
+/* The local player view in music shows the same chord row and score. The
+   player is a column: title, chord row, the audio bar or the video, then the
+   score, which takes the room an audio file leaves. Songs have no SRT status. */
+body.music-subject.local-media-mode #localMedia { display: flex !important; flex-direction: column; overflow: hidden; }
+body.music-subject.local-media-mode #localMedia > * { flex: 0 0 auto; }
+body.music-subject.local-media-mode #localSubtitleStatus { display: none; }
+body.music-subject.local-media-mode #localVideoContainer { flex: 1 1 0; min-height: 0; max-height: none; }
+body.music-subject.local-media-mode #localVideo { max-height: 100%; }
+body.music-subject.local-media-mode #songNotationPanel { flex: 1 1 0; min-height: 0; max-height: none; }
 
 /* Music has no word lists, dictionary, word forms or reveal/flip, so the
    controls that only serve them are not shown. Playlists, practice, speed,
@@ -7362,6 +7381,10 @@ body.music-subject :is(
 #songsDialog .song-filter { box-sizing: border-box; width: 100%; margin-bottom: 8px; padding: 6px 8px; }
 .song-list { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
 .song-list .song-row { text-align: left; white-space: normal; }
+.song-list .song-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.song-list .song-tag { flex: none; font-size: 0.8em; padding: 1px 6px; border-radius: 8px; background: #e6efe9; color: #3f5a4a; }
+.song-add-choices { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.local-file-prompt .local-song-prompt-text { margin: 0 0 10px; }
 .song-list-empty { margin: 8px 0; color: #607267; }
 #songsDialog #songsAddNew { margin-top: 10px; }
 
@@ -7373,5 +7396,7 @@ body.music-subject :is(
   body.song-score-open #mediaChordRow #chordTools { display: none; }
   body.song-score-open #youtubePlayer { flex: 0 0 35vh; min-height: 35vh; }
   body.song-score-open #songNotationPanel { flex: 1 1 0; min-height: 0; max-height: none; }
+  body.song-score-open.local-media-mode #localMedia { height: 100vh; }
+  body.song-score-open #localCaptionPanel { display: none !important; }
 }
 

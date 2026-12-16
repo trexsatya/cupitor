@@ -25,6 +25,7 @@ async function main() {
     if (!await page.locator('#addSongBtn').isVisible()) await settings.getByText('Tools', { exact: true }).first().click()
     await page.locator('#addSongBtn').click()
     await page.locator('#songsAddNew').click()
+    await page.locator('#songsAddYoutube').click()
     await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode'))
     assert.equal(await settings.isVisible(), false, 'Settings closes when a song is added')
     await page.waitForFunction(() => document.getElementById('youtubeMediaName').textContent === 'Blue Bossa')
@@ -34,6 +35,7 @@ async function main() {
     await page.evaluate(() => { window.prompt = () => 'https://www.youtube.com/watch?v=newSong0002' })
     await add.click()
     await page.locator('#songsAddNew').click()
+    await page.locator('#songsAddYoutube').click()
     await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode') && window.mediaBeingPlayed?.link === 'newSong0002')
     await page.waitForFunction(() => document.getElementById('youtubeMediaName').textContent === 'Blue Bossa')
 

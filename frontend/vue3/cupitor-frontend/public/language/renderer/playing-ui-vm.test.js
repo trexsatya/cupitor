@@ -106,6 +106,12 @@ describe("buildPlayingBannerVM", () => {
     expect(out.headText).toBe("📝 src");
     expect(out.metaText).toBe("tgt · ▶ YouTube");
   });
+  test("a local clip names the device, not a link", () => {
+    const out = buildPlayingBannerVM({
+      manual: true, source: "C G", target: "", mediaUrl: "local:Moon", mediaKind: "local"
+    }, 0, 1, 30);
+    expect(out.metaText).toBe("(empty) · ♪ On this device");
+  });
   test("manual without media has no link badge", () => {
     const out = buildPlayingBannerVM({ manual: true, source: "a", target: "b" }, 0, 1, 30);
     expect(out.metaText).toBe("b");

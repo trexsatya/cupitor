@@ -1,4 +1,4 @@
-import { youtubeClipForItem, manualPlaybackPlan, clipFallbackSeconds } from './card-playback.js'
+import { youtubeClipForItem, manualPlaybackPlan, clipFallbackSeconds, isLocalClip } from './card-playback.js'
 
 const yt = (start, extra = {}, id = 'testVideo01') => ({ manual: true, id: 'card-' + start,
   mediaUrl: `https://youtu.be/${id}?t=${start}`, ...extra })
@@ -35,4 +35,32 @@ test('chooses linked media, recordings, or both; single-source cards remain play
   const spotify = { manual: true, mediaUrl: 'https://open.spotify.com/episode/317TI86OHwkAxLtwi1VnXN',
     captionUrl: 'https://open.spotify.com/episode/317TI86OHwkAxLtwi1VnXN', captionStarts: [10], captionEnds: [15], targetAudioUrl: 'file:///target.wav' }
   expect(manualPlaybackPlan(spotify, 'recordings')).toEqual({ hasBoth: true, linked: false, recordings: true })
+})
+
+test('a local clip is linked media but never a YouTube clip', () => {
+  const local = { manual: true, mediaUrl: 'local:Moon River - practice', mediaKind: 'local',
+    mediaVideoId: 'local:Moon River - practice', startTimestamp: 1, endTimestamp: 3 }
+  expect(youtubeClipForItem(local, [local], 0)).toBeNull()
+  expect(manualPlaybackPlan(local, 'both', { localClip: true })).toEqual({ hasBoth: false, linked: true, recordings: false })
+  expect(manualPlaybackPlan({ ...local, sourceAudioUrl: 'file:///s.wav' }, 'recordings', { localClip: true })).toEqual({ hasBoth: true, linked: false, recordings: true })
+  // A later YouTube clip of another song does not end at a local clip's start.
+  const yt = { manual: true, mediaUrl: 'https://youtu.be/testVideo01', mediaKind: 'youtube', mediaVideoId: 'testVideo01', startTimestamp: 0 }
+  expect(youtubeClipForItem(yt, [yt, local], 0, 20).timeEnd).toBe(20)
+})
+
+test('given music, isLocalClip reads only the stored kind', () => {
+  expect(isLocalClip({ manual: true, mediaUrl: 'local:x', mediaKind: 'local', mediaVideoId: 'local:x' })).toBe(true)
+  expect(isLocalClip({ manual: true, mediaUrl: 'local:x' })).toBe(false)
+})
+
+test('given a speech subject, a typed local: link card is neither a local clip nor linked', () => {
+  const card = { manual: true, source: 'S', mediaUrl: 'local:lesson.wav', mediaKind: 'link' }
+  expect(isLocalClip(card)).toBe(false)
+  expect(manualPlaybackPlan(card, 'both')).toEqual({ hasBoth: false, linked: false, recordings: false })
+})
+
+test('manualPlaybackPlan takes the local clip answer from its caller', () => {
+  const local = { manual: true, mediaUrl: 'local:x', mediaKind: 'local', mediaVideoId: 'local:x' }
+  expect(manualPlaybackPlan(local, 'both').linked).toBe(false)
+  expect(manualPlaybackPlan(local, 'both', { localClip: true }).linked).toBe(true)
 })

@@ -15,8 +15,10 @@ function slice(from, to) {
 const LOCAL = '1\n00:00:00,000 --> 00:00:05,000\nAm\n'
 const REMOTE = LOCAL + '\n2\n00:00:05,000 --> 00:00:10,000\nF\n'
 
+let songFromLocalFile, songFromLocalLink, findLocalSongByLink
 async function fixture({ srts = [{ link: 'vid', name: 'Song' }], remote = REMOTE, commitResult, indexEntry = null, pushResult = { pushedIds: ['x'] }, doc } = {}) {
   const { appendChordBlocks } = await import('./chord-track.js')
+  ;({ songFromLocalFile, songFromLocalLink, findLocalSongByLink } = await import('./local-song.js'))
   const commits = [], pushes = [], cacheWrites = []
   const commitMultipleFiles = jest.fn(async ({ files }) => {
     const texts = []
@@ -37,6 +39,9 @@ async function fixture({ srts = [{ link: 'vid', name: 'Song' }], remote = REMOTE
     songFromOembed: id => ({ videoId: id, videoTitle: id, channel: id }),
     chordCaptureDetail: (song, lines) => ({ videoId: song.videoId, sourceLang: 'music', lines }),
     uuid: () => 'id',
+    isLocalSongLink: l => String(l).startsWith('local:'), _isLocalSongHere: l => String(l).startsWith('local:'),
+    songFromLocalFile, songFromLocalLink,
+    _indexEntryFor: (list, link) => String(link).startsWith('local:') ? findLocalSongByLink(list, link) : (list || []).find(it => it && it.link === link) || null,
     pushCapturedSubtitlesBatched: jest.fn(async items => { pushes.push(items); return pushResult }),
     _dsCaptureSourceContext: () => ({ assertCurrent() {} }),
     _nfc: s => s,
@@ -141,6 +146,14 @@ describe('Saving chord lines to a song not known here', () => {
     expect(await h.context._saveChordLines('vid', [{ start: 0, end: 2, text: 'G' }])).toBe(true)
     expect(h.pushes[0][0].detail.lines).toEqual([{ start: 0, end: 2, text: 'G' }])
     expect(h.context._newSongs.has('vid')).toBe(false)
+  })
+})
+
+describe('A local song whose stem ends in an extension', () => {
+  test('given the link local:Intro.wav, when its first chords are saved, then the entry is made under that link', async () => {
+    const h = await fixture({ srts: [] })
+    expect(await h.context._saveChordLines('local:Intro.wav', [{ start: 0, end: 2, text: 'G' }])).toBe(true)
+    expect(h.pushes[0][0].detail.videoId).toBe('local:Intro.wav')
   })
 })
 

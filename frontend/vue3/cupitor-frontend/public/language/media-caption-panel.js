@@ -10,18 +10,22 @@ export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onWord, o
     shrinkSelectors: [],
     onOpenSubtitles, onClearCues, onWord, onCapture, translateText, onSplitChange, familiarLanguage,
   });
-  function open(media, youtube = false) {
+  // A music song's lines are its chord track: no SRT is opened for it, and its
+  // player keeps room for the chord row and the score even for an audio file.
+  let music = false;
+  function open(media, youtube = false, options = {}) {
+    music = !!options.music;
     ui.buildSidebar();
     ui.element.id = youtube ? 'youtubeCaptionPanel' : 'localCaptionPanel';
     ui.element.querySelector('[data-act=split]').classList.add('cup-on');
-    ui.element.querySelector('[data-act=open-srt]').style.display = youtube ? 'none' : '';
+    ui.element.querySelector('[data-act=open-srt]').style.display = youtube || music ? 'none' : '';
     ui.setVideoElement(media);
     ui.setSplit(true);
     {
       let saved;
       try { saved = localStorage.getItem('cupSubVidH'); } catch (_) {}
       if (!(parseFloat(saved) > 0)) {
-        document.body.style.setProperty('--cup-vid-h', media?.tagName === 'AUDIO' ? '180px' : '50vh');
+        document.body.style.setProperty('--cup-vid-h', media?.tagName === 'AUDIO' && !music ? '180px' : '50vh');
         window.dispatchEvent(new Event('resize'));
       }
     }
@@ -44,6 +48,7 @@ export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onWord, o
     ui.replaceCues(cues, language);
     ui.showNotice(cues.length ? '' : (ui.element.id === 'youtubeCaptionPanel'
       ? 'No subtitles available for this video.'
+      : music ? 'This song has no chord lines yet.'
       : 'Open an SRT file to see subtitles. Select lines with ☑ and send them with ⤴.'));
     return cues.length;
   }

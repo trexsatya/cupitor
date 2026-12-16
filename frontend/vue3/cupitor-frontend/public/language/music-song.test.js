@@ -1,4 +1,9 @@
+/** @jest-environment node */
+import { webcrypto } from 'crypto'
 import { songFromOembed, chordCaptureDetail } from './music-song.js'
+import { songFromLocalFile, localSongBaseName } from './local-song.js'
+
+beforeAll(() => { Object.defineProperty(global, 'crypto', { value: webcrypto, configurable: true }) })
 
 describe('songFromOembed', () => {
   test('reads title and channel', () => {
@@ -15,14 +20,27 @@ describe('songFromOembed', () => {
 describe('chordCaptureDetail', () => {
   const song = { videoId: 'abcdefghijk', videoTitle: 'Song', channel: 'Band' }
   const lines = [{ start: 1, end: 2, text: 'Am' }]
-  test('builds a music-only capture', () => {
-    const d = chordCaptureDetail(song, lines)
+  test('builds a music-only capture', async () => {
+    const d = await chordCaptureDetail(song, lines)
     expect(d).toEqual({ videoId: 'abcdefghijk', videoTitle: 'Song', channel: 'Band',
       videoUrl: 'https://www.youtube.com/watch?v=abcdefghijk', source: 'youtube', sourceLang: 'music', lines })
     expect('targetLang' in d).toBe(false)
   })
-  test('throws when there are no lines', () => {
-    expect(() => chordCaptureDetail(song, [])).toThrow()
-    expect(() => chordCaptureDetail(song, null)).toThrow()
+  test('throws when there are no lines', async () => {
+    await expect(chordCaptureDetail(song, [])).rejects.toThrow()
+    await expect(chordCaptureDetail(song, null)).rejects.toThrow()
+    expect((await chordCaptureDetail(song, [], { allowEmpty: true })).lines).toEqual([])
+  })
+  test('a local song has source local, no videoUrl and its own base name', async () => {
+    const local = songFromLocalFile('Moon River.mp3')
+    const d = await chordCaptureDetail(local, lines)
+    expect(d.source).toBe('local')
+    expect('videoUrl' in d).toBe(false)
+    expect(d.videoId).toBe('local:Moon River')
+    expect(d.sourceLang).toBe('music')
+    expect(d.baseName).toBe(await localSongBaseName('Moon River'))
+  })
+  test('a YouTube song has no baseName', async () => {
+    expect('baseName' in (await chordCaptureDetail(song, lines))).toBe(false)
   })
 })

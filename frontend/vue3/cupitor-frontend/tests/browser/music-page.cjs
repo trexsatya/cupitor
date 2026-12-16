@@ -18,7 +18,8 @@ async function serveMusic(route) {
   return serveFixtures(route)
 }
 
-async function openMusicPage(browser, { width = 1641, height = 941, query = '', signedIn = false, mobile = false } = {}) {
+// `init` is [fn, arg], run before the page's own scripts (a fake AudioBridge, say).
+async function openMusicPage(browser, { width = 1641, height = 941, query = '', signedIn = false, mobile = false, init = null } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile })
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
@@ -26,9 +27,16 @@ async function openMusicPage(browser, { width = 1641, height = 941, query = '', 
   page.setDefaultTimeout(15000)
   await page.route('**/*', serveMusic)
   await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
+  if (init) await page.addInitScript(init[0], init[1])
   if (signedIn) await page.addInitScript(() => localStorage.setItem('cupitor:account', JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null })))
   await page.goto('http://127.0.0.1:3000/language.html?lang=music' + query, { waitUntil: 'networkidle' })
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
+  await stubYoutube(page)
+  return { page, errors }
+}
+
+// The stub YouTube player: window.__yt holds its id, time, state and mute.
+async function stubYoutube(page) {
   await page.evaluate(() => {
     const s = window.__yt = { id: '', time: 0, state: 2, muted: false }
     window.ytPlayer = {
@@ -43,7 +51,6 @@ async function openMusicPage(browser, { width = 1641, height = 941, query = '', 
     }
     window.ytPlayerReady = true
   })
-  return { page, errors }
 }
 
 // A playlist with one music clip that carries a score, opened in Practice.
@@ -60,26 +67,46 @@ async function openMusicClipPractice(page, xmlOverride) {
   await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor()
 }
 
-// A fake GitHub for song score files: reads come from window.__repo.files and
-// commits call getContent with the file as it is there now, like the real one.
+// A fake GitHub for a song's files (score, chord track, index.json): reads
+// come from window.__repo.files and commits call getContent with each file as
+// it is there now, like the real one. A commit that changes nothing is not a
+// commit. window.__repo.commits lists every file written; .batches the paths
+// of each commit.
 async function fakeScoreRepo(page, initial = {}) {
   await page.evaluate(files => {
-    window.__repo = { files: { ...files }, commits: [] }
+    window.__repo = { files: { ...files }, commits: [], batches: [] }
     const real = window.GitHubUtils.getFile.bind(window.GitHubUtils)
     window.GitHubUtils.getFile = async (o, r, path, ...rest) => {
-      if (!path.endsWith('.notation.json')) return real(o, r, path, ...rest)
+      if (!/\.notation\.json$|\/index\.json$|\.srt$/.test(path)) return real(o, r, path, ...rest)
       if (!(path in window.__repo.files)) throw new Error('GitHub API error 404: Not Found')
       return { content: window.__repo.files[path], sha: 'x' }
     }
     window.GitHubUtils.commitMultipleFiles = async o => {
-      const f = o.files[0], current = f.path in window.__repo.files ? window.__repo.files[f.path] : null
-      const text = await f.getContent(current)
-      if (text == null || text === current) return { committed: false, reason: 'no-changes' }
-      window.__repo.files[f.path] = text
-      window.__repo.commits.push({ path: f.path, at: Date.now(), json: JSON.parse(text) })
+      const written = []
+      for (const f of o.files) {
+        const current = f.path in window.__repo.files ? window.__repo.files[f.path] : null
+        const text = await f.getContent(current)
+        if (text == null || text === current) continue
+        window.__repo.files[f.path] = text
+        let json = null
+        if (f.path.endsWith('.json')) { try { json = JSON.parse(text) } catch (_) {} }
+        window.__repo.commits.push({ path: f.path, at: Date.now(), json })
+        written.push(f.path)
+      }
+      if (!written.length) return { committed: false, reason: 'no-changes' }
+      window.__repo.batches.push(written)
       return { committed: true }
     }
   }, initial)
+}
+
+// A silent 16-bit mono PCM WAV of the given length, for setInputFiles.
+function makeWav(seconds = 2, rate = 8000) {
+  const n = seconds * rate, b = Buffer.alloc(44 + n * 2)
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16)
+  b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28)
+  b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40)
+  return b
 }
 
 // Serves music.html with one piece, for tests of the music app itself.
@@ -103,4 +130,4 @@ function serveMusicApp(xml) {
   }
 }
 
-module.exports = { serveMusicApp, fakeScoreRepo, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+module.exports = { stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

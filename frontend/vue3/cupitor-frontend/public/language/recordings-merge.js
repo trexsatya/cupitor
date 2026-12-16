@@ -1,4 +1,5 @@
 import { spotifyEpisode } from './spotify-clips.js';
+import { isLocalSongLink } from './local-song.js';
 import { orderedRecordingEntries } from './recordings-order.js'
 
 // Pure recording-collection helpers: the playlist merge across devices,
@@ -90,11 +91,16 @@ export function bucketItemKeys(arr) {
 // applies. Returns null for blank input; otherwise one of:
 //   { kind: 'youtube', id: '<videoId>', url }
 //   { kind: 'audio',   url }    (Cupitor-saved audio recording, file://)
+//   { kind: 'local',   link, url } (a local song, 'local:<stem>'; only when
+//                                   the caller says local songs exist)
 //   { kind: 'link',    url }    (anything else — opens in a new tab)
-export function parseMediaUrl(raw) {
+// `localSongs` is the subject's answer: only the music subject has local songs.
+// Without it a `local:` link is a plain link.
+export function parseMediaUrl(raw, { localSongs = false } = {}) {
   const url = String(raw == null ? '' : raw).trim()
   if (!url) return null
   if (url.startsWith('file://')) return { kind: 'audio', url }
+  if (localSongs && isLocalSongLink(url)) return { kind: 'local', link: url, url }
   const spotify = spotifyEpisode(url)
   if (spotify) return { kind: 'spotify', id: spotify.id, url }
   const yt = url.match(/(?:youtube\.com\/(?:watch\?(?:[^&]*&)*v=|embed\/|shorts\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/)

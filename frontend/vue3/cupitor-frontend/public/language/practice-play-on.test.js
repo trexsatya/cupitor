@@ -22,7 +22,7 @@ describe('Practice timestamp', () => {
     }
     const context = {
       window: { _practiceIdx: 0, _practiceCards: [item], _appSettings: {}, ytPlayer: { playVideo() {} } },
-      _pracRec: null,
+      _pracRec: null, _pracRecLocal: () => false, _isMusicLocalCard: () => false,
       _practiceSessionTimeout: { ensure() {} },
       spotifyClips: () => [], _canSpeakSilentCard: () => false, _isMusicVideoCard: () => false,
       _newPracticeVideoRequest: () => 1,
@@ -77,7 +77,7 @@ describe('Speakover: continue after the last take', () => {
       kept: new Set(), token: 0, timer: null, watchPos: null, awaiting: null, passedMark: null, audio: null,
     }
     const context = {
-      _pracRec: state,
+      _pracRec: state, _pracRecLocal: () => false,
       window: { _practiceActive: true, _practiceMinimized: false, _appSettings: {} },
       _practiceSessionTimeout: { ensure() {} },
       _pracRecTakeOverPlayhead: () => calls.push(['takeover']),

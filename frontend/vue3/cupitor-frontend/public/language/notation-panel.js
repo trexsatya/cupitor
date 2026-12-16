@@ -310,7 +310,7 @@ export function createNotationPanel(el, {
     if (!st.ok) return
     let lines
     try { lines = chordLinesFromScore(xml, timing, bars) } catch (_) { lines = [] }
-    try { lines = clipLinesToDuration(lines, getVideoDuration && getVideoDuration()) } catch (_) {}
+    try { lines = clipLinesToDuration(lines, getVideoDuration && getVideoDuration(card)) } catch (_) {}
     fillNote.hidden = true
     if (!lines.length) { fillNote.textContent = FILL_NONE; fillNote.hidden = false; return }
     fillLines = lines

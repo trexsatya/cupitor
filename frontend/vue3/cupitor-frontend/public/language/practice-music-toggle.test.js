@@ -23,7 +23,7 @@ function fixture({ state = 1, music = true } = {}) {
     _pracRec: null, _pracRecKey: () => 'k',
     _pracRecLoopSeek: () => calls.push('loop-seek'),
     _canSpeakSilentCard: () => false, spotifyClips: () => [],
-    _isMusicVideoCard: () => music, _isManualItem: () => true, _cardHasVideoLink: () => true,
+    _isMusicVideoCard: () => music, _isMusicLocalCard: () => false, _isManualItem: () => true, _cardHasVideoLink: () => true,
     _playPracticeManualVideo: () => calls.push('restart'),
     _newPracticeVideoRequest: () => { calls.push('pause'); return 7 },
     _practiceVideoCues: { beginPlayback: token => calls.push('begin:' + token) },

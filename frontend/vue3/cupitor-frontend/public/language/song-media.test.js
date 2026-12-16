@@ -1,0 +1,131 @@
+import { createSongMedia } from './song-media.js'
+
+function fakeElement(over = {}) {
+  return {
+    currentTime: 0, duration: NaN, muted: false,
+    play: jest.fn(() => Promise.resolve()), pause: jest.fn(),
+    ...over,
+  }
+}
+function fakeYoutube(over = {}) {
+  const p = {
+    t: 0, muted: false, dur: 100,
+    getCurrentTime: () => p.t, seekTo: jest.fn((t) => { p.t = t }),
+    playVideo: jest.fn(), pauseVideo: jest.fn(),
+    getDuration: () => p.dur,
+    mute: jest.fn(() => { p.muted = true }), unMute: jest.fn(() => { p.muted = false }),
+    isMuted: () => p.muted,
+    ...over,
+  }
+  return p
+}
+
+describe('local element', () => {
+  test('kind, time and seek round-trip', () => {
+    const el = fakeElement()
+    const m = createSongMedia({ element: () => el })
+    expect(m.kind).toBe('local')
+    m.seek(12.5)
+    expect(el.currentTime).toBe(12.5)
+    expect(m.time()).toBe(12.5)
+  })
+  test('play and pause reach the element', () => {
+    const el = fakeElement()
+    const m = createSongMedia({ element: () => el })
+    m.play(); m.pause()
+    expect(el.play).toHaveBeenCalled()
+    expect(el.pause).toHaveBeenCalled()
+  })
+  test('a rejected play() does not throw', async () => {
+    const el = fakeElement({ play: () => Promise.reject(new Error('x')) })
+    const m = createSongMedia({ element: () => el })
+    expect(() => m.play()).not.toThrow()
+    await Promise.resolve()
+  })
+  test('duration is null for NaN and Infinity, a number otherwise', () => {
+    const el = fakeElement()
+    const m = createSongMedia({ element: () => el })
+    expect(m.duration()).toBeNull()
+    el.duration = Infinity
+    expect(m.duration()).toBeNull()
+    el.duration = 183.2
+    expect(m.duration()).toBe(183.2)
+  })
+  test('two holds and one release stay muted; both releases unmute', () => {
+    const el = fakeElement()
+    const m = createSongMedia({ element: () => el })
+    const a = m.holdMute(); const b = m.holdMute()
+    expect(el.muted).toBe(true)
+    a()
+    expect(el.muted).toBe(true)
+    b()
+    expect(el.muted).toBe(false)
+  })
+  test('a release function works once', () => {
+    const el = fakeElement()
+    const m = createSongMedia({ element: () => el })
+    const a = m.holdMute(); const b = m.holdMute()
+    a(); a()
+    expect(el.muted).toBe(true)
+    b()
+    expect(el.muted).toBe(false)
+  })
+  test('an element muted before the hold stays muted after release', () => {
+    const el = fakeElement({ muted: true })
+    const m = createSongMedia({ element: () => el })
+    const r = m.holdMute()
+    r()
+    expect(el.muted).toBe(true)
+  })
+  test('holds are shared across interface objects over the same element', () => {
+    const el = fakeElement()
+    const a = createSongMedia({ element: () => el }).holdMute()
+    const b = createSongMedia({ element: () => el }).holdMute()
+    a()
+    expect(el.muted).toBe(true)
+    b()
+    expect(el.muted).toBe(false)
+  })
+  test('a missing element is harmless', () => {
+    const m = createSongMedia({ element: () => null })
+    expect(m.time()).toBe(0)
+    expect(m.duration()).toBeNull()
+    expect(() => { m.seek(1); m.play(); m.pause(); m.holdMute()() }).not.toThrow()
+  })
+})
+
+describe('youtube player', () => {
+  test('kind, time and seek round-trip', () => {
+    const p = fakeYoutube()
+    const m = createSongMedia({ youtube: () => p })
+    expect(m.kind).toBe('youtube')
+    m.seek(7)
+    expect(p.seekTo).toHaveBeenCalledWith(7, true)
+    expect(m.time()).toBe(7)
+  })
+  test('play, pause and duration', () => {
+    const p = fakeYoutube()
+    const m = createSongMedia({ youtube: () => p })
+    m.play(); m.pause()
+    expect(p.playVideo).toHaveBeenCalled()
+    expect(p.pauseVideo).toHaveBeenCalled()
+    expect(m.duration()).toBe(100)
+    p.dur = NaN
+    expect(m.duration()).toBeNull()
+  })
+  test('mute goes through the shared YouTube holds', () => {
+    const p = fakeYoutube()
+    const m = createSongMedia({ youtube: () => p })
+    const a = m.holdMute(); const b = m.holdMute()
+    expect(p.muted).toBe(true)
+    a()
+    expect(p.muted).toBe(true)
+    b()
+    expect(p.unMute).toHaveBeenCalled()
+  })
+  test('a player that throws is harmless for seek and pause', () => {
+    const p = fakeYoutube({ seekTo: () => { throw new Error('x') }, pauseVideo: () => { throw new Error('x') } })
+    const m = createSongMedia({ youtube: () => p })
+    expect(() => { m.seek(1); m.pause() }).not.toThrow()
+  })
+})
