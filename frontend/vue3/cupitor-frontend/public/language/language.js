@@ -4999,6 +4999,13 @@ _onPageReady('search and popovers', () => {
   })
   wireMobileSearch()
   _renderKeyboardShortcuts($('#searchHelpShortcuts'))
+  // The subject comes from the URL and cannot change without a reload, so the help is chosen once.
+  if (isMusicSubject(getLangFromUrl().definition)) {
+    document.getElementById('searchHelpTitle').textContent = 'Music guide'
+    document.getElementById('searchHelpGeneral').hidden = true
+    document.getElementById('searchHelpAbout').hidden = true
+    document.getElementById('searchHelpMusic').hidden = false
+  }
   _renderAboutApp(document.getElementById('searchHelpAbout'), {
     pageUrl: window.location.href,
     inApp: _inCupitorApp,

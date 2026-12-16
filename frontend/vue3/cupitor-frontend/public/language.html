@@ -1031,12 +1031,76 @@
     </div>
     <!-- "Tell me about this app": filled by language/about-app.js -->
     <div id="searchHelpAbout"></div>
-    <h3>Search</h3>
-    <p>Type a word or phrase, then press Enter. Choose a search language and the sources to include. SRTs searches subtitles.</p>
-    <h3>Explore results</h3>
-    <p>Open a vocabulary match or subtitle heading to see more. Use <strong>Select clips</strong> to make a temporary playlist.</p>
-    <h3>Study tools</h3>
-    <p>Open Playlists, Word Maps, or Practice Log directly. Use <strong>Find on page</strong> under Tools to search the text already on screen.</p>
+    <div id="searchHelpGeneral">
+        <h3>Search</h3>
+        <p>Type a word or phrase, then press Enter. Choose a search language and the sources to include. SRTs searches subtitles.</p>
+        <h3>Explore results</h3>
+        <p>Open a vocabulary match or subtitle heading to see more. Use <strong>Select clips</strong> to make a temporary playlist.</p>
+        <h3>Study tools</h3>
+        <p>Open Playlists, Word Maps, or Practice Log directly. Use <strong>Find on page</strong> under Tools to search the text already on screen.</p>
+    </div>
+    <div id="searchHelpMusic" hidden>
+        <details name="musicGuide" class="music-guide-topic">
+            <summary>Songs</summary>
+            <p>Choose <strong>Songs</strong> in the header to see your saved songs. Click a song to open it. Use the filter box to find one by title.</p>
+            <p>To add a song, press <strong>Add a new song</strong>. Then choose <strong>YouTube link</strong> or <strong>File on this device</strong>. A song from a file asks you to pick the file again after a reload.</p>
+            <p><strong>Delete</strong> removes one of your songs from GitHub, with its chords and score. A song that exists only as waiting changes has <strong>Discard changes</strong> instead. It drops those changes from this device.</p>
+        </details>
+        <details name="musicGuide" class="music-guide-topic">
+            <summary>Chord track</summary>
+            <p>A song's chords are shown big while it plays. The next two chords show beside the current one.</p>
+            <p>You can make a chord track in three ways. Tap chords while the song plays. Use <strong>Import chords (.srt)</strong> to add a file of chords. Or use <strong>Fill chords from score</strong> once the song has a score with Bar 1 set.</p>
+            <p>Imported and filled chords are only added after the end of the last chord.</p>
+        </details>
+        <details name="musicGuide" class="music-guide-topic">
+            <summary>Tapping chords</summary>
+            <ol>
+                <li>Play the song.</li>
+                <li>Type or pick a chord.</li>
+                <li>Press <strong>Tap</strong> (or Space) where the chord starts.</li>
+            </ol>
+            <p>A chord lasts until the next one starts. A tap very close to a chord's start replaces that chord.</p>
+            <p><strong>Undo last tap</strong> removes your last tap. Use <strong>-0.05 s</strong>, <strong>+0.05 s</strong> or <strong>Start here</strong> to move the chord you just tapped.</p>
+            <p>Press <strong>Done</strong> when you finish. Your taps wait as changes until you save.</p>
+        </details>
+        <details name="musicGuide" class="music-guide-topic">
+            <summary>Fixing a chord</summary>
+            <p>Pause on a chord, or click a line in the line list. The edit row shows the chord and its start time.</p>
+            <ul>
+                <li><strong>-0.05 s</strong> and <strong>+0.05 s</strong> move the start.</li>
+                <li><strong>Start here</strong> moves the nearest chord's start to the current time.</li>
+                <li><strong>Change chord</strong> renames it.</li>
+                <li><strong>Delete</strong> removes it.</li>
+            </ul>
+            <p>The edit row is hidden when you are signed out or the song is from another library.</p>
+        </details>
+        <details name="musicGuide" class="music-guide-topic">
+            <summary>Saving</summary>
+            <p>Chord and score changes wait on this device. Nothing goes to GitHub until you press <strong>Save changes (N)</strong> in the song player. N is the number of waiting changes. One press saves the chords and the score together.</p>
+            <p>If the song changed on another device, nothing is written. You see "This song changed on another device." Choose one:</p>
+            <ul>
+                <li><strong>Reload theirs</strong> drops your waiting changes and loads GitHub's version.</li>
+                <li><strong>Keep mine</strong> asks first, then replaces GitHub's version with yours.</li>
+            </ul>
+        </details>
+        <details name="musicGuide" class="music-guide-topic">
+            <summary>Score and clips</summary>
+            <p>The <strong>Score</strong> button in the chord row shows the song's score. With no score, use it to import a MusicXML file or take bars from the music library.</p>
+            <p>To time the score to the video, play to where bar 1 begins and press <strong>Bar 1 starts here</strong>. Press <strong>Tap bar</strong> (or B) as each bar starts. Set the tempo if it is wrong.</p>
+            <p><strong>Play notation</strong> plays the score by itself. Tick <strong>Mute video</strong> to silence the video.</p>
+            <p>To make a clip, press <strong>Select lines</strong>, tick lines and press <strong>Send</strong>. Or use <strong>Make clip from here</strong>. Then pick a playlist.</p>
+        </details>
+        <details name="musicGuide" class="music-guide-topic">
+            <summary>Metronome</summary>
+            <p>Tick <strong>Metronome</strong> in the score panel to hear a click on every beat. The first beat of each bar is louder.</p>
+            <p>It follows the score's bars, so set <strong>Bar 1 starts here</strong> first. It clicks only while the song plays. Use the <strong>Click volume</strong> slider to change the loudness.</p>
+        </details>
+        <details name="musicGuide" class="music-guide-topic">
+            <summary>Recording takes</summary>
+            <p>Open a clip in Practice and press the record button to record yourself. Each take plays back at the video time where it began.</p>
+            <p>Turn on <strong>Loop</strong> (next to Keep) to record along with a looping clip. Use headphones so the song does not leak into the recording.</p>
+        </details>
+    </div>
     <h3>Keyboard shortcuts</h3>
     <div id="searchHelpShortcuts"></div>
 </dialog>

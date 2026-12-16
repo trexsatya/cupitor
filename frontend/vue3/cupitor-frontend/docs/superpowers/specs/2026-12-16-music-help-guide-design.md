@@ -16,3 +16,6 @@ A learner in the music subject opens the header **?** and gets a guide to the mu
 
 ## Left to the builder
 Markup and CSS for the collapsible topics (prefer native details/summary with a shared name for one-open-at-a-time), where the subject switch hooks in.
+
+## Change (user)
+In the music subject the "Tell me about this app" / Ask-AI box is hidden; the Music guide shows the music topics, then Keyboard shortcuts. Other subjects keep the box.
