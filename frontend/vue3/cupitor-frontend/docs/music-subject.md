@@ -37,10 +37,11 @@ definition in `public/language/language-config.js` says `false`. The check is
 ## Help
 
 The header **?** opens the help dialog. In the music subject it is titled
-**Music guide**. It shows one-at-a-time
-topics (Songs, Chord track, Tapping chords, Fixing a chord, Saving, Score and
-clips, Metronome, Recording takes), then Keyboard shortcuts. The "Tell me about this app" box and the language-study
-sections are hidden. The choice is made once at startup, from the subject.
+**Music guide**. It shows one-at-a-time topics (Songs, Chord track, Tapping
+chords, Fixing a chord, Saving, Score and clips, Metronome, Recording takes),
+then Keyboard shortcuts. The "Tell me about this app" box and the
+language-study sections are hidden. The choice is made once at startup, from
+the subject.
 
 ## Songs
 
