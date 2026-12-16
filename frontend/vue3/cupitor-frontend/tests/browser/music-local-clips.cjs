@@ -53,9 +53,8 @@ async function playFrom(page, idx) {
   await page.evaluate(() => window.openRecordingReviewDialog())
   const btn = page.locator('#recordingReviewDialog .rec-play-from').nth(idx)
   const before = await page.evaluate(() => window._recPlaySessionToken)
-  // A pointer click does not reach this button while a session plays, so the
-  // click event is sent to the button itself.
-  await btn.evaluate(el => el.click())
+  await btn.scrollIntoViewIfNeeded()
+  await btn.click()
   await page.waitForFunction(() => window._playingRecording)
   // The click landed: it started a new session at once.
   await page.waitForFunction(t => window._recPlaySessionToken !== t, before)

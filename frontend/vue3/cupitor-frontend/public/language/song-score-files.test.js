@@ -28,7 +28,7 @@ async function fixture({ srts = [{ link: 'vid', name: 'Song', src: 'self' }], fi
     _requireSelf: () => self, _isReadOnlyLink: () => readOnly,
     _dsCaptureSourceContext: () => ({ assertCurrent() {} }), _dsWriteTarget: () => ({ owner: 'o', repo: 'r', branch: 'b' }),
     _langRepoDir: () => 'db/language/music', encodeURIComponent, localStorage: { getItem: () => null, setItem() {} },
-    isLocalSongLink: l => String(l).startsWith('local:'), songFromLocalFile: () => ({}), fetchSrtIndexEntry: async () => null,
+    isLocalSongLink: l => String(l).startsWith('local:'), _isLocalSongHere: l => String(l).startsWith('local:'), songFromLocalFile: () => ({}), fetchSrtIndexEntry: async () => null,
     _tapMessage() {}, _songLink: () => 'vid', _songCard: null,
   }
   vm.createContext(context)

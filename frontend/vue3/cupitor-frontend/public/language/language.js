@@ -941,7 +941,7 @@ async function playSelectedMedia() {
   const sel = window.mediaSelected || {}
   if (!sel.link) { playMedia(); return }
   // A local song is opened as a song: its file, or the prompt for it.
-  if (isLocalSongLink(sel.link)) { await _playSong(sel.link); return }
+  if (_isLocalSongHere(sel.link)) { await _playSong(sel.link); return }
   const $status = $('#mediaPlaybackStatus').empty()
   const playback = playNewMedia(sel.link, sel.source || 'link', null, true)
   const loadSeq = _mainMediaLoadSeq
@@ -5667,9 +5667,19 @@ function populateSearchWords(sub, $el) {
   });
 }
 
+// A local song exists only in the music subject. Speech subjects also use the
+// `local:` prefix, for their own local media files; those are not songs.
+function _isLocalSongHere(link) {
+  return isLocalSongLink(link) && isMusicSubject(getLangFromUrl().definition)
+}
+// A link YouTube can be asked about. A `local:` link never is, in any subject.
+function _isYoutubeSongLink(link) {
+  return !!link && !isLocalSongLink(link)
+}
+
 function changeMediaIfNeededTo(media, options) {
   // A local song never goes to YouTube: its file plays, or the pick prompt shows.
-  if (media.source === 'link' && isLocalSongLink(media.link)) return _playSong(media.link)
+  if (media.source === 'link' && _isLocalSongHere(media.link)) return _playSong(media.link)
   const alreadyBeingPlayed = window.playingYoutubeVideo && _.isEqual(window.mediaBeingPlayed, media);
   if ((!alreadyBeingPlayed || options?.forceLoad) && media.source === 'link') {
     return loadYoutubeVideo(media.link, options)
@@ -7272,7 +7282,7 @@ function _getLocalCaptionPanel() {
       if (document.body.classList.contains('youtube-media-mode')) {
         _youtubeCaptionMedia.pause()
         const link = window.mediaBeingPlayed?.link
-        if (link && !isLocalSongLink(link)) _handleCaptionCapture({...payload, source:'caption', title:window.srts?.find(it => it.link === link)?.name || link, url:'https://www.youtube.com/watch?v=' + link})
+        if (link && !_isLocalSongHere(link)) _handleCaptionCapture({...payload, source:'caption', title:window.srts?.find(it => it.link === link)?.name || link, url:'https://www.youtube.com/watch?v=' + link})
         return
       }
       const selection = _localMediaSelection
@@ -7617,7 +7627,7 @@ function hideMediaContainer() {
 
 async function playNewMedia(link, source, mediaFile, autoPlay = true) {
   // No caller can reach YouTube with a local link.
-  if (source === 'link' && isLocalSongLink(link)) return _playSong(link)
+  if (source === 'link' && _isLocalSongHere(link)) return _playSong(link)
   const loadSeq = ++_mainMediaLoadSeq
   const isCurrent = () => loadSeq === _mainMediaLoadSeq
   _localSpeakOver.detach()
@@ -8270,7 +8280,7 @@ const playClickedMedia = (url, times, source) => {
       window.open(`https://www.svtplay.se/video/${url}?position=${times.start}`, '_newtab')
       return
     }
-    if (isLocalSongLink(url)) { _playLocalSongAt(url, times.start); return }
+    if (_isLocalSongHere(url)) { _playLocalSongAt(url, times.start).catch(e => console.warn('local song not opened', e)); return }
     loadYoutubeVideo(url)
   } else {
     if (window.playingVideo) {
@@ -8288,7 +8298,7 @@ const playClickedMedia = (url, times, source) => {
 
 // A local song has no web page: its url is empty.
 function getInfoAboutMedia(mediaId, source, time_start) {
-  if (isLocalSongLink(mediaId)) {
+  if (_isLocalSongHere(mediaId)) {
     return {fileName: window.allSubtitles[mediaId]?.fileName || songFromLocalLink(mediaId).videoTitle, url: ''}
   }
   const fileName = window.allSubtitles[mediaId].fileName
@@ -12237,7 +12247,7 @@ $(function () {
 // user deletes the video.
 function _checkYoutubeAvailable(videoId) {
   return new Promise(resolve => {
-    if (!videoId) return resolve(true)
+    if (!_isYoutubeSongLink(videoId)) return resolve(true)
     const img = new Image()
     let done = false
     const finish = (ok) => { if (!done) { done = true; resolve(ok) } }
@@ -12258,6 +12268,7 @@ function _checkYoutubeAvailable(videoId) {
 // silently drop suspects when we can't get a definitive signal).
 function _confirmUnavailableViaPlayer(videoId) {
   return new Promise(resolve => {
+    if (!_isYoutubeSongLink(videoId)) return resolve('available')
     if (!videoId)                       return resolve('unknown')
     if (!window.YT || !window.YT.Player) return resolve('unknown')
     const host = document.createElement('div')
@@ -12356,7 +12367,7 @@ async function _scanUnavailableVideos() {
 
   // Gather unique YouTube videoIds. window.srts only has video metadata for
   // already-known entries; that's exactly the set we can delete.
-  const ids = Array.from(new Set((window.srts || []).map(it => it && it.link).filter(Boolean)))
+  const ids = Array.from(new Set((window.srts || []).map(it => it && it.link).filter(_isYoutubeSongLink)))
   if (!ids.length) {
     $status.text('No videos to scan.')
     $prog.hide()
@@ -13602,7 +13613,7 @@ function test_data() {
 async function playMediaSlice(url, start, end, source, { isCurrent = () => true, forceLoad = false, now,
   confirmSeek = false, requirePlaying = false, isForeground, preparePlayer } = {}) {
   if (!isCurrent()) return
-  if (isLocalSongLink(url)) return _playLocalSongAt(url, start)
+  if (_isLocalSongHere(url)) return _playLocalSongAt(url, start)
   if (source === 'YouTube') {
     showMediaContainer()
     if (!confirmSeek) showMediaRelatedContainer()
@@ -15729,7 +15740,7 @@ function _addMusicClip(playlistName, { videoId, start, end, label, lines, insert
   const from = round(start), to = round(end)
   if (!videoId || !Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return null
   const title = String(label || '').trim() || clipLabel(lines || chordLinesFrom(window.subtitles), from, to)
-  const mediaUrl = isLocalSongLink(videoId) ? videoId : 'https://www.youtube.com/watch?v=' + videoId
+  const mediaUrl = _isLocalSongHere(videoId) ? videoId : 'https://www.youtube.com/watch?v=' + videoId
   const card = addManualEntry(playlistName, { source: title, mediaUrl, insertIndex })
   if (!card) return null
   card.startTimestamp = from
@@ -15740,7 +15751,8 @@ function _addMusicClip(playlistName, { videoId, start, end, label, lines, insert
   return card
 }
 window._addMusicClip = _addMusicClip
-window._mediaLinkPaths = { getInfoAboutMedia, playClickedMedia, changeMediaIfNeededTo, showInfo, playMediaSlice }
+// For the browser tests: music search lists titles only, so a hit's play and info cannot be clicked.
+// For the browser tests: music search lists titles only, so a hit's play and info cannot be clicked.
 window._mediaLinkPaths = { getInfoAboutMedia, playClickedMedia, changeMediaIfNeededTo, showInfo, playMediaSlice }
 // `card` is the stored card the editor was opened on. Stored data can hold two
 // cards with one id, so the card itself, not its id, says which one to change.
@@ -21798,7 +21810,7 @@ function _renderPlayUnavailableList() {
         <div class="pud-sub"></div>
       </div>
       <div class="pud-actions">
-        ${isLocalSongLink(id) ? '' : `<a class="pud-open lang-tool-btn" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}">Open</a>`}
+        ${_isLocalSongHere(id) ? '' : `<a class="pud-open lang-tool-btn" target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}">Open</a>`}
         <button type="button" class="pud-remove lang-tool-btn" data-id="${_.escape(id)}" title="Remove this video from every playlist">Remove from playlists</button>
         <button type="button" class="pud-forget lang-tool-btn" data-id="${_.escape(id)}" title="Clear this entry from the review list">Forget</button>
       </div>
@@ -22320,7 +22332,7 @@ window.addSongFromLink = addSongFromLink
 async function _playSong(id) {
   const $settings = $('#settingsPanel')
   if ($settings.hasClass('ui-dialog-content') && $settings.dialog('isOpen')) $settings.dialog('close')
-  if (isLocalSongLink(id)) {
+  if (_isLocalSongHere(id)) {
     const file = _localSongFiles.fileFor(id)
     if (file) return _openLocalSong(id, file)
     return _promptForLocalSong(id)
@@ -22399,7 +22411,7 @@ function _renderSongList($box, query, onPick) {
   songs.forEach(song => {
     const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link).appendTo($box)
     const title = songTitle(song) + (song.readOnly ? ' (other library)' : '')
-    if (isLocalSongLink(song.link)) {
+    if (_isLocalSongHere(song.link)) {
       $('<span class="song-title"></span>').text(title).appendTo($b)
       $('<span class="song-tag"></span>').text(LOCAL_SONG_TAG).appendTo($b)
     } else $b.text(title)
@@ -22476,7 +22488,7 @@ async function _saveChordLines(link, lines) {
   if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
   const entry = await _indexedSongEntry(link)
   if (!entry) {
-    const song = isLocalSongLink(link) ? songFromLocalLink(link) : (_newSongs.get(link) || songFromOembed(link, null))
+    const song = _isLocalSongHere(link) ? songFromLocalLink(link) : (_newSongs.get(link) || songFromOembed(link, null))
     const plain = lines.map(l => ({ start: l.start, end: l.end, text: l.text }))
     const result = await pushCapturedSubtitlesBatched([{ id: uuid(), detail: await chordCaptureDetail(song, plain) }])
     if (!result || result.committed === false) return false
@@ -22558,7 +22570,7 @@ async function _readSongScore(link) {
 async function _writeSongScore(link, notation, base) {
   if (!_requireSelf()) throw new Error('Sign in and set up your repo first.')
   if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
-  const entry = _songEntry(link) || (isLocalSongLink(link) ? await _createLocalSongEntry(link) : null)
+  const entry = _songEntry(link) || (_isLocalSongHere(link) ? await _createLocalSongEntry(link) : null)
   if (!entry) throw new Error(SONG_NEEDS_CHORD)
   const context = _dsCaptureSourceContext()
   const name = _nfc(entry.name)
@@ -22694,7 +22706,7 @@ window.cancelTapAlong = cancelTapAlong
 async function _makeMusicClip(range, emptyMessage) {
   const videoId = window.mediaBeingPlayed && window.mediaBeingPlayed.link
   if (!videoId) return _tapMessage('Play a song first.')
-  const localSong = window.mediaBeingPlayed.source === 'local' && isLocalSongLink(videoId)
+  const localSong = window.mediaBeingPlayed.source === 'local' && _isLocalSongHere(videoId)
   if (window.mediaBeingPlayed.source !== 'link' && !localSong) return _tapMessage('Clips work for YouTube songs.')
   if (!range || !(range.end > range.start)) return _tapMessage(emptyMessage)
   if (!_requireSelf()) return
@@ -26200,12 +26212,12 @@ function _isMusicMediaCard(it) { return _isMusicVideoCard(it) || _isMusicLocalCa
 // link or card, else the YouTube player.
 const _ytSongMedia = createSongMedia({ youtube: () => window.ytPlayer })
 const _localSongMedia = createSongMedia({ element: () => _localMediaElement() })
-function _songLinkMedia(link) { return isLocalSongLink(link) ? _localSongMedia : _ytSongMedia }
+function _songLinkMedia(link) { return _isLocalSongHere(link) ? _localSongMedia : _ytSongMedia }
 // A local clip card plays in the element its own run or cue loaded (none for
 // any other card); a local song (the song panel's card) in the local view.
 function _cardSongMedia(card) {
   if (isLocalClip(card)) return _localClipMediaFor(card)
-  return card && isLocalSongLink(card.link) ? _localSongMedia : _ytSongMedia
+  return card && _isLocalSongHere(card.link) ? _localSongMedia : _ytSongMedia
 }
 // The song panel shows the open song.
 function _songPanelMedia() { return _songLinkMedia(_songShownCard && _songShownCard.link) }
@@ -26393,7 +26405,7 @@ _songNotationNotice = ({ kind, text, link, gen, notation }) => {
 // A local song with no entry yet is editable only with an own library: its
 // first save creates the entry there. A guest gets the read-only panel.
 function _songCanEdit(card) {
-  return !!card && !card.failed && !_isReadOnlyLink(card.link) && (!!_songEntry(card.link) || (isLocalSongLink(card.link) && _dsHasSelf()))
+  return !!card && !card.failed && !_isReadOnlyLink(card.link) && (!!_songEntry(card.link) || (_isLocalSongHere(card.link) && _dsHasSelf()))
 }
 function _setSongScoreShown(on) {
   _songScoreShown = on
@@ -26409,7 +26421,7 @@ function _showSongNotationPanel() {
   const show = () => {
     _songShownCard = _songCard
     _notationSong.show(_songCard)
-    if (!_songEntry(_songLink()) && !isLocalSongLink(_songLink())) _notationSong.notice(SONG_NEEDS_CHORD)
+    if (!_songEntry(_songLink()) && !_isLocalSongHere(_songLink())) _notationSong.notice(SONG_NEEDS_CHORD)
     else if (_songScoreFailed) _notationSong.notice("Couldn't load this song's score.")
     else if (_songPendingNotice) _notationSong.notice(_songPendingNotice)
   }
@@ -26455,7 +26467,7 @@ async function _syncSongNotation(on) {
   try { opened = await _songScores.open(link) } catch (error) { console.warn('song score not loaded', error); _songScoreFailed = true }
   if (mine !== _songNotationSeq || _songLink() !== link) return
   const notation = opened.notation
-  const media = isLocalSongLink(link) ? { mediaUrl: link, mediaKind: 'local' }
+  const media = _isLocalSongHere(link) ? { mediaUrl: link, mediaKind: 'local' }
     : { mediaUrl: 'https://www.youtube.com/watch?v=' + link, mediaKind: 'youtube', mediaVideoId: link }
   _songCard = { ...media, notation: notation || undefined, link, gen: opened.gen, failed: _songScoreFailed }
   // On a phone the score waits for the Score button; the player needs the room.

@@ -178,12 +178,36 @@ async function linkPaths(browser) {
   await page.close()
 }
 
+// Settings > Tools > "Unavailable…" asks YouTube about videos. A local song is
+// no video: it is not asked about and not listed (it must never be deleted
+// as an unavailable video).
+async function unavailableScan(browser) {
+  const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720, signedIn: true })
+  const urls = []
+  page.on('request', r => urls.push(r.url()))
+  await page.evaluate(([l, n]) => {
+    window.srts.push({ link: l, name: n, source: 'local' })
+    window.__players = []
+    if (window.YT) window.YT.Player = function (node, o) { window.__players.push(o && o.videoId) }
+  }, ['local:' + STEM, NAME])
+  await page.evaluate(() => window.openUnavailableVideosDialog())
+  await page.locator('#unavailableVideosStatus').waitFor({ state: 'visible' })
+  await page.waitForFunction(() => /No videos to scan|reachable|unavailable/i.test(document.querySelector('#unavailableVideosStatus').textContent))
+  await page.waitForTimeout(500)
+  assert.equal(urls.filter(u => /youtube\.com|ytimg|youtu\.be/.test(u) && /local|Moon/i.test(decodeURIComponent(u))).length, 0, 'no YouTube request for a local song')
+  assert.deepEqual(await page.evaluate(() => window.__players), [], 'no YouTube player for a local song')
+  assert.equal(await page.locator('#unavailableVideosList', { hasText: /Moon River|local:/ }).count(), 0, 'the local song is not listed')
+  assert.deepEqual(errors, [])
+  await page.close()
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
   try {
     await run(browser, 1280, 720, false)
     await run(browser, 390, 844, true)
     await linkPaths(browser)
+    await unavailableScan(browser)
     console.log('Local songs show in the Songs list, search and Add a new song')
   } finally { await browser.close() }
 }

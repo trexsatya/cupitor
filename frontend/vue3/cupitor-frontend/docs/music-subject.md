@@ -43,10 +43,12 @@ view. The filter matches any part of the title and ignores case and accents.
 Songs from the other user's library open read-only. With no songs the dialog
 says "No songs yet".
 
-**Add a new song** asks for a YouTube link. The app reads the title and
-channel from YouTube, shows the title above the player, and opens the video.
-If YouTube does not answer, the video id is used as the name. If the song is
-already in the library, it just opens. Settings closes when a song opens.
+**Add a new song** offers two ways: **YouTube link** or **File on this
+device**. With a YouTube link, the app reads the title and channel from
+YouTube, shows the title above the player, and opens the video. If YouTube
+does not answer, the video id is used as the name. If the song is already in
+the library, it just opens. Settings closes when a song opens. Songs from a
+file are described below.
 
 The main search box in the music subject finds songs by title the same way as
 you type. Click a result to open the song. It shows "No songs match" when
@@ -71,8 +73,13 @@ of a YouTube song. The media file itself is never uploaded.
 `.srt` files picked together with the media are ignored in music. The local
 player has no "Open an SRT file" option. The song's lines are its chord track.
 
-A new song is saved when its first chord lines are saved. The song entry and
-the chord file go to GitHub together. No empty chord file is ever written.
+A new YouTube song is saved when its first chord lines are saved. The song
+entry and the chord file go to GitHub together. No empty chord file is written
+for it.
+
+A song from a file is saved when its first chord lines or its first score are
+saved. The first score save writes an empty chord track with the song entry, so
+chords can be added later.
 
 ## Chord track
 
@@ -89,7 +96,8 @@ minimized, the main page shows no chord column; **Back to player** brings the
 player view back.
 
 In the YouTube player view (the view that opens when you add or play a song),
-and in the local player for a song from a file, the chords and the chord tools sit in one row under the song title: the
+and in the local player for a song from a file, the chords and the chord tools
+sit in one row under the song title: the
 current chord and the next two on the left, the tools on the right. The chord
 there is only a display. Clicking it does nothing. The row goes back to the
 main page when the player closes. The player's line list shows the chord
@@ -147,8 +155,8 @@ songs from files on your device. Both ways work in the local player too.
 A clip of a song from a file plays in Playlists and in Practice from the file
 you picked this session. If the file has not been picked (after a reload, say),
 the player stops on that clip and shows "Pick <name> to play this clip". It
-never skips the clip. Pick the right file and the clip plays. Closing or
-replaying the clip closes only the prompt that run opened.
+never skips the clip. Pick the right file and the clip plays. If you
+play the clip again, its prompt stays open.
 
 A clip does not follow the chord lines. If you edit the chord track later,
 the clip stays where it is.

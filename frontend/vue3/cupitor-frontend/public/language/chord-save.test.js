@@ -39,7 +39,7 @@ async function fixture({ srts = [{ link: 'vid', name: 'Song' }], remote = REMOTE
     songFromOembed: id => ({ videoId: id, videoTitle: id, channel: id }),
     chordCaptureDetail: (song, lines) => ({ videoId: song.videoId, sourceLang: 'music', lines }),
     uuid: () => 'id',
-    isLocalSongLink: l => String(l).startsWith('local:'),
+    isLocalSongLink: l => String(l).startsWith('local:'), _isLocalSongHere: l => String(l).startsWith('local:'),
     songFromLocalFile, songFromLocalLink,
     pushCapturedSubtitlesBatched: jest.fn(async items => { pushes.push(items); return pushResult }),
     _dsCaptureSourceContext: () => ({ assertCurrent() {} }),
