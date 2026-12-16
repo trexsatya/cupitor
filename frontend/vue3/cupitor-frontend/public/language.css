@@ -7405,6 +7405,7 @@ body.music-subject :is(
 .song-list .song-delete { flex: none; padding: 4px 10px; border: 1px solid #d9b4b4; border-radius: 6px; background: transparent; color: #a33a3a; font: inherit; font-size: 0.85em; cursor: pointer; }
 .song-list .song-delete:hover, .song-list .song-delete:focus-visible { background: #fbeaea; }
 .song-list .song-tag { flex: none; font-size: 0.8em; padding: 1px 6px; border-radius: 8px; background: #e6efe9; color: #3f5a4a; }
+.song-list .song-tag.song-unsaved { background: #fbefd9; color: #7a5412; }
 .song-add-choices { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .local-file-prompt .local-song-prompt-text { margin: 0 0 10px; }
 .song-list-empty { margin: 8px 0; color: #607267; }

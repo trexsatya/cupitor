@@ -22414,21 +22414,29 @@ function _localFilePrompt({ id, pickId, title, text, link, onFile, modal }) {
 }
 // The songs that match `query`, as buttons in `$box`; one click opens a song.
 // With `onDelete`, each of the user's own songs also gets a Delete button.
+// A song with unsaved changes is marked; one that exists only as waiting
+// changes (no index entry yet) is listed too, without a Delete button.
 function _renderSongList($box, query, onPick, onDelete = null) {
-  const songs = filterSongs(window.srts, query)
+  const waiting = new Map(_songChanges.pending().map(p => [p.link, p]))
+  const waitingOnly = [...waiting.values()].filter(p => p.entry && !_songEntry(p.link))
+    .map(p => ({ link: p.link, name: p.entry.name, source: p.entry.source }))
+  const all = [...(window.srts || []), ...waitingOnly]
+  const songs = filterSongs(all, query)
   $box.empty()
   if (!songs.length) {
-    $('<p class="song-list-empty"></p>').text((window.srts || []).length ? 'No songs match' : 'No songs yet').appendTo($box)
+    $('<p class="song-list-empty"></p>').text(all.length ? 'No songs match' : 'No songs yet').appendTo($box)
     return
   }
   songs.forEach(song => {
-    const deletable = !!onDelete && !song.readOnly
+    const unsaved = waiting.has(song.link) && waiting.get(song.link).count > 0
+    const deletable = !!onDelete && !song.readOnly && !waitingOnly.includes(song)
     const $item = deletable ? $('<div class="song-item"></div>').appendTo($box) : $box
     const $b = $('<button type="button" class="lang-tool-btn song-row"></button>').attr('data-link', song.link).appendTo($item)
     const title = songTitle(song) + (song.readOnly ? ' (other library)' : '')
-    if (_isLocalSongHere(song.link)) {
+    if (_isLocalSongHere(song.link) || unsaved) {
       $('<span class="song-title"></span>').text(title).appendTo($b)
-      $('<span class="song-tag"></span>').text(LOCAL_SONG_TAG).appendTo($b)
+      if (_isLocalSongHere(song.link)) $('<span class="song-tag"></span>').text(LOCAL_SONG_TAG).appendTo($b)
+      if (unsaved) $('<span class="song-tag song-unsaved"></span>').text('Unsaved changes').appendTo($b)
     } else $b.text(title)
     $b.on('click', () => onPick(song.link))
     if (deletable) {

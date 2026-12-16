@@ -275,6 +275,50 @@ async function main() {
       assert.deepEqual(errors, [])
       await page.close()
     })
+    await run('songsListMark', async () => {
+      const { page, errors, chordPath } = await setup(browser)
+      const reopen = async () => {
+        await page.evaluate(() => { if ($('#songsDialog').hasClass('ui-dialog-content') && $('#songsDialog').dialog('isOpen')) $('#songsDialog').dialog('close') })
+        await page.evaluate(() => window.openSongsDialog())
+        await page.locator('#songsDialog .song-row').first().waitFor()
+      }
+      const marked = () => page.locator('#songsDialog .song-row .song-unsaved')
+      await at(page, 3.5)
+      await page.evaluate(() => { window.prompt = () => 'G7' })
+      await page.locator('#chordRenameBtn').click()
+      await page.waitForFunction(() => document.querySelector('#chordEditRow .chord-edit-name').textContent === 'G7')
+      await reopen()
+      assert.equal(await marked().count(), 1, 'one song is marked')
+      assert.equal(await page.locator('#songsDialog .song-row[data-link="testVideo01"] .song-unsaved').innerText(), 'Unsaved changes')
+      assert.equal(await page.locator('#songsDialog .song-row[data-link="testVideo02"] .song-unsaved').count(), 0)
+      // The mark sits inside the row beside the Delete button, not in it.
+      assert.equal(await page.locator('#songsDialog .song-item:has(.song-row[data-link="testVideo01"]) > .song-delete').count(), 1)
+      await page.evaluate(() => $('#songsDialog').dialog('close'))
+      await page.locator('#songSaveBtn').click()
+      await page.locator('#songSaveMsg', { hasText: 'Saved 1 change.' }).waitFor({ state: 'visible' })
+      await reopen()
+      assert.equal(await marked().count(), 0, 'no mark after Save')
+      // A new local song that exists only as waiting changes is listed, marked, and not deletable.
+      const entry = { name: 'On this device || Bar || local-0badc0de', source: 'local' }
+      await page.evaluate(async ([l, e]) => {
+        await window._songChanges.open(l)
+        window._songChanges.editScore(l, { source: null, xml: '<score-partwise/>', timing: { anchor: 1, bpm: 60, marks: [] } }, e)
+      }, ['local:Bar', entry])
+      await page.reload({ waitUntil: 'networkidle' })
+      await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
+      await stubYoutube(page)
+      await page.waitForFunction(() => (window.srts || []).some(s => s.link === 'testVideo02'))
+      await page.evaluate(() => window.openSongsDialog())
+      const row = page.locator('#songsDialog .song-row[data-link="local:Bar"]')
+      await row.waitFor()
+      assert.match(await row.innerText(), /On this device/)
+      assert.match(await row.innerText(), /Unsaved changes/)
+      assert.equal(await page.locator('#songsDialog .song-item:has(.song-row[data-link="local:Bar"]) .song-delete').count(), 0, 'a song not on GitHub has no Delete')
+      await page.locator('#songsFilter').fill('Bar')
+      assert.equal(await page.locator('#songsDialog .song-row').count(), 1, 'the filter finds it')
+      assert.deepEqual(errors, [])
+      await page.close()
+    })
   } finally { await browser.close() }
   if (failures.length) { console.error(failures.join('\n')); process.exit(1) }
   console.log('music chord editing: ok')
