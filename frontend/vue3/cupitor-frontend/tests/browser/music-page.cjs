@@ -70,8 +70,10 @@ async function openMusicClipPractice(page, xmlOverride) {
 // A fake GitHub for a song's files (score, chord track, index.json): reads
 // come from window.__repo.files and commits call getContent with each file as
 // it is there now, like the real one. A commit that changes nothing is not a
-// commit. window.__repo.commits lists every file written; .batches the paths
-// of each commit.
+// commit. window.__repo.commits lists every file written or deleted (a delete
+// has `deleted: true`); .batches the paths of each commit. A file with
+// `delete: true` is removed when present and skipped when absent. Setting
+// window.__repo.failNext makes the next commit throw once.
 async function fakeScoreRepo(page, initial = {}) {
   await page.evaluate(files => {
     window.__repo = { files: { ...files }, commits: [], batches: [] }
@@ -82,8 +84,16 @@ async function fakeScoreRepo(page, initial = {}) {
       return { content: window.__repo.files[path], sha: 'x' }
     }
     window.GitHubUtils.commitMultipleFiles = async o => {
+      if (window.__repo.failNext) { window.__repo.failNext = false; throw new Error('GitHub API error 502: Bad Gateway') }
       const written = []
       for (const f of o.files) {
+        if (f.delete) {
+          if (!(f.path in window.__repo.files)) continue
+          delete window.__repo.files[f.path]
+          window.__repo.commits.push({ path: f.path, at: Date.now(), deleted: true })
+          written.push(f.path)
+          continue
+        }
         const current = f.path in window.__repo.files ? window.__repo.files[f.path] : null
         const text = await f.getContent(current)
         if (text == null || text === current) continue

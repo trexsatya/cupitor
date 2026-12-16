@@ -19,6 +19,9 @@
 //   write(link, notation, base) -> { status: 'saved'|'same'|'conflict', text }
 //   storage { get(link), set(link, entry), remove(link) }   optional
 //   onStatus({ kind, text, link, gen, notation? })          kind: saved|restored|error|conflict
+// discard(link) forgets a song for good (it was deleted): its timer, queued
+// and in-flight saves, record and device copy all go; it resolves after the
+// save in flight has finished.
 export const SONG_SCORE_DELAY_MS = 5000
 export const SONG_SCORE_CHANGED = "This song's score was changed on another device. It has been reloaded; redo your last change."
 
@@ -64,6 +67,7 @@ export function createSongScoreStore({ read, write, storage = null, onStatus = (
         rec.dirty = false
         rec.ready = true
         rec.loading = null
+        if (rec.gone) return
         const kept = keptOf(rec.link)
         if (!kept || !kept.notation) return
         if ((kept.base == null ? null : kept.base) === rec.base) {
@@ -94,7 +98,7 @@ export function createSongScoreStore({ read, write, storage = null, onStatus = (
   function save(rec, why) {
     const asked = rec.gen
     const run = rec.chain.then(async () => {
-      if (asked !== rec.gen || !rec.ready || !rec.dirty) return
+      if (rec.gone || asked !== rec.gen || !rec.ready || !rec.dirty) return
       const snap = { notation: rec.notation, base: rec.base, gen: rec.gen }
       rec.inflight = true
       let result
@@ -168,5 +172,20 @@ export function createSongScoreStore({ read, write, storage = null, onStatus = (
     }
     return Promise.all(runs).then(() => {})
   }
-  return { open, load: link => open(link).then(s => s.notation), replace, queueTiming, flush }
+  // The song is gone: nothing of it is written or kept, now or later.
+  async function discard(link) {
+    const rec = songs.get(link)
+    // The device copy goes first: opening the song while a save is in flight must not restore it.
+    try { storage && storage.remove(link) } catch (_) {}
+    if (rec) {
+      rec.gone = true
+      stopTimer(rec)
+      rec.gen += 1
+      rec.dirty = false
+      songs.delete(link)
+      await rec.chain
+    }
+    try { storage && storage.remove(link) } catch (_) {}
+  }
+  return { open, discard, load: link => open(link).then(s => s.notation), replace, queueTiming, flush }
 }

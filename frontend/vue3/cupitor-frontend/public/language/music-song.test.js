@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { webcrypto } from 'crypto'
-import { songFromOembed, chordCaptureDetail } from './music-song.js'
+import { songFromOembed, chordCaptureDetail, songIndexWithout, sameSongLink } from './music-song.js'
 import { songFromLocalFile, localSongBaseName } from './local-song.js'
 
 beforeAll(() => { Object.defineProperty(global, 'crypto', { value: webcrypto, configurable: true }) })
@@ -43,4 +43,28 @@ describe('chordCaptureDetail', () => {
   test('a YouTube song has no baseName', async () => {
     expect('baseName' in (await chordCaptureDetail(song, lines))).toBe(false)
   })
+})
+
+describe('songIndexWithout', () => {
+  test('removes the YouTube song and keeps the rest', () => {
+    const list = [{ link: 'a', name: 'A' }, { link: 'b', name: 'B' }]
+    expect(songIndexWithout(list, 'a')).toEqual([{ link: 'b', name: 'B' }])
+    expect(list).toHaveLength(2)
+  })
+  test('skips entries that are not objects instead of failing', () => {
+    const list = [null, 'x', { link: 'a' }, { link: 'b' }]
+    expect(songIndexWithout(list, 'a')).toEqual([null, 'x', { link: 'b' }])
+  })
+  test("keeps the other library's entry with the same link", () => {
+    const list = [{ link: 'a', readOnly: true }, { link: 'a', readOnly: false }]
+    expect(songIndexWithout(list, 'a')).toEqual([{ link: 'a', readOnly: true }])
+  })
+  test('a local song matches its entry in any letter case', () => {
+    expect(songIndexWithout([{ link: 'local:Moon River' }], 'local:moon river')).toEqual([])
+  })
+})
+test('sameSongLink', () => {
+  expect(sameSongLink('local:Moon River', 'local:MOON RIVER')).toBe(true)
+  expect(sameSongLink('abc', 'ABC')).toBe(false)
+  expect(sameSongLink('local:x', 'x')).toBe(false)
 })

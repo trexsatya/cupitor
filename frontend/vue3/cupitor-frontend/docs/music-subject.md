@@ -54,6 +54,19 @@ The main search box in the music subject finds songs by title the same way as
 you type. Click a result to open the song. It shows "No songs match" when
 nothing fits. The word, vocabulary and subtitle searches are not used.
 
+### Deleting a song
+
+Each of your own songs in the Songs dialog has a **Delete** button. Songs from
+the other user's library have none. The button asks: `Delete "<song>" from
+GitHub? This removes its chords and score and can't be undone here.` On
+confirm, one commit removes the song from the list and deletes its chord track
+and its score. Unsaved score changes for the song on this device are dropped,
+and so is tap mode for it. An open player closes. Clips made from the song stay
+in their playlists with their own score and an empty chord row. A local song's
+clip still asks for its file. If GitHub refuses the commit, the app says
+"Couldn't delete this song. Nothing was changed on GitHub." and the song stays.
+Signed out (with no repo of your own), no song has a Delete button.
+
 ### Songs from files on your device
 
 Pick an MP3, WAV or MP4 file in the Media panel, or press **Add a new song**
