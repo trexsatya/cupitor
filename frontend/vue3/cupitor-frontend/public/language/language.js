@@ -23582,13 +23582,24 @@ async function _cuePracticeLocalClip(it) {
   return el
 }
 // Runs `then` once the card's file is loaded: at once when it is in the
-// session list, else after the pick prompt got it.
+// session list, else after the pick prompt got it. The prompt it opens belongs
+// to the card: showing another card or closing Practice closes it.
+let _practiceLocalPrompt = null
 function _whenPracticeLocalReady(it, then) {
   const link = _localClipLink(it)
   if (!link) return
   const ready = () => _cuePracticeLocalClip(it).then(el => { if (el) then(el) })
   if (_localSongFiles.fileFor(link)) { ready(); return }
-  _promptForLocalClip(link, { onFile: ready })
+  const owner = {}
+  _practiceLocalPrompt = { owner, it }
+  _promptForLocalClip(link, { owner, onFile: ready })
+}
+// Closes the prompt _whenPracticeLocalReady opened, unless Practice still shows its card.
+function _closePracticeLocalPrompt() {
+  const open = _practiceLocalPrompt
+  if (!open || _practiceShows(open.it)) return
+  _practiceLocalPrompt = null
+  _closeLocalClipPrompt(open.owner)
 }
 
 // Practice's local clip: it plays in Practice's own element from the clip start
@@ -25584,6 +25595,7 @@ function closePracticeMode() {
   window._practiceClipToken = (window._practiceClipToken || 0) + 1
   if (window._practiceClipTimer) { clearInterval(window._practiceClipTimer); window._practiceClipTimer = null }
   try { _stopManualAudioPreview() } catch (_) {}
+  _closePracticeLocalPrompt()
   // A shadowing session belongs to the card on screen; there is no card now.
   try { _pracRecEnd(true) } catch (_) {}
   // Hiding an <audio> does not silence it, and the panel is shared with the
@@ -27663,6 +27675,7 @@ async function _renderPracticeCard() {
   // button (which is about to be removed and rebuilt). Stop it so the clip
   // doesn't keep playing under the new card.
   try { _stopManualAudioPreview() } catch (_) {}
+  _closePracticeLocalPrompt()
   const idx = window._practiceIdx
   const cards = window._practiceCards || []
   const it = cards[idx]

@@ -344,11 +344,67 @@ async function promptOwner(browser) {
   await page.close()
 }
 
+// Given a reload (no file picked), when Loop is pressed on a local card before
+// Play, then its pick prompt shows. Moving to the next card, or closing
+// Practice, closes that prompt: it never stays over another card.
+async function loopPrompt(browser) {
+  const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720, signedIn: true, init: bridge })
+  await spyYoutube(page)
+  const open = () => page.evaluate(xml => {
+    const score = { xml, source: { kind: 'file', name: 'study.musicxml' }, timing: { anchor: 1, bpm: 60, marks: [] } }
+    if (!window._recording.items.Manual) {
+      Object.assign(window._appSettings, { practiceSpeakOver: true })
+      window._addMusicClip(window._recording.currentName, { videoId: 'local:Blue Bossa', start: 1, end: 3, label: 'B' }).notation = score
+      window._addMusicClip(window._recording.currentName, { videoId: 'local:Night Train', start: 1, end: 3, label: 'N' }).notation = { ...score }
+    }
+    const queue = window._recording.items.Manual.Card.map((it, i) => Object.assign(it, { _recName: window._recording.currentName, _st: 'Manual', _w: 'Card', _idx: i }))
+    window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
+  }, scoreXml)
+  await open()
+  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor({ state: 'visible' })
+  const prompt = page.locator('#localClipPrompt')
+  const loop = page.locator('#practiceMode .practice-rec-bar .prec-loop-toggle')
+
+  // Loop on B, then the next card.
+  await loop.click()
+  await prompt.waitFor({ state: 'visible' })
+  assert.equal((await prompt.locator('.local-song-prompt-text').innerText()).trim(), 'Pick Blue Bossa to play this clip')
+  await control(page, '#practiceMode .practice-next')
+  await page.waitForFunction(() => window._practiceCards[window._practiceIdx].source === 'N')
+  await prompt.waitFor({ state: 'hidden' })
+
+  // Loop on N, then close Practice.
+  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor({ state: 'visible' })
+  await loop.click()
+  await prompt.waitFor({ state: 'visible' })
+  assert.equal((await prompt.locator('.local-song-prompt-text').innerText()).trim(), 'Pick Night Train to play this clip')
+  // The prompt sits over Practice's ✕, so Practice is closed the way the app's
+  // other exits close it.
+  await page.evaluate(() => window.closePracticeMode())
+  await page.waitForFunction(() => !window._practiceActive)
+  await prompt.waitFor({ state: 'hidden' })
+
+  // A prompt from Loop that is still for the card on screen stays up.
+  await open()
+  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor({ state: 'visible' })
+  await loop.click()
+  await prompt.waitFor({ state: 'visible' })
+  await page.waitForTimeout(600)
+  assert.equal(await prompt.isVisible(), true, 'the prompt stays for its own card')
+  await prompt.locator('input[type=file]').setInputFiles(wav('Blue Bossa.wav'))
+  await prompt.waitFor({ state: 'hidden' })
+  await page.waitForFunction(sel => { const a = document.querySelector(sel); return !!a && a.readyState >= 1 }, AUDIO)
+  assert.deepEqual(await page.evaluate(() => window.__ytLocal), [])
+  assert.deepEqual(errors, [])
+  await page.close()
+}
+
 async function main() {
   const dir = process.env.CUPITOR_SHOTS
   const shots = async (page, name) => { if (dir) await page.screenshot({ path: require('node:path').join(dir, name + '.png') }) }
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
   try {
+    await loopPrompt(browser)
     await promptOwner(browser)
     await desktop(browser, shots)
     await missing(browser, shots, { width: 1280, height: 720, mobile: false })
