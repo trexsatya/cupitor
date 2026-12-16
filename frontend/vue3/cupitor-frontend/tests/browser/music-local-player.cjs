@@ -136,7 +136,11 @@ async function phone(browser, shots) {
   await page.locator('#songScoreBtn').tap()
   await page.locator('#songNotationPanel .notation-bar1').waitFor({ state: 'visible' })
   await page.waitForTimeout(500)
-  for (const c of ['.notation-bar1', '.notation-tap', '.notation-play', '.notation-fill', '.notation-names']) {
+  for (const c of ['.notation-bar1', '.notation-tap', '.notation-play', '.notation-more']) {
+    assert.equal(await inView(page, '#songNotationPanel ' + c), true, `phone: ${c} is in view`)
+  }
+  await page.locator('#songNotationPanel .notation-more').tap()
+  for (const c of ['.notation-fill', '.notation-names']) {
     assert.equal(await inView(page, '#songNotationPanel ' + c), true, `phone: ${c} is in view`)
   }
   assert.equal(await inView(page, '#songScoreBtn'), true, 'phone: Score stays in view')
