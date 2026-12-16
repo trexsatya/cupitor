@@ -268,3 +268,41 @@ test('a failed write is reported in plain words and the change stays kept', asyn
   expect(status).toEqual([{ kind: 'error', text: "Couldn't save the score. Offline.", link: 'a', gen: 0 }])
   expect(storage.m.size).toBe(1)
 })
+
+test('discard drops a waiting change and its device copy', async () => {
+  const { store, gh, storage } = setup({ a: text(score) })
+  const { gen } = await store.open('a')
+  store.queueTiming('a', withAnchor(score, 5), gen)
+  expect(storage.get('a')).toBeTruthy()
+  await store.discard('a')
+  expect(storage.get('a')).toBeUndefined()
+  await wait(SONG_SCORE_DELAY_MS + 10)
+  await store.flush()
+  expect(gh.write).not.toHaveBeenCalled()
+})
+
+test('discard waits for a save in flight and keeps nothing after it', async () => {
+  const { store, gh, storage } = setup({ a: text(score) })
+  const { gen } = await store.open('a')
+  gh.held = true
+  store.replace('a', withAnchor(score, 7), gen)
+  await settle()
+  let done = false
+  const d = store.discard('a').then(() => { done = true })
+  await settle()
+  expect(done).toBe(false)
+  gh.release()
+  await d
+  expect(storage.get('a')).toBeUndefined()
+  expect(gh.write).toHaveBeenCalledTimes(1)
+  await wait(SONG_SCORE_DELAY_MS + 10)
+  await store.flush()
+  expect(gh.write).toHaveBeenCalledTimes(1)
+})
+
+test('discard of a song never opened clears its device copy', async () => {
+  const { store, storage } = setup({})
+  storage.set('a', { notation: score, base: null })
+  await store.discard('a')
+  expect(storage.get('a')).toBeUndefined()
+})
