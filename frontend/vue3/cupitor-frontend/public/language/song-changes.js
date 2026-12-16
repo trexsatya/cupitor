@@ -23,11 +23,17 @@
 //   write(link, change, base) -> { status: 'saved', text: { chords, score } } | { status: 'conflict' }
 //                                change: { chords?, score?, entry }; throws on any other failure
 //   storage { get(link), set(link, entry), remove(link), links() }   optional
+//   onStorageError(error)     called when the device copy could not be written
+//                             (the changes still wait in memory, but a reload would lose them)
+// Scores are copied when stored and when shown, so a panel changing its own
+// copy never changes a waiting or sent score.
 import { songScoreFromText } from './song-score.js'
 
 export const SONG_CHANGED = 'This song changed on another device.'
 
-export function createSongChangesStore({ read, write, storage = null }) {
+const copy = value => (value == null ? value : JSON.parse(JSON.stringify(value)))
+
+export function createSongChangesStore({ read, write, storage = null, onStorageError = () => {} }) {
   const records = new Map()
   const opening = new Map()
 
@@ -37,13 +43,13 @@ export function createSongChangesStore({ read, write, storage = null }) {
     if (rec.chords !== undefined) entry.chords = rec.chords
     if (rec.score !== undefined) entry.score = rec.score
     if (rec.entry) entry.entry = rec.entry
-    try { storage && storage.set(rec.link, entry) } catch (_) {}
+    try { storage && storage.set(rec.link, entry) } catch (error) { try { onStorageError(error) } catch (_) {} }
   }
   const unkeep = link => { try { storage && storage.remove(link) } catch (_) {} }
 
   const viewOf = rec => ({
     chords: rec.chords !== undefined ? rec.chords : rec.base.chords,
-    notation: rec.score !== undefined ? rec.score : (rec.base.score ? songScoreFromText(rec.base.score) : null),
+    notation: rec.score !== undefined ? copy(rec.score) : (rec.base.score ? songScoreFromText(rec.base.score) : null),
     count: rec.count,
   })
   const baseOf = files => ({ chords: files && files.chords != null ? files.chords : null, score: files && files.score != null ? files.score : null })
@@ -67,16 +73,17 @@ export function createSongChangesStore({ read, write, storage = null }) {
     const p = (async () => {
       const k = kept(link)
       let r
-      if (k && k.base) {
+      if (k && k.base && k.count > 0) {
         r = { link, base: baseOf(k.base), count: k.count || 0, entry: k.entry || null, seen: null, version: 0, saving: null }
         if (k.chords !== undefined) r.chords = k.chords
-        if (k.score !== undefined) r.score = k.score
+        if (k.score !== undefined) r.score = copy(k.score)
       } else {
         r = { link, base: baseOf(await read(link)), count: 0, entry: null, seen: null, version: 0, saving: null }
+        if (opening.get(link) !== p) return viewOf(r)
       }
       records.set(link, r)
       return viewOf(r)
-    })().finally(() => opening.delete(link))
+    })().finally(() => { if (opening.get(link) === p) opening.delete(link) })
     opening.set(link, p)
     return p
   }
@@ -97,7 +104,7 @@ export function createSongChangesStore({ read, write, storage = null }) {
   }
   const editScore = (link, notation, entry = null) => {
     const rec = need(link)
-    rec.score = notation
+    rec.score = copy(notation)
     return edited(rec, 1, entry)
   }
 
@@ -105,7 +112,7 @@ export function createSongChangesStore({ read, write, storage = null }) {
     const rec = records.get(link)
     if (rec) return rec.count
     const k = kept(link)
-    return k && k.base ? k.count || 0 : 0
+    return k && k.base && k.count > 0 ? k.count : 0
   }
 
   function pending() {
@@ -129,15 +136,16 @@ export function createSongChangesStore({ read, write, storage = null }) {
     if (!rec.count) return Promise.resolve({ status: 'nothing' })
     const change = { entry: rec.entry || null }
     if (rec.chords !== undefined) change.chords = rec.chords
-    if (rec.score !== undefined) change.score = rec.score
+    if (rec.score !== undefined) change.score = copy(rec.score)
     const sent = { chords: rec.chords, score: rec.score, count: rec.count, version: rec.version }
     const p = (async () => {
       const result = await write(link, change, rec.base)
-      if (records.get(link) !== rec) return { status: 'saved' }
+      if (records.get(link) !== rec) return { status: result.status === 'conflict' ? 'conflict' : 'saved' }
       if (result.status === 'conflict') {
         rec.seen = baseOf(await read(link))
         return { status: 'conflict' }
       }
+      if (!result.text) throw new Error('The save gave no file text.')
       rec.base = baseOf(result.text)
       rec.seen = null
       if (rec.version === sent.version) {
@@ -147,9 +155,14 @@ export function createSongChangesStore({ read, write, storage = null }) {
         if (rec.chords === sent.chords) delete rec.chords
         if (rec.score === sent.score) delete rec.score
         rec.count = Math.max(rec.count - sent.count, 0)
-        if (rec.chords === undefined && rec.score === undefined) { rec.count = 0; rec.entry = null }
-        else if (!rec.count) rec.count = 1
-        keep(rec)
+        if (rec.chords === undefined && rec.score === undefined) {
+          rec.count = 0
+          rec.entry = null
+          unkeep(link)
+        } else {
+          if (!rec.count) rec.count = 1
+          keep(rec)
+        }
       }
       return { status: 'saved' }
     })().finally(() => { rec.saving = null })

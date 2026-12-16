@@ -247,3 +247,82 @@ test('save with nothing waiting writes nothing', async () => {
   expect(await store.save(LINK)).toEqual({ status: 'nothing' })
   expect(write).not.toHaveBeenCalled()
 })
+
+test('a score changed in place during a save is still pending after it', async () => {
+  const { store, state } = setup()
+  await store.open(LINK)
+  const sc = score('<b/>')
+  store.editScore(LINK, sc)
+  let release
+  state.hold = new Promise(r => { release = r })
+  const p = store.save(LINK)
+  sc.timing = { shifted: true }
+  store.shown(LINK).notation.timing = { shifted: true }
+  store.editScore(LINK, sc)
+  release()
+  await p
+  expect(store.count(LINK)).toBe(1)
+  expect(store.shown(LINK).notation.timing).toEqual({ shifted: true })
+  const n = store.shown(LINK).notation
+  n.xml = 'changed outside'
+  expect(store.shown(LINK).notation.xml).toBe('<b/>')
+})
+
+test('a device copy that cannot be written is reported', async () => {
+  const s = setup()
+  const errors = []
+  s.storage.set = () => { throw new Error('full') }
+  const store = createSongChangesStore({ read: s.read, write: s.write, storage: s.storage, onStorageError: e => errors.push(e.message) })
+  await store.open(LINK)
+  expect(store.editChords(LINK, 'B')).toBe(1)
+  expect(errors).toEqual(['full'])
+})
+
+test('edits during a save that all equal what was sent leave no device copy', async () => {
+  const { store, state, storage, make, read } = setup()
+  await store.open(LINK)
+  store.editChords(LINK, 'B')
+  let release
+  state.hold = new Promise(r => { release = r })
+  const p = store.save(LINK)
+  store.editChords(LINK, 'B')
+  release()
+  await p
+  expect(store.count(LINK)).toBe(0)
+  expect(storage.get(LINK)).toBeNull()
+  storage.set(LINK, { base: { chords: 'old', score: null }, count: 0, at: 1 })
+  read.mockClear()
+  const o = await make().open(LINK)
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(o.chords).toBe('B')
+})
+
+test('a conflict that returns after discard is still reported as a conflict', async () => {
+  const { store, state } = setup()
+  await store.open(LINK)
+  store.editChords(LINK, 'B')
+  state.files.chords = 'THEIRS'
+  let release
+  state.hold = new Promise(r => { release = r })
+  const p = store.save(LINK)
+  store.discard(LINK)
+  release()
+  expect(await p).toEqual({ status: 'conflict' })
+})
+
+test('a discard while open reads keeps the song closed', async () => {
+  const { store } = setup()
+  const p = store.open(LINK)
+  store.discard(LINK)
+  await p
+  expect(store.shown(LINK)).toBeNull()
+})
+
+test('a save that returns no file text is an error and keeps the changes', async () => {
+  const s = setup()
+  s.write.mockImplementationOnce(async () => ({ status: 'saved' }))
+  await s.store.open(LINK)
+  s.store.editChords(LINK, 'B')
+  await expect(s.store.save(LINK)).rejects.toThrow(/no file text/)
+  expect(s.store.count(LINK)).toBe(1)
+})
