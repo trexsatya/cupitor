@@ -5,6 +5,7 @@
 //   createSongMedia({ youtube: () => player })
 //   createSongMedia({ element: () => HTMLMediaElement })
 //
+// playing() is true while the media is actually playing.
 // duration() is null until the length is a finite number (an audio file has a
 // NaN duration until its metadata loads).
 //
@@ -46,6 +47,7 @@ export function createSongMedia({ youtube, element } = {}) {
       pause: () => { const e = element(); if (e) try { e.pause() } catch (_) {} },
       holdMute: () => holdElementMute(element()),
       duration: () => { const e = element(); return e ? finiteOrNull(e.duration) : null },
+      playing: () => { const e = element(); return !!e && !e.paused && !e.ended },
     }
   }
   return {
@@ -56,5 +58,6 @@ export function createSongMedia({ youtube, element } = {}) {
     pause: () => { try { youtube().pauseVideo() } catch (_) {} },
     holdMute: () => youtubeMuteHolds.hold(youtube()),
     duration: () => { try { return finiteOrNull(youtube().getDuration()) } catch (_) { return null } },
+    playing: () => { try { return youtube().getPlayerState() === 1 } catch (_) { return false } },
   }
 }

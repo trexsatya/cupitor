@@ -7333,6 +7333,8 @@ body.music-subject :is(
 .notation-panel .notation-controls[hidden], .notation-panel .notation-msg[hidden], .notation-panel .notation-empty[hidden] { display: none; }
 .notation-panel button { min-height: 30px; padding: 4px 10px; border: none; border-radius: 16px; color: #f5f5f5; background: #304b69; cursor: pointer; }
 .notation-panel .notation-tempo { width: 4.5em; }
+.notation-panel .notation-metro-label, .notation-panel .notation-metro-vol-label { display: inline-flex; align-items: center; gap: 4px; }
+.notation-panel .notation-metro-vol { width: 80px; }
 .notation-panel .notation-fill-box[hidden], .notation-panel .notation-fill-note[hidden], .notation-panel .notation-fill-error[hidden] { display: none; }
 .notation-panel button:disabled { opacity: .5; cursor: not-allowed; }
 .notation-panel .notation-fill-box { margin-top: 6px; padding: 6px; border: 1px solid #ccc; border-radius: 8px; }

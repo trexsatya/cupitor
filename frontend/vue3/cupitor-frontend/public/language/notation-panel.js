@@ -5,8 +5,9 @@ import { createMusicRenderer } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import {
-  playedBars, positionAt, clipLinesToDuration, addMark, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
+  playedBars, positionAt, beatClicks, clipLinesToDuration, addMark, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
 } from './clip-notation.js'
+import { createMetronome, downbeatAlignment, loadMetronomeVolume, saveMetronomeVolume } from '../music-metronome.js'
 import { RECORDINGS_PART_BYTES } from './recordings-store.js'
 
 const OSMD_SRC = '/vendor/opensheetmusicdisplay.min.js'
@@ -25,6 +26,8 @@ const FILL_TOO_EARLY = 'This clip starts before the last chord. Chords are only 
 const FILL_NO_TRACK = "Couldn't read the chord track."
 const FILL_NONE = 'No chords found in this score.'
 const SYNC_SIZE_MSG = 'This score makes the card too big to sync. Use a smaller score or fewer bars.'
+const METRO_TIMER_MS = 25
+const METRO_AHEAD = 0.15
 const NOTE_NAMES_KEY = 'cupitor:notationNoteNames'
 // Note names are sized per staff line to fit between the notes, in screen px.
 const NOTE_NAME_FIT = { maxPx: 11.5, minPx: 8 }
@@ -79,6 +82,9 @@ export function createNotationPanel(el, {
     const T = el.ownerDocument.defaultView && el.ownerDocument.defaultView.Tone
     try { const c = T && (T.context || (T.getContext && T.getContext())); return !c || !c.state || c.state === 'running' } catch (_) { return true }
   },
+  isVideoPlaying = () => false, makeMetronome = (opts) => createMetronome(opts),
+  now = () => el.ownerDocument.defaultView.Tone.now(),
+  setTimer = (fn, ms) => setInterval(fn, ms), clearTimer = (id) => clearInterval(id),
   audioCheckMs = 1500, syncLimitBytes = RECORDINGS_PART_BYTES,
   ResizeObserver: RO = el.ownerDocument.defaultView && el.ownerDocument.defaultView.ResizeObserver,
 } = {}) {
@@ -114,13 +120,20 @@ export function createNotationPanel(el, {
   const namesLabel = doc.createElement('label'); namesLabel.className = 'notation-names-label'
   const namesBox = doc.createElement('input'); namesBox.type = 'checkbox'; namesBox.className = 'notation-names'
   namesLabel.append(namesBox, ' Note names')
+  const metroLabel = doc.createElement('label'); metroLabel.className = 'notation-metro-label'
+  const metroBox = doc.createElement('input'); metroBox.type = 'checkbox'; metroBox.className = 'notation-metro'
+  metroLabel.append(metroBox, ' Metronome')
+  const metroVolLabel = doc.createElement('label'); metroVolLabel.className = 'notation-metro-vol-label'
+  const metroVol = doc.createElement('input'); metroVol.type = 'range'; metroVol.className = 'notation-metro-vol'
+  metroVol.min = '0'; metroVol.max = '100'; metroVol.step = '1'; metroVol.value = String(loadMetronomeVolume())
+  metroVolLabel.append('Click volume ', metroVol)
   const change = button(doc, 'notation-change', 'Change notation…')
   const fillBtn = button(doc, 'notation-fill', 'Fill chords from score')
   fillBtn.hidden = !(getChordFloor && saveChordLines)
   const fillNote = doc.createElement('span'); fillNote.className = 'notation-fill-note'; fillNote.hidden = true
   const openScore = doc.createElement('a'); openScore.className = 'notation-open-score'; openScore.textContent = 'Open in score'
   openScore.target = '_blank'; openScore.rel = 'noopener'; openScore.hidden = true
-  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, namesLabel, change, fillBtn, fillNote, openScore)
+  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, namesLabel, metroLabel, metroVolLabel, change, fillBtn, fillNote, openScore)
   const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
   const changeControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
   changeBox.append(changeControls.el)
@@ -223,9 +236,69 @@ export function createNotationPanel(el, {
     if (releaseMute) { try { releaseMute() } catch (_) {} releaseMute = null }
     if (playing && muteBox.checked && muteVideo) { try { releaseMute = muteVideo() } catch (_) {} }
   }
+  // Metronome. Over the song it schedules the beats due in the next moment on
+  // the audio clock (song time t maps to now() + (time - t)). Over Play
+  // notation the steady metronome ticks with the player.
+  let metro = null, metroTimer = null, scheduledUntil = null, lastT = null, noAnchorShown = false
+  let playAudible = false, playStartBeat = 0
+  const beatsPerMeasure = () => { const m = /<beats>\s*(\d+)\s*<\/beats>/.exec(xml); return m ? (parseInt(m[1], 10) || 4) : 4 }
+  function startSteady() {
+    if (!metro || !metroBox.checked || !playing || !playAudible || !timing) return
+    const N = beatsPerMeasure()
+    const a = downbeatAlignment(playStartBeat, renderer && renderer.anacrusisBeats ? renderer.anacrusisBeats() : N, N)
+    try { metro.setTempo(timing.bpm); metro.setBeatsPerMeasure(N); metro.restart(a.phase, a.beatOffset) } catch (_) {}
+  }
+  function stopMetroTimer() {
+    if (metroTimer !== null) { clearTimer(metroTimer); metroTimer = null }
+    scheduledUntil = null; lastT = null; noAnchorShown = false
+  }
+  function stopMetro() {
+    stopMetroTimer()
+    if (metro) { try { metro.stop() } catch (_) {} }
+  }
+  function metroTick() {
+    if (!metro || !metroBox.checked || el.hidden || !timing) return
+    if (playing || pending || !isVideoPlaying()) { scheduledUntil = null; lastT = null; noAnchorShown = false; return }
+    const t = time()
+    if (!Number.isFinite(t)) return
+    if (!Number.isFinite(timing.anchor)) {
+      if (!noAnchorShown) { noAnchorShown = true; setMsg(FILL_NO_ANCHOR) }
+      return
+    }
+    if (noAnchorShown) { noAnchorShown = false; if (msgText.textContent === FILL_NO_ANCHOR) setMsg('') }
+    if (scheduledUntil === null || t < lastT - 0.05 || t > scheduledUntil + 0.5) scheduledUntil = t
+    const end = t + METRO_AHEAD
+    const win = doc.defaultView || window
+    let base
+    try { base = now() } catch (_) { return }
+    for (const c of beatClicks(timing, bars, scheduledUntil, end)) {
+      try { metro.scheduleClick(base + (c.time - t), c.accent) } catch (_) {}
+      if (Array.isArray(win._notationMetronomeClicks)) win._notationMetronomeClicks.push({ time: c.time, accent: c.accent })
+    }
+    scheduledUntil = end; lastT = t
+  }
+  function startMetroTimer() {
+    if (metroTimer === null && metro && metroBox.checked) metroTimer = setTimer(metroTick, METRO_TIMER_MS)
+  }
+  async function metroChanged() {
+    if (!metroBox.checked) { stopMetro(); return }
+    if (!metro) {
+      try {
+        await loadTone()
+        if (destroyed || !metroBox.checked) return
+        metro = makeMetronome({ Tone: (doc.defaultView || window).Tone })
+        metro.setVolume(Number(metroVol.value))
+      } catch (_) { metro = null; metroBox.checked = false; setMsg(TONE_MSG); return }
+    }
+    if (playing) startSteady(); else startMetroTimer()
+  }
+  function metroOff() { metroBox.checked = false; stopMetro() }
+
   function finishPlayback() {
     starting++
-    playing = false; pending = false; lastKey = null
+    playing = false; pending = false; lastKey = null; playAudible = false
+    if (metro) { try { metro.stop() } catch (_) {} }
+    startMetroTimer()
     playBtn.textContent = 'Play notation'
     setMute()
     tick()
@@ -253,6 +326,7 @@ export function createNotationPanel(el, {
     try {
       if (!player) player = makePlayer({ getCursor: () => renderer && renderer.osmd && renderer.osmd.cursor, onEnd: () => { if (playing) finishPlayback() }, onCursorMove: followScroll })
       player.setSchedule(schedule)
+      playStartBeat = schedule[0].beat || 0
       playing = true; playBtn.textContent = 'Stop'
       setMute()
       // play() waits for the audio context to start and never returns if it
@@ -269,6 +343,7 @@ export function createNotationPanel(el, {
     }
     if (mine === starting) {
       pending = false
+      playAudible = true; stopMetroTimer(); startSteady()
     } else if (!playing) { try { player.stop() } catch (_) {} }
   }
 
@@ -396,9 +471,10 @@ export function createNotationPanel(el, {
   function show(next) {
     // Practice may pass a fresh copy of the same card; its notation is shared.
     const sameCard = next === card || (!!next && !!card && !!next.notation && next.notation === card.notation)
-    if (!sameCard) { stopPlayback(); closeFill(); fillNote.hidden = true }
+    if (!sameCard) { stopPlayback(); closeFill(); fillNote.hidden = true; metroOff() }
     card = next || null
     el.hidden = false
+    startMetroTimer()
     syncNames()
     // A score the learner may not change (another user's song) keeps only the
     // controls that read: the score, Play notation and Mute.
@@ -438,7 +514,7 @@ export function createNotationPanel(el, {
     render()
   }
 
-  function hide() { el.hidden = true; closeFill(); stopPlayback(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
+  function hide() { el.hidden = true; closeFill(); stopPlayback(); stopMetro(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
 
   function followScroll() {
     const host = cache.get(xml) && cache.get(xml).host
@@ -497,6 +573,8 @@ export function createNotationPanel(el, {
     const st = store(); try { if (st) st.setItem(NOTE_NAMES_KEY, noteNames ? '1' : '0') } catch (_) {}
     applyNames(cache.get(xml))
   })
+  metroBox.addEventListener('change', metroChanged)
+  metroVol.addEventListener('input', () => { const v = saveMetronomeVolume(metroVol.value); if (metro) { try { metro.setVolume(v) } catch (_) {} } })
   fillBtn.addEventListener('click', openFill)
   fillSave.addEventListener('click', doFillSave)
   fillCancel.addEventListener('click', () => { if (!saving) closeFill() })
@@ -509,7 +587,7 @@ export function createNotationPanel(el, {
 
   function destroy() {
     destroyed = true; token++; fillSeq++
-    stopPlayback()
+    stopPlayback(); metroOff()
     if (ro) ro.disconnect()
     deactivate()
     Array.from(cache.values()).forEach(discard)

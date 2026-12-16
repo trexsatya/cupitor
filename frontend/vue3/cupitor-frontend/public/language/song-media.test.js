@@ -129,3 +129,20 @@ describe('youtube player', () => {
     expect(() => { m.seek(1); m.pause() }).not.toThrow()
   })
 })
+
+describe('playing()', () => {
+  test('local is true only while not paused and not ended', () => {
+    const m = (o) => createSongMedia({ element: () => fakeElement(o) })
+    expect(m({ paused: false, ended: false }).playing()).toBe(true)
+    expect(m({ paused: true, ended: false }).playing()).toBe(false)
+    expect(m({ paused: false, ended: true }).playing()).toBe(false)
+    expect(createSongMedia({ element: () => null }).playing()).toBe(false)
+  })
+  test('youtube is true only in state 1 and false when the call throws', () => {
+    const m = (st) => createSongMedia({ youtube: () => fakeYoutube({ getPlayerState: typeof st === 'function' ? st : () => st }) })
+    expect(m(1).playing()).toBe(true)
+    expect(m(2).playing()).toBe(false)
+    expect(m(0).playing()).toBe(false)
+    expect(m(() => { throw new Error('x') }).playing()).toBe(false)
+  })
+})

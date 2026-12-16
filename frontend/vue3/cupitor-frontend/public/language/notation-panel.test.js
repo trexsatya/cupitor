@@ -2,6 +2,7 @@
 import fs from 'fs'
 import path from 'path'
 import { createNotationPanel, loadNotationLibrary, loadToneLibrary } from './notation-panel.js'
+import { downbeatAlignment } from '../music-metronome.js'
 import { playedBars, positionAt, noteOnsets, landingBeat } from './clip-notation.js'
 
 const xml = fs.readFileSync(path.join(__dirname, 'fixtures/notation/simple-4-4.musicxml'), 'utf8')
@@ -773,5 +774,83 @@ describe('Note names', () => {
   test('a renderer without setNoteNames is left alone', async () => {
     const s = setup(); s.panel.show(s.card); await flush()
     expect(() => names(s).click()).not.toThrow()
+  })
+})
+
+describe('metronome', () => {
+  function metroSetup({ anchor = 2, video = { t: 0, on: true } } = {}) {
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), osmd: { cursor: {} }, anacrusisBeats: () => 4 }
+    const clicks = []
+    const metro = {
+      setTempo: jest.fn(), setBeatsPerMeasure: jest.fn(), setVolume: jest.fn(), restart: jest.fn(), start: jest.fn(), stop: jest.fn(),
+      scheduleClick: (t, a) => clicks.push([t, a]), isRunning: () => false,
+    }
+    const timers = []
+    const fake = { setSchedule: jest.fn(), play: jest.fn().mockResolvedValue(), stop: jest.fn() }
+    const panel = createNotationPanel(el, {
+      getVideoTime: () => video.t, seekVideo: jest.fn(), onTimingChange: jest.fn(),
+      loadLibrary: () => Promise.resolve(), makeRenderer: () => r, loadTone: jest.fn().mockResolvedValue(),
+      isVideoPlaying: () => video.on, makeMetronome: () => metro, now: () => 100,
+      setTimer: (fn) => { timers.push(fn); return timers.length }, clearTimer: jest.fn(),
+      makePlayer: () => fake, buildSchedule: () => [{ midi: 60, time: 0, duration: 1, beat: 0 }],
+      pauseVideo: jest.fn(),
+    })
+    const card = { notation: { xml, source: 'import', timing: { anchor, bpm: 60, marks: [] } } }
+    const run = () => timers.forEach((f) => f())
+    return { el, panel, card, clicks, metro, video, run, timers, fake }
+  }
+  const tickOn = async (s) => {
+    s.panel.show(s.card); await flush()
+    const box = s.el.querySelector('.notation-metro'); box.checked = true; box.dispatchEvent(new Event('change')); await flush()
+  }
+  const near = (got, want) => { expect(got.length).toBe(want.length); got.forEach((g, i) => { expect(g[0]).toBeCloseTo(want[i][0], 5); expect(g[1]).toBe(want[i][1]) }) }
+
+  test('song clicks follow the bars', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.video.t = 1.95; s.run()
+    near(s.clicks, [[100.05, true]])
+  })
+  test('no clicks while the song is paused', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.video.on = false; s.video.t = 3; s.run()
+    expect(s.clicks).toEqual([])
+  })
+  test('song clicks restart after a seek', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.video.t = 2.0; s.run()
+    const before = s.clicks.length
+    s.video.t = 6.95; s.run()
+    near(s.clicks.slice(before), [[100.05, false]])
+  })
+  test('bar 1 not set', async () => {
+    const s = metroSetup({ anchor: null }); await tickOn(s)
+    s.video.t = 3; s.run(); s.run()
+    expect(s.clicks).toEqual([])
+    expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Set bar 1 first.')
+  })
+  test('metronome turns off for a new card', async () => {
+    const s = metroSetup(); await tickOn(s)
+    const other = { notation: { xml, source: 'import', timing: { anchor: 2, bpm: 60, marks: [] } } }
+    s.panel.show(other); await flush()
+    expect(s.el.querySelector('.notation-metro').checked).toBe(false)
+    expect(s.metro.stop).toHaveBeenCalled()
+  })
+  test('play notation stops its metronome', async () => {
+    const s = metroSetup(); await tickOn(s)
+    click(s.el, '.notation-play'); await flush()
+    const a = downbeatAlignment(0, 4, 4)
+    expect(s.metro.restart).toHaveBeenCalledTimes(1)
+    expect(s.metro.restart).toHaveBeenCalledWith(a.phase, a.beatOffset)
+    expect(s.metro.setTempo).toHaveBeenCalledWith(60)
+    click(s.el, '.notation-play')
+    expect(s.metro.stop).toHaveBeenCalled()
+  })
+  test('volume slider saves and applies', async () => {
+    const s = metroSetup(); await tickOn(s)
+    const v = s.el.querySelector('.notation-metro-vol')
+    v.value = '30'; v.dispatchEvent(new Event('input'))
+    expect(localStorage.getItem('musicMetronomeVolume')).toBe('30')
+    expect(s.metro.setVolume).toHaveBeenCalledWith(30)
   })
 })
