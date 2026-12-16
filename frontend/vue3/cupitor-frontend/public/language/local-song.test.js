@@ -2,7 +2,7 @@
 import { webcrypto } from 'crypto'
 import {
   isLocalSongLink, localSongStem, localSongKey, localSongLink, localSongBaseName,
-  songFromLocalFile, songFromLocalLink, findLocalSong, createLocalFileList, localSongStemKey,
+  songFromLocalFile, songFromLocalLink, findLocalSong, findLocalSongByLink, createLocalFileList, localSongStemKey,
 } from './local-song.js'
 
 beforeAll(() => { Object.defineProperty(global, 'crypto', { value: webcrypto, configurable: true }) })
@@ -52,6 +52,24 @@ describe('findLocalSong', () => {
     expect(findLocalSong(srts, 'a.mp3').name).toBe('r')
     expect(findLocalSong(srts, 'b.mp3')).toBeNull()
     expect(findLocalSong(null, 'b.mp3')).toBeNull()
+  })
+})
+
+describe('findLocalSongByLink', () => {
+  test('matches a link by its stem key, own library first', () => {
+    const srts = [{ link: 'local:Moon River', name: 'x', readOnly: true }, { link: 'local:MOON RIVER', name: 'y' }, { link: 'moonriver01', name: 'yt' }]
+    expect(findLocalSongByLink(srts, 'local:moon river').name).toBe('y')
+    expect(findLocalSongByLink([srts[0]], 'local:moon river').name).toBe('x')
+  })
+  test('a link stem is never stripped like a file name', () => {
+    const srts = [{ link: 'local:Intro', name: 'intro' }, { link: 'local:intro.WAV', name: 'intro-wav' }]
+    expect(findLocalSongByLink(srts, 'local:Intro.wav').name).toBe('intro-wav')
+    expect(findLocalSongByLink([srts[0]], 'local:Intro.wav')).toBeNull()
+  })
+  test('misses, non-local links and empty lists give null', () => {
+    expect(findLocalSongByLink([{ link: 'local:A', name: 'a' }], 'local:B')).toBeNull()
+    expect(findLocalSongByLink([{ link: 'abcdefghijk', name: 'z' }], 'abcdefghijk')).toBeNull()
+    expect(findLocalSongByLink(null, 'local:A')).toBeNull()
   })
 })
 

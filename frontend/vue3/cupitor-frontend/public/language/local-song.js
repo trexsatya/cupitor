@@ -42,12 +42,18 @@ export const songFromLocalFile = fileName => songOfStem(localSongStem(fileName))
 // (a file Intro.wav.mp3 has the stem Intro.wav).
 export const songFromLocalLink = link => songOfStem(nfc(String(link).slice(PREFIX.length)))
 
-// The index entry for a file, any case or extension. Own library wins.
-export function findLocalSong(srts, fileName) {
-  const key = localSongKey(fileName)
+function findByStemKey(srts, key) {
   const hits = (srts || []).filter(e => e && isLocalSongLink(e.link) && localSongStemKey(e.link.slice(PREFIX.length)) === key)
   return hits.find(e => !e.readOnly) || hits[0] || null
 }
+
+// The index entry for a file, any case or extension. Own library wins.
+export const findLocalSong = (srts, fileName) => findByStemKey(srts, localSongKey(fileName))
+
+// The index entry for a song link, any case of its stem. Own library wins.
+// The link holds the stem, which is never stripped like a file name.
+export const findLocalSongByLink = (srts, link) =>
+  isLocalSongLink(link) ? findByStemKey(srts, localSongStemKey(link.slice(PREFIX.length))) : null
 
 // Files picked this session, by match key. A reload empties it.
 export function createLocalFileList() {

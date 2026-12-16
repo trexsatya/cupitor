@@ -22,7 +22,7 @@ import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.j
 import { createSongScoreStore, songScoreFromText, songScoreToText } from './song-score.js';
 import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
 import { createSongMedia } from './song-media.js';
-import { isLocalSongLink, songFromLocalLink, localSongLink, localSongKey, localSongStemKey, findLocalSong, createLocalFileList, LOCAL_SONG_TAG } from './local-song.js';
+import { isLocalSongLink, songFromLocalLink, localSongLink, localSongKey, localSongStemKey, findLocalSong, findLocalSongByLink, createLocalFileList, LOCAL_SONG_TAG } from './local-song.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
 import {mountPlaylistBrowser, playlistBrowserState} from './playlist-browser.js';
 import { retainCaptionEnds } from './caption-capture.js';
@@ -5674,6 +5674,12 @@ function _isLocalSongHere(link) {
 }
 // Whether this subject has local songs: the one answer every `local:` decision reads.
 function _localSongsHere() { return isMusicSubject(getLangFromUrl().definition) }
+// The entry for `link` in an index list. A local song matches by its match key,
+// so a file with other letter case finds the song another device saved.
+function _indexEntryFor(list, link) {
+  if (_isLocalSongHere(link)) return findLocalSongByLink(list, link)
+  return (list || []).find(it => it && it.link === link) || null
+}
 // A link YouTube can be asked about. A `local:` link never is, in any subject.
 function _isYoutubeSongLink(link) {
   return !!link && !isLocalSongLink(link)
@@ -7466,6 +7472,8 @@ async function _openLocalSongFiles(files) {
   _localSongFiles.add(files)
   const mediaFile = files.find(file => /\.(mp3|wav|mp4)$/i.test(file.name))
   if (!mediaFile) return
+  // The song list names the song's link; wait for it so a known song keeps it.
+  try { await window._subtitlesReadyPromise } catch (_) {}
   await _openLocalSong(findLocalSong(window.srts, mediaFile.name)?.link || localSongLink(mediaFile.name), mediaFile)
 }
 async function _openLocalSong(link, mediaFile) {
@@ -11975,7 +11983,7 @@ async function fetchSrtIndexEntry(videoId) {
     // A failed read is not "this video is new".
     if (!/GitHub API error 404\b/.test(String(e && e.message))) throw e
   }
-  const hit = parseRemoteList(text, 'index.json').find(it => it.link === videoId)
+  const hit = _indexEntryFor(parseRemoteList(text, 'index.json'), videoId)
   return hit ? { ...hit, name: _nfc(hit.name) } : null
 }
 
@@ -13271,6 +13279,7 @@ async function pushCapturedSubtitlesBatched(items, onProgress) {
   }
   const indexArr = parseRemoteList(indexText, 'index.json')
   const indexByLink = new Map(indexArr.map(it => [it.link, it]))
+  const indexEntryOf = id => _isLocalSongHere(id) ? _indexEntryFor(indexArr, id) : indexByLink.get(id)
 
   // Per (videoId, langCode): collect aggregate entries, pick a baseName +
   // source, prompt for conflict resolution if needed. The resolution
@@ -13288,9 +13297,8 @@ async function pushCapturedSubtitlesBatched(items, onProgress) {
   const videoSpecs = []
   for (const [videoId, slot] of byVideo.entries()) {
     allIds.push(...slot.ids)
-    const indexEntry = indexByLink.get(videoId)
-      ? { ...indexByLink.get(videoId), name: _nfc(indexByLink.get(videoId).name) }
-      : null
+    const indexed = indexEntryOf(videoId)
+    const indexEntry = indexed ? { ...indexed, name: _nfc(indexed.name) } : null
     const baseName = _nfc(indexEntry ? indexEntry.name : (slot.details[0].baseName || buildCapturedSubtitleBaseName(slot.details[0])))
     const source = indexEntry && indexEntry.source ? indexEntry.source : inferSubtitleSource(slot.details[0])
     if (!indexEntry) indexAdditions.push({ link: videoId, name: baseName, source })
@@ -13326,7 +13334,7 @@ async function pushCapturedSubtitlesBatched(items, onProgress) {
   await _runInBatches(prefetchTargets, async (t) => {
     try {
       const videoId = t.key.slice(0, t.key.lastIndexOf('|'))
-      const indexed = indexByLink.get(videoId)
+      const indexed = indexEntryOf(videoId)
       if (indexed?.bundle) prefetchMap.set(t.key, await _fetchIndexedSrt(indexed, t.suffix, 'self'))
       else {
         const r = await fetch(`${getResourceUrl()}/srts/${encodeURIComponent(t.baseName + '.' + t.suffix + '.srt')}`, { cache: 'no-cache' })
@@ -13411,7 +13419,7 @@ async function pushCapturedSubtitlesBatched(items, onProgress) {
       getContent: (current) => {
         const arr = parseRemoteList(current, 'index.json')
         indexAdditions.forEach(ne => {
-          if (!arr.find(it => it.link === ne.link)) arr.push(ne)
+          if (!_indexEntryFor(arr, ne.link)) arr.push(ne)
         })
         arr.forEach(entry => { if (capturedVideoIds.has(entry.link)) entry.preserveCapturedContext = true })
         return JSON.stringify(arr, null, 2) + '\n'
@@ -13513,7 +13521,7 @@ async function pushCapturedSubtitlesBatched(items, onProgress) {
       // An incomplete/malformed capture must never become a trusted cache.
       window.allSubtitles[u.videoId] = { ...cached, _remoteComplete: false, _partial: true }
     }
-    if (Array.isArray(window.srts) && !window.srts.find(it => it.link === u.videoId)) {
+    if (Array.isArray(window.srts) && !_indexEntryFor(window.srts, u.videoId)) {
       window.srts.push({ link: u.videoId, name: u.baseName, source: u.source })
     }
     _markPushedLink(u.videoId)
@@ -22465,12 +22473,14 @@ const CHORD_LANG = 'music'
 // The song's index entry here, or the one on GitHub that this device has not
 // loaded yet (added to the list). Null when the song has no entry anywhere.
 async function _indexedSongEntry(link) {
-  let entry = (window.srts || []).find(s => s && s.link === link)
+  let entry = _songEntry(link)
   if (entry) return entry
   const remote = await fetchSrtIndexEntry(link)
   if (!remote) return null
   entry = { ...remote, src: 'self', owner: _sourceOwner('self'), readOnly: false }
-  if (!(window.srts || []).some(s => s && s.link === link)) (window.srts = window.srts || []).push(entry)
+  const known = _songEntry(link)
+  if (known) return known
+  ;(window.srts = window.srts || []).push(entry)
   return entry
 }
 // The first score save of a local song creates its entry: an empty chord track
@@ -22547,7 +22557,7 @@ window._saveChordLines = _saveChordLines
 // same way the chord file is. A song that is not on GitHub yet (no chord line
 // saved) cannot take a score; the panel says "Save a chord first.".
 const SONG_NEEDS_CHORD = 'Save a chord first.'
-function _songEntry(link) { return (window.srts || []).find(s => s && s.link === link) || null }
+function _songEntry(link) { return _indexEntryFor(window.srts, link) }
 // The file as it is on GitHub now: the user's own songs through the
 // authenticated API (never a cached copy), other libraries through the raw URL.
 async function _readSongScore(link) {
