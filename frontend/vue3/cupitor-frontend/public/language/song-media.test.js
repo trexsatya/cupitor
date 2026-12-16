@@ -146,3 +146,18 @@ describe('playing()', () => {
     expect(m(() => { throw new Error('x') }).playing()).toBe(false)
   })
 })
+
+describe('rate()', () => {
+  test('local reads playbackRate, 1 when missing or bad', () => {
+    const m = (o) => createSongMedia({ element: () => fakeElement(o) })
+    expect(m({ playbackRate: 0.5 }).rate()).toBe(0.5)
+    expect(m({}).rate()).toBe(1)
+    expect(m({ playbackRate: 0 }).rate()).toBe(1)
+    expect(createSongMedia({ element: () => null }).rate()).toBe(1)
+  })
+  test('youtube reads getPlaybackRate, 1 when missing or throwing', () => {
+    expect(createSongMedia({ youtube: () => fakeYoutube({ getPlaybackRate: () => 1.5 }) }).rate()).toBe(1.5)
+    expect(createSongMedia({ youtube: () => fakeYoutube() }).rate()).toBe(1)
+    expect(createSongMedia({ youtube: () => fakeYoutube({ getPlaybackRate: () => { throw new Error('x') } }) }).rate()).toBe(1)
+  })
+})

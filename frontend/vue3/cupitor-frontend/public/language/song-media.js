@@ -5,6 +5,7 @@
 //   createSongMedia({ youtube: () => player })
 //   createSongMedia({ element: () => HTMLMediaElement })
 //
+// rate() is the playback speed (1 when unknown).
 // playing() is true while the media is actually playing.
 // duration() is null until the length is a finite number (an audio file has a
 // NaN duration until its metadata loads).
@@ -14,6 +15,7 @@
 // before the first hold stays muted. YouTube keeps youtube-mute.js.
 import { youtubeMuteHolds } from './youtube-mute.js'
 
+const rateOr1 = (r) => (typeof r === 'number' && Number.isFinite(r) && r > 0 ? r : 1)
 const finiteOrNull = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null)
 
 // Holds per element, shared by every interface made over the same element.
@@ -48,6 +50,7 @@ export function createSongMedia({ youtube, element } = {}) {
       holdMute: () => holdElementMute(element()),
       duration: () => { const e = element(); return e ? finiteOrNull(e.duration) : null },
       playing: () => { const e = element(); return !!e && !e.paused && !e.ended },
+      rate: () => { const e = element(); return rateOr1(e && e.playbackRate) },
     }
   }
   return {
@@ -59,5 +62,6 @@ export function createSongMedia({ youtube, element } = {}) {
     holdMute: () => youtubeMuteHolds.hold(youtube()),
     duration: () => { try { return finiteOrNull(youtube().getDuration()) } catch (_) { return null } },
     playing: () => { try { return youtube().getPlayerState() === 1 } catch (_) { return false } },
+    rate: () => { try { return rateOr1(youtube().getPlaybackRate()) } catch (_) { return 1 } },
   }
 }

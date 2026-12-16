@@ -26327,6 +26327,7 @@ function _syncPlayerNotation() {
       _notationPlayer = createNotationPanel(el, {
         getVideoTime: () => _cardSongMedia(_notationPlayerCard).time(),
         isVideoPlaying: () => _cardSongMedia(_notationPlayerCard).playing(),
+        getPlaybackRate: () => _cardSongMedia(_notationPlayerCard).rate(),
         seekVideo: t => _cardSongMedia(_notationPlayerCard).seek(t),
         pauseVideo: () => _cardSongMedia(_notationPlayerCard).pause(),
         muteVideo: () => _cardSongMedia(_notationPlayerCard).holdMute(),
@@ -26360,6 +26361,7 @@ function _syncPracticeNotation(it) {
       _notationPractice = createNotationPanel(el, {
         getVideoTime: () => _cardSongMedia(_notationPracticeCard).time(),
         isVideoPlaying: () => _cardSongMedia(_notationPracticeCard).playing(),
+        getPlaybackRate: () => _cardSongMedia(_notationPracticeCard).rate(),
         seekVideo: t => _cardSongMedia(_notationPracticeCard).seek(t),
         pauseVideo: () => { _cardSongMedia(_notationPracticeCard).pause(); _pracRecFreshListen() },
         muteVideo: () => _cardSongMedia(_notationPracticeCard).holdMute(),
@@ -26457,6 +26459,7 @@ function _showSongNotationPanel() {
       _notationSong = createNotationPanel(el, {
         getVideoTime: () => _songPanelMedia().time(),
         isVideoPlaying: () => _songPanelMedia().playing(),
+        getPlaybackRate: () => _songPanelMedia().rate(),
         seekVideo: t => _songPanelMedia().seek(t),
         pauseVideo: () => _songPanelMedia().pause(),
         muteVideo: () => _songPanelMedia().holdMute(),

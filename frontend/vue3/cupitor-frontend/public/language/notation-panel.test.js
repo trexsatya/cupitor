@@ -778,7 +778,7 @@ describe('Note names', () => {
 })
 
 describe('metronome', () => {
-  function metroSetup({ anchor = 2, video = { t: 0, on: true } } = {}) {
+  function metroSetup({ anchor = 2, video = { t: 0, on: true }, rate = { v: 1 }, loadTone = jest.fn().mockResolvedValue() } = {}) {
     const el = document.createElement('div'); document.body.appendChild(el)
     const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), osmd: { cursor: {} }, anacrusisBeats: () => 4 }
     const clicks = []
@@ -787,18 +787,21 @@ describe('metronome', () => {
       scheduleClick: (t, a) => clicks.push([t, a]), isRunning: () => false,
     }
     const timers = []
+    const clearTimer = jest.fn()
+    const resumeAudio = jest.fn()
     const fake = { setSchedule: jest.fn(), play: jest.fn().mockResolvedValue(), stop: jest.fn() }
     const panel = createNotationPanel(el, {
       getVideoTime: () => video.t, seekVideo: jest.fn(), onTimingChange: jest.fn(),
-      loadLibrary: () => Promise.resolve(), makeRenderer: () => r, loadTone: jest.fn().mockResolvedValue(),
-      isVideoPlaying: () => video.on, makeMetronome: () => metro, now: () => 100,
-      setTimer: (fn) => { timers.push(fn); return timers.length }, clearTimer: jest.fn(),
+      loadLibrary: () => Promise.resolve(), makeRenderer: () => r, loadTone,
+      isVideoPlaying: () => video.on, getPlaybackRate: () => rate.v, resumeAudio,
+       makeMetronome: () => metro, now: () => 100,
+      setTimer: (fn) => { timers.push(fn); return timers.length }, clearTimer,
       makePlayer: () => fake, buildSchedule: () => [{ midi: 60, time: 0, duration: 1, beat: 0 }],
       pauseVideo: jest.fn(),
     })
     const card = { notation: { xml, source: 'import', timing: { anchor, bpm: 60, marks: [] } } }
     const run = () => timers.forEach((f) => f())
-    return { el, panel, card, clicks, metro, video, run, timers, fake }
+    return { el, panel, card, clicks, metro, video, run, timers, fake, resumeAudio, clearTimer }
   }
   const tickOn = async (s) => {
     s.panel.show(s.card); await flush()
@@ -852,5 +855,57 @@ describe('metronome', () => {
     v.value = '30'; v.dispatchEvent(new Event('input'))
     expect(localStorage.getItem('musicMetronomeVolume')).toBe('30')
     expect(s.metro.setVolume).toHaveBeenCalledWith(30)
+  })
+  test('clicks are spaced by the playback speed', async () => {
+    const s = metroSetup({ rate: { v: 0.5 } }); await tickOn(s)
+    s.video.t = 1.95; s.run()
+    near(s.clicks, [[100.1, true]])
+  })
+  test('ticking the box resumes the audio', async () => {
+    const s = metroSetup(); await tickOn(s)
+    expect(s.resumeAudio).toHaveBeenCalled()
+  })
+  test('a click already in the past is dropped', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.video.t = 1.0; s.run()
+    s.video.t = 1.45; s.run()
+    s.video.t = 3.2; s.run()
+    expect(s.clicks.length).toBe(0)
+  })
+  test('unticking stops the timer and the steady metronome', async () => {
+    const s = metroSetup(); await tickOn(s)
+    const box = s.el.querySelector('.notation-metro'); box.checked = false; box.dispatchEvent(new Event('change'))
+    expect(s.clearTimer).toHaveBeenCalled()
+    expect(s.metro.stop).toHaveBeenCalled()
+  })
+  test('hide stops the timer and the steady metronome', async () => {
+    const s = metroSetup(); await tickOn(s)
+    s.panel.hide()
+    expect(s.clearTimer).toHaveBeenCalled()
+    expect(s.metro.stop).toHaveBeenCalled()
+  })
+  test('tick, untick, tick during a slow load makes one metronome', async () => {
+    let release
+    const loadTone = jest.fn(() => new Promise((r) => { release = r }))
+    const s = metroSetup({ loadTone }); s.panel.show(s.card); await flush()
+    const box = s.el.querySelector('.notation-metro')
+    for (const on of [true, false, true]) { box.checked = on; box.dispatchEvent(new Event('change')) }
+    release(); await flush()
+    expect(s.timers.length).toBe(1)
+  })
+  test('hiding during a slow load starts no timer', async () => {
+    let release
+    const loadTone = jest.fn(() => new Promise((r) => { release = r }))
+    const s = metroSetup({ loadTone }); s.panel.show(s.card); await flush()
+    const box = s.el.querySelector('.notation-metro'); box.checked = true; box.dispatchEvent(new Event('change'))
+    s.panel.hide(); release(); await flush()
+    expect(s.timers.length).toBe(0)
+  })
+  test('the Set bar 1 message goes when the metronome is unticked', async () => {
+    const s = metroSetup({ anchor: null }); await tickOn(s)
+    s.video.t = 3; s.run()
+    expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Set bar 1 first.')
+    const box = s.el.querySelector('.notation-metro'); box.checked = false; box.dispatchEvent(new Event('change'))
+    expect(s.el.querySelector('.notation-msg').hidden).toBe(true)
   })
 })

@@ -82,7 +82,7 @@ export function createNotationPanel(el, {
     const T = el.ownerDocument.defaultView && el.ownerDocument.defaultView.Tone
     try { const c = T && (T.context || (T.getContext && T.getContext())); return !c || !c.state || c.state === 'running' } catch (_) { return true }
   },
-  isVideoPlaying = () => false, makeMetronome = (opts) => createMetronome(opts),
+  isVideoPlaying = () => false, getPlaybackRate = () => 1, makeMetronome = (opts) => createMetronome(opts),
   now = () => el.ownerDocument.defaultView.Tone.now(),
   setTimer = (fn, ms) => setInterval(fn, ms), clearTimer = (id) => clearInterval(id),
   audioCheckMs = 1500, syncLimitBytes = RECORDINGS_PART_BYTES,
@@ -250,7 +250,9 @@ export function createNotationPanel(el, {
   }
   function stopMetroTimer() {
     if (metroTimer !== null) { clearTimer(metroTimer); metroTimer = null }
-    scheduledUntil = null; lastT = null; noAnchorShown = false
+    scheduledUntil = null; lastT = null
+    if (noAnchorShown && msgText.textContent === FILL_NO_ANCHOR) setMsg('')
+    noAnchorShown = false
   }
   function stopMetro() {
     stopMetroTimer()
@@ -267,32 +269,40 @@ export function createNotationPanel(el, {
     }
     if (noAnchorShown) { noAnchorShown = false; if (msgText.textContent === FILL_NO_ANCHOR) setMsg('') }
     if (scheduledUntil === null || t < lastT - 0.05 || t > scheduledUntil + 0.5) scheduledUntil = t
-    const end = t + METRO_AHEAD
+    let rate = 1
+    try { const r = Number(getPlaybackRate()); if (Number.isFinite(r) && r > 0) rate = r } catch (_) {}
+    if (!audioRunning()) { try { const r = resumeAudio(); if (r && r.catch) r.catch(() => {}) } catch (_) {} }
+    const end = t + METRO_AHEAD * rate
     const win = doc.defaultView || window
     let base
     try { base = now() } catch (_) { return }
     for (const c of beatClicks(timing, bars, scheduledUntil, end)) {
-      try { metro.scheduleClick(base + (c.time - t), c.accent) } catch (_) {}
+      if (c.time < t - 1e-6) continue
+      try { metro.scheduleClick(base + (c.time - t) / rate, c.accent) } catch (_) {}
       if (Array.isArray(win._notationMetronomeClicks)) win._notationMetronomeClicks.push({ time: c.time, accent: c.accent })
     }
     scheduledUntil = end; lastT = t
   }
   function startMetroTimer() {
-    if (metroTimer === null && metro && metroBox.checked) metroTimer = setTimer(metroTick, METRO_TIMER_MS)
+    if (metroTimer === null && metro && metroBox.checked && !el.hidden) metroTimer = setTimer(metroTick, METRO_TIMER_MS)
   }
+  let metroSeq = 0
   async function metroChanged() {
+    const mine = ++metroSeq
     if (!metroBox.checked) { stopMetro(); return }
+    // Inside the tick, so iOS lets the audio context start.
+    try { const r = resumeAudio(); if (r && r.catch) r.catch(() => {}) } catch (_) {}
     if (!metro) {
       try {
         await loadTone()
-        if (destroyed || !metroBox.checked) return
+        if (destroyed || mine !== metroSeq || !metroBox.checked) return
         metro = makeMetronome({ Tone: (doc.defaultView || window).Tone })
         metro.setVolume(Number(metroVol.value))
-      } catch (_) { metro = null; metroBox.checked = false; setMsg(TONE_MSG); return }
+      } catch (_) { if (mine === metroSeq) { metro = null; metroBox.checked = false; setMsg(TONE_MSG) } return }
     }
     if (playing) startSteady(); else startMetroTimer()
   }
-  function metroOff() { metroBox.checked = false; stopMetro() }
+  function metroOff() { metroSeq++; metroBox.checked = false; stopMetro() }
 
   function finishPlayback() {
     starting++
