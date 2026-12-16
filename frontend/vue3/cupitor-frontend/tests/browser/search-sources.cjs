@@ -18,7 +18,7 @@ async function checkMobileLabelTimeout(browser) {
     const loadedAt = await page.evaluate(() => window.__loadedAt)
     await page.clock.pauseAt(new Date(loadedAt + 9950))
     const nav = page.getByRole('navigation', { name: 'Cupitor navigation' })
-    const labels = nav.locator('.search-nav-label')
+    const labels = nav.locator('button:visible .search-nav-label') // a subject may hide some buttons
     const widths = () => labels.evaluateAll(items => items.map(el => el.getBoundingClientRect().width))
     assert.ok((await widths()).every(width => width > 1), 'labels remain visible before 10 seconds')
     await page.clock.runFor(100)
@@ -164,6 +164,7 @@ async function checkHeader(page, mobile) {
     const layout = await page.evaluate(() => {
       const bounds = selector => document.querySelector(selector).getBoundingClientRect().toJSON()
       const shortcuts = [...document.querySelectorAll('.lang-header-shortcuts button span')]
+        .filter(label => label.closest('button').getClientRects().length) // a subject may hide some shortcuts
       return {
         toolbar: bounds('.lang-toolbar'), controls: bounds('.lang-toolbar-center'),
         chips: bounds('#searchSourceChips'), shortcuts: bounds('.lang-header-shortcuts'),
@@ -171,7 +172,7 @@ async function checkHeader(page, mobile) {
         learning: bounds('#vocabularyLearningLanguage'), familiar: bounds('#vocabularyLookupLanguage'),
         viewport: document.documentElement.clientWidth,
         scrollWidth: document.documentElement.scrollWidth,
-        allLabelsVisible: shortcuts.every(label => label.getBoundingClientRect().width > 0),
+        allLabelsVisible: shortcuts.length > 0 && shortcuts.every(label => label.getBoundingClientRect().width > 0),
       }
     })
     assert.ok(layout.allLabelsVisible, 'desktop shortcuts show their names')
