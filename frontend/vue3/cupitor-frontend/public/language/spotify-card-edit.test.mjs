@@ -30,7 +30,7 @@ function editor(item) {
   const window = {_recordings: {Deck: {items: {Manual: {Card: [item]}}}}};
   const scope = {window, _captionFieldOf: captionFieldOf, _parseMediaUrl: parseMediaUrl, _editManualCard: editManualCard,
     spotifyClips: spotifyClipSegments, speechLocale, _isAudioMediaUrl: value => String(value || '').startsWith('file://'),
-    _refuseReadOnlyPlaylist: () => false, _findStoredManualCard: findStoredManualCard,
+    _refuseReadOnlyPlaylist: () => false, _localSongsHere: () => false, _findStoredManualCard: findStoredManualCard,
     _saveRecording: () => {saved = JSON.parse(JSON.stringify(item));}};
   const update = Function(...Object.keys(scope), handlers + '\nreturn updateManualEntry;')(...Object.values(scope));
   return {edit: patch => update('Deck', item, patch), saved: () => saved};
