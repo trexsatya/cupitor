@@ -3,7 +3,7 @@
 import { parseRepeatStructure, expandRepeats } from '../music-repeats.js'
 import { encodeMusicXml, inferChords } from '../music-encoding.js'
 import { chordDisplayName } from '../music-chords.js'
-import { linesFromBarChords } from './chord-track.js'
+import { linesFromBarChords, formatChordStart } from './chord-track.js'
 
 export const MAX_NOTATION_BYTES = 200 * 1024
 export const DEFAULT_BPM = 90
@@ -130,8 +130,28 @@ export function playedBars(xml) {
   let acc = 0
   for (const len of lengths) { starts.push(acc); acc += len }
   const order = expandRepeats(parseRepeatStructure(doc))
-  return order.map((w) => ({ written: w, beats: lengths[w], startBeat: starts[w] }))
+  // The number the sheet music viewer prints: the file's own, else the bar's place.
+  const numbers = measures.map((m, i) => { const n = parseInt(m.getAttribute('number'), 10); return Number.isInteger(n) ? n : i + 1 })
+  const counts = printedCounts(measures, lengths)
+  return order.map((w) => ({ written: w, number: numbers[w], beats: lengths[w], startBeat: starts[w], ...counts[w] }))
 }
+
+// How the score numbers the beats it prints (see measureBeatCounters): `unit` is
+// one count in quarter beats (an eighth in 6/8), `first` the count the bar
+// starts on. A short opening bar ends on the last count: a one-beat pickup in 4/4 is 4.
+function printedCounts(measures, lengths) {
+  let beats = 4
+  let beatType = 4
+  return measures.map((m, i) => {
+    const times = Array.from(m.children).filter((x) => x.tagName === 'attributes').map((a) => Array.from(a.children).find((x) => x.tagName === 'time')).filter(Boolean)
+    for (const t of times) if (num(t, 'beats') > 0 && num(t, 'beat-type') > 0) { beats = num(t, 'beats'); beatType = num(t, 'beat-type') }
+    const unit = 4 / beatType
+    return { unit, first: i === 0 ? 1 + Math.max(0, beats * unit - lengths[i]) / unit : 1 }
+  })
+}
+// The count printed `beat` quarter beats into a bar, and back.
+const countAt = (b, beat) => (b.first || 1) + beat / (b.unit || 1)
+const beatAtCount = (b, count) => (count - (b.first || 1)) * (b.unit || 1)
 
 // Every note and rest onset (each a place the cursor can stop) in the score, in absolute quarter beats (the renderer's
 // cursor scale), sorted and without repeats. Written order, all parts.
@@ -179,59 +199,62 @@ export function landingBeat(onsets, beat) {
   return best
 }
 
-function knownPoints(timing, bars) {
-  const pts = new Map([[0, timing.anchor]])
+// A mark says when a place in the score is heard: `bar` is the played bar
+// (0 = first), `beat` how many beats into it (left out at the bar's start).
+const beatOf = (m) => (Number.isFinite(m.beat) && m.beat > 0 ? m.beat : 0)
+const samePlace = (a, b) => a.bar === b.bar && Math.abs(beatOf(a) - beatOf(b)) < 1e-6
+
+// Beats from the start of the piece to each played bar, and to its end.
+function playedStarts(bars) {
+  const out = [0]
+  for (const b of bars) out.push(out[out.length - 1] + b.beats)
+  return out
+}
+
+// The usable points, Bar 1 included, in score order: { bar, beat, pos, t }.
+function knownPoints(timing, bars, starts = playedStarts(bars)) {
+  const pts = new Map([[0, { bar: 0, beat: 0, pos: 0, t: timing.anchor }]])
   for (const m of timing.marks || []) {
-    if (m.bar >= 1 && m.bar <= bars.length) pts.set(m.bar, m.t)
+    const beat = beatOf(m)
+    if (!(m.bar >= (beat ? 0 : 1) && m.bar <= bars.length)) continue
+    if (beat && !(m.bar < bars.length && beat < bars[m.bar].beats)) continue
+    const pos = starts[m.bar] + beat
+    pts.set(pos, { bar: m.bar, beat, pos, t: m.t })
   }
-  return Array.from(pts.entries()).sort((a, b) => a[0] - b[0])
+  return Array.from(pts.values()).sort((a, b) => a.pos - b.pos)
+}
+
+// Time of a place `pos` beats into the piece: even between points, at the
+// tempo after the last one.
+function timeOfBeat(timing, pts, pos) {
+  let k = pts.length - 1
+  while (k > 0 && pts[k].pos > pos) k--
+  const a = pts[k], b = pts[k + 1]
+  if (pos === a.pos) return a.t
+  if (b) return a.t + ((b.t - a.t) * (pos - a.pos)) / (b.pos - a.pos)
+  return a.t + ((pos - a.pos) * 60) / (timing.bpm > 0 ? timing.bpm : DEFAULT_BPM)
 }
 
 export function barStartTimes(timing, bars) {
-  const n = bars.length
   if (!Number.isFinite(timing.anchor)) return []
-  const times = new Array(n + 1)
-  const pts = knownPoints(timing, bars)
-  const spb = 60 / (timing.bpm > 0 ? timing.bpm : DEFAULT_BPM)
-  const beatsBetween = (a, b) => {
-    let s = 0
-    for (let i = a; i < b; i++) s += bars[i].beats
-    return s
-  }
-  for (let k = 0; k < pts.length; k++) {
-    const [bar, t] = pts[k]
-    times[bar] = t
-    if (k + 1 < pts.length) {
-      const [nb, nt] = pts[k + 1]
-      const total = beatsBetween(bar, nb)
-      let acc = 0
-      for (let i = bar + 1; i < nb; i++) {
-        acc += bars[i - 1].beats
-        times[i] = total > 0 ? t + ((nt - t) * acc) / total : t
-      }
-    } else {
-      let cur = t
-      for (let i = bar + 1; i <= n; i++) {
-        cur += bars[i - 1].beats * spb
-        times[i] = cur
-      }
-    }
-  }
-  return times
+  const starts = playedStarts(bars)
+  const pts = knownPoints(timing, bars, starts)
+  return starts.map((pos) => timeOfBeat(timing, pts, pos))
 }
 
 // The beat clicks with from <= time < to, sorted: every beat of every played bar, accent on the first. Beats sit evenly
-// between a bar's start and the next bar's start, so tapped marks move them. Empty before Bar 1 is set or outside the score.
+// between the points set by hand (Bar 1, tapped bars, synced beats). Empty before Bar 1 is set or outside the score.
 export function beatClicks(timing, bars, from, to) {
   const times = barStartTimes(timing, bars)
   if (!times.length) return []
+  const starts = playedStarts(bars)
+  const pts = knownPoints(timing, bars, starts)
   const out = []
   for (let p = 0; p < bars.length; p++) {
     if (times[p + 1] <= from || times[p] >= to) continue
-    const span = times[p + 1] - times[p]
     const n = Math.ceil(bars[p].beats)
     for (let k = 0; k < n; k++) {
-      const time = times[p] + (k * span) / bars[p].beats
+      const time = timeOfBeat(timing, pts, starts[p] + k)
       if (time >= times[p + 1]) break
       if (time >= from && time < to) out.push({ time, accent: k === 0 })
     }
@@ -245,24 +268,121 @@ export function positionAt(timing, bars, t) {
   if (t >= times[bars.length]) return null
   for (let p = 0; p < bars.length; p++) {
     if (t < times[p + 1]) {
-      const span = times[p + 1] - times[p]
-      const beatInBar = span > 0 ? ((t - times[p]) / span) * bars[p].beats : 0
+      // The stretch of this bar that holds `t`: the points inside it split it.
+      let a = { beat: 0, t: times[p] }, b = { beat: bars[p].beats, t: times[p + 1] }
+      for (const q of knownPoints(timing, bars)) {
+        if (q.bar !== p || !q.beat) continue
+        if (q.t <= t) a = q
+        else { b = q; break }
+      }
+      const span = b.t - a.t
+      const beatInBar = span > 0 ? a.beat + ((t - a.t) / span) * (b.beat - a.beat) : a.beat
       return { played: p, beatInBar, cursorBeat: bars[p].startBeat + beatInBar }
     }
   }
   return null
 }
 
+// The printed beat nearest to `t`: { number, beat }.
+export function nearestBeat(timing, bars, t) {
+  const pos = positionAt(timing, bars, t)
+  if (!pos) return null
+  const bar = bars[pos.played], next = bars[pos.played + 1]
+  const count = countAt(bar, pos.beatInBar), start = countAt(bar, 0)
+  const beat = Math.round(count)
+  // A pickup can start between two counts.
+  if (beat < start || count - start < Math.abs(beat - count)) return { number: bar.number, beat: Number(fmtBeat(start)) }
+  if (beatAtCount(bar, beat) < bar.beats - 1e-6) return { number: bar.number, beat }
+  return next ? { number: next.number, beat: Math.ceil(countAt(next, 0)) } : { number: bar.number, beat: lastCount(bar) }
+}
+const lastCount = (b) => Math.ceil(countAt(b, b.beats) - 1e-6) - 1
+
+function withMark(timing, at, t) {
+  if (at.bar === 0 && !beatOf(at)) return { ...timing, anchor: t }
+  const mark = beatOf(at) ? { bar: at.bar, beat: at.beat, t } : { bar: at.bar, t }
+  const marks = (timing.marks || []).filter((m) => !samePlace(m, mark)).concat(mark)
+  marks.sort((a, b) => a.bar - b.bar || beatOf(a) - beatOf(b))
+  return { ...timing, marks }
+}
+
+// Tap bar: the bar start nearest to `t`, on the right side of every synced beat
+// inside a bar. With no such bar start the timing comes back as it was.
 export function addMark(timing, bars, t) {
   const times = barStartTimes(timing, bars)
-  let best = 0
-  for (let i = 1; i < bars.length; i++) {
-    if (Math.abs(times[i] - t) < Math.abs(times[best] - t)) best = i
+  const starts = playedStarts(bars)
+  const inside = times.length ? knownPoints(timing, bars, starts).filter((q) => q.beat) : []
+  let best = -1
+  for (let i = 0; i < bars.length; i++) {
+    if (inside.some((q) => (q.pos < starts[i]) !== (q.t < t))) continue
+    if (best < 0 || Math.abs(times[i] - t) < Math.abs(times[best] - t)) best = i
   }
-  if (best === 0) return { ...timing, anchor: t }
-  const marks = (timing.marks || []).filter((m) => m.bar !== best).concat({ bar: best, t })
-  marks.sort((a, b) => a.bar - b.bar)
-  return { ...timing, marks }
+  return best < 0 ? timing : withMark(timing, { bar: best }, t)
+}
+
+const fmtBeat = (b) => String(Math.round(b * 100) / 100)
+export const placeText = (bars, at) => (!bars[at.bar] ? 'The end of the score' : `Bar ${bars[at.bar].number} beat ${fmtBeat(countAt(bars[at.bar], beatOf(at)))}`)
+
+// Puts one place at time `t`, unless another point would then be out of order.
+function placeAt(timing, bars, at, t) {
+  const starts = playedStarts(bars)
+  const pos = starts[at.bar] + beatOf(at)
+  for (const q of knownPoints(timing, bars, starts)) {
+    if (samePlace(q, at)) continue
+    const after = q.pos < pos
+    if (after ? t > q.t : t < q.t) continue
+    const there = q.pos === 0 ? `${placeText(bars, q).replace(/ beat \S+$/, '')} starts at` : `${placeText(bars, q)} is already set at`
+    return { ok: false, reason: `${there} ${formatChordStart(q.t)}. ${placeText(bars, at)} must come ${after ? 'after' : 'before'} it.` }
+  }
+  return { ok: true, timing: withMark(timing, at, t), at }
+}
+
+// How far off a typed beat may be and still mean a note: 2.33 is the triplet at 2 1/3.
+const TYPED_SLACK = 0.01
+
+// Sync here: printed bar `number`, printed beat `beat` (2.5 = halfway through beat
+// 2; null = the bar's start) is heard at `t`. A repeated bar uses the time
+// through nearest to `t` that keeps the points in order. `onsets` (see noteOnsets)
+// pulls a rounded beat onto its note.
+export function addSyncPoint(timing, bars, number, beat, t, onsets = []) {
+  if (!Number.isFinite(timing.anchor)) return { ok: false, reason: 'Set bar 1 first.' }
+  if (!Number.isFinite(number)) return { ok: false, reason: 'Type a bar number.' }
+  const passes = bars.map((b, i) => i).filter((i) => bars[i].number === number)
+  if (!passes.length) return { ok: false, reason: `This score has no bar ${number}.` }
+  const into = (i) => {
+    const b = beat == null ? 0 : beatAtCount(bars[i], beat)
+    const note = [0, ...onsets.map((o) => o - bars[i].startBeat)].find((o) => Math.abs(o - b) < TYPED_SLACK)
+    return note === undefined ? b : Math.max(0, note)
+  }
+  const fits = passes.filter((i) => into(i) >= 0 && into(i) < bars[i].beats - 1e-6)
+  if (!fits.length) {
+    const b = bars[passes[0]]
+    const from = fmtBeat(countAt(b, 0)), to = fmtBeat(Math.max(countAt(b, 0), lastCount(b)))
+    return { ok: false, reason: from === to ? `Bar ${number} has only beat ${from}.` : `Bar ${number} has beats ${from} to ${to}.` }
+  }
+  const starts = playedStarts(bars)
+  const pts = knownPoints(timing, bars, starts)
+  const off = (i) => Math.abs(timeOfBeat(timing, pts, starts[i] + into(i)) - t)
+  const tries = fits.sort((a, b) => off(a) - off(b)).map((bar) => placeAt(timing, bars, { bar, beat: into(bar) }, t))
+  return tries.find((x) => x.ok) || tries[0]
+}
+
+// The time set for a place, or null when no point is set there.
+export function syncPointTime(timing, bars, at) {
+  if (!Number.isFinite(timing.anchor)) return null
+  const q = knownPoints(timing, bars).find((x) => samePlace(x, at))
+  return q ? q.t : null
+}
+
+// Bar 1 starts here, or a nudge of it: refused past a later point.
+export function setBarOne(timing, bars, t) {
+  return bars.length ? placeAt(timing, bars, { bar: 0, beat: 0 }, t) : { ok: true, timing: { ...timing, anchor: t }, at: { bar: 0, beat: 0 } }
+}
+
+// Moves the point at `at` by `d` seconds.
+export function moveSyncPoint(timing, bars, at, d) {
+  const q = knownPoints(timing, bars).find((x) => samePlace(x, at))
+  if (!q) return { ok: false, reason: 'There is no sync point here.' }
+  return placeAt(timing, bars, at, Math.max(0, Math.round((q.t + d) * 1000) / 1000))
 }
 
 const KIND_SUFFIX = {

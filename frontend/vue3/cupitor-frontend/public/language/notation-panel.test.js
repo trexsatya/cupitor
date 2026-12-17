@@ -63,6 +63,117 @@ test('nudges, tap bar and clear marks report timing', async () => {
   expect(s.onTimingChange.mock.calls[3][0].marks).toEqual([])
 })
 
+describe('Sync here', () => {
+  // Bar 1 at 10 s, 120 beats a minute: bar 2 at 12 s, bar 3 at 14 s.
+  const q = (s, c) => s.el.querySelector(c)
+  const type = (input, v) => { input.value = v; input.dispatchEvent(new Event('input')) }
+  const key = (input, k) => input.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+  const last = (s) => s.onTimingChange.mock.calls.at(-1)[0]
+  async function open(opts) { const s = setup(opts); s.panel.show(s.card); await flush(); return { ...s, bar: q(s, '.notation-sync-bar'), beat: q(s, '.notation-sync-beat'), note: q(s, '.notation-sync-note') } }
+
+  test('the boxes follow the song and are empty outside the score', async () => {
+    const s = await open()
+    s.time.t = 13; s.panel.tick()
+    expect([s.bar.value, s.beat.value]).toEqual(['2', '3'])
+    s.time.t = 5; s.panel.tick()
+    expect([s.bar.value, s.beat.value]).toEqual(['', ''])
+  })
+  test('typed values stay while the song plays, Sync here uses them, then the boxes follow again', async () => {
+    const s = await open()
+    s.time.t = 11; s.panel.tick()
+    type(s.bar, '2'); type(s.beat, '3'); s.time.t = 14; s.panel.tick()
+    expect([s.bar.value, s.beat.value]).toEqual(['2', '3'])
+    click(s.el, '.notation-sync-here')
+    expect(last(s).marks).toEqual([{ bar: 1, beat: 2, t: 14 }])
+    expect(s.card.notation.timing.marks).toHaveLength(1)
+    expect(s.note.hidden).toBe(false); expect(s.note.textContent).toBe('Bar 2 beat 3 is now at 0:14.00.')
+    s.time.t = 14.5; s.panel.tick()
+    expect([s.bar.value, s.beat.value]).toEqual(['2', '4'])
+  })
+  test('Enter syncs and leaves the box; Escape drops what was typed', async () => {
+    const s = await open()
+    s.time.t = 13; s.panel.tick()
+    s.bar.focus(); type(s.bar, '3'); key(s.bar, 'Escape')
+    expect(s.bar.value).toBe('2'); expect(document.activeElement).not.toBe(s.bar)
+    expect(s.onTimingChange).not.toHaveBeenCalled()
+    s.bar.focus(); type(s.bar, '3'); type(s.beat, '1'); key(s.beat, 'Enter')
+    expect(last(s).marks).toEqual([{ bar: 2, t: 13 }])
+  })
+  test('the nudge buttons move the point set last, and the readout names it', async () => {
+    const s = await open(), point = q(s, '.notation-point')
+    expect(point.textContent).toBe('Bar 1 at 0:10.00')
+    s.time.t = 14; type(s.bar, '2'); type(s.beat, '3'); click(s.el, '.notation-sync-here')
+    click(s.el, '.notation-nudge-fwd')
+    expect(last(s)).toMatchObject({ anchor: 10, marks: [{ bar: 1, beat: 2, t: 14.05 }] })
+    expect(s.note.textContent).toBe('Bar 2 beat 3 moved to 0:14.05.')
+    expect(point.textContent).toBe('Bar 2 beat 3 at 0:14.05')
+    s.time.t = 16; click(s.el, '.notation-tap'); click(s.el, '.notation-nudge-back')
+    expect(last(s).marks[1]).toEqual({ bar: 2, t: 15.95 })
+    expect(point.textContent).toBe('Bar 3 at 0:15.95')
+    click(s.el, '.notation-clear'); click(s.el, '.notation-nudge-fwd')
+    expect(last(s)).toMatchObject({ anchor: 10.05, marks: [] })
+    expect(point.textContent).toBe('Bar 1 at 0:10.05')
+  })
+  test('every timing control says what it did, and the cursor moves while the song is paused', async () => {
+    const s = await open()
+    s.time.t = 9; s.panel.tick(); s.r.showCursorAtBeat.mockClear()
+    click(s.el, '.notation-bar1')
+    expect(s.note.textContent).toBe('Bar 1 is now at 0:09.00.')
+    expect(s.r.showCursorAtBeat).toHaveBeenCalledWith(0)
+    click(s.el, '.notation-nudge-back'); expect(s.note.textContent).toBe('Bar 1 moved to 0:08.95.')
+    s.time.t = 11; click(s.el, '.notation-tap'); expect(s.note.textContent).toBe('Bar 2 is now at 0:11.00.')
+    click(s.el, '.notation-clear'); expect(s.note.textContent).toBe('Removed 1 mark. Bar 1 and the tempo stay.')
+    click(s.el, '.notation-clear'); expect(s.note.textContent).toBe('There are no marks to clear.')
+    const tempo = q(s, '.notation-tempo')
+    tempo.value = '100'; tempo.dispatchEvent(new Event('change')); expect(s.note.textContent).toBe('The tempo is now 100.')
+    tempo.value = '5'; tempo.dispatchEvent(new Event('change')); expect(s.note.textContent).toBe('The tempo can be 20 to 300.')
+    expect(s.note.classList.contains('notation-refused')).toBe(true)
+    s.time.t = NaN; click(s.el, '.notation-bar1'); expect(s.note.textContent).toBe('Play the song first.')
+  })
+  test('before Bar 1 is set the nudge buttons are off and the readout says so', async () => {
+    const s = await open({ card: { notation: { xml, source: 'import', timing: {} } } })
+    expect(q(s, '.notation-point').textContent).toBe('Bar 1 not set')
+    expect(q(s, '.notation-nudge-fwd').disabled).toBe(true)
+    s.time.t = 3; click(s.el, '.notation-bar1')
+    expect(q(s, '.notation-nudge-fwd').disabled).toBe(false)
+  })
+  test('a refused point says why and changes nothing', async () => {
+    const s = await open()
+    s.time.t = 9; type(s.bar, '2'); click(s.el, '.notation-sync-here')
+    expect(s.note.textContent).toBe('Bar 1 starts at 0:10.00. Bar 2 beat 1 must come after it.')
+    type(s.bar, ''); click(s.el, '.notation-sync-here')
+    expect(s.note.textContent).toBe('Type a bar number.')
+    expect(s.onTimingChange).not.toHaveBeenCalled()
+    const none = await open({ card: { notation: { xml, source: 'import', timing: {} } } })
+    type(none.bar, '2'); click(none.el, '.notation-sync-here')
+    expect(none.note.textContent).toBe('Set bar 1 first.')
+  })
+  test('a point that Discard changes took away gives the nudge buttons back to Bar 1', async () => {
+    const s = await open()
+    s.time.t = 14; type(s.bar, '2'); type(s.beat, '3'); click(s.el, '.notation-sync-here')
+    s.card.notation = { xml, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } }
+    s.panel.show(s.card)
+    expect(s.note.hidden).toBe(true)
+    click(s.el, '.notation-nudge-fwd')
+    expect(last(s)).toMatchObject({ anchor: 10.05, marks: [] })
+  })
+  test('Bar 1 past a synced point is refused with the way out', async () => {
+    const s = await open()
+    s.time.t = 14; type(s.bar, '2'); type(s.beat, '3'); click(s.el, '.notation-sync-here')
+    s.time.t = 20; click(s.el, '.notation-bar1')
+    expect(s.note.textContent).toBe('Bar 2 beat 3 is already set at 0:14.00. Bar 1 beat 1 must come before it. Clear marks removes the points.')
+    expect(s.onTimingChange).toHaveBeenCalledTimes(1)
+  })
+  test('another card starts clean', async () => {
+    const s = await open()
+    s.time.t = 14; type(s.bar, '2'); type(s.beat, '3'); click(s.el, '.notation-sync-here'); type(s.bar, '4')
+    s.panel.show({ notation: { xml, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } } }); await flush()
+    expect(s.note.hidden).toBe(true); expect(s.bar.value).toBe('')
+    click(s.el, '.notation-nudge-fwd')
+    expect(last(s).anchor).toBeCloseTo(10.05)
+  })
+})
+
 test('tempo field starts from the score or 90 and saves changes', async () => {
   const s = setup({ card: { notation: { xml, source: 'import', timing: {} } } })
   s.panel.show(s.card); await flush()
@@ -990,7 +1101,7 @@ test('More starts closed for a new card and the extras are marked', async () => 
   expect(s.el.classList.contains('notation-more-open')).toBe(true)
   s.panel.show(cardOf(other)); await flush()
   expect(s.el.classList.contains('notation-more-open')).toBe(false)
-  for (const c of ['notation-tempo-label', 'notation-metro-vol-label', 'notation-nudge-back', 'notation-nudge-fwd', 'notation-clear',
+  for (const c of ['notation-tempo-label', 'notation-metro-vol-label', 'notation-nudge', 'notation-sync', 'notation-clear',
     'notation-mute-label', 'notation-names-label', 'notation-change', 'notation-remove', 'notation-fill', 'notation-open-score']) {
     expect(s.el.querySelector('.' + c).classList.contains('notation-extra')).toBe(true)
   }

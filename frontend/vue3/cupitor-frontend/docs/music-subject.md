@@ -280,6 +280,9 @@ loop on, Space goes back to the start of the loop.
 
 ## Notation
 
+The score panel is dark, like the player around it: light notes and lines on a
+dark sheet.
+
 A clip can hold one MusicXML score. The score is saved inside the playlist
 card and syncs with the card. There is no notation editor.
 
@@ -313,13 +316,33 @@ then shows just those bars.
 
 Notation follows the video. Its timing is saved on the card:
 
-- **Bar 1.** Play to where bar 1 begins and choose **Bar 1 starts here**. The
-  buttons `-0.05 s` and `+0.05 s` nudge it.
+- **Bar 1.** Play to where bar 1 begins and choose **Bar 1 starts here**.
+- **Nudge.** `-0.05 s` and `+0.05 s` move the point you set last: Bar 1, a tapped
+  bar or a synced beat. The text between them names it and its time, such as
+  "Bar 3 at 0:18.20". They are off until Bar 1 is set.
 - **Tempo.** It starts from the tempo written in the file. If the file has
   none, it is 90. You can change it.
-- **Bar marks.** Press **Tap bar** (or the B key) as a bar starts. Between
-  marks the notation moves evenly. After the last mark it uses the tempo.
-  **Clear marks** removes them.
+- **Bar marks.** Press **Tap bar** (or the B key) as a bar starts. It marks the
+  bar start nearest to now. Between marks and synced beats the notation moves
+  evenly. After the last one it uses the tempo.
+- **Sync here.** Pause on a note, type its **Bar** and **beat**, and press
+  **Sync here** (or Enter). That beat then falls exactly at this moment. This
+  works at any beat, also when the score is more than a bar off. The boxes
+  follow the song until you type in them; Escape drops what you typed. Beats are
+  the counts printed under the score: 1 to 6 in 6/8, and 4 for a one-beat pickup
+  in 4/4. 2.5 is halfway through beat 2, and an empty beat box is the start of
+  the bar. The same bar and beat again replaces the point.
+  A point that would be
+  out of order with another point is refused, and the panel says which one is in the way.
+  The same holds for moving Bar 1 past a later point.
+- **Clear marks** removes the bar marks and the synced beats.
+
+Each of these controls says what it did ("Bar 1 is now at 0:10.00."), or in red
+why it did nothing. The cursor in the score moves at once, also while the song is
+paused.
+
+The bar number is the one printed in the score. For a repeated bar, Sync here
+uses the time through that is nearest to now.
 
 Bars are counted as they are played. Repeats are unfolded, so a repeated bar
 counts each time. The display shows the printed bar for each played bar. All
@@ -349,7 +372,7 @@ You see the list first. Press **Save** to add it to the song's waiting changes o
 
 The **Note names** box next to Mute video writes each note's name above it in the score. It is off by default, the choice is remembered on the device, and every score panel shares it. In the panels the score renderer sizes the labels of each staff line to fit the room between that line's notes, from 11.5 down to 8 screen pixels, so a busy line can have smaller labels than its neighbours. Where even 8 pixels would touch, every label on that line shows only its letter ("F#" instead of "F#4"). The sizes are worked out once per layout and kept until the score is laid out again or its width on screen changes; a hidden score keeps its last sizes and is measured when it is shown. A label with a staff or ledger line running through it has a small white background; the others have only a soft white outline. The score leaves room above the first line for the highest label, and the play cursor moves down with the staff. The music app's own note names are unchanged.
 
-The **Metronome** box next to Note names clicks the beat while a song plays. It starts off every time a different card or song is shown. The clicks follow the score's bars, so they move with Bar 1 and the tapped bar marks, and the first beat of each bar is louder. It clicks only while the song is playing and the score panel is visible; a seek moves the clicks to the new place. It does nothing before Bar 1 or after the last bar. If Bar 1 is not set, the panel says "Set bar 1 first." once. During Play notation the box makes a steady click at the score tempo, with the louder click on the bar lines. Unticking the box, hiding the panel or stopping Play notation stops it. The **Click volume** slider (0 to 100, 70 at first) sets the loudness. It is remembered on the device and shared with the music page's metronome. When the score box is narrower than 640 px, the panel keeps only Bar 1 starts here, Tap bar, Play notation and Metronome in view. A **More…** button shows the other controls, and the button then reads **Less**. More starts closed for each new card, and controls hidden for a song you cannot edit stay hidden.
+The **Metronome** box next to Note names clicks the beat while a song plays. It starts off every time a different card or song is shown. The clicks follow the score's bars, so they move with Bar 1, the tapped bar marks and the synced beats, and the first beat of each bar is louder. It clicks only while the song is playing and the score panel is visible; a seek moves the clicks to the new place. It does nothing before Bar 1 or after the last bar. If Bar 1 is not set, the panel says "Set bar 1 first." once. During Play notation the box makes a steady click at the score tempo, with the louder click on the bar lines. Unticking the box, hiding the panel or stopping Play notation stops it. The **Click volume** slider (0 to 100, 70 at first) sets the loudness. It is remembered on the device and shared with the music page's metronome. When the score box is narrower than 640 px, the panel keeps only Bar 1 starts here, Tap bar, Play notation and Metronome in view. A **More…** button shows the other controls, and the button then reads **Less**. More starts closed for each new card, and controls hidden for a song you cannot edit stay hidden.
 
 In Practice the score panel spans the width of the screen. Its controls come
 first and the score scrolls in its own box below them. The clip card sits under
