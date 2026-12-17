@@ -72,15 +72,10 @@ export function tapChord(lines, t, chordText) {
   const i = out.filter(l => l.start < t).length
   const prev = out[i - 1], next = out[i]
   const line = { start: t, end: null, text: chord }
-  if (next) {
-    line.end = next.start
-    if (prev && (prev.end == null || prev.end > t)) prev.end = t
-  } else if (prev && prev.end != null && t < prev.end - MIN_LINE) {
-    line.end = prev.end
-    prev.end = t
-  } else if (prev && (prev.end == null || prev.end > t)) {
-    prev.end = t
-  }
+  if (next) line.end = next.start
+  else if (prev && prev.end != null && t < prev.end - MIN_LINE) line.end = prev.end
+  // A chord lasts until the next one, also when it had ended before this tap.
+  if (prev) prev.end = t
   out.splice(i, 0, line)
   return { ok: true, lines: out, at: i }
 }

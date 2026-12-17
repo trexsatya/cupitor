@@ -167,6 +167,8 @@ Tapping works anywhere in the song. A chord lasts until the next chord starts.
   now ends there.
 - A tap within 0.05 s of a chord's start replaces that chord.
 - Before the first chord and after the last one, a tap adds a chord there.
+- If the chord before had already ended, it stretches to the new tap, so a tap
+  leaves no gap. For silence, tap `N.C.`.
 
 Enter taps the chord in the box and leaves the box. In the song player, Space
 plays or pauses the song, YouTube or local, in and out of tap mode. In the chord

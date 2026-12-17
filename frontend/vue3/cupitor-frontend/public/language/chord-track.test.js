@@ -152,6 +152,20 @@ describe('chord track editing', () => {
     expect(a.lines.at(-1).end).toBeNull()
     expect(b.lines.slice(-2).map(l => [l.start, l.end])).toEqual([[10, 12], [12, null]])
   })
+  test('after the last chord has ended, a tap stretches that chord up to it', () => {
+    const r = tapChord(L, 12, 'C').lines
+    expect(r.at(-2)).toEqual({ ...L.at(-1), end: 12 })
+    expect(L.at(-1).end).toBe(9)
+  })
+  test('Done, a tap inside the last chord, then a tap past its end leave no gap', () => {
+    const first = finishTaps(tapChord([], 22.867, 'C').lines, 24.833).lines
+    const later = tapChord(tapChord(first, 24.159, 'G').lines, 27.994, 'Am').lines
+    expect(later.map(l => [l.start, l.end])).toEqual([[22.867, 24.159], [24.159, 27.994], [27.994, null]])
+  })
+  test('a tap in a gap between two chords closes the gap', () => {
+    const gap = [{ start: 1, end: 2, text: 'C' }, { start: 5, end: 7, text: 'G' }]
+    expect(tapChord(gap, 4, 'Am').lines.map(l => [l.start, l.end])).toEqual([[1, 4], [4, 5], [5, 7]])
+  })
   test('a tap in the last 0.05 s of the last chord ends that chord there', () => {
     const r = tapChord(L, 8.97, 'E')
     expect(r.lines.slice(-2).map(l => [l.start, l.end])).toEqual([[7, 8.97], [8.97, null]])
