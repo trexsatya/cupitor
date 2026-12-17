@@ -301,7 +301,7 @@ import { resolveAiReplyLanguage as _resolveAiReplyLanguage } from './ai-reply-la
 import { renderAboutApp as _renderAboutApp, APP_GUIDE_PATH as _APP_GUIDE_PATH } from './about-app.js';
 import { readAiVocabulary as _readAiVocabulary } from './ai-vocabulary-import.js';
 import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
-import { appFileSaver as _appFileSaver } from './app-file-save.js';
+import { appFileSaver as _appFileSaver, saveTextFile, saveResultMessage } from './app-file-save.js';
 import { editManualCard as _editManualCard } from './manual-card-edit.js';
 import { cachedUsers as _cachedUsers } from './account.js';
 import { appBridgeAvailable as _appBridgeAvailable } from './account-bridge.js';
@@ -22919,7 +22919,7 @@ function _chordLoadError(error) {
 function _tapStop() {
   _tap = null
   $('#tapPanel').hide()
-  $('#tapChordsBtn, #importChordsBtn').show()
+  $('#tapChordsBtn, #importChordsBtn, #exportChordsBtn').show()
   _refreshChordEditRow()
 }
 async function startTapAlong() {
@@ -22931,7 +22931,7 @@ async function startTapAlong() {
   try { chords = await _songChordText(link) } catch (error) { return _chordLoadError(error) }
   _tap = { link, base: chords, busy: false, session: createTapEditSession(chordLinesOf(chords)) }
   _tapMessage('')
-  $('#tapChordsBtn, #importChordsBtn').hide()
+  $('#tapChordsBtn, #importChordsBtn, #exportChordsBtn').hide()
   _tapRenderRecent()
   $('#tapCount').text('0 chords tapped')
   $('#tapPanel').show()
@@ -23007,8 +23007,7 @@ async function finishTapAlong() {
     _tapStop()
     return _tapMessage("The song's chords changed while you were tapping. Your taps were not kept.")
   }
-  const done = session.finish(getCurrentTime() || 0)
-  if (!done.ok) return _tapMessage(done.reason)
+  const done = session.finish(getCurrentTime() || 0, _songLinkMedia(link).duration())
   tap.busy = true
   $('#tapDoneBtn').prop('disabled', true)
   try {
@@ -23112,6 +23111,14 @@ function renameChordNow() {
 window.renameChordNow = renameChordNow
 function deleteChordNow() { return _chordEdit((lines, i) => deleteChord(lines, i)) }
 window.deleteChordNow = deleteChordNow
+// Removes every chord of the song, as one waiting change.
+function clearChords() {
+  return _chordEdit(lines => {
+    const all = lines.length === 1 ? 'the only chord' : `all ${lines.length} chords`
+    return confirm(`Remove ${all} from this song? Save changes then removes them from GitHub too.`) ? { ok: true, lines: [], moved: 'All chords removed.' } : null
+  }, { needsPlaying: false })
+}
+window.clearChords = clearChords
 // Make a clip of the song that is playing and add it to a playlist.
 async function _makeMusicClip(range, emptyMessage) {
   const videoId = window.mediaBeingPlayed && window.mediaBeingPlayed.link
@@ -23159,6 +23166,22 @@ async function importChordFile(file) {
     _tapMessage(`Added ${lines.length} ${lines.length === 1 ? 'chord' : 'chords'}.` + (skipped ? ` Skipped ${skipped} that start before the end of the chord track.` : '') + ' Press Save changes to save them.')
   } catch (error) { _chordSaveError(error) }
 }
+// Saves the song's chords as they are shown, waiting changes included.
+async function exportChords() {
+  const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
+  if (!link) return _tapMessage('Play a song first.')
+  let lines
+  try { lines = chordLinesOf(await _songChordText(link)) } catch (error) { return _chordLoadError(error) }
+  if (!lines.length) return _tapMessage('This song has no chords to export.')
+  const entry = _songEntry(link)
+  const title = entry ? songTitle(entry) : _isLocalSongHere(link) ? link.slice('local:'.length) : _mediaTitle(link)
+  const name = `${sanitizeFilenameSegment(title, 80) || 'song'} chords.srt`
+  try { _tapMessage(saveResultMessage(await saveTextFile(chordSrtText(lines), name, { type: 'application/x-subrip' }), name)) } catch (error) {
+    console.warn('chord export failed', error)
+    _tapMessage(saveResultMessage('failed', name))
+  }
+}
+window.exportChords = exportChords
 $('#importChordsInput').on('change', async function () {
   const file = this.files && this.files[0]
   this.value = ''

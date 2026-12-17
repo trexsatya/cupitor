@@ -152,6 +152,12 @@ You can make a chord track in three ways:
   skipped.
 - **Line editor.** Change a single line with the usual subtitle line editor.
 
+**Export chords (.srt)** saves the song's chords, waiting changes included, as
+`<song title> chords.srt`: a browser download, or the app's save dialog in the
+installed app. It also works for the other user's songs. It is hidden in tap
+mode, like Import. A song without chords says "This song has no chords to
+export."
+
 ### Tapping
 
 Tapping works anywhere in the song. A chord lasts until the next chord starts.
@@ -167,8 +173,9 @@ and **Start here**. It acts on the chord just tapped. Before the first tap it
 acts on the saved chord playing now. Seeking updates it.
 
 **Done** ends tap mode and keeps the taps as waiting changes: "Done. Press Save
-changes to save your chords." The last tapped chord ends where you press Done.
-If you sought back before the last tapped chord, Done asks you to play past it.
+changes to save your chords." A chord tapped after the last one ends where you press Done. If
+the song has not played on since the tap (it was paused, say), the chord lasts
+to the end of the song.
 Tap mode ends without keeping the taps if another song plays, Practice opens, a
 playlist starts, the song's chords are reloaded or the song is deleted.
 
@@ -176,7 +183,7 @@ playlist starts, the song's chords are reloaded or the song is deleted.
 
 In the song player, an edit row shows the chord playing now (pause on it, or
 click a line in the line list, which seeks there):
-`<chord> starts <m:ss.cc>` with five buttons.
+`<chord> starts <m:ss.cc>` with six buttons.
 
 - **-0.05 s** and **+0.05 s** move the chord's start.
 - **Start here** moves the nearest chord's start to the current time. It also
@@ -184,6 +191,8 @@ click a line in the line list, which seeks there):
 - **Change chord** renames the chord and keeps its timing.
 - **Delete** removes the chord. The chord before it then lasts until the next
   one.
+- **Clear all chords** asks first, then removes every chord of the song as one
+  waiting change. It works at any position. The score stays.
 
 The chord before a moved chord ends at the new start, so no gaps appear. A start
 cannot move onto or past its neighbours' starts (the minimum space is 0.05 s).

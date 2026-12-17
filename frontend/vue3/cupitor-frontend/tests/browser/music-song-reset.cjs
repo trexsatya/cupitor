@@ -110,6 +110,59 @@ async function main() {
       assert.equal(await count('local:New'), 1)
       assert.match(await page.evaluate(() => window._songChanges.shown('local:New').chords), /C/)
       assert.doesNotMatch(await page.evaluate(() => window._songChanges.shown('local:New').chords), /Am/)
+      // Given a song whose chords end at 0:03, When a chord is tapped at 0:05 while the song is paused, moved a little, and Done is pressed
+      await showScore().catch(() => {})
+      if (width < 1000) await page.locator('#songScoreBtn').click() // the open score hides the chord tools on a phone
+      await page.evaluate(() => { const a = document.querySelector('#localMedia audio'); a.pause(); a.currentTime = 5 })
+      await page.locator('#tapChordsBtn').click()
+      await page.locator('#tapChord').fill('Em')
+      await page.locator('#tapChord').press('Space')
+      await page.locator('#tapLaterBtn').click()
+      await page.locator('#tapDoneBtn').click()
+      await page.locator('#chordToolsMsg', { hasText: 'Done. Press Save changes' }).waitFor({ state: 'visible' })
+      // Then the chord is kept, to the end of the song
+      assert.match(await page.evaluate(() => window._songChanges.shown('local:New').chords), /00:00:05,050 --> 00:00:20,000\nEm/)
+
+      // When the chords are exported, Then the file holds what is shown, unsaved changes included
+      const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#exportChordsBtn').click()])
+      assert.equal(download.suggestedFilename(), 'New chords.srt')
+      assert.equal(require('node:fs').readFileSync(await download.path(), 'utf8'), '1\n00:00:01,000 --> 00:00:05,050\nC\n\n2\n00:00:05,050 --> 00:00:20,000\nEm\n')
+      // When Clear all chords is cancelled nothing changes; when confirmed every chord goes, as one waiting change
+      const before = await count('local:New')
+      await page.evaluate(() => { window.__asked = []; window.__answer = false })
+      await page.locator('#chordClearBtn').click()
+      await page.waitForFunction(() => window.__asked.length === 1)
+      assert.deepEqual(await page.evaluate(() => window.__asked), ['Remove all 2 chords from this song? Save changes then removes them from GitHub too.'])
+      assert.equal(await count('local:New'), before)
+      await page.evaluate(() => { window.__answer = true })
+      await page.locator('#chordClearBtn').click()
+      await page.locator('#chordToolsMsg', { hasText: 'All chords removed.' }).waitFor({ state: 'visible' })
+      assert.equal(await page.evaluate(() => window._songChanges.shown('local:New').chords), '')
+      assert.equal(await count('local:New'), before + 1)
+      await page.locator('#chordEditRow').waitFor({ state: 'hidden' })
+      // A YouTube song on GitHub: clear, save, and it opens again with no chords and no error
+      const ytPath = DIR + await page.evaluate(() => window.srts.find(s => s.link === 'testVideo01').name) + '.music.srt'
+      await page.evaluate(([p, t]) => { window.__repo.files[p] = t }, [ytPath, chordSrt])
+      const openYt = async () => {
+        await page.evaluate(() => { window.prompt = () => 'https://www.youtube.com/watch?v=testVideo01'; window.addSongFromLink() })
+        await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode') && window.mediaBeingPlayed?.link === 'testVideo01')
+        await page.waitForTimeout(500)
+      }
+      await openYt()
+      await page.locator('#chordClearBtn').click()
+      await page.waitForFunction(() => window._songChanges.count('testVideo01') === 1)
+      await page.locator('#songSaveBtn').click()
+      await page.waitForFunction(p => window.__repo.files[p] === '', ytPath)
+      await page.locator('#songSaveMsg', { hasText: 'Saved 1 change.' }).waitFor({ state: 'visible' })
+      // A song without chords says so
+      await open('Empty')
+      await page.waitForTimeout(300)
+      if (width < 1000 && await page.locator('#songScoreBtn').getAttribute('aria-pressed') === 'true') await page.locator('#songScoreBtn').click()
+      await page.locator('#exportChordsBtn').click()
+      await page.locator('#chordToolsMsg', { hasText: 'This song has no chords to export.' }).waitFor({ state: 'visible' })
+      await openYt()
+      assert.equal(await page.locator('#chordEditRow').isVisible(), false, 'the cleared song has no chords')
+      assert.equal(await page.evaluate(() => (window.subtitles || []).length), 0)
       assert.deepEqual(errors, [])
       await page.close()
     }

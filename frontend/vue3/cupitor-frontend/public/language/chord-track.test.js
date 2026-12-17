@@ -167,11 +167,12 @@ describe('chord track editing', () => {
     expect(finishTaps(L, 20)).toEqual({ ok: true, lines: L }))
   test('deleting an open last chord leaves the one before it open', () =>
     expect(deleteChord(tapChord(L, 10, 'C').lines, 4).lines.at(-1)).toEqual({ start: 7, end: null, text: 'F' }))
-  test('Done closes the open chord, drops a too-short one, and refuses one before it', () => {
+  test('Done closes the open chord where the song is; not played on past it, it lasts to the end of the song', () => {
     const open = tapChord(L, 10, 'C').lines
     expect(finishTaps(open, 11).lines.at(-1)).toEqual({ start: 10, end: 11, text: 'C' })
-    expect(finishTaps(open, 10.02).lines).toHaveLength(4)
-    expect(finishTaps(open, 9)).toEqual({ ok: false, reason: 'Play past the last tapped chord, then press Done.' })
+    for (const t of [10, 10.02, 9]) expect(finishTaps(open, t, 60).lines.at(-1)).toEqual({ start: 10, end: 60, text: 'C' })
+    expect(finishTaps(open, 10).lines.at(-1)).toEqual({ start: 10, end: 12, text: 'C' })
+    expect(finishTaps(open, 10, 10.01).lines.at(-1)).toEqual({ start: 10, end: 12, text: 'C' })
   })
   test('moving a start moves the end of the chord before, within its neighbours', () => {
     expect(moveChordStart(L, 1, 2.5).lines.slice(0, 2).map(l => [l.start, l.end])).toEqual([[1, 2.5], [2.5, 5]])

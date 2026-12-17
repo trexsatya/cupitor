@@ -85,14 +85,17 @@ export function tapChord(lines, t, chordText) {
   return { ok: true, lines: out, at: i }
 }
 
-export function finishTaps(lines, t) {
+// Closes the open last chord at `t`. When the song has not played on past its
+// start (tapped while paused, or sought back), it lasts to the end of the song,
+// or UNKNOWN_END seconds when the song's length is not known. A tap is never dropped.
+const UNKNOWN_END = 2
+export function finishTaps(lines, t, songEnd = null) {
   const out = copyLines(lines)
   const open = out.findIndex(l => l.end == null)
   if (open < 0) return { ok: true, lines: out }
   const line = out[open]
-  if (t < line.start) return { ok: false, reason: 'Play past the last tapped chord, then press Done.' }
-  if (t - line.start < MIN_LINE) out.splice(open, 1)
-  else line.end = t
+  if (t - line.start >= MIN_LINE) line.end = t
+  else line.end = songEnd != null && songEnd - line.start >= MIN_LINE ? songEnd : line.start + UNKNOWN_END
   return { ok: true, lines: out }
 }
 
@@ -165,7 +168,7 @@ export function createTapEditSession(lines) {
     lines: () => copyLines(working),
     taps: () => taps,
     changes: () => changes,
-    finish: t => finishTaps(working, t),
+    finish: (t, songEnd) => finishTaps(working, t, songEnd),
   }
 }
 
