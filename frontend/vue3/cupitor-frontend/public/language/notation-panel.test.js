@@ -991,10 +991,37 @@ test('More starts closed for a new card and the extras are marked', async () => 
   s.panel.show(cardOf(other)); await flush()
   expect(s.el.classList.contains('notation-more-open')).toBe(false)
   for (const c of ['notation-tempo-label', 'notation-metro-vol-label', 'notation-nudge-back', 'notation-nudge-fwd', 'notation-clear',
-    'notation-mute-label', 'notation-names-label', 'notation-change', 'notation-fill', 'notation-open-score']) {
+    'notation-mute-label', 'notation-names-label', 'notation-change', 'notation-remove', 'notation-fill', 'notation-open-score']) {
     expect(s.el.querySelector('.' + c).classList.contains('notation-extra')).toBe(true)
   }
   for (const c of ['notation-bar1', 'notation-tap', 'notation-play', 'notation-metro-label']) {
     expect(s.el.querySelector('.' + c).classList.contains('notation-extra')).toBe(false)
   }
+})
+
+test('Remove notation asks, then takes the score off the card and offers the sources again', async () => {
+  const el = document.createElement('div'); document.body.appendChild(el)
+  const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+  const onNotationChange = jest.fn(), confirm = jest.fn(() => false)
+  const panel = createNotationPanel(el, { getVideoTime: () => 0, onNotationChange, confirm, loadLibrary: () => Promise.resolve(), loadTone: () => Promise.resolve(), makeRenderer: () => r })
+  const card = cardOf(xml)
+  panel.show(card); await flush()
+  click(el, '.notation-remove')
+  expect(confirm).toHaveBeenCalledWith('Remove this notation? Its bar 1, bar marks and tempo are removed too.')
+  expect(card.notation.xml).toBe(xml); expect(onNotationChange).not.toHaveBeenCalled()
+  confirm.mockReturnValue(true)
+  click(el, '.notation-remove')
+  expect('notation' in card).toBe(false)
+  expect(onNotationChange).toHaveBeenCalledWith(null)
+  expect(el.querySelector('.notation-empty').hidden).toBe(false)
+  expect(el.querySelector('.notation-controls').hidden).toBe(true)
+  expect(panel.isVisible()).toBe(false)
+})
+
+test('a score that cannot be edited has no Remove notation', async () => {
+  const el = document.createElement('div'); document.body.appendChild(el)
+  const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+  const panel = createNotationPanel(el, { getVideoTime: () => 0, canEdit: () => false, loadLibrary: () => Promise.resolve(), loadTone: () => Promise.resolve(), makeRenderer: () => r })
+  panel.show(cardOf(xml)); await flush()
+  expect(el.querySelector('.notation-remove').hidden).toBe(true)
 })

@@ -358,7 +358,9 @@
         //    Entries with `delete: true` produce a `{ path, sha: null }` tree
         //    entry instead, which tells GitHub to drop the file from this tree.
         //    Non-existent files in a delete request are silently skipped so the
-        //    tree request doesn't 422 on stale local state.
+        //    tree request doesn't 422 on stale local state. An optional
+        //    `check(current)` sees the file as it is now (null when missing)
+        //    and throws to stop the whole commit.
         //
         //    Sequential per-file getFile was the bottleneck on Push All with
         //    many captures (50+ files × ~300ms each → multi-minute hangs).
@@ -380,7 +382,9 @@
         const fileFetches = await runInBatches(prepared.files, async (f) => {
           if (f.delete) {
             try {
-              if (!await read(f.path)) return { f, action: 'skip' };
+              const existing = await read(f.path);
+              if (f.check) await f.check(existing?.content ?? null);
+              if (!existing) return { f, action: 'skip' };
               return { f, action: 'delete' };
             } catch (e) {
               if (isNotFound(e)) return { f, action: 'skip' };  // already gone

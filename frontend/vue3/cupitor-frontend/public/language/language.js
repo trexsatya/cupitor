@@ -4832,9 +4832,7 @@ _onPageReady('media players', () => {
   try {
     const audioPlayer = new MediaElementPlayer('localAudio', {
       iconSprite: '/img/icons/mejs-controls.svg',
-      defaultSpeed: 0.75,
-      speeds: ['0.50', '0.75', '1.00', '0.75'],
-      features: ['playpause', 'speed', 'current', 'progress', 'duration', 'loop'],
+      features: ['playpause', 'current', 'progress', 'duration', 'loop'],
       success: function (mediaElement, originalNode, instance) {
         addListeners(mediaElement)
       }
@@ -4843,9 +4841,7 @@ _onPageReady('media players', () => {
     const videoPlayer = new MediaElementPlayer('localVideo', {
       videoWidth: videoWidth,
       iconSprite: '/img/icons/mejs-controls.svg',
-      defaultSpeed: 0.75,
-      speeds: ['0.50', '0.75', '1.00', '0.75'],
-      features: ['playpause', 'speed', 'current', 'progress', 'duration', 'loop'],
+      features: ['playpause', 'current', 'progress', 'duration', 'loop'],
       success: function (mediaElement, originalNode, instance) {
         addListeners(mediaElement)
       }
@@ -7403,10 +7399,20 @@ $(document).on('click', '#returnToMediaPlayer', () => {
   }
 })
 
+// The local player's Speed choice. It stays for the next file too; a reload
+// starts at 1×. The default rate is set as well, since loading a file resets to it.
+function _applyLocalSpeed() {
+  const el = _localMediaElement()
+  const rate = Number($('#localSpeed').val()) || 1
+  if (el) { el.defaultPlaybackRate = rate; el.playbackRate = rate }
+}
+$(document).on('change', '#localSpeed', _applyLocalSpeed)
+
 function _localMediaLayout(local) {
   const was = document.body.classList.contains('local-media-mode')
   document.body.classList.toggle('local-media-mode', local)
   if (local) {
+    _applyLocalSpeed()
     $('#mediaControlPanel').stop(true, true).hide()
     _getLocalCaptionPanel().open(_localMediaElement(), false, { music: isMusicSubject(getLangFromUrl().definition) })
   } else if (_localCaptionPanel) _localCaptionPanel.close()
@@ -22578,7 +22584,8 @@ async function _readSongFiles(link) {
 }
 // Writes the waiting changes in ONE commit. Each file is compared with its
 // base text inside the commit, on the file as it is then; a different file
-// aborts the whole commit and the result is a conflict.
+// aborts the whole commit and the result is a conflict. A removed score
+// (`change.score` null) deletes the score file.
 async function _writeSongChanges(link, change, base) {
   if (!_requireSelf()) throw new Error('Sign in and set up your repo first.')
   if (_isReadOnlyLink(link)) throw new Error("This song is from the other user's library and is read-only.")
@@ -22608,10 +22615,12 @@ async function _writeSongChanges(link, change, base) {
       }
       return indexed ? null : (chordText = '')
     } },
-    { path: `${dir}/${name}.notation.json`, getContent: current => {
-      checked(current, was.score)
-      return change.score ? (scoreText = songScoreToText(change.score)) : null
-    } },
+    change.score === null
+      ? { path: `${dir}/${name}.notation.json`, delete: true, check: current => checked(current, was.score) }
+      : { path: `${dir}/${name}.notation.json`, getContent: current => {
+        checked(current, was.score)
+        return change.score ? (scoreText = songScoreToText(change.score)) : null
+      } },
   ]
   if (!indexed) {
     files.push({ path: `${dir}/index.json`, getContent: current => {
@@ -22635,7 +22644,7 @@ async function _writeSongChanges(link, change, base) {
     _markPushedLink(link)
   }
   if (chordText != null) await _showSongChords(link, chordText, { cache: true })
-  return { status: 'saved', text: { chords: chordText != null ? chordText : was.chords, score: scoreText != null ? scoreText : was.score } }
+  return { status: 'saved', text: { chords: chordText != null ? chordText : was.chords, score: change.score === null ? null : (scoreText != null ? scoreText : was.score) } }
 }
 // Changes not saved yet are kept here, per user, repo and language.
 const _songChangesStorage = {
@@ -22721,20 +22730,25 @@ window._addChordLines = _addChordLines
 // The Save changes row of the song player: the button with the number of
 // waiting changes, and the choices when GitHub's song is not the one the
 // changes were made on.
-let _songConflictLink = null, _songSavingLink = null
+let _songConflictLink = null, _songSavingLink = null, _songReloadingLink = null
 function _songSaveMessage(link, text) { if (link === _songLink()) $('#songSaveMsg').text(text || '') }
 function _renderSongChanges() {
   const link = _songNotationHere() ? _songLink() : null
   const count = link ? _songChanges.count(link) : 0
   const conflict = !!link && _songConflictLink === link
   const saving = !!link && _songSavingLink === link
+  const busy = !!(_songSavingLink || _songReloadingLink) // one save or reload runs at a time, for any song
+  // An edit made while the changes are being dropped would be lost with them.
+  $('#songNotationPanel, #chordTools').prop('inert', !!link && _songReloadingLink === link)
   if (link && _songWarned.has(link) && !$('#songSaveMsg').text()) $('#songSaveMsg').text(SONG_STORAGE_WARNING)
   // The row stays while its message has text (Saved N changes., a failure, the warning).
   $('#songChanges').prop('hidden', !(count > 0 || conflict || ($('#songSaveMsg').text() && link)))
-  $('#songSaveBtn').text(saving ? 'Saving…' : `Save changes (${count})`).prop('disabled', saving)
+  $('#songSaveBtn').text(saving ? 'Saving…' : `Save changes (${count})`).prop('disabled', busy)
   $('#songSaveBtn').toggle(count > 0 || saving)
+  // In a conflict, Reload theirs is the discard.
+  $('#songDiscardBtn').toggle(count > 0 && !conflict).prop('disabled', busy)
   $('#songConflict').prop('hidden', !conflict)
-  $('#songReloadTheirsBtn, #songKeepMineBtn').prop('disabled', saving)
+  $('#songReloadTheirsBtn, #songKeepMineBtn').prop('disabled', busy)
 }
 // The chord display shows the store's chords. A save writes the text it sent
 // to the cache only; an edit made during the save is in the store, and is shown
@@ -22749,7 +22763,7 @@ async function _showWaitingSongChords(link) {
 }
 async function _runSongSave(run) {
   const link = _songLink()
-  if (!link || _songSavingLink) return
+  if (!link || _songSavingLink || _songReloadingLink) return
   const count = _songChanges.count(link)
   _songSavingLink = link
   _songSaveMessage(link, '')
@@ -22773,26 +22787,42 @@ async function _runSongSave(run) {
 }
 function saveSongChanges() { return _runSongSave(link => _songChanges.save(link)) }
 window.saveSongChanges = saveSongChanges
-// Drops the waiting changes and shows GitHub's song.
-async function reloadTheirSong() {
+// Drops the waiting changes and shows GitHub's song; a song that is not on
+// GitHub yet starts empty again. Only a song on GitHub goes to the cache.
+async function _dropToGitHubSong({ failed, why } = {}) {
   const link = _songLink()
-  if (!link || _songSavingLink) return
+  if (!link || _songSavingLink || _songReloadingLink) return
+  _songReloadingLink = link
+  _renderSongChanges()
   try {
     const view = await _songChanges.reloadTheirs(link)
-    await _showSongChords(link, view.chords || '', { cache: true })
+    _songWarned.delete(link)
+    await _showSongChords(link, view.chords || '', { cache: !!_songEntry(link) })
     if (_songCard && _songCard.link === link) {
       _songCard.notation = view.notation || undefined
       _showSongNotationPanel()
     }
     _songConflictLink = null
-    _endTapModeForReplacedChords(link)
+    _endTapModeForReplacedChords(link, why)
     _songSaveMessage(link, '')
   } catch (error) {
-    _songSaveMessage(link, `Couldn't load their version. ${(error && error.message) || 'Try again.'}`)
-  }
+    _songSaveMessage(link, `${failed} ${(error && error.message) || 'Try again.'}`)
+  } finally { _songReloadingLink = null }
   _renderSongChanges()
 }
+function reloadTheirSong() { return _dropToGitHubSong({ failed: "Couldn't load their version." }) }
 window.reloadTheirSong = reloadTheirSong
+// Discard changes in the song player: the song stays open, without them.
+function discardOpenSongChanges() {
+  const link = _songLink()
+  const count = link ? _songChanges.count(link) : 0
+  if (!count || _songSavingLink || _songReloadingLink) return
+  const back = (_songEntry(link) ? 'The song goes back to the version on GitHub.' : 'The song starts empty again.') +
+    (_tap && _tap.link === link && _tap.session.changes() > 0 ? ' The chords you are tapping now are dropped too.' : '')
+  if (!confirm(`Discard ${count} unsaved ${count === 1 ? 'change' : 'changes'}? ${back} This can't be undone.`)) return
+  return _dropToGitHubSong({ failed: "Couldn't discard the changes.", why: 'its unsaved changes were discarded' })
+}
+window.discardOpenSongChanges = discardOpenSongChanges
 function keepMySong() {
   if (!confirm("Replace the song on GitHub with the version on this device? The other device's changes to this song will be lost.")) return
   return _runSongSave(link => _songChanges.keepMine(link))
@@ -26674,13 +26704,13 @@ function _notationSaver(getCard) {
     _saveRecording()
   }
 }
-// A new score was set on the card the panel shows. Practice may show a copy,
-// so the stored card gets it too.
+// A new score was set on the card the panel shows, or (null) its score was
+// removed. Practice may show a copy, so the stored card gets it too.
 function _notationReplacer(getCard) {
   return (notation) => {
     const it = getCard()
     const found = it && _storedManualCard(it)
-    if (found && found.item !== it) found.item.notation = notation
+    if (found && found.item !== it) { if (notation) found.item.notation = notation; else delete found.item.notation }
     _saveRecording()
   }
 }

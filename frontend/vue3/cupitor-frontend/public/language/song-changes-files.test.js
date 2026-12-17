@@ -23,11 +23,14 @@ async function fixture({ srts = [{ link: 'vid', name: 'Song', source: 'youtube',
   const commits = [], urls = [], apiReads = [], shown = [], cacheWrites = []
   const commitMultipleFiles = jest.fn(async ({ files: specs, commitMessage }) => {
     const texts = []
-    for (const f of specs) texts.push(await f.getContent(f.path in files ? files[f.path] : null))
+    for (const f of specs) {
+      const now = f.path in files ? files[f.path] : null
+      if (f.delete) { if (f.check) await f.check(now); texts.push(undefined) } else texts.push(await f.getContent(now))
+    }
     commits.push({ message: commitMessage, files: specs.map((f, i) => ({ path: f.path, text: texts[i] })) })
     if (commitResult) return commitResult
     let any = false
-    specs.forEach((f, i) => { if (texts[i] != null && texts[i] !== files[f.path]) { files[f.path] = texts[i]; any = true } })
+    specs.forEach((f, i) => { if (f.delete && f.path in files) { delete files[f.path]; any = true } else if (texts[i] != null && texts[i] !== files[f.path]) { files[f.path] = texts[i]; any = true } })
     return any ? { committed: true } : { committed: false, reason: 'no-changes' }
   })
   const context = {
@@ -120,6 +123,17 @@ test('given the score file changed since the base, then nothing is written and i
   const h = await fixture({ files: { [own().chords]: CHORDS, [own().score]: 'newer' } })
   expect(await h.context._writeSongChanges('vid', { chords: CHORDS, score: SCORE }, { chords: CHORDS, score: 'older' })).toEqual({ status: 'conflict' })
   expect(h.files[own().chords]).toBe(CHORDS); expect(h.files[own().score]).toBe('newer')
+})
+test('given the score was removed, then its file is deleted and the saved text has no score', async () => {
+  const h = await fixture({ files: { [own().chords]: CHORDS, [own().score]: 'old' } })
+  const r = await h.context._writeSongChanges('vid', { score: null }, { chords: CHORDS, score: 'old' })
+  expect(r).toEqual({ status: 'saved', text: { chords: CHORDS, score: null } })
+  expect(own().score in h.files).toBe(false); expect(h.files[own().chords]).toBe(CHORDS)
+})
+test('given the score was removed here but changed on another device, then it is a conflict and stays', async () => {
+  const h = await fixture({ files: { [own().chords]: CHORDS, [own().score]: 'newer' } })
+  expect(await h.context._writeSongChanges('vid', { score: null }, { chords: CHORDS, score: 'older' })).toEqual({ status: 'conflict' })
+  expect(h.files[own().score]).toBe('newer')
 })
 test('given a new local song, then its chord file, score and index entry go in one commit', async () => {
   const h = await fixture({ srts: [], files: {} })

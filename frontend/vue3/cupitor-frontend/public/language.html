@@ -20,8 +20,6 @@
     <script type="text/javascript" src="/vendor/string-similarity.js"></script>
     <script type="text/javascript" src="/vendor/mediaelement.js"></script>
     <link href="/vendor/mediaelement-player.css" rel="stylesheet">
-    <script type="text/javascript" src="/vendor/mediaelement-plugins/speed/speed.min.js"></script>
-    <script type="text/javascript" src="/vendor/mediaelement-plugins/speed/speed-i18n.js"></script>
     <script type="text/javascript" src="/vendor/long-press-event.min.js"></script>
     <!-- GSAP core and its Observer plugin: the Practice card swipe. -->
     <script type="text/javascript" src="/vendor/gsap/minified/gsap.min.js"></script>
@@ -826,6 +824,12 @@
         <div id="localMedia" style="float: left; margin-top: 1.5em;">
             <div id="localMediaHeader" style="display:none;">
                 <div class="local-media-title"><strong id="localMediaName"></strong>
+                    <label class="local-speed">Speed
+                        <select id="localSpeed">
+                            <option value="0.5">0.5×</option><option value="0.6">0.6×</option><option value="0.7">0.7×</option>
+                            <option value="0.8">0.8×</option><option value="0.9">0.9×</option><option value="1" selected>1×</option>
+                            <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
+                        </select></label>
                     <button type="button" id="localClosePlayer" class="lang-tool-btn" aria-label="Minimize local player">−</button>
                 </div>
                 <div id="localSubtitleStatus" role="status"></div>
@@ -848,6 +852,7 @@
             <div id="mediaChordRow" class="media-chord-row" hidden><button type="button" id="songScoreBtn" class="lang-tool-btn" aria-pressed="false" title="Show the song's score">Score</button>
               <div id="songChanges" class="song-changes" hidden>
                 <button type="button" id="songSaveBtn" class="lang-tool-btn" onclick="saveSongChanges()">Save changes (0)</button>
+                <button type="button" id="songDiscardBtn" class="lang-tool-btn" onclick="discardOpenSongChanges()">Discard changes</button>
                 <span id="songConflict" hidden>This song changed on another device.
                   <button type="button" id="songReloadTheirsBtn" class="lang-tool-btn" onclick="reloadTheirSong()">Reload theirs</button>
                   <button type="button" id="songKeepMineBtn" class="lang-tool-btn" onclick="keepMySong()">Keep mine</button></span>
@@ -1076,7 +1081,7 @@
         </details>
         <details name="musicGuide" class="music-guide-topic">
             <summary>Saving</summary>
-            <p>Chord and score changes wait on this device. Nothing goes to GitHub until you press <strong>Save changes (N)</strong> in the song player. N is the number of waiting changes. One press saves the chords and the score together.</p>
+            <p>Chord and score changes wait on this device. Nothing goes to GitHub until you press <strong>Save changes (N)</strong> in the song player. N is the number of waiting changes. One press saves the chords and the score together. <strong>Discard changes</strong>, next to it, drops them and keeps the song open.</p>
             <p>If the song changed on another device, nothing is written. You see "This song changed on another device." Choose one:</p>
             <ul>
                 <li><strong>Reload theirs</strong> drops your waiting changes and loads GitHub's version.</li>
@@ -1085,10 +1090,10 @@
         </details>
         <details name="musicGuide" class="music-guide-topic">
             <summary>Score and clips</summary>
-            <p>The <strong>Score</strong> button in the chord row shows the song's score. With no score, use it to import a MusicXML file or take bars from the music library.</p>
+            <p>The <strong>Score</strong> button in the chord row shows the song's score. With no score, use it to import a MusicXML file or take bars from the music library. <strong>Change notation…</strong> replaces the score. <strong>Remove notation</strong> takes it off, with its Bar 1, marks and tempo.</p>
             <p>To time the score to the video, play to where bar 1 begins and press <strong>Bar 1 starts here</strong>. Press <strong>Tap bar</strong> (or B) as each bar starts. Between marks the score moves evenly. After the last mark it follows the tempo. <strong>Clear marks</strong> removes all your bar marks. Bar 1 and the tempo stay. Then tap again. Set the tempo if it is wrong.</p>
             <p><strong>Play notation</strong> plays the score by itself. Tick <strong>Mute video</strong> to keep the video silent while the score plays.</p>
-            <p>On a phone, the less used score controls (the nudge buttons, Clear marks, Tempo, Mute video, Note names, Click volume, Change notation…, Fill chords from score and Open in score) are behind <strong>More…</strong>. Press <strong>Less</strong> to fold them away.</p>
+            <p>On a phone, the less used score controls (the nudge buttons, Clear marks, Tempo, Mute video, Note names, Click volume, Change notation…, Remove notation, Fill chords from score and Open in score) are behind <strong>More…</strong>. Press <strong>Less</strong> to fold them away.</p>
             <p>To make a clip in the YouTube player, press ☑ (<strong>Select lines</strong>), tick lines and press ⤴ (<strong>Send</strong>). Or use <strong>Make clip from here</strong>. Then pick a playlist.</p>
         </details>
         <details name="musicGuide" class="music-guide-topic">

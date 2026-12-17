@@ -28,6 +28,7 @@ const FILL_NO_ANCHOR = 'Set bar 1 first.'
 const FILL_TOO_EARLY = 'This clip starts before the last chord. Chords are only added after it.'
 const FILL_NO_TRACK = "Couldn't read the chord track."
 const FILL_NONE = 'No chords found in this score.'
+const REMOVE_MSG = 'Remove this notation? Its bar 1, bar marks and tempo are removed too.'
 const SYNC_SIZE_MSG = 'This score makes the card too big to sync. Use a smaller score or fewer bars.'
 const METRO_TIMER_MS = 25
 const METRO_AHEAD = 0.15
@@ -131,6 +132,7 @@ export function createNotationPanel(el, {
   metroVol.min = '0'; metroVol.max = '100'; metroVol.step = '1'; metroVol.value = String(loadMetronomeVolume())
   metroVolLabel.append('Click volume ', metroVol)
   const change = button(doc, 'notation-change', 'Change notation…')
+  const remove = button(doc, 'notation-remove', 'Remove notation')
   const fillBtn = button(doc, 'notation-fill', 'Fill chords from score')
   fillBtn.hidden = !(getChordFloor && saveChordLines)
   const fillNote = doc.createElement('span'); fillNote.className = 'notation-fill-note'; fillNote.hidden = true
@@ -139,8 +141,8 @@ export function createNotationPanel(el, {
   // A narrow panel hides these behind the More button; `hidden` still wins.
   const moreBtn = button(doc, 'notation-more', MORE_TEXT)
   moreBtn.setAttribute('aria-expanded', 'false')
-  for (const node of [back, fwd, clear, tempoLabel, muteLabel, namesLabel, metroVolLabel, change, fillBtn, openScore]) node.classList.add('notation-extra')
-  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, namesLabel, metroLabel, metroVolLabel, moreBtn, change, fillBtn, fillNote, openScore)
+  for (const node of [back, fwd, clear, tempoLabel, muteLabel, namesLabel, metroVolLabel, change, remove, fillBtn, openScore]) node.classList.add('notation-extra')
+  controls.append(bar1, back, fwd, tap, clear, tempoLabel, playBtn, muteLabel, namesLabel, metroLabel, metroVolLabel, moreBtn, change, remove, fillBtn, fillNote, openScore)
   const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
   const changeControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
   changeBox.append(changeControls.el)
@@ -487,6 +489,16 @@ export function createNotationPanel(el, {
     return { ok: true }
   }
 
+  // Takes the score off the card, with its bar 1, bar marks and tempo.
+  function removeNotation() {
+    const c = card
+    if (!c || !c.notation || !ask(REMOVE_MSG)) return
+    delete c.notation
+    metroOff()
+    if (onNotationChange) onNotationChange(null)
+    show(c)
+  }
+
   function setMoreOpen(open) {
     el.classList.toggle('notation-more-open', open)
     moreBtn.textContent = open ? LESS_TEXT : MORE_TEXT
@@ -510,7 +522,7 @@ export function createNotationPanel(el, {
     // A score the learner may not change (another user's song) keeps only the
     // controls that read: the score, Play notation and Mute.
     const editable = !canEdit || !!canEdit()
-    for (const node of [bar1, back, fwd, tap, clear, tempoLabel, change, sources]) node.hidden = !editable
+    for (const node of [bar1, back, fwd, tap, clear, tempoLabel, change, remove, sources]) node.hidden = !editable
     fillBtn.hidden = !(getChordFloor && saveChordLines && editable)
     if (!editable) changeBox.hidden = true
     const n = card && card.notation
@@ -611,6 +623,7 @@ export function createNotationPanel(el, {
   fillCancel.addEventListener('click', () => { if (!saving) closeFill() })
   moreBtn.addEventListener('click', () => setMoreOpen(!el.classList.contains('notation-more-open')))
   change.addEventListener('click', () => { changeBox.hidden = !changeBox.hidden })
+  remove.addEventListener('click', removeNotation)
   retry.addEventListener('click', () => { if (xml) render() })
   // Un-hiding the panel (or a parent), minimize/restore and window resizes all
   // change the score box's size without calling show(); re-check widths then.

@@ -13,7 +13,7 @@ function setup({ files = { chords: 'A', score: songScoreToText(score('<a/>')) },
     if (state.failWrite) throw state.failWrite
     if (state.files.chords !== base.chords || state.files.score !== base.score) return { status: 'conflict' }
     if (change.chords !== undefined) state.files.chords = change.chords
-    if (change.score !== undefined) state.files.score = songScoreToText(change.score)
+    if (change.score !== undefined) state.files.score = change.score === null ? null : songScoreToText(change.score)
     return { status: 'saved', text: { ...state.files } }
   })
   const map = new Map()
@@ -163,6 +163,16 @@ test('Reload theirs drops the changes and shows GitHub\'s files', async () => {
   expect(store.shown(LINK).chords).toBe('THEIRS')
   store.editChords(LINK, 'C')
   expect(await store.save(LINK)).toEqual({ status: 'saved' })
+})
+
+test('Reload theirs shows GitHub as it is now, not as the refused save saw it', async () => {
+  const { store, state } = setup()
+  await store.open(LINK)
+  store.editChords(LINK, 'B')
+  state.files.chords = 'THEIRS'
+  expect((await store.save(LINK)).status).toBe('conflict')
+  state.files.chords = 'NEWER'
+  expect((await store.reloadTheirs(LINK)).chords).toBe('NEWER')
 })
 
 test('Keep mine writes the device version over the text just seen', async () => {
@@ -348,4 +358,17 @@ test('the storage error names the song', async () => {
   await store.open(LINK)
   store.editChords(LINK, 'B', 1)
   expect(seen).toEqual([LINK])
+})
+
+test('a removed score waits as null, survives a reload, and a save leaves the song without one', async () => {
+  const { store, make, write, state } = setup()
+  await store.open(LINK)
+  expect(store.editScore(LINK, null)).toBe(1)
+  expect(store.shown(LINK).notation).toBeNull()
+  const later = make()
+  expect((await later.open(LINK)).notation).toBeNull()
+  expect((await later.save(LINK)).status).toBe('saved')
+  expect(write.mock.calls[0][1].score).toBeNull()
+  expect(state.files.score).toBeNull()
+  expect(later.shown(LINK)).toEqual({ chords: 'A', notation: null, count: 0 })
 })

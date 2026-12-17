@@ -72,7 +72,8 @@ async function openMusicClipPractice(page, xmlOverride) {
 // it is there now, like the real one. A commit that changes nothing is not a
 // commit. window.__repo.commits lists every file written or deleted (a delete
 // has `deleted: true`); .batches the paths of each commit. A file with
-// `delete: true` is removed when present and skipped when absent. Setting
+// `delete: true` is removed when present and skipped when absent; its
+// `check(current)` runs first. Setting
 // window.__repo.failNext makes the next commit throw once.
 async function fakeScoreRepo(page, initial = {}) {
   await page.evaluate(files => {
@@ -88,6 +89,7 @@ async function fakeScoreRepo(page, initial = {}) {
       const written = []
       for (const f of o.files) {
         if (f.delete) {
+          if (f.check) await f.check(f.path in window.__repo.files ? window.__repo.files[f.path] : null)
           if (!(f.path in window.__repo.files)) continue
           delete window.__repo.files[f.path]
           window.__repo.commits.push({ path: f.path, at: Date.now(), deleted: true })

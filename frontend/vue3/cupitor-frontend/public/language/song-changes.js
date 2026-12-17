@@ -6,7 +6,7 @@
 //   base     the chord and score file text the waiting changes were made on
 //            ({ chords, score }, null: no file)
 //   chords   the waiting chord file text (missing: unchanged)
-//   score    the waiting score notation object (missing: unchanged)
+//   score    the waiting score notation object (missing: unchanged, null: removed)
 //   count    how many changes wait (shown as Save changes (N))
 //   entry    { name, source } for a song that has no index entry yet
 //   seen     GitHub's files as read after a refused save
@@ -193,7 +193,7 @@ export function createSongChangesStore({ read, write, storage = null, onStorageE
   async function reloadTheirs(link) {
     const rec = need(link)
     if (rec.saving) await rec.saving.catch(() => {})
-    rec.base = rec.seen || baseOf(await read(link))
+    rec.base = baseOf(await read(link)) // read again: what a refused save saw may be old by now
     clear(rec)
     rec.version++
     unkeep(link)

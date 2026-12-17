@@ -105,6 +105,10 @@ The chords and the score of a song from a file are saved to GitHub, like those
 of a YouTube song, with **Save changes** (see Saving song changes). The media
 file itself is never uploaded.
 
+The **Speed** list in the local player's title row slows the file down or speeds
+it up, from 0.5× to 1.5×, without changing the pitch. The choice stays for the
+next file you open and goes back to 1× after a reload.
+
 `.srt` files picked together with the media are ignored in music. The local
 player has no "Open an SRT file" option. The song's lines are its chord track.
 
@@ -191,13 +195,20 @@ The chord file stays an `.srt`, and its lines are renumbered 1 to n on every sav
 ### Saving song changes
 
 Chord changes (taps, edit row, import), the score (a new or changed score, Bar 1,
-nudges, Tap bar, Clear marks, tempo) and **Fill chords from score** all wait on
+Remove notation, nudges, Tap bar, Clear marks, tempo) and **Fill chords from score** all wait on
 the device. They are kept per user, repo and language, and survive a reload.
 Leaving the song keeps them. Nothing is written to GitHub until you press
 **Save changes (N)** in the song player; N is the number of waiting changes for
 that song. One press writes the chord file and the score file (and, for a new
 song, its entry in the song list) in one commit. The message "Saved N changes."
 follows. Clip scores in playlists save with their playlist.
+
+**Discard changes**, next to it, drops the song's waiting changes after you
+confirm. The song stays open and shows GitHub's version. A song that is not on
+GitHub yet starts empty again. Nothing is written. The button is hidden while
+the song has a conflict, where **Reload theirs** does the same, and disabled
+during a save. The score and chord controls pause until the discard is done.
+Chords being tapped are dropped too; the question says so.
 
 A save never overwrites newer data. Each song remembers the chord and score text
 its changes were made on. At save time the app compares it with the files on
@@ -270,6 +281,10 @@ says so and offers **Retry**. The video, chords and takes keep working.
 
 **Change notation** replaces the score. You can keep the old bar 1 and marks
 or start the timing again.
+
+**Remove notation** asks first, then takes the score off the clip or song with
+its bar 1, bar marks and tempo. The panel then offers the two sources again.
+For a song it is a waiting change: **Save changes** deletes the score file.
 
 For a score cut from the library, **Open in score** opens the music app at
 that piece. The link is

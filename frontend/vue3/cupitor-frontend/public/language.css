@@ -6907,6 +6907,8 @@ body.local-media-mode #localMedia {
 #localMediaHeader { margin-bottom: 8px; }
 .local-media-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 #localMediaName { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.local-speed { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
+#localSpeed { min-height: 32px; padding: 2px 6px; font-size: 13px; color: #111; background: #fff; border-radius: 4px; }
 #localAddSubtitles { flex: 0 0 auto; min-height: 40px; }
 #localSubtitleStatus { color: #b9c5bd; font-size: 12px; margin-top: 5px; overflow-wrap: anywhere; }
 body.local-media-mode #localMedia .mejs__container { max-width: 100%; box-sizing: border-box; }

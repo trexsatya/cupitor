@@ -59,6 +59,24 @@ describe('commitMultipleFiles', () => {
     files: [{ path: 'db/index.json', getContent }],
   })
 
+  test('a delete with a check sees the file as it is; a check that throws stops the whole commit', async () => {
+    const remove = check => window.GitHubUtils.commitMultipleFiles({ owner: 'o', repo: 'r', branch: 'gh-pages', commitMessage: 'm', maxAttempts: 1,
+      files: [{ path: 's.json', delete: true, check }, { path: 'gone.json', delete: true, check }] })
+    const calls = fakeGitHub({ ...head, [`GET ${R}/contents/s.json`]: reply(200, { content: b64('now'), sha: 'S', size: 3 }) })
+    const seen = []
+    expect(await remove(c => { seen.push(c); if (c === 'now') throw new Error('changed') }).catch(e => e.message)).toBe('changed')
+    expect(seen).toContain('now')
+    expect(calls.some(c => c.startsWith('POST') || c.startsWith('PATCH'))).toBe(false)
+    // A passing check goes on to build a tree without the file; the missing one is skipped.
+    let tree = null
+    fakeGitHub({ ...head, [`GET ${R}/contents/s.json`]: reply(200, { content: b64('now'), sha: 'S', size: 3 }),
+      [`POST ${R}/git/trees`]: o => { tree = JSON.parse(o.body); return reply(500, { message: 'stop here' }) } })
+    const after = []
+    await remove(c => { after.push(c) }).catch(() => {})
+    expect(after.sort()).toEqual(['now', null].sort())
+    expect(tree.tree).toEqual([{ path: 's.json', mode: '100644', type: 'blob', sha: null }])
+  })
+
   test('a file that cannot be read is not rewritten from nothing', async () => {
     const calls = fakeGitHub({ ...head, [`GET ${R}/contents/db/index.json`]: reply(500, { message: 'boom' }) })
     const getContent = jest.fn(() => '[]')
