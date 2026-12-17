@@ -8,6 +8,7 @@ export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onWord, o
   const ui = window.__cupShared.createSubtitleUI({
     bodyClass: 'cup-local-sub-split',
     shrinkSelectors: [],
+    canStayPaused: true,
     onOpenSubtitles, onClearCues, onWord, onCapture, translateText, onSplitChange, familiarLanguage,
   });
   // A music song's lines are its chord track: no SRT is opened for it, and its

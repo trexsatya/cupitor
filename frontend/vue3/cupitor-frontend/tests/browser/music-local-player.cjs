@@ -54,7 +54,7 @@ async function desktop(browser, shots) {
   await page.locator('#tapChord').waitFor({ state: 'visible' })
   await at(page, 1)
   await page.locator('#tapChord').fill('G')
-  await page.getByRole('button', { name: 'Tap (Space)' }).click()
+  await page.getByRole('button', { name: 'Tap (Enter)' }).click()
   await at(page, 3)
   await page.locator('#tapDoneBtn').click()
   await page.locator('#songSaveBtn').waitFor({ state: 'visible' })

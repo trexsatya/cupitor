@@ -16,7 +16,6 @@ async function main() {
     await panel.locator('.cup-sub-cue').nth(3).waitFor()
     assert.equal(await panel.locator('.cup-sub-cue').count(), 4, 'the chord lines are listed')
     assert.equal(await page.locator('#clipFromStarredBtn').count(), 0, 'no starred-lines clip button')
-    assert.equal(await page.locator('#clipFromHereBtn').isVisible(), true)
 
     await panel.locator('[data-act=pick]').click()
     await panel.locator('.cup-sub-cue').nth(1).locator('input[type=checkbox]').check()

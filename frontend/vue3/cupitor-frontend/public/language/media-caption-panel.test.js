@@ -30,6 +30,36 @@ test('the shared panel keeps the webapp translation callback and sends exact sel
   expect(document.body.classList.contains('cup-local-sub-split')).toBe(false);
 });
 
+test('with stay paused on, going to a line seeks there and leaves the media paused; the choice is remembered', () => {
+  localStorage.removeItem('cupSubPrefs');
+  const setup = () => {
+    document.body.innerHTML = '<audio></audio>';
+    const native = document.querySelector('audio');
+    native.play = jest.fn(() => Promise.resolve()); native.pause = jest.fn();
+    const panel = createMediaCaptionPanel({});
+    panel.open(native); panel.load(srt, '', 'sv');
+    const root = document.getElementById('localCaptionPanel');
+    return { native, panel, line: i => root.querySelectorAll('.cup-sub-cue .cup-sub-time')[i].click(), act: a => root.querySelector(`[data-act=${a}]`) };
+  };
+  const a = setup();
+  expect(a.act('stay-paused').style.display).toBe('');
+  expect(a.act('stay-paused').getAttribute('aria-pressed')).toBe('false');
+  a.line(1);
+  expect(a.native.currentTime).toBe(3.25); expect(a.native.play).toHaveBeenCalledTimes(1);
+  a.act('stay-paused').click();
+  a.line(0);
+  expect(a.native.currentTime).toBe(0); expect(a.native.pause).toHaveBeenCalled();
+  a.act('next').click();
+  expect(a.native.currentTime).toBe(3.25);
+  expect(a.native.play).toHaveBeenCalledTimes(1);
+  a.panel.close();
+  const b = setup();
+  expect(b.act('stay-paused').getAttribute('aria-pressed')).toBe('true');
+  b.line(1);
+  expect(b.native.play).not.toHaveBeenCalled();
+  b.panel.close(); localStorage.removeItem('cupSubPrefs');
+});
+
 test('the media panel shows Hindi first and labels the English fallback for each cue', () => {
   document.body.innerHTML = '<audio></audio>';
   const panel = createMediaCaptionPanel({});

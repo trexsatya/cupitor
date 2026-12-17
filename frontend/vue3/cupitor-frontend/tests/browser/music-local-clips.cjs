@@ -80,15 +80,18 @@ async function makeClips(page) {
   assert.equal(clip.source, 'C')
   assert.deepEqual(clip.notation, stored, 'the clip holds a copy of the song score')
 
-  // Make clip from here: the G line playing at 3.5 s, no lines later.
-  await page.locator('#localMedia audio').evaluate(a => { a.pause(); a.currentTime = 3.5 })
-  await page.evaluate(() => { window.prompt = () => '0' })
-  await page.locator('#clipFromHereBtn').click()
+  // A second clip: the G line, 3 s to 5 s.
+  await page.locator('#localMedia audio').evaluate(a => a.pause())
+  const boxes = panel.locator('.cup-sub-cue input[type=checkbox]')
+  if (!(await boxes.nth(1).isVisible())) await panel.locator('[data-act=pick]').click()
+  if (await boxes.nth(0).isChecked()) await boxes.nth(0).uncheck()
+  await boxes.nth(1).check()
+  await panel.locator('[data-act=send]').click()
   await dialog.waitFor({ state: 'visible' })
   await dialog.getByRole('button', { name: 'Add card' }).click()
   await dialog.waitFor({ state: 'hidden' })
-  const here = await lastCard(page)
-  assert.deepEqual([here.mediaKind, here.mediaUrl, here.startTimestamp, here.endTimestamp], ['local', LINK, 3, 5])
+  const second = await lastCard(page)
+  assert.deepEqual([second.mediaKind, second.mediaUrl, second.startTimestamp, second.endTimestamp], ['local', LINK, 3, 5])
   assert.equal(await page.evaluate(() => document.body.innerText.includes('Clips work for YouTube songs.')), false, 'no YouTube-only message for a local song')
 }
 

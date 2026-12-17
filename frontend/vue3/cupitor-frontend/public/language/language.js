@@ -21,7 +21,7 @@ import { createTapEditSession, formatChordStart, recentChords, importChordLines,
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { songScoreToText } from './song-score.js';
 import { createSongChangesStore, SONG_CHANGED } from './song-changes.js';
-import { clipLabel, clipRangeFromHere, clipRangeOfTimedLines } from './music-clip.js';
+import { clipLabel, clipRangeOfTimedLines } from './music-clip.js';
 import { createSongMedia } from './song-media.js';
 import { isLocalSongLink, songFromLocalLink, localSongLink, localSongKey, localSongStemKey, findLocalSong, findLocalSongByLink, createLocalFileList, LOCAL_SONG_TAG } from './local-song.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
@@ -22892,13 +22892,9 @@ function _tapMessage(text) { $('#chordToolsMsg').text(text || '') }
 function _tapRecent() {
   try { return JSON.parse(localStorage.getItem(_TAP_RECENT_KEY) || '[]').filter(x => typeof x === 'string') } catch (_) { return [] }
 }
-// A mouse click on a tap-panel button hands the keyboard back to the chord box, so the next Space taps.
-$(document).on('click', '#tapEarlierBtn, #tapLaterBtn, #tapHereBtn', function (e) {
-  if (e.originalEvent && e.originalEvent.detail > 0) { this.blur(); $('#tapChord').trigger('focus') }
-})
 function _tapRenderRecent() {
   const $box = $('#tapRecent').empty()
-  _tapRecent().forEach(chord => $('<button type="button" class="lang-tool-btn"></button>').text(chord).appendTo($box)
+  _tapRecent().forEach(chord => $('<button type="button" class="tap-chip"></button>').text(chord).appendTo($box)
     .on('click', function () { $('#tapChord').val(chord); this.blur(); $('#tapChord').trigger('focus') }))
 }
 // The song's chord track as it is shown (waiting changes included). A song
@@ -22967,16 +22963,18 @@ function _renderTapPosition() {
   const taps = session.taps()
   $('#tapCount').text(taps + (taps === 1 ? ' chord tapped' : ' chords tapped'))
 }
+// True when the chord was tapped.
 function tapChordNow() {
-  if (!_tapStillHere() || _tap.busy) return
+  if (!_tapStillHere() || _tap.busy) return false
   const chord = String($('#tapChord').val() || '').trim()
-  if (!chord) return _tapMessage('Type a chord first.')
+  if (!chord) { _tapMessage('Type a chord first.'); return false }
   const result = _tap.session.tap(getCurrentTime() || 0, chord)
-  if (!result.ok) return _tapMessage(result.reason)
+  if (!result.ok) { _tapMessage(result.reason); return false }
   _tapMessage('')
   _renderTapPosition()
   localStorage.setItem(_TAP_RECENT_KEY, JSON.stringify(recentChords(_tapRecent(), chord)))
   _tapRenderRecent()
+  return true
 }
 window.tapChordNow = tapChordNow
 function _tapMoveTo(startOf) {
@@ -23087,10 +23085,6 @@ async function _chordEdit(change, { needsPlaying = true } = {}) {
   } catch (error) { _tapMessage("Couldn't change the chord. " + ((error && error.message) || 'Try again.')) } finally { _chordEditBusy = false }
   _refreshChordEditRow()
 }
-// A mouse click leaves the button focused, where Space would repeat it; Space goes back to the player.
-$(document).on('click', '#chordEditRow button', function (e) {
-  if (e.originalEvent && e.originalEvent.detail > 0) this.blur()
-})
 function nudgeChordStart(delta) { return _chordEdit((lines, i) => moveChordStart(lines, i, lines[i].start + delta)) }
 window.nudgeChordStart = nudgeChordStart
 function chordStartHere() {
@@ -23142,15 +23136,6 @@ async function _makeMusicClip(range, emptyMessage) {
     return true
   }, names)
 }
-// From the chord line playing now to a few lines later.
-function makeClipFromHere() {
-  const raw = prompt('Clip from the chord line playing now to how many lines later?', '3')
-  if (raw === null) return
-  const later = Number(String(raw).trim())
-  if (!String(raw).trim() || !Number.isInteger(later) || later < 0 || later > 200) return _tapMessage('Enter a whole number, 0 or more.')
-  _makeMusicClip(clipRangeFromHere(chordLinesFrom(window.subtitles), getCurrentTime() || 0, later), 'There is no chord line here.')
-}
-window.makeClipFromHere = makeClipFromHere
 async function importChordFile(file) {
   const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
   if (!file) return
@@ -23187,26 +23172,53 @@ $('#importChordsInput').on('change', async function () {
   this.value = ''
   await importChordFile(file)
 })
-// Space taps only while tap mode is on, and not while typing anywhere but the chord box.
-// A study view (Practice or playlist playback) owns Space.
-function _tapSpace(e) {
-  if (!_tap || e.key !== ' ' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return false
-  if (window._practiceActive || window._playingRecording) return false
+// Enter in the chord box taps the chord and leaves the box, so the next Space plays or pauses the song.
+$('#tapChord').on('keydown', function (e) {
+  if (e.key !== 'Enter' || e.originalEvent?.isComposing) return
+  e.preventDefault()
+  if (e.originalEvent?.repeat) return
+  if (tapChordNow()) this.blur()
+})
+// Space plays or pauses the song in the song player, in and out of tap mode.
+// Text boxes keep their spaces, and a button or list reached with the keyboard
+// keeps its own Space. A study view or a dialog on top owns Space.
+function _songSpace(e) {
+  if (e.key !== ' ' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false
+  if (!_songNotationHere()) return false
+  if ((window._practiceActive && !window._practiceMinimized) || (window._playingRecording && !window._recPlayMinimized)) return false
+  if ($('.ui-dialog:visible, dialog[open]').length) return false
   const t = e.target
-  if (t && t.id !== 'tapChord' && (t.isContentEditable || /^(BUTTON|A)$/.test(t.tagName) || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false
-  return true
+  return !(t && (t.isContentEditable || (t.closest && t.closest('button,a,summary,select,textarea,input:not([type="range"]),[role="button"],[role="textbox"],[role="combobox"],.ck'))))
 }
 // A pause or a seek does not tick the notation, so the setter follows the clock too.
 setInterval(() => { if (_tap) _renderTapPosition(); _refreshChordEditRow() }, 250)
 window.addEventListener('keydown', e => {
-  if (!_tapSpace(e)) return
+  if (!_songSpace(e)) return
   e.preventDefault(); e.stopPropagation()
-  if (!e.repeat) tapChordNow()
+  if (e.repeat) return
+  _youtubeCaptionMedia.cancelHold()
+  const media = _songLinkMedia(_songLink())
+  // A YouTube song that is buffering counts as playing here, so Space can stop it.
+  const buffering = media.kind === 'youtube' && window.ytPlayer?.getPlayerState?.() === 3
+  if (media.playing() || buffering) media.pause(); else media.play()
 }, true)
 window.addEventListener('keyup', e => {
-  if (!_tapSpace(e)) return
+  if (!_songSpace(e)) return
   e.preventDefault(); e.stopPropagation()
 }, true)
+// A control pressed with the mouse or a finger gives up the keyboard, so Space
+// goes to the song and does not press it again. A dialog keeps its focus: it
+// needs it for Esc.
+let _pointerLast = false
+window.addEventListener('pointerdown', () => { _pointerLast = true }, true)
+window.addEventListener('keydown', () => { _pointerLast = false }, true)
+for (const type of ['click', 'change']) {
+  window.addEventListener(type, e => {
+    if (!_pointerLast || !_songNotationHere()) return
+    const control = e.target?.closest?.(type === 'click' ? 'button,[role="button"],input[type="checkbox"]' : 'select')
+    if (control && document.activeElement === control && !control.closest('.ui-dialog, dialog')) control.blur()
+  }, true)
+}
 
 // A track the user never named shows as its bare video id. Once the player
 // has actually loaded it we can do better, for free.
@@ -28584,7 +28596,8 @@ async function _practiceCardLines(it, before, after) {
 
 function _renderKeyboardShortcuts($container) {
   $container.empty()
-  const shortcuts = KEYBOARD_SHORTCUTS.filter(shortcut => !shortcut.feature || _can(shortcut.feature))
+  const shortcuts = KEYBOARD_SHORTCUTS.filter(shortcut => (!shortcut.feature || _can(shortcut.feature)) &&
+    (!shortcut.subject || shortcut.subject === getLangFromUrl().definition?.name))
   for (const scope of [...new Set(shortcuts.map(shortcut => shortcut.scope))]) {
     $container.append($('<h4></h4>').text(scope))
     const $table = $('<table class="keyboard-shortcuts-table"></table>').appendTo($container)

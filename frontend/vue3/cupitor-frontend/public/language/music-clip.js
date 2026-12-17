@@ -38,14 +38,3 @@ export function clipRangeOfTimedLines(lines) {
   if (!timed.length) return null
   return { start: Math.min(...timed.map(l => Number(l.start))), end: Math.max(...timed.map(l => Number(l.end))) }
 }
-
-// From the chord line playing at t (or the next one) to the line `later`
-// lines after it, or the last line.
-export function clipRangeFromHere(lines, t, later) {
-  const list = lines || []
-  let i = list.findIndex(l => l.ts <= t && t < l.te)
-  if (i < 0) i = list.findIndex(l => l.ts > t)
-  if (i < 0) return null
-  const last = Math.min(list.length - 1, i + Math.max(0, Math.floor(Number(later) || 0)))
-  return { start: list[i].ts, end: list[last].te }
-}

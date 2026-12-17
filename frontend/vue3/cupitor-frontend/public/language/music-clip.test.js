@@ -1,4 +1,4 @@
-import { clipLabel, clipRangeOfLines, clipRangeOfTimedLines, clipRangeFromHere, formatClipTime, CLIP_LABEL_MAX } from './music-clip.js'
+import { clipLabel, clipRangeOfLines, clipRangeOfTimedLines, formatClipTime, CLIP_LABEL_MAX } from './music-clip.js'
 
 const lines = [
   { ts: 0, te: 2, text: 'C\n' },
@@ -43,24 +43,6 @@ test('selected lines that are not in the song give no range', () => {
   expect(clipRangeOfLines([{ index: 1, ts: 1, te: 3 }], [7])).toBeNull()
   expect(clipRangeOfLines([], [1])).toBeNull()
   expect(clipRangeOfLines([{ index: 1, ts: 1, te: 3 }], [])).toBeNull()
-})
-
-test('from here runs from the current line to N lines later', () => {
-  expect(clipRangeFromHere(lines, 2.5, 1)).toEqual({ start: 2, end: 6 })
-  expect(clipRangeFromHere(lines, 0.1, 3)).toEqual({ start: 0, end: 8 })
-})
-
-test('from here stops at the last line', () => {
-  expect(clipRangeFromHere(lines, 6.5, 5)).toEqual({ start: 6, end: 8 })
-})
-
-test('before the first line, from here starts at the first line', () => {
-  expect(clipRangeFromHere([{ ts: 10, te: 12, text: 'C' }], 3, 0)).toEqual({ start: 10, end: 12 })
-})
-
-test('after the last line there is nothing to clip', () => {
-  expect(clipRangeFromHere(lines, 9, 2)).toBeNull()
-  expect(clipRangeFromHere([], 1, 2)).toBeNull()
 })
 
 test('line numbers match whether they are numbers or text', () => {

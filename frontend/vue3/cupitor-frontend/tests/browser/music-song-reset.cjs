@@ -116,7 +116,7 @@ async function main() {
       await page.evaluate(() => { const a = document.querySelector('#localMedia audio'); a.pause(); a.currentTime = 5 })
       await page.locator('#tapChordsBtn').click()
       await page.locator('#tapChord').fill('Em')
-      await page.locator('#tapChord').press('Space')
+      await page.locator('#tapChord').press('Enter')
       await page.locator('#tapLaterBtn').click()
       await page.locator('#tapDoneBtn').click()
       await page.locator('#chordToolsMsg', { hasText: 'Done. Press Save changes' }).waitFor({ state: 'visible' })

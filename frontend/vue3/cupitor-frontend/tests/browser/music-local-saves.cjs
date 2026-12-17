@@ -30,7 +30,7 @@ async function tap(page, chord, from, to) {
   await page.locator('#tapChord').waitFor({ state: 'visible' })
   await at(page, from)
   await page.locator('#tapChord').fill(chord)
-  await page.getByRole('button', { name: 'Tap (Space)' }).click()
+  await page.getByRole('button', { name: 'Tap (Enter)' }).click()
   await at(page, to)
   await page.locator('#tapDoneBtn').click()
 }

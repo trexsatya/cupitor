@@ -41,7 +41,7 @@ async function main() {
     assert.equal(await page.evaluate(() => window.__yt.state), 1, 'clicking the chord does not pause the video')
     assert.equal(await page.locator('#subtitleWordPopoverSpecial').isVisible().catch(() => false), false, 'no Star menu opens')
     assert.equal(await page.locator('#chordNow .chord.link-special').count(), 0)
-    for (const id of ['tapChordsBtn', 'importChordsBtn', 'exportChordsBtn', 'clipFromHereBtn']) {
+    for (const id of ['tapChordsBtn', 'importChordsBtn', 'exportChordsBtn']) {
       assert.equal(await page.locator('#' + id).isVisible(), true, id + ' is visible')
       assert.equal(await hits(page, '#' + id), true, id + ' receives a real click')
     }

@@ -11,6 +11,8 @@ export const KEYBOARD_SHORTCUTS = [
   { scope: 'Search', keys: ['Enter'], label: 'Run the search from the search field' },
   { scope: 'Search', keys: ['Alt + Shift + ←', 'Alt + Shift + →'], label: 'Previous / next search in history (desktop)' },
   { scope: 'Search', keys: ['Esc'], label: 'Close Find, search history, or search options when open' },
+  { scope: 'Song player', subject: 'music', keys: ['Space'], label: 'Play or pause the song' },
+  { scope: 'Song player', subject: 'music', keys: ['Enter'], label: 'Tap the chord typed in the chord box' },
   { scope: 'Practice', keys: ['/'], label: 'Search the current word (minimize Practice)' },
   { scope: 'Practice', keys: ['←', 'K'], label: 'Previous card' },
   { scope: 'Practice', keys: ['→', 'J'], label: 'Next card' },

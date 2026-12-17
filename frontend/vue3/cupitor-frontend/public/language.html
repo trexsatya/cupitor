@@ -916,7 +916,6 @@
                 <button type="button" id="importChordsBtn" class="lang-tool-btn" onclick="$('#importChordsInput').click()">Import chords (.srt)</button>
                 <button type="button" id="exportChordsBtn" class="lang-tool-btn" onclick="exportChords()" title="Save the song's chords as an .srt file">Export chords (.srt)</button>
                 <input type="file" id="importChordsInput" accept=".srt" style="display: none;">
-                <button type="button" id="clipFromHereBtn" class="lang-tool-btn" onclick="makeClipFromHere()" title="Clip from the chord line playing now to a few lines later">Make clip from here</button>
                 <div id="chordEditRow" hidden>
                     <span class="chord-edit-name"></span> starts <span class="chord-edit-start"></span>
                     <button type="button" id="chordEarlierBtn" class="lang-tool-btn" aria-label="Start 0.05 s earlier" onclick="nudgeChordStart(-0.05)">−0.05 s</button>
@@ -928,7 +927,7 @@
                 </div>
                 <div id="tapPanel" style="display: none;">
                     <input type="text" id="tapChord" placeholder="Chord, e.g. Am7" autocomplete="off" aria-label="Chord">
-                    <button type="button" class="lang-tool-btn" onclick="tapChordNow()">Tap (Space)</button>
+                    <button type="button" class="lang-tool-btn" onclick="tapChordNow()">Tap (Enter)</button>
                     <span id="tapPosition">starts <span id="tapStart">—</span>
                         <button type="button" id="tapEarlierBtn" class="lang-tool-btn" aria-label="Start 0.05 s earlier" onclick="nudgeTapStart(-0.05)">−0.05 s</button>
                         <button type="button" id="tapLaterBtn" class="lang-tool-btn" aria-label="Start 0.05 s later" onclick="nudgeTapStart(0.05)">+0.05 s</button>
@@ -1065,15 +1064,15 @@
             <ol>
                 <li>Play the song.</li>
                 <li>Type or pick a chord.</li>
-                <li>Press <strong>Tap</strong> (or Space) where the chord starts.</li>
+                <li>Press Enter, or <strong>Tap</strong>, where the chord starts.</li>
             </ol>
             <p>A chord lasts until the next one starts. A tap very close to a chord's start replaces that chord.</p>
             <p><strong>Undo last tap</strong> removes your last tap. Use <strong>−0.05 s</strong>, <strong>+0.05 s</strong> or <strong>Start here</strong> to move the chord you just tapped.</p>
-            <p>Press <strong>Done</strong> when you finish. You can tap while the song is paused too. Your taps wait as changes until you save.</p>
+            <p>Press <strong>Done</strong> when you finish. Space plays or pauses the song, except while you type in the chord box. You can tap while the song is paused too. Your taps wait as changes until you save.</p>
         </details>
         <details name="musicGuide" class="music-guide-topic">
             <summary>Fixing a chord</summary>
-            <p>Pause on a chord, or click a line in the line list. The edit row shows the chord and its start time.</p>
+            <p>Pause on a chord, or turn on ⏸ (<strong>Go to a line and stay paused</strong>) above the line list and click a line. The edit row shows the chord and its start time.</p>
             <ul>
                 <li><strong>−0.05 s</strong> and <strong>+0.05 s</strong> move the start.</li>
                 <li><strong>Start here</strong> moves the nearest chord's start to the current time.</li>
@@ -1098,7 +1097,7 @@
             <p>To time the score to the video, play to where bar 1 begins and press <strong>Bar 1 starts here</strong>. Press <strong>Tap bar</strong> (or B) as each bar starts. Between marks the score moves evenly. After the last mark it follows the tempo. <strong>Clear marks</strong> removes all your bar marks. Bar 1 and the tempo stay. Then tap again. Set the tempo if it is wrong.</p>
             <p><strong>Play notation</strong> plays the score by itself. Tick <strong>Mute video</strong> to keep the video silent while the score plays.</p>
             <p>On a phone, the less used score controls (the nudge buttons, Clear marks, Tempo, Mute video, Note names, Click volume, Change notation…, Remove notation, Fill chords from score and Open in score) are behind <strong>More…</strong>. Press <strong>Less</strong> to fold them away.</p>
-            <p>To make a clip in the YouTube player, press ☑ (<strong>Select lines</strong>), tick lines and press ⤴ (<strong>Send</strong>). Or use <strong>Make clip from here</strong>. Then pick a playlist.</p>
+            <p>To make a clip, press ☑ (<strong>Select lines</strong>), tick lines and press ⤴ (<strong>Send</strong>). Then pick a playlist.</p>
         </details>
         <details name="musicGuide" class="music-guide-topic">
             <summary>Metronome</summary>

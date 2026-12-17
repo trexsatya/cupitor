@@ -21,7 +21,7 @@ const setter = page => page.locator('#tapStart').innerText()
 async function tap(page, t, chord) {
   await at(page, t)
   await page.locator('#tapChord').fill(chord)
-  await page.locator('#tapPanel button', { hasText: 'Tap (Space)' }).click()
+  await page.locator('#tapPanel button', { hasText: 'Tap (Enter)' }).click()
 }
 const tapStatus = page => page.locator('#chordToolsMsg').innerText()
 
@@ -198,9 +198,9 @@ async function main() {
       await page.locator('#tapStart').waitFor({ state: 'visible' })
       assert.equal(await page.locator('#chordEditRow').isVisible(), false, 'hidden in tap mode')
       await page.locator('#tapLaterBtn').click()
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'tapChord', 'focus returns to the chord box')
+      assert.equal(await page.evaluate(() => document.activeElement.id), '', 'a clicked button gives up the keyboard, so Space goes to the song')
       await page.locator('#tapHereBtn').click()
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'tapChord')
+      assert.equal(await page.evaluate(() => document.activeElement.id), '')
       assert.deepEqual(errors, [])
       await page.close()
     })

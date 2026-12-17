@@ -146,7 +146,8 @@ is not known, such as `N.C.` or `A/C#`, is still kept.
 You can make a chord track in three ways:
 
 - **Tap chords.** Play the song, type or pick a chord, and press **Tap**
-  (or Space) at each change. The chords you used last appear as quick buttons.
+  (or Enter in the chord box) at each change. The chords you used last appear as
+  small chips; clicking one puts it in the chord box.
 - **Import chords (.srt).** Pick an `.srt` file of chords. Only lines that
   start after the end of the last chord are added; the app says how many it
   skipped.
@@ -167,6 +168,11 @@ Tapping works anywhere in the song. A chord lasts until the next chord starts.
 - A tap within 0.05 s of a chord's start replaces that chord.
 - Before the first chord and after the last one, a tap adds a chord there.
 
+Enter taps the chord in the box and leaves the box. In the song player, Space
+plays or pauses the song, YouTube or local, in and out of tap mode. In the chord
+box and other text boxes Space types a space. After a button is clicked, Space
+still goes to the song; a button reached with the Tab key keeps its own Space.
+
 **Undo last tap** removes the last tap of this tap session. Next to the chord
 box, the position setter shows `starts <m:ss.cc>` with **-0.05 s**, **+0.05 s**
 and **Start here**. It acts on the chord just tapped. Before the first tap it
@@ -184,6 +190,11 @@ playlist starts, the song's chords are reloaded or the song is deleted.
 In the song player, an edit row shows the chord playing now (pause on it, or
 click a line in the line list, which seeks there):
 `<chord> starts <m:ss.cc>` with six buttons.
+
+With **⏸** (Go to a line and stay paused) on in the line list's bar, clicking a
+line, or ⟨ and ⟩, goes to the line and leaves the song paused there, ready to
+edit. Off, the song plays from the line. The choice is remembered on the device.
+The language subjects' main player has the same button.
 
 - **-0.05 s** and **+0.05 s** move the chord's start.
 - **Start here** moves the nearest chord's start to the current time. It also
@@ -239,16 +250,12 @@ find where the track ends. If it cannot load it, it says so and stops.
 ## Clips
 
 A clip is a card in a playlist with a start and end time on the song's video.
-There are two ways to make one:
-
-- **Select lines and Send.** In the YouTube player view, press **Select lines**
-  in the line list, tick the chord lines and press **Send**. The clip runs from
-  the start of the first to the end of the last picked line.
-- **Make clip from here.** The clip starts at the chord line playing now and
-  runs a number of lines you choose.
+To make one, press **Select lines** in the player's line list, tick the chord
+lines and press **Send**. The clip runs from the start of the first to the end
+of the last picked line.
 
 You then pick the playlist and position. Clips work for YouTube songs and for
-songs from files on your device. Both ways work in the local player too.
+songs from files on your device.
 
 A clip of a song from a file plays in Playlists and in Practice from the file
 you picked this session. If the file has not been picked (after a reload, say),

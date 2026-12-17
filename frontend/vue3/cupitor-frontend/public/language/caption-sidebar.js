@@ -40,6 +40,7 @@
       importBusy: false,
       activeIdx: -1,
       autoScroll: true,
+      stayPaused: false,       // going to a line leaves the media paused there (opts.canStayPaused)
       splitActive: false,
       bodyClass: opts.bodyClass || 'cup-sub-split',
       shrinkSelectors: opts.shrinkSelectors || ['video'],
@@ -137,6 +138,7 @@
       if (typeof saved.replaySchedule === 'string') state.replaySchedule = saved.replaySchedule;
       if (typeof saved.replayGap === 'number') state.replayGap = saved.replayGap;
       if (typeof saved.debug === 'boolean') state.debug = saved.debug;
+      if (typeof saved.stayPaused === 'boolean') state.stayPaused = saved.stayPaused;
     } catch (_) {}
 
     function persistPrefs() {
@@ -152,6 +154,7 @@
           replaySchedule: state.replaySchedule,
           replayGap: state.replayGap,
           debug: state.debug,
+          stayPaused: state.stayPaused,
         }));
       } catch (_) {}
     }
@@ -323,6 +326,7 @@
       sb.className = 'cup-sub-sidebar';
       const buttons = [
         ['split', '⇋', 'Toggle split view'], ['scroll', '⇩', 'Auto-scroll'],
+        ['stay-paused', '⏸\uFE0E', 'Go to a line and stay paused'],
         ['translate', '🌐', 'Toggle translation'], ['download', '⤓CC', 'Download subtitles'],
         ['save-srt', 'Save SRT', 'Save subtitles as an SRT file'],
         ['open-srt', 'Open SRT', 'Open a local SRT subtitle file'], ['settings', '⚙', 'Strategy & settings'],
@@ -335,7 +339,7 @@
         'data-feature': act === 'translate' ? 'translation' : null,
         // A page for a subject with no use for these hides them (body.music-subject).
         'data-hide-for': act === 'copy' || act === 'clear' ? 'music' : null,
-        style: ['download', 'save-srt', 'open-srt', 'all', 'send'].includes(act) ? 'display:none' : null,
+        style: ['download', 'save-srt', 'open-srt', 'all', 'send'].includes(act) || (act === 'stay-paused' && !opts.canStayPaused) ? 'display:none' : null,
       }, [label]));
       sb.append(
         node('div', {class: 'cup-sub-drag', title: 'Drag to resize'}),
@@ -359,6 +363,13 @@
         state.autoScroll = !state.autoScroll;
         e.currentTarget.classList.toggle('cup-on', state.autoScroll);
       };
+      const stayPaused = sb.querySelector('[data-act="stay-paused"]');
+      const showStayPaused = () => {
+        stayPaused.classList.toggle('cup-on', state.stayPaused);
+        stayPaused.setAttribute('aria-pressed', String(state.stayPaused));
+      };
+      stayPaused.onclick = () => { state.stayPaused = !state.stayPaused; showStayPaused(); persistPrefs(); };
+      showStayPaused();
       sb.querySelector('[data-act="translate"]').onclick = (e) => {
         state.translationEnabled = !state.translationEnabled;
         e.currentTarget.classList.toggle('cup-on', state.translationEnabled);
@@ -897,13 +908,18 @@
       }
     }
 
+    // Goes to a line's time and plays from there, or stays paused there.
     function seekAndPlay(time) {
       const media = state.currentVideo;
       if (!media) return false;
+      const stay = !!opts.canStayPaused && state.stayPaused;
       try {
+        if (stay && typeof media.holdAt === 'function') { media.holdAt(time); return true; }
+        if (stay) media.pause();
         if (typeof media.seekTo === 'function') {
           if (media.seekTo(time) === false) return false;
         } else media.currentTime = time;
+        if (stay) return true;
         const playing = media.play();
         if (playing && typeof playing.catch === 'function') playing.catch(() => {});
         return true;
