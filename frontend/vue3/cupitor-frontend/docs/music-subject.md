@@ -59,7 +59,7 @@ does not answer, the video id is used as the name. If the song is already in
 the library, it just opens. Settings closes when a song opens. Songs from a
 file are described below.
 
-The main search box in the music subject finds songs by title the same way as
+The main search box in the music subject ("Search your songs…") finds songs by title the same way as
 you type. Click a result to open the song. It shows "No songs match" when
 nothing fits. The word, vocabulary and subtitle searches are not used.
 
@@ -393,6 +393,11 @@ own panel shows the same bars.
 
 Takes work as they do for speech: record over a clip, and each take plays back
 at the video time where it began.
+
+The main page's local media player has the same takes. Record pauses the song;
+after Stop, the song plays from the take before the new one (or from the start
+when there is none) up to where you recorded, then the new take plays and the
+song goes on.
 
 A music clip's speak-over bar has a **⟲** Loop switch next to Keep, beside the record button.
 With it on, the clip loops and you record along with it; the latest take plays

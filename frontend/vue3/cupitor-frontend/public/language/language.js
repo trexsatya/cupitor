@@ -13569,6 +13569,7 @@ function isLocalhost() {
 }
 
 $('#addSongBtn, #headerAddSongBtn, #mobileAddSongBtn, #chordTools').toggle(isMusicSubject(getLangFromUrl().definition))
+if (isMusicSubject(getLangFromUrl().definition)) $('#searchText').attr({ placeholder: 'Search your songs…', 'aria-label': 'Search your songs' })
 if (isLocalhost()) {
   $('#saveRevisionBtn').show()
 }
@@ -17629,29 +17630,29 @@ function _renderLocalSpeakOver(st) {
   if (!$bar.length) return
   if (!st || !_haveSpeakOverRecorder()) { $bar.hide().empty(); return }
   $bar.empty()
-  $('<div class="local-sprec-heading">Speak Over · ' + 
-    '<span class="local-sprec-note">local media</span></div>').appendTo($bar)
   const $controls = $('<div class="local-sprec-controls"></div>').appendTo($bar)
   const recording = st.phase === 'recording'
   const starting = st.phase === 'starting'
   const busy = st.phase !== 'idle' && !recording && !starting
   $('<button type="button" class="lang-tool-btn local-sprec-rec"></button>')
-    .text(starting ? '✕ Cancel' : recording ? '⏸ Stop' : '● Record')
+    .append('<span class="local-sprec-dot" aria-hidden="true"></span>')
+    .append(document.createTextNode(starting ? 'Cancel' : recording ? 'Stop' : 'Record'))
     .attr('aria-label', starting ? 'Cancel microphone start' : recording ? 'Stop recording' : 'Record speak-over')
     .prop('disabled', busy).toggleClass('recording', recording)
     .appendTo($controls)
+  $('<span class="local-sprec-heading">Speak Over</span>').appendTo($controls)
   $('<span class="local-sprec-status" role="status"></span>')
-    .text(st.phase === 'recording' ? 'Microphone recording; media paused'
+    .text(st.phase === 'recording' ? 'Recording… the media is paused'
       : starting ? 'Starting microphone…'
         : st.phase === 'stopping' ? 'Saving take…'
           : st.phase === 'playback' ? 'Playing your take…'
-            : st.takes.length ? st.takes.length + ' take(s), ' + Math.round(st.duration) + 's total'
+            : st.takes.length ? st.takes.length + (st.takes.length === 1 ? ' take · ' : ' takes · ') + Math.round(st.duration) + 's'
               : 'Play local media, then record at any point')
     .appendTo($controls)
-  const $buttons = $('<div class="local-sprec-actions"></div>').toggle(st.dirty).appendTo($bar)
-  $('<button type="button" class="lang-tool-btn local-sprec-keep">✔ Keep</button>')
+  const $buttons = $('<div class="local-sprec-actions"></div>').toggle(st.dirty).appendTo($controls)
+  $('<button type="button" class="lang-tool-btn player-primary local-sprec-keep">✔ Keep</button>')
     .prop('disabled', !st.dirty || st.phase !== 'idle').appendTo($buttons)
-  $('<button type="button" class="lang-tool-btn local-sprec-discard">Discard changes</button>')
+  $('<button type="button" class="lang-tool-btn player-quiet local-sprec-discard">Discard changes</button>')
     .prop('disabled', !st.dirty || st.phase !== 'idle').appendTo($buttons)
   if (st.takes.length) {
     const $takes = $('<div class="local-sprec-takes"></div>').appendTo($bar)
@@ -17659,9 +17660,9 @@ function _renderLocalSpeakOver(st) {
       const $row = $('<span class="local-sprec-take-row"></span>').appendTo($takes)
       $('<button type="button" class="lang-tool-btn local-sprec-play-take"></button>')
         .attr('data-t1', tk.t1)
-        .text('▶ Take ' + (i + 1) + ' · ' + fromSeconds(tk.t1))
+        .text('▶ Take ' + (i + 1) + ' · ' + String(fromSeconds(tk.t1)).replace(/^00:0?/, ''))
         .prop('disabled', st.phase !== 'idle').appendTo($row)
-      $('<button type="button" class="lang-tool-btn local-sprec-delete-take" aria-label="Delete take">×</button>')
+      $('<button type="button" class="lang-tool-btn local-sprec-delete-take" aria-label="Delete take" title="Delete take">×</button>')
         .attr('data-t1', tk.t1).prop('disabled', st.phase !== 'idle')
         .appendTo($row)
     })

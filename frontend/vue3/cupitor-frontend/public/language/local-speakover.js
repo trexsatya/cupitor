@@ -2,7 +2,7 @@
 // Unlike a Practice card, a File handle cannot survive reload. Persist only
 // *kept* takes against the file's name/size/modified-date fingerprint and load
 // them again when that exact file is selected. The source media is never saved.
-import { addTake, takeAt, removeTake, takeDueForPass, takesDuration } from './practice-rec.js';
+import { addTake, takeAt, removeTake, takeDueForPass, takesDuration, rewindPointFor, TAKE_SAME_SPOT } from './practice-rec.js';
 
 export function localSpeakOverIdentity(file) {
   if (!file || !file.name) return '';
@@ -73,13 +73,21 @@ export function createLocalSpeakOver({
       identity, file, element, saved: saved.slice(), takes:saved.slice(),
       kept: new Set(saved.map(t => t.url)), orphans: [],
       phase:'idle', error:'', startedAt:0, startAt:0, playToken:0,
-      watchPos:null, awaiting:null, audio:null, tick:null, resetPosition:null,
+      watchPos:null, awaiting:null, rewindTo:0, spoken:null, audio:null, tick:null, resetPosition:null,
       preventOverlap:null,
     };
     session = st;
-    // Seek jumps re-baseline the crossing watcher. Keep the awaited mark
-    // through our automatic post-recording rewind, then clear it once reached.
-    st.resetPosition = () => { st.watchPos = null; };
+    // Seek jumps re-baseline the crossing watcher. Our own rewind after a
+    // recording keeps the awaited mark; the user going somewhere else ends
+    // that pass, so every take is live again.
+    // Our rewind also keeps watching from its target: the seek can settle
+    // after playback began, with the mark only a moment away.
+    st.resetPosition = () => {
+      const ours = st.awaiting != null &&
+        Math.abs(Number(st.element.currentTime) - st.rewindTo) <= TAKE_SAME_SPOT;
+      st.watchPos = ours ? st.rewindTo - 0.001 : null;
+      if (!ours) st.awaiting = null;
+    };
     st.preventOverlap = () => {
       if (['starting','recording','stopping','playback'].includes(st.phase)) {
         pauseMedia(st);
@@ -87,6 +95,9 @@ export function createLocalSpeakOver({
         // Seed the watcher at the start of playback, including at t=0.
         // A take stamped at the beginning must be heard on the next replay.
         st.watchPos = Math.max(-0.001, (Number(element.currentTime) || 0) - 0.001);
+        // Going on after a take: that take has just been heard.
+        if (st.spoken != null) st.watchPos = Math.max(st.watchPos, st.spoken);
+        st.spoken = null;
       }
     };
     st.tick = () => {
@@ -178,18 +189,23 @@ export function createLocalSpeakOver({
     }
     st.error = '';
     render();
-    // Replay the original preceding two seconds then insert the take.
-    const from = Math.max(0, st.startAt - 2);
+    // Replay from the take before this one, or from the start of the media,
+    // then insert the take: the same rule as Practice.
+    const from = rewindPointFor(st.takes, st.startAt, 0);
     if (from < st.startAt - 0.05) {
       st.awaiting = st.startAt;
+      st.rewindTo = from;
       st.watchPos = null;
       try {
         st.element.currentTime = from;
         const playback = st.element.play();
-        if (playback && playback.catch) playback.catch(() => playTake(st, {t1:st.startAt,url,ms}, false));
+        // AbortError: the user paused before playback began.
+        if (playback && playback.catch) playback.catch(err => {
+          if (!err || err.name !== 'AbortError') playTake(st, {t1:st.startAt,url,ms}, false);
+        });
       } catch (_) { playTake(st, {t1:st.startAt,url,ms}, false); }
     } else {
-      playTake(st, {t1:st.startAt,url,ms}, false);
+      playTake(st, {t1:st.startAt,url,ms}, true);
     }
     return true;
   }
@@ -207,6 +223,7 @@ export function createLocalSpeakOver({
       if (session !== st || token !== st.playToken) return;
       st.audio = null; st.phase = 'idle'; st.watchPos = Number(st.element.currentTime); render();
       if (resume) {
+        st.spoken = take.t1;
         try { const p = st.element.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
       }
     };

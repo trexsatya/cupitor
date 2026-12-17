@@ -851,8 +851,8 @@
             </div>
             <div id="mediaChordRow" class="media-chord-row" hidden><button type="button" id="songScoreBtn" class="lang-tool-btn" aria-pressed="false" title="Show the song's score">Score</button>
               <div id="songChanges" class="song-changes" hidden>
-                <button type="button" id="songSaveBtn" class="lang-tool-btn" onclick="saveSongChanges()">Save changes (0)</button>
-                <button type="button" id="songDiscardBtn" class="lang-tool-btn" onclick="discardOpenSongChanges()">Discard changes</button>
+                <button type="button" id="songSaveBtn" class="lang-tool-btn player-primary" onclick="saveSongChanges()">Save changes (0)</button>
+                <button type="button" id="songDiscardBtn" class="lang-tool-btn player-quiet" onclick="discardOpenSongChanges()" aria-label="Discard changes">Discard<span class="wide-only"> changes</span></button>
                 <span id="songConflict" hidden>This song changed on another device.
                   <button type="button" id="songReloadTheirsBtn" class="lang-tool-btn" onclick="reloadTheirSong()">Reload theirs</button>
                   <button type="button" id="songKeepMineBtn" class="lang-tool-btn" onclick="keepMySong()">Keep mine</button></span>
@@ -913,8 +913,8 @@
             <div id="chordTrack" class="chord-track" style="display: none;"><div id="chordNow"></div><div id="chordNext"></div></div>
             <div id="chordTools" class="chord-tools" style="display: none;">
                 <button type="button" id="tapChordsBtn" class="lang-tool-btn" onclick="startTapAlong()">Tap chords</button>
-                <button type="button" id="importChordsBtn" class="lang-tool-btn" onclick="$('#importChordsInput').click()">Import chords (.srt)</button>
-                <button type="button" id="exportChordsBtn" class="lang-tool-btn" onclick="exportChords()" title="Save the song's chords as an .srt file">Export chords (.srt)</button>
+                <button type="button" id="importChordsBtn" class="lang-tool-btn" onclick="$('#importChordsInput').click()" aria-label="Import chords (.srt)">Import<span class="wide-only"> chords (.srt)</span></button>
+                <button type="button" id="exportChordsBtn" class="lang-tool-btn" onclick="exportChords()" title="Save the song's chords as an .srt file" aria-label="Export chords (.srt)">Export<span class="wide-only"> chords (.srt)</span></button>
                 <input type="file" id="importChordsInput" accept=".srt" style="display: none;">
                 <div id="chordEditRow" hidden>
                     <span class="chord-edit-name"></span> starts <span class="chord-edit-start"></span>
@@ -922,19 +922,19 @@
                     <button type="button" id="chordLaterBtn" class="lang-tool-btn" aria-label="Start 0.05 s later" onclick="nudgeChordStart(0.05)">+0.05 s</button>
                     <button type="button" id="chordHereBtn" class="lang-tool-btn" title="Move the nearest chord start to here" onclick="chordStartHere()">Start here</button>
                     <button type="button" id="chordRenameBtn" class="lang-tool-btn" onclick="renameChordNow()">Change chord</button>
-                    <button type="button" id="chordDeleteBtn" class="lang-tool-btn" onclick="deleteChordNow()">Delete</button>
-                    <button type="button" id="chordClearBtn" class="lang-tool-btn" onclick="clearChords()" title="Remove every chord of this song">Clear all chords</button>
+                    <button type="button" id="chordDeleteBtn" class="lang-tool-btn player-danger" onclick="deleteChordNow()">Delete</button>
+                    <button type="button" id="chordClearBtn" class="lang-tool-btn player-danger" onclick="clearChords()" title="Remove every chord of this song">Clear all chords</button>
                 </div>
                 <div id="tapPanel" style="display: none;">
                     <input type="text" id="tapChord" placeholder="Chord, e.g. Am7" autocomplete="off" aria-label="Chord">
-                    <button type="button" class="lang-tool-btn" onclick="tapChordNow()">Tap (Enter)</button>
+                    <button type="button" class="lang-tool-btn player-strong" onclick="tapChordNow()">Tap (Enter)</button>
                     <span id="tapPosition">starts <span id="tapStart">—</span>
                         <button type="button" id="tapEarlierBtn" class="lang-tool-btn" aria-label="Start 0.05 s earlier" onclick="nudgeTapStart(-0.05)">−0.05 s</button>
                         <button type="button" id="tapLaterBtn" class="lang-tool-btn" aria-label="Start 0.05 s later" onclick="nudgeTapStart(0.05)">+0.05 s</button>
                         <button type="button" id="tapHereBtn" class="lang-tool-btn" onclick="tapStartHere()">Start here</button></span>
                     <button type="button" id="tapUndoBtn" class="lang-tool-btn" onclick="undoLastTap()">Undo last tap</button>
-                    <button type="button" id="tapDoneBtn" class="lang-tool-btn" onclick="finishTapAlong()">Done</button>
-                    <button type="button" class="lang-tool-btn" onclick="cancelTapAlong()">Cancel</button>
+                    <button type="button" id="tapDoneBtn" class="lang-tool-btn player-primary" onclick="finishTapAlong()">Done</button>
+                    <button type="button" class="lang-tool-btn player-quiet" onclick="cancelTapAlong()">Cancel</button>
                     <div id="tapRecent"></div>
                     <div id="tapCount"></div>
                 </div>

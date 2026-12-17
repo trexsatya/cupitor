@@ -6840,50 +6840,61 @@ body.study-split-active.study-media-combined.practice-mode #practiceMode {
 }
 
 
-/* Native Speak Over for an MP3/WAV/MP4 opened from the device. */
+/* Buttons of the dark song and media player: title row, chord row, Speak Over.
+   Filled green finishes or saves, quiet steps back, red removes. */
+:is(#localMediaHeader, #youtubeMediaHeader, #mediaChordRow, #localSpeakOverBar) .lang-tool-btn {
+  box-sizing: border-box; min-height: 34px; margin: 0; padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07); color: #eee; font-size: 13px; line-height: 1.2;
+}
+:is(#localMediaHeader, #youtubeMediaHeader, #mediaChordRow, #localSpeakOverBar) .lang-tool-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
+:is(#localMediaHeader, #youtubeMediaHeader, #mediaChordRow, #localSpeakOverBar) :is(button, select, input):focus-visible { outline: 2px solid #8fc7ff; outline-offset: 1px; }
+:is(#localMediaHeader, #youtubeMediaHeader, #mediaChordRow, #localSpeakOverBar) .lang-tool-btn:disabled { opacity: .45; cursor: default; }
+:is(#mediaChordRow, #localSpeakOverBar) .lang-tool-btn.player-strong { background: rgba(255, 255, 255, 0.2); font-weight: 600; }
+:is(#mediaChordRow, #localSpeakOverBar) .lang-tool-btn.player-primary { background: #1b7f4b; border-color: #2fa866; color: #fff; font-weight: 600; }
+:is(#mediaChordRow, #localSpeakOverBar) .lang-tool-btn.player-primary:hover:not(:disabled) { background: #22945a; }
+:is(#mediaChordRow, #localSpeakOverBar) .lang-tool-btn.player-quiet { background: transparent; border-color: transparent; color: #c2d6ca; }
+:is(#mediaChordRow, #localSpeakOverBar) .lang-tool-btn.player-danger { background: transparent; border-color: rgba(240, 120, 120, 0.4); color: #ff9c9c; }
+:is(#mediaChordRow, #localSpeakOverBar) .lang-tool-btn:is(.player-quiet, .player-danger):hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+:is(#localClosePlayer, #youtubeClosePlayer).lang-tool-btn { min-width: 34px; padding: 0; font-size: 16px; }
+@media (pointer: coarse) { #localSpeakOverBar .lang-tool-btn { min-height: 40px; } }
+
+/* Speak Over for an MP3/WAV/MP4 opened from the device: one row with the record
+   button, the status and Keep/Discard, then the takes as small chips. */
 #localSpeakOverBar {
   box-sizing: border-box; clear: both; width: min(100%, 700px);
-  margin: 12px 0 18px; padding: 12px;
-  background: #f6faf8; border: 1px solid #d8e6dd;
-  border-radius: 12px; color: #2b4538; font-size: 13px;
-}
-#localSpeakOverBar .local-sprec-heading {
-  font-size: 14px; font-weight: 700; margin-bottom: 9px;
-}
-#localSpeakOverBar .local-sprec-note {
-  font-weight: 400; color: #617b6d; font-size: 12px;
+  margin: 12px 0 18px; padding: 8px 12px;
+  background: #1a1a1a; border: 1px solid #333; border-radius: 10px;
+  color: #eee; font-size: 13px;
 }
 #localSpeakOverBar .local-sprec-controls {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap;
 }
-#localSpeakOverBar .local-sprec-rec {
-  min-height: 42px; font-weight: 700; border-radius: 9px;
-}
-#localSpeakOverBar .local-sprec-rec.recording { color: #a62229; border-color: #d87881; }
-#localSpeakOverBar .local-sprec-status { flex: 1 1 140px; color: #4d6d5a; }
-#localSpeakOverBar .local-sprec-actions {
-  display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;
-}
+#localSpeakOverBar .local-sprec-heading { font-weight: 600; white-space: nowrap; }
+#localSpeakOverBar .local-sprec-status { flex: 1 1 140px; min-width: 0; color: #aebfb5; font-size: 12px; }
+#localSpeakOverBar .local-sprec-rec.lang-tool-btn { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+#localSpeakOverBar .local-sprec-dot { width: 12px; height: 12px; border-radius: 50%; background: #f0525b; }
+#localSpeakOverBar .local-sprec-rec.lang-tool-btn.recording,
+#localSpeakOverBar .local-sprec-rec.lang-tool-btn.recording:hover:not(:disabled) { background: #c4313b; border-color: #e2636b; color: #fff; }
+#localSpeakOverBar .local-sprec-rec.recording .local-sprec-dot { border-radius: 2px; background: #fff; }
+#localSpeakOverBar .local-sprec-actions { display: flex; gap: 6px; }
 #localSpeakOverBar .local-sprec-takes {
-  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px;
-  max-height: 132px; overflow-y: auto;
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-height: 80px; overflow-y: auto;
 }
 #localSpeakOverBar .local-sprec-take-row {
-  display: inline-flex; align-items: center;
-  border-radius: 8px; border: 1px solid #dce8df; overflow: hidden;
+  display: inline-flex; border: 1px solid rgba(160, 200, 175, 0.5); border-radius: 6px; overflow: hidden;
 }
-#localSpeakOverBar .local-sprec-take-row button {
-  border-radius: 0; border: 0; min-height: 38px;
+#localSpeakOverBar .local-sprec-take-row .lang-tool-btn {
+  min-height: 28px; padding: 0 8px; border: 0; border-radius: 0;
+  background: transparent; color: inherit; font-size: 12px; font-variant-numeric: tabular-nums;
 }
-#localSpeakOverBar .local-sprec-delete-take { font-size: 18px; }
-#localSpeakOverBar .local-sprec-message {
-  margin: 9px 0 0; font-size: 12px; color: #596f60;
-  overflow-wrap: anywhere;
-}
-#localSpeakOverBar button:disabled { opacity: .45; cursor: default; }
-@media (max-width: 520px) {
-  #localSpeakOverBar { width: 100%; }
-  #localSpeakOverBar .local-sprec-rec { flex: 0 0 auto; }
+#localSpeakOverBar .local-sprec-take-row .lang-tool-btn:hover:not(:disabled) { background: rgba(160, 200, 175, 0.2); }
+#localSpeakOverBar .local-sprec-take-row .lang-tool-btn:focus-visible { outline-offset: -2px; }
+#localSpeakOverBar .local-sprec-take-row .lang-tool-btn.local-sprec-delete-take { min-width: 28px; font-size: 15px; color: #aebfb5; }
+#localSpeakOverBar .local-sprec-message { margin: 6px 0 0; font-size: 12px; color: #c2d6ca; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  #localSpeakOverBar .local-sprec-take-row .lang-tool-btn { min-height: 36px; }
+  #localSpeakOverBar .local-sprec-take-row .lang-tool-btn.local-sprec-delete-take { min-width: 36px; }
 }
 
 /* The main WebView's shared split panel, also used for local playback. */
@@ -6908,27 +6919,19 @@ body.local-media-mode #localMedia {
 .local-media-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 #localMediaName { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .local-speed { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
-#localSpeed { min-height: 32px; padding: 2px 6px; font-size: 13px; color: #111; background: #fff; border-radius: 4px; }
+#localSpeed { box-sizing: border-box; min-height: 34px; padding: 2px 6px; font-size: 13px; color: #eee; background: #2a2a2a; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; }
 #localAddSubtitles { flex: 0 0 auto; min-height: 40px; }
 #localSubtitleStatus { color: #b9c5bd; font-size: 12px; margin-top: 5px; overflow-wrap: anywhere; }
-body.local-media-mode #localMedia .mejs__container { max-width: 100%; box-sizing: border-box; }
+body.local-media-mode #localMedia .mejs__container { max-width: 100%; box-sizing: border-box; border-radius: 8px; overflow: hidden; }
 body.local-media-mode #localVideoContainer { max-width: 100%; max-height: calc(var(--cup-vid-h, 50vh) - 84px); overflow: hidden; }
 body.local-media-mode #localVideo { max-width: 100%; object-fit: contain; }
 body.local-media-mode #subtitleColumn { display: none; }
 body.local-media-mode #mainControlInputs { visibility: hidden; }
 body.local-media-mode #localCaptionPanel { width: 100%; box-sizing: border-box; }
 body.local-media-mode #localSpeakOverBar {
-  flex: 0 0 auto; box-sizing: border-box; width: 100%; max-width: none;
-  max-height: 30vh; overflow-y: auto; margin: 0; padding: 6px 10px;
-  background: #1a1a1a; border: 0; border-bottom: 1px solid #333;
-  border-radius: 0; color: #eee;
+  flex: 0 0 auto; width: 100%; max-height: 30vh; overflow-y: auto; margin: 0; padding: 6px 10px;
+  border-width: 0 0 1px; border-radius: 0;
 }
-body.local-media-mode #localSpeakOverBar .local-sprec-heading { margin: 0 0 4px; font-size: 12px; }
-body.local-media-mode #localSpeakOverBar .local-sprec-note { display: none; }
-body.local-media-mode #localSpeakOverBar .local-sprec-status,
-body.local-media-mode #localSpeakOverBar .local-sprec-message { color: #c2d6ca; }
-body.local-media-mode #localSpeakOverBar .local-sprec-actions { margin-top: 6px; }
-body.local-media-mode #localSpeakOverBar .local-sprec-takes { max-height: 80px; }
 body.local-media-mode .ui-dialog { z-index: 2147483647 !important; }
 body.local-media-mode .ui-widget-overlay { z-index: 2147483646 !important; }
 @media (max-width: 999px) {
@@ -7294,15 +7297,23 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 
 /* Music: the chord row in the YouTube player view, under the title. */
 .media-chord-row[hidden] { display: none; }
-.media-chord-row { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; margin-bottom: 6px; color: #eee; }
-.media-chord-row .chord-track { flex: 1 1 200px; min-width: 0; margin: 0; text-align: left; display: flex; align-items: baseline; gap: 14px; overflow: hidden; }
+.media-chord-row { flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; gap: 6px 8px; min-height: 44px; margin-bottom: 6px; color: #eee; font-size: 13px; }
+.media-chord-row .chord-track { flex: 1 1 130px; min-width: 0; margin: 0; text-align: left; display: flex; align-items: baseline; gap: 14px; overflow: hidden; }
 .media-chord-row #chordNow .chord { font-size: 1.9em; line-height: 1.1; }
 .media-chord-row #chordNext { margin: 0; font-size: 1.05em; white-space: nowrap; }
-.media-chord-row .chord-tools { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin: 0; text-align: right; }
-.media-chord-row #chordEditRow { flex: 1 0 100%; margin: 4px 0 0; text-align: right; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 6px; }
+.media-chord-row .chord-tools { order: 3; flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin: 0; text-align: right; }
+.media-chord-row #chordEditRow { flex: 1 0 100%; margin: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
 .media-chord-row #chordEditRow[hidden] { display: none; }
-.media-chord-row #tapPanel { flex: 1 0 100%; margin: 4px 0 0; text-align: right; }
-.media-chord-row #tapChord { width: 8em; font-size: 1em; color: #111; }
+/* Two rows of tools are as wide as the longer one, not as both together. */
+.media-chord-row .chord-tools:has(#chordEditRow:not([hidden])) { max-width: 680px; }
+.media-chord-row #tapPanel { flex: 1 0 100%; margin: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+.media-chord-row #tapPosition { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 0 6px; }
+.media-chord-row #tapRecent { flex: 1 1 60%; margin: 0; }
+.media-chord-row #tapRecent:empty { display: none; }
+.media-chord-row #tapCount { color: #c2d6ca; font-size: 12px; }
+.media-chord-row .chord-edit-name { font-size: 15px; }
+.media-chord-row #tapChord { box-sizing: border-box; width: 9em; min-height: 34px; padding: 2px 10px; font-size: 16px; color: #fff; background: #262626; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 8px; }
+.media-chord-row #tapChord::placeholder { color: #9a9a9a; }
 .media-chord-row #chordToolsMsg { flex: 1 0 100%; margin: 0; min-height: 0; font-size: 12px; color: #c2d6ca; }
 .media-chord-row #chordNow .chord { cursor: default; }
 .media-chord-row #chordToolsMsg:empty { display: none; }
@@ -7329,11 +7340,13 @@ body.music-subject :is(
 ) { display: none !important; }
 
 /* The song's score under the player in the YouTube and local views. */
-#songScoreBtn { order: 3; flex: 0 0 auto; }
-#songScoreBtn[aria-pressed="true"] { background: #1b7f4b; border-color: #2fa866; color: #fff; }
+/* Score and Save changes follow the chord; the chord tools come last, so a wider
+   tools block wraps under them and they stay in place. */
+#songScoreBtn { order: 1; flex: 0 0 auto; }
+#mediaChordRow #songScoreBtn[aria-pressed="true"] { background: #1b7f4b; border-color: #2fa866; color: #fff; }
 /* Save changes: inline in the chord row; it stays in view on a phone when the score hides the chord tools. */
 #songChanges[hidden], #songConflict[hidden] { display: none; }
-#songChanges { order: 4; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
+#songChanges { order: 2; flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
 #songSaveMsg { font-size: 12px; color: #c2d6ca; }
 #songSaveMsg:empty { display: none; }
 #songNotationPanel[hidden] { display: none; }
@@ -7383,9 +7396,15 @@ body.music-subject :is(
 .notation-panel .notation-score { max-height: 38vh; overflow: auto; }
 .notation-panel .notation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .notation-panel .notation-controls[hidden], .notation-panel .notation-msg[hidden], .notation-panel .notation-empty[hidden] { display: none; }
-.notation-panel button { min-height: 30px; padding: 4px 10px; border: none; border-radius: 16px; color: #f5f5f5; background: #304b69; cursor: pointer; }
-.notation-panel .notation-tempo { width: 4.5em; }
-.notation-panel .notation-metro-label, .notation-panel .notation-metro-vol-label { display: inline-flex; align-items: center; gap: 4px; }
+.notation-panel button { min-height: 32px; padding: 4px 11px; border: 1px solid #c9d1cc; border-radius: 8px; color: #24332b; background: #f6f8f7; font-size: 13px; cursor: pointer; }
+.notation-panel button:hover:not(:disabled) { background: #e7edea; }
+.notation-panel button:is(.notation-play, .notation-fill-save) { color: #fff; background: #1b7f4b; border-color: #1b7f4b; }
+.notation-panel button:is(.notation-play, .notation-fill-save):hover:not(:disabled) { background: #22945a; }
+.notation-panel button.notation-remove { color: #a33a3a; border-color: #d9b4b4; background: transparent; }
+.notation-panel .notation-controls { font-size: 13px; }
+.notation-panel .notation-controls label { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.notation-panel .notation-controls label[hidden], .notation-panel.notation-narrow:not(.notation-more-open) .notation-controls label.notation-extra { display: none; }
+.notation-panel .notation-tempo { box-sizing: border-box; width: 4.5em; min-height: 32px; padding: 2px 6px; border: 1px solid #c9d1cc; border-radius: 8px; }
 .notation-panel .notation-metro-vol { width: 80px; }
 .notation-panel .notation-more { display: none; }
 .notation-panel.notation-narrow .notation-more { display: inline-block; }
@@ -7402,7 +7421,7 @@ body.music-subject :is(
 .notation-panel .notation-source-msg { flex-basis: 100%; color: #b3261e; }
 .notation-panel .notation-library { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; }
 .notation-panel .notation-lib-results { max-height: 20vh; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
-.notation-panel .notation-lib-result.selected { background: #1b7f4b; }
+.notation-panel button.notation-lib-result.selected { color: #fff; background: #1b7f4b; border-color: #1b7f4b; }
 .notation-panel .notation-lib-from, .notation-panel .notation-lib-to { width: 4em; }
 .notation-panel .notation-open-score { align-self: center; }
 .notation-panel .notation-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -7449,6 +7468,19 @@ body.music-subject :is(
 .local-file-prompt .local-song-prompt-text { margin: 0 0 10px; }
 .song-list-empty { margin: 8px 0; color: #607267; }
 #songsDialog #songsAddNew { margin-top: 10px; }
+
+/* Phone: the chord row is compact, and the play bar or the video always keeps
+   its place; when the room runs out, the chord row scrolls instead. */
+@media (max-width: 999px) {
+  .media-chord-row { gap: 4px 6px; }
+  .media-chord-row :is(.chord-tools, #chordEditRow, #tapPanel, #tapPosition) { gap: 4px; }
+  .media-chord-row .chord-track { flex-basis: 96px; }
+  #mediaChordRow .lang-tool-btn { padding: 0 8px; }
+  #mediaChordRow .wide-only { display: none; }
+  body.music-subject.local-media-mode #localMedia > #mediaChordRow,
+  body.music-subject.youtube-media-mode #mediaChordRow { flex: 0 1 auto; overflow-y: auto; }
+  body.music-subject.youtube-media-mode:not(.song-score-open) #youtubePlayer { min-height: 110px; }
+}
 
 /* Phone: with the song's score open, the player keeps a third of the screen and
    the panel takes the rest; the score box scrolls inside it. */

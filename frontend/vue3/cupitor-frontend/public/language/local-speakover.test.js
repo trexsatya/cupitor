@@ -84,7 +84,7 @@ describe('Speak Over for local media', () => {
     expect(h.controller.getState().takes).toEqual([
       {t1:8, url:'file:///local-take-1.m4a', ms:1500},
     ]);
-    expect(media.currentTime).toBe(6);
+    expect(media.currentTime).toBe(0);
     expect(media.paused).toBe(false);
     media.currentTime = 7.8; media.emit('timeupdate');
     media.currentTime = 8.1; media.emit('timeupdate');
@@ -96,6 +96,70 @@ describe('Speak Over for local media', () => {
     expect(h.controller.getState().phase).toBe('idle');
     expect(media.paused).toBe(false);
     expect(media.playCount).toBe(2);
+  });
+
+  test('the next take replays from the take before it, and only the new one speaks', async () => {
+    const h = harness();
+    h.saved[localSpeakOverIdentity(file())] = [
+      {t1:10,url:'file:///ten.m4a',ms:500}, {t1:40,url:'file:///forty.m4a',ms:500}];
+    const media = new Media(20);
+    h.controller.attach(file(), media);
+    await h.controller.start(); h.setNow(11500); await h.controller.stop();
+    expect(media.currentTime).toBe(10);
+    expect(media.paused).toBe(false);
+    media.emit('seeking'); media.emit('seeked'); media.emit('play');
+    media.currentTime = 10.2; media.emit('timeupdate'); await flush();
+    expect(h.audios).toHaveLength(0);
+    media.currentTime = 19.8; media.emit('timeupdate');
+    media.currentTime = 20.1; media.emit('timeupdate'); await flush();
+    expect(h.audios).toHaveLength(1);
+    expect(h.controller.getState().phase).toBe('playback');
+  });
+
+  test('a take at the very start speaks once and the media goes on', async () => {
+    const h = harness();
+    const media = new Media(0);
+    h.controller.attach(file(), media);
+    await h.controller.start(); h.setNow(11500); await h.controller.stop(); await flush();
+    expect(h.audios).toHaveLength(1);
+    h.audios[0].emit('ended');
+    expect(media.paused).toBe(false);
+    media.emit('play');
+    media.currentTime = 0.2; media.emit('timeupdate'); await flush();
+    expect(h.audios).toHaveLength(1);
+    expect(media.paused).toBe(false);
+  });
+
+  test('a take just after the rewind point still speaks when the seek settles late', async () => {
+    const h = harness();
+    const media = new Media(0.2);
+    h.controller.attach(file(), media);
+    await h.controller.start(); h.setNow(11500); await h.controller.stop();
+    media.emit('seeking'); media.emit('play'); media.emit('seeked');
+    media.currentTime = 0.25; media.emit('timeupdate'); await flush();
+    expect(h.audios).toHaveLength(1);
+  });
+
+  test('pausing as the replay starts does not play the take', async () => {
+    const h = harness();
+    const media = new Media(8);
+    media.play = () => Promise.reject(Object.assign(new Error('paused'), { name: 'AbortError' }));
+    h.controller.attach(file(), media);
+    await h.controller.start(); h.setNow(11500); await h.controller.stop(); await flush();
+    expect(h.audios).toHaveLength(0);
+  });
+
+  test('jumping elsewhere during the replay makes every take speak again', async () => {
+    const h = harness();
+    h.saved[localSpeakOverIdentity(file())] = [{t1:10,url:'file:///ten.m4a',ms:500}];
+    const media = new Media(20);
+    h.controller.attach(file(), media);
+    await h.controller.start(); h.setNow(11500); await h.controller.stop();
+    media.emit('seeked');
+    media.currentTime = 9; media.emit('seeking'); media.emit('seeked');
+    media.currentTime = 9.8; media.emit('timeupdate');
+    media.currentTime = 10.1; media.emit('timeupdate'); await flush();
+    expect(h.audios).toHaveLength(1);
   });
 
   test('a take stamped at zero replays when the file is played again', async () => {
