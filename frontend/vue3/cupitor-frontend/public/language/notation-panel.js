@@ -677,6 +677,7 @@ export function createNotationPanel(el, {
       syncPass.replaceChildren(...passes.map((bar, i) => { const o = doc.createElement('option'); o.value = String(bar); o.textContent = `${ordinal(i + 1)} time`; return o }))
     }
     syncPass.hidden = passes.length < 2
+    syncBox.classList.toggle('notation-repeats', new Set(bars.map((b) => b.number)).size < bars.length)
     if (!passChosen && nearest !== null && syncPass.value !== String(nearest)) syncPass.value = String(nearest)
   }
   // Keeps a changed point and says where it is now, or says why not.

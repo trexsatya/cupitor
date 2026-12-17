@@ -23059,7 +23059,8 @@ function _refreshChordEditRow() {
   $row.prop('hidden', !at)
   if (!at) return
   const line = at.lines[at.i]
-  $row.find('.chord-edit-name').text(String(line.text).split(/\r?\n/)[0])
+  const name = String(line.text).split(/\r?\n/)[0]
+  $row.find('.chord-edit-name').text(name).attr('title', name)
   $row.find('.chord-edit-start').text(formatChordStart(line.start))
   $('#chordEarlierBtn, #chordLaterBtn, #chordRenameBtn, #chordDeleteBtn').prop('disabled', !at.playing)
 }

@@ -7305,13 +7305,14 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 .media-chord-row #chordEditRow { flex: 1 0 100%; margin: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
 .media-chord-row #chordEditRow[hidden] { display: none; }
 /* Two rows of tools are as wide as the longer one, not as both together. */
-.media-chord-row .chord-tools:has(#chordEditRow:not([hidden])) { max-width: 680px; }
+.media-chord-row .chord-tools:has(#chordEditRow:not([hidden])) { max-width: 760px; }
 .media-chord-row #tapPanel { flex: 1 0 100%; margin: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
 .media-chord-row #tapPosition { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin: 0 6px; }
 .media-chord-row #tapRecent { flex: 1 1 60%; margin: 0; }
 .media-chord-row #tapRecent:empty { display: none; }
 .media-chord-row #tapCount { color: #c2d6ca; font-size: 12px; }
-.media-chord-row .chord-edit-name { font-size: 15px; }
+/* The name and time change while the song plays: a fixed width keeps the row from wrapping and moving the player. */
+.media-chord-row .chord-edit-name { display: inline-block; width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 15px; }
 .media-chord-row #tapChord { box-sizing: border-box; width: 9em; min-height: 34px; padding: 2px 10px; font-size: 16px; color: #fff; background: #262626; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 8px; }
 .media-chord-row #tapChord::placeholder { color: #9a9a9a; }
 .media-chord-row #chordToolsMsg { flex: 1 0 100%; margin: 0; min-height: 0; font-size: 12px; color: #c2d6ca; }
@@ -7416,7 +7417,9 @@ body.music-subject :is(
 .notation-panel .notation-controls label[hidden], .notation-panel.notation-narrow:not(.notation-more-open) .notation-controls label.notation-extra { display: none; }
 .notation-panel :is(.notation-sync, .notation-nudge) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .notation-panel :is(.notation-sync, .notation-nudge)[hidden], .notation-panel .notation-sync-note[hidden] { display: none; }
+/* In a score with repeats the list keeps its place for bars played once, so the controls do not move while the song plays. */
 .notation-panel .notation-sync-pass[hidden] { display: none; }
+.notation-panel .notation-repeats .notation-sync-pass[hidden] { display: inline-block !important; visibility: hidden; }
 .notation-panel .notation-point { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .notation-panel .notation-sync-note { padding: 4px 10px; border-radius: 8px; color: #a9e8c3; background: #16382a; }
 /* A small screen with every control open: the controls scroll, the score keeps its
@@ -7429,7 +7432,7 @@ body.music-subject :is(
 .notation-panel .notation-flash { animation: notation-flash .7s ease-out; }
 @media (prefers-reduced-motion: reduce) { .notation-panel .notation-flash { animation: none; } }
 .notation-panel :is(.notation-sync-bar, .notation-sync-beat, .notation-sync-pass, .notation-tempo) { box-sizing: border-box; width: 4.5em; min-height: 32px; padding: 2px 6px; border: 1px solid rgba(255, 255, 255, .25); color: #eee; background: #111; border-radius: 8px; }
-.notation-panel .notation-sync-pass { width: auto; }
+.notation-panel .notation-sync-pass { width: 7em; }
 .notation-panel .notation-metro-vol { width: 80px; }
 .notation-panel .notation-more { display: none; }
 .notation-panel.notation-narrow .notation-more { display: inline-block; }
@@ -7500,6 +7503,7 @@ body.music-subject :is(
   .media-chord-row { gap: 4px 6px; }
   .media-chord-row :is(.chord-tools, #chordEditRow, #tapPanel, #tapPosition) { gap: 4px; }
   .media-chord-row .chord-track { flex-basis: 96px; }
+  .media-chord-row .chord-edit-name { width: 40px; text-align: left; }
   #mediaChordRow .lang-tool-btn { padding: 0 8px; }
   #mediaChordRow .wide-only { display: none; }
   body.music-subject.local-media-mode #localMedia > #mediaChordRow,

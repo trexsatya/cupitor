@@ -917,7 +917,7 @@
                 <button type="button" id="exportChordsBtn" class="lang-tool-btn" onclick="exportChords()" title="Save the song's chords as an .srt file" aria-label="Export chords (.srt)">Export<span class="wide-only"> chords (.srt)</span></button>
                 <input type="file" id="importChordsInput" accept=".srt" style="display: none;">
                 <div id="chordEditRow" hidden>
-                    <span class="chord-edit-name"></span> starts <span class="chord-edit-start"></span>
+                    <span class="chord-edit-name"></span> <span class="wide-only">starts</span> <span class="chord-edit-start"></span>
                     <button type="button" id="chordEarlierBtn" class="lang-tool-btn" aria-label="Start 0.05 s earlier" onclick="nudgeChordStart(-0.05)">−0.05 s</button>
                     <button type="button" id="chordLaterBtn" class="lang-tool-btn" aria-label="Start 0.05 s later" onclick="nudgeChordStart(0.05)">+0.05 s</button>
                     <button type="button" id="chordHereBtn" class="lang-tool-btn" title="Move the nearest chord start to here" onclick="chordStartHere()">Start here</button>
