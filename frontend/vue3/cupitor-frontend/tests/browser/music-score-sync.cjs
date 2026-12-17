@@ -31,6 +31,15 @@ async function song(browser, width, height, mobile) {
   await page.waitForFunction(() => document.querySelector('#songNotationPanel .notation-sync-beat').value === '3')
   assert.equal(await bar.inputValue(), '1', at + ': the boxes follow the song')
 
+  // Jumping while paused moves the chord display too.
+  await page.evaluate(() => { window.ytPlayer.pauseVideo() })
+  for (const [t, chord] of [[4, 'G'], [8, 'F'], [2, 'C'], [0.5, '']]) {
+    await page.evaluate(x => { window.__yt.time = x }, t)
+    await page.waitForFunction(c => document.querySelector('#chordNow').textContent.trim() === c, chord)
+  }
+  await page.evaluate(() => { window.__yt.time = 12 })
+  await page.waitForFunction(() => document.querySelector('#songNotationPanel .notation-sync-beat').value === '3')
+
   // The printed beat counts are dark before the sheet is inverted, so light on screen.
   const ink = await page.evaluate(() => getComputedStyle(document.querySelector('#songNotationPanel .notation-score-inner')).color)
   assert.equal(ink, 'rgb(34, 34, 34)')
@@ -57,6 +66,16 @@ async function song(browser, width, height, mobile) {
   await bar.fill('1'); await beat.fill('3'); await here.click()
   await panel.locator('.notation-sync-note', { hasText: 'must come after it.' }).waitFor()
   await shot(page, at + '-refused')
+  if (!mobile) {
+    // B taps a bar in the song player, but not while typing in a box.
+    await page.evaluate(() => { document.activeElement.blur(); window.__yt.time = 14 })
+    await page.keyboard.press('b')
+    await panel.locator('.notation-sync-note', { hasText: 'Bar 2 is now at 0:14.00.' }).waitFor()
+    await panel.locator('.notation-clear').click()
+    await page.evaluate(() => { window.__yt.time = 12 }); await page.waitForTimeout(200)
+    await bar.fill('1'); await beat.fill('2'); await beat.press('b'); await beat.press('Enter')
+    await panel.locator('.notation-nudge-fwd').click()
+  }
   await page.locator('#songSaveBtn').click()
   await page.waitForFunction(() => window.__repo.commits.length === 1)
   assert.deepEqual(await page.evaluate(() => window.__repo.commits[0].json.timing), { anchor: 10, bpm: 60, marks: [{ bar: 0, beat: 1, t: 12.05 }] })

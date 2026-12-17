@@ -281,7 +281,8 @@ loop on, Space goes back to the start of the loop.
 ## Notation
 
 The score panel is dark, like the player around it: light notes and lines on a
-dark sheet.
+dark sheet. While the song plays the score scrolls so that the notes above and
+below the staff stay in view.
 
 A clip can hold one MusicXML score. The score is saved inside the playlist
 card and syncs with the card. There is no notation editor.
@@ -341,8 +342,15 @@ Each of these controls says what it did ("Bar 1 is now at 0:10.00."), or in red
 why it did nothing. The cursor in the score moves at once, also while the song is
 paused.
 
-The bar number is the one printed in the score. For a repeated bar, Sync here
-uses the time through that is nearest to now.
+The bar number is the one printed in the score. For a repeated bar a list next
+to the boxes says which time through (1st time, 2nd time). It shows the one
+nearest to now; pick another when the score is far off. Messages name it too:
+"Bar 12 (2nd time) is now at 1:39.90."
+
+When the bar or beat you set with Tap bar or Sync here is the last point, the
+tempo is set to the speed played up to it, measured over at least four bars. With
+fewer bars between the points the tempo stays. The score then stays in step after the last point. You can
+still change the tempo by hand.
 
 Bars are counted as they are played. Repeats are unfolded, so a repeated bar
 counts each time. The display shows the printed bar for each played bar. All

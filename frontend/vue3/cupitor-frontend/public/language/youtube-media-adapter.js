@@ -1,11 +1,16 @@
+import { youtubeMuteHolds } from './youtube-mute.js'
+
 // Present the IFrame API as the media clock consumed by the shared subtitle UI.
 // Stop polling when the main-page player is minimized or a study view opens.
+// How long a held video may take to start, and how long while it is buffering.
 const HOLD_MS = 2500;
+const HOLD_BUFFERING_MS = 15000;
 export function createYoutubeMediaAdapter(getPlayer, onSeek = () => {}) {
   const events = new EventTarget();
   let timer = null;
   let lastPaused;
   let hold = null;
+  let unsilence = null; // ends the mute for the start of a held video
   const media = {
     get currentTime() { return Number(getPlayer()?.getCurrentTime?.()) || 0; },
     set currentTime(time) { onSeek(time); getPlayer()?.seekTo?.(time, true); },
@@ -15,24 +20,33 @@ export function createYoutubeMediaAdapter(getPlayer, onSeek = () => {}) {
     get isConnected() { return !!timer; },
     play() { media.cancelHold(); getPlayer()?.playVideo?.(); return Promise.resolve(); },
     pause() { getPlayer()?.pauseVideo?.(); },
-    // Goes to `time` and stays paused. YouTube plays a video that had not
-    // started, or had ended, when it is sought, so such a one is watched for a
-    // moment and paused once if it starts. cancelHold() ends the watch.
+    // Goes to `time` and stays paused. A video that has not started (or has
+    // ended) starts to play when it is sought, and YouTube gets stuck when it is
+    // paused before that. So let it start, without sound, then pause it and go
+    // back to `time`. cancelHold() ends the watch.
     holdAt(time) {
-      media.cancelHold();
-      const state = getPlayer()?.getPlayerState?.();
-      media.pause();
+      clearInterval(hold);
+      const player = getPlayer(), state = player?.getPlayerState?.();
+      if (state === 1 || state === 2) {
+        media.cancelHold();
+        media.pause();
+        media.currentTime = time;
+        media.pause();
+        return;
+      }
+      if (!unsilence) unsilence = youtubeMuteHolds.hold(player);
       media.currentTime = time;
-      media.pause();
-      if (state === 1 || state === 2) return;
-      const until = Date.now() + HOLD_MS;
+      const from = Date.now();
       hold = setInterval(() => {
-        const started = getPlayer()?.getPlayerState?.() === 1;
-        if (started) media.pause();
-        if (started || Date.now() > until) media.cancelHold();
-      }, 100);
+        const now = getPlayer()?.getPlayerState?.(), started = now === 1;
+        if (started) { media.pause(); media.currentTime = time; }
+        if (started || Date.now() - from > (now === 3 ? HOLD_BUFFERING_MS : HOLD_MS)) media.cancelHold();
+      }, 50);
     },
-    cancelHold() { clearInterval(hold); hold = null; },
+    cancelHold() {
+      clearInterval(hold); hold = null;
+      if (unsilence) { unsilence(); unsilence = null; }
+    },
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     start() {

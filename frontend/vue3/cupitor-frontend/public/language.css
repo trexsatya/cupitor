@@ -7396,6 +7396,10 @@ body.music-subject :is(
 /* The viewer draws black on white. Inverting and turning the hue back gives light
    notes on the panel's dark, with every colour (notes, cursor) keeping its hue. */
 .notation-panel .notation-score-inner { color: #222; background: #fff; color-scheme: light; filter: invert(.9) hue-rotate(180deg); }
+/* The viewer greys stems and text so the notes stand out; on the dark sheet that grey is too faint to read. */
+.notation-panel .notation-score-inner .vf-text :is(text, tspan), .notation-panel .notation-score-inner text.vf-text { fill: #444 !important; }
+.notation-panel .notation-score-inner :is(.vf-stem, .vf-beam, .vf-flag, .vf-slur, .vf-curve, .vf-tie, .vf-stavetie, .vf-line) path { stroke: #999 !important; }
+.notation-panel .notation-score-inner :is(.vf-beam, .vf-flag) path { fill: #999 !important; }
 .notation-panel .notation-score-inner [id^="cursorImg"] { filter: saturate(1.6) brightness(.6); }
 .notation-panel .notation-score { max-height: 38vh; overflow: auto; }
 .notation-panel .notation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
@@ -7412,6 +7416,7 @@ body.music-subject :is(
 .notation-panel .notation-controls label[hidden], .notation-panel.notation-narrow:not(.notation-more-open) .notation-controls label.notation-extra { display: none; }
 .notation-panel :is(.notation-sync, .notation-nudge) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .notation-panel :is(.notation-sync, .notation-nudge)[hidden], .notation-panel .notation-sync-note[hidden] { display: none; }
+.notation-panel .notation-sync-pass[hidden] { display: none; }
 .notation-panel .notation-point { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .notation-panel .notation-sync-note { padding: 4px 10px; border-radius: 8px; color: #a9e8c3; background: #16382a; }
 /* A small screen with every control open: the controls scroll, the score keeps its
@@ -7423,7 +7428,8 @@ body.music-subject :is(
 @keyframes notation-flash { from { box-shadow: 0 0 0 3px currentColor; } to { box-shadow: 0 0 0 3px transparent; } }
 .notation-panel .notation-flash { animation: notation-flash .7s ease-out; }
 @media (prefers-reduced-motion: reduce) { .notation-panel .notation-flash { animation: none; } }
-.notation-panel :is(.notation-sync-bar, .notation-sync-beat, .notation-tempo) { box-sizing: border-box; width: 4.5em; min-height: 32px; padding: 2px 6px; border: 1px solid rgba(255, 255, 255, .25); color: #eee; background: #111; border-radius: 8px; }
+.notation-panel :is(.notation-sync-bar, .notation-sync-beat, .notation-sync-pass, .notation-tempo) { box-sizing: border-box; width: 4.5em; min-height: 32px; padding: 2px 6px; border: 1px solid rgba(255, 255, 255, .25); color: #eee; background: #111; border-radius: 8px; }
+.notation-panel .notation-sync-pass { width: auto; }
 .notation-panel .notation-metro-vol { width: 80px; }
 .notation-panel .notation-more { display: none; }
 .notation-panel.notation-narrow .notation-more { display: inline-block; }

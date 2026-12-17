@@ -2,7 +2,7 @@ import fs from 'fs'
 import { measureBeatCounters } from '../music-beats.js'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, moveSyncPoint, setBarOne, nearestBeat, noteOnsets, landingBeat, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
+  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, landingBeat, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -215,12 +215,12 @@ describe('sync points inside a bar', () => {
     const eighths = '<note><duration>1</duration></note>'.repeat(6)
     const six = playedBars(score(part('<attributes><divisions>2</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>' + eighths, eighths)))
     const tm = { anchor: 0, bpm: 60, marks: [] } // an eighth lasts 0.5 s, a bar 3 s
-    expect(nearestBeat(tm, six, 2.5)).toEqual({ number: 1, beat: 6 })
+    expect(nearestBeat(tm, six, 2.5)).toMatchObject({ number: 1, beat: 6 })
     expect(addSyncPoint(tm, six, 2, 4, 5).timing.marks).toEqual([{ bar: 1, beat: 1.5, t: 5 }])
     expect(addSyncPoint(tm, six, 2, 7, 5).reason).toBe('Bar 2 has beats 1 to 6.')
     const pick = playedBars(fx('pickup.musicxml'))
-    expect(nearestBeat(tm, pick, 0)).toEqual({ number: 0, beat: 4 })
-    expect(nearestBeat(tm, pick, 1)).toEqual({ number: 1, beat: 1 })
+    expect(nearestBeat(tm, pick, 0)).toMatchObject({ number: 0, beat: 4 })
+    expect(nearestBeat(tm, pick, 1)).toMatchObject({ number: 1, beat: 1 })
     expect(addSyncPoint(tm, pick, 0, 4, 0.2).timing.anchor).toBe(0.2)
     expect(addSyncPoint(tm, pick, 0, null, 0.2).timing.anchor).toBe(0.2)
     expect(addSyncPoint(tm, pick, 0, 1, 0.2).reason).toBe('Bar 0 has only beat 4.')
@@ -253,9 +253,44 @@ describe('sync points inside a bar', () => {
     const tm = { anchor: 0, bpm: 60, marks: [] }
     for (const [beats, first, shown] of [[0.75, 4.25, 4.25], [1 / 3, 4 + 2 / 3, 4.67]]) {
       const b = pickup(beats, first)
-      expect(nearestBeat(tm, b, 0)).toEqual({ number: 0, beat: shown })
+      expect(nearestBeat(tm, b, 0)).toMatchObject({ number: 0, beat: shown })
       expect(addSyncPoint(tm, b, 0, shown, 0.1).timing).toEqual({ ...tm, anchor: 0.1 })
     }
+  })
+  test('a repeated bar can be told which time through, and is named with it', () => {
+    const b = playedBars(fx('repeat.musicxml')) // printed 1 2 1 2 3
+    const slow = { anchor: 0, bpm: 120, marks: [] } // the score runs at twice the speed heard
+    expect(nearestPass(slow, b, 2, 12)).toBe(3)
+    expect(addSyncPoint(slow, b, 2, 1, 12, [], 1).at).toEqual({ bar: 1, beat: 0 })
+    expect(placeText(b, { bar: 1 })).toBe('Bar 2 beat 1 (1st time)')
+    expect(placeText(b, { bar: 3, beat: 2 })).toBe('Bar 2 beat 3 (2nd time)')
+    expect(placeText(b, { bar: 4 }, { beat: false })).toBe('Bar 3')
+    const tm = { anchor: 0, bpm: 60, marks: [{ bar: 2, t: 20 }] }
+    expect(addSyncPoint(tm, b, 2, 1, 25, [], 1).ok).toBe(false)
+    expect([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st'])
+  })
+  test('paceUpTo measures the tempo played, only for the last point', () => {
+    const bars = Array.from({ length: 12 }, (_, i) => ({ written: i, number: i + 1, beats: 4, startBeat: i * 4 }))
+    const tm = { anchor: 1.46, bpm: 60, marks: [{ bar: 10, t: 25.22 }] }
+    expect(paceUpTo(tm, bars, { bar: 10 })).toBe(101)
+    expect(paceUpTo({ ...tm, marks: [{ bar: 3, t: 8 }] }, bars, { bar: 3 })).toBeNull() // under four bars is too little
+    const more = { ...tm, marks: [{ bar: 4, t: 10 }, { bar: 9, t: 22 }, { bar: 10, t: 24.4 }] }
+    expect(paceUpTo(more, bars, { bar: 10 })).toBe(100) // from bar 5, not from the bar just before
+    expect(paceUpTo(more, bars, { bar: 9 })).toBeNull()
+    expect(paceUpTo({ ...tm, marks: [] }, bars, { bar: 0 })).toBeNull()
+  })
+  test('a first tap that is early does not make later taps skip bars', () => {
+    const bars = [{ written: 0, number: 0, beats: 1, startBeat: 0 }, ...Array.from({ length: 10 }, (_, i) => ({ written: i + 1, number: i + 1, beats: 4, startBeat: 1 + i * 4 }))]
+    let tm = { anchor: 10, bpm: 120, marks: [] }
+    const heard = Array.from({ length: 8 }, (_, i) => 10.5 + i * 2)
+    heard[0] -= 0.2
+    for (const t of heard) {
+      tm = addMark(tm, bars, t)
+      const bpm = paceUpTo(tm, bars, { bar: tm.marks.find((m) => m.t === t).bar })
+      if (bpm) tm = { ...tm, bpm }
+    }
+    expect(tm.marks.map((m) => m.bar)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+    expect(tm.bpm).toBe(120)
   })
   test('moveSyncPoint moves one point and keeps the order', () => {
     const tm = addSyncPoint(t0, four, 2, 3, 22).timing
@@ -281,10 +316,10 @@ describe('sync points inside a bar', () => {
     expect(starts(bad)).toEqual(starts({ ...t0, marks: [{ bar: 2, t: 18 }] }))
   })
   test('nearestBeat rounds to the closest beat, over the bar line too', () => {
-    expect(nearestBeat(t0, four, 10.4)).toEqual({ number: 1, beat: 1 })
-    expect(nearestBeat(t0, four, 12.6)).toEqual({ number: 1, beat: 4 })
-    expect(nearestBeat(t0, four, 13.6)).toEqual({ number: 2, beat: 1 })
-    expect(nearestBeat(t0, four, 25.9)).toEqual({ number: 4, beat: 4 })
+    expect(nearestBeat(t0, four, 10.4)).toMatchObject({ number: 1, beat: 1 })
+    expect(nearestBeat(t0, four, 12.6)).toMatchObject({ number: 1, beat: 4 })
+    expect(nearestBeat(t0, four, 13.6)).toMatchObject({ number: 2, beat: 1 })
+    expect(nearestBeat(t0, four, 25.9)).toMatchObject({ number: 4, beat: 4 })
     expect(nearestBeat(t0, four, 9)).toBeNull()
     expect(nearestBeat(t0, four, 27)).toBeNull()
   })

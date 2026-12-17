@@ -3264,7 +3264,7 @@ function _musicNotationLowerMin() {
     if (svg && measures.length) {
       const top = measures[0].top
       const first = measures.filter(m => Math.abs(m.top - top) < 10)
-      system = Math.max(...first.map(m => m.bottom)) - score.getBoundingClientRect().top
+      system = Math.max(...first.map(m => m.bottom)) - score.getBoundingClientRect().top + score.scrollTop
       system = Math.max(system, 0) + 4
     } else system = px(getComputedStyle(score).minHeight)
   }
@@ -23186,10 +23186,14 @@ $('#tapChord').on('keydown', function (e) {
 function _songSpace(e) {
   if (e.key !== ' ' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false
   if (!_songNotationHere()) return false
-  if ((window._practiceActive && !window._practiceMinimized) || (window._playingRecording && !window._recPlayMinimized)) return false
+  if (_studyViewUp()) return false
   if ($('.ui-dialog:visible, dialog[open]').length) return false
   const t = e.target
   return !(t && (t.isContentEditable || (t.closest && t.closest('button,a,summary,select,textarea,input:not([type="range"]),[role="button"],[role="textbox"],[role="combobox"],.ck'))))
+}
+// Practice or the Playlist player is on screen (not minimized).
+function _studyViewUp() {
+  return !!((window._practiceActive && !window._practiceMinimized) || (window._playingRecording && !window._recPlayMinimized))
 }
 // A pause or a seek does not tick the notation, so the setter follows the clock too.
 setInterval(() => { if (_tap) _renderTapPosition(); _refreshChordEditRow() }, 250)
@@ -26851,7 +26855,24 @@ function _syncPracticeNotation(it) {
     el.hidden = false
   })
 }
+// ontimeupdate leaves a paused song alone, so a jump while paused moves the chord display here.
+let _pausedChordAt = null, _pausedChordFor = null
+function _followPausedChord() {
+  if (!_songNotationHere() || _studyViewUp() || window.seekRequestProcessing) return
+  if (!isNotPlaying()) { _pausedChordAt = null; return }
+  const t = getCurrentTime() || 0
+  if (t === _pausedChordAt && window.subtitles === _pausedChordFor) return
+  _pausedChordAt = t; _pausedChordFor = window.subtitles
+  setCurrentSub(t)
+  const line = window.currentSub
+  if (line && line.ts <= t && t < line.te) { renderSubtitles(); return }
+  // Between chords or before the first: no chord now, only the next ones.
+  window.currentSub = null
+  renderSubtitles()
+  if (window.subtitles?.length) _renderPlayerChords({ ts: t })
+}
 function _notationTick() {
+  _followPausedChord()
   if (_tap) _renderTapPosition()
   _refreshChordEditRow()
   if (_notationSong) { try { _notationSong.tick() } catch (_) {} }
@@ -26974,7 +26995,7 @@ $(document).on('keydown', function (e) {
   if (t && (t.isContentEditable || $(t).closest('input,textarea,select,audio,video,[role="textbox"],[role="combobox"],[role="slider"],.ck').length)) return
   const practiceUp = !!window._practiceActive && !window._practiceMinimized
   const panel = practiceUp ? _notationPractice
-    : (window._playingRecording && !window._practiceActive && !window._recPlayMinimized ? _notationPlayer : null)
+    : _studyViewUp() ? (window._practiceActive ? null : _notationPlayer) : (_songNotationHere() ? _notationSong : null)
   if (panel && panel.isVisible() && panel.tapBar()) e.preventDefault()
 })
 

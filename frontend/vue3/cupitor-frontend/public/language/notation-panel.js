@@ -5,7 +5,7 @@ import { createMusicRenderer } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import {
-  playedBars, positionAt, beatClicks, clipLinesToDuration, addMark, addSyncPoint, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, placeText, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
+  playedBars, positionAt, beatClicks, clipLinesToDuration, addMark, addSyncPoint, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
 } from './clip-notation.js'
 import { createMetronome, downbeatAlignment, loadMetronomeVolume, saveMetronomeVolume } from '../music-metronome.js'
 import { formatChordStart } from './chord-track.js'
@@ -14,6 +14,10 @@ import { RECORDINGS_PART_BYTES } from './recordings-store.js'
 const OSMD_SRC = '/vendor/opensheetmusicdisplay.min.js'
 const TONE_SRC = '/vendor/tone.js'
 const NUDGE = 0.05
+// A song sought to a note can stop a hair before it; the cursor still shows that note.
+const SEEK_SLACK = 0.02
+// Height of the beat counts under a line of music, in px.
+const COUNTS_PX = 30
 const NARROW_PX = 640
 const MORE_TEXT = 'More…'
 const LESS_TEXT = 'Less'
@@ -125,6 +129,10 @@ export function createNotationPanel(el, {
   }
   const syncBar = numberField('notation-sync-bar', 'Bar', '0')
   const syncBeat = numberField('notation-sync-beat', 'beat', '1')
+  // A repeated bar also says which time through. Hidden for a bar played once.
+  const syncPass = doc.createElement('select'); syncPass.className = 'notation-sync-pass'; syncPass.hidden = true
+  syncPass.setAttribute('aria-label', 'Which time through')
+  syncBox.append(syncPass)
   const syncBtn = button(doc, 'notation-sync-here', 'Sync here', 'This bar and beat is heard now')
   syncBox.append(syncBtn)
   const syncNote = doc.createElement('span'); syncNote.className = 'notation-sync-note'; syncNote.hidden = true
@@ -134,7 +142,7 @@ export function createNotationPanel(el, {
   const tempoLabel = doc.createElement('label'); tempoLabel.className = 'notation-tempo-label'
   tempoLabel.append('Tempo ')
   const tempo = doc.createElement('input'); tempo.type = 'number'; tempo.className = 'notation-tempo'
-  tempo.min = '20'; tempo.max = '300'; tempo.step = '1'
+  tempo.min = '20'; tempo.max = '300'; tempo.step = 'any'
   tempoLabel.append(tempo)
   const playBtn = button(doc, 'notation-play', 'Play notation', 'Play the score by itself, from its start, at its own tempo')
   const muteLabel = doc.createElement('label'); muteLabel.className = 'notation-mute-label'
@@ -207,7 +215,7 @@ export function createNotationPanel(el, {
   let lastKey = null
   // The bar and beat boxes follow the song until the learner types in them.
   // `synced` is the point set last, when that is not Bar 1; the nudge buttons move it.
-  let syncTyped = false, synced = null, syncedAt = null
+  let syncTyped = false, passChosen = false, synced = null, syncedAt = null
 
   const time = () => {
     try { const t = Number(getVideoTime && getVideoTime()); return Number.isFinite(t) ? t : NaN } catch (_) { return NaN }
@@ -589,14 +597,23 @@ export function createNotationPanel(el, {
     const cur = host && host.querySelector('[id^="cursorImg"]')
     if (!cur || !cur.getBoundingClientRect) return
     const box = score.getBoundingClientRect(), r = cur.getBoundingClientRect()
-    if (r.top < box.top) score.scrollTop -= box.top - r.top + 8
-    else if (r.bottom > box.bottom) score.scrollTop += r.bottom - box.bottom + 8
+    // Keep the most that fits in view: the whole line of music with its high and
+    // low notes, else the bar played now, else the cursor with even room around it.
+    const mid = (r.top + r.bottom) / 2, x = (r.left + r.right) / 2
+    const line = Array.from(host.querySelectorAll('.vf-measure'), (m) => m.getBoundingClientRect()).filter((b) => b.top <= mid && b.bottom >= mid)
+    const span = (list) => ({ top: Math.min(r.top, ...list.map((b) => b.top)), bottom: Math.max(r.bottom, ...list.map((b) => b.bottom)) })
+    const even = Math.max(0, box.height - r.height) / 2
+    let { top, bottom } = [span(line), span(line.filter((b) => b.left <= x && b.right >= x))].find((v) => v.bottom - v.top <= box.height) ||
+      { top: r.top - even, bottom: r.bottom + even }
+    bottom += Math.max(0, Math.min(box.height - (bottom - top), COUNTS_PX)) // the beat counts too, when there is room
+    if (top < box.top - 1) score.scrollTop -= box.top - top
+    else if (bottom > box.bottom + 1 && bottom - top <= box.height + 1) score.scrollTop += bottom - box.bottom
   }
 
   function tick() {
     if (!ready || !renderer || el.hidden || !timing || playing) return
     const t = time()
-    const pos = Number.isFinite(t) ? positionAt(timing, bars, t) : null
+    const pos = Number.isFinite(t) ? positionAt(timing, bars, t + SEEK_SLACK) : null
     showSyncPlace(t)
     // Walk the cursor only when it would land somewhere new.
     const landing = pos ? landingBeat(onsets, pos.cursorBeat) : null
@@ -619,7 +636,7 @@ export function createNotationPanel(el, {
     void node.offsetWidth // restarts the animation
     node.classList.add('notation-flash')
   }
-  const pointName = (at) => (!at || (at.bar === 0 && !at.beat) ? 'Bar 1' : at.beat ? placeText(bars, at) : `Bar ${bars[at.bar].number}`)
+  const pointName = (at) => (!at || (at.bar === 0 && !at.beat) ? 'Bar 1' : placeText(bars, at, { beat: false }))
   // The nudge buttons move the point set last: Bar 1, a tapped bar or a synced beat.
   function setSynced(at) {
     synced = at && (at.bar || at.beat) ? at : null
@@ -636,26 +653,42 @@ export function createNotationPanel(el, {
     if (point.textContent !== text) point.textContent = text
   }
   function resetSync() {
-    syncTyped = false
-    syncBar.value = ''; syncBeat.value = ''
+    syncTyped = false; passChosen = false
+    syncBar.value = ''; syncBeat.value = ''; syncPass.hidden = true
     syncSaid('')
     setSynced(null)
   }
   // Discard, a reload or the clip's other panel can take the point away or move it.
   function checkSynced() { if (synced && syncPointTime(timing, bars, synced) !== syncedAt) { setSynced(null); syncSaid('') } }
   function showSyncPlace(t) {
-    if (syncTyped) return
+    if (syncTyped) { showPass(parseFloat(syncBar.value), nearestPass(timing, bars, parseFloat(syncBar.value), t)); return }
     const at = Number.isFinite(t) ? nearestBeat(timing, bars, t) : null
     const bar = at ? String(at.number) : '', beat = at ? String(at.beat) : ''
     if (syncBar.value !== bar) syncBar.value = bar
     if (syncBeat.value !== beat) syncBeat.value = beat
+    showPass(at && at.number, at && at.bar)
+  }
+  // Offers the times a repeated bar is played, on the one nearest to now until the learner picks.
+  function showPass(number, nearest) {
+    const passes = passesOf(bars, number)
+    const key = passes.join()
+    if (syncPass.dataset.passes !== key) {
+      syncPass.dataset.passes = key; passChosen = false
+      syncPass.replaceChildren(...passes.map((bar, i) => { const o = doc.createElement('option'); o.value = String(bar); o.textContent = `${ordinal(i + 1)} time`; return o }))
+    }
+    syncPass.hidden = passes.length < 2
+    if (!passChosen && nearest !== null && syncPass.value !== String(nearest)) syncPass.value = String(nearest)
   }
   // Keeps a changed point and says where it is now, or says why not.
-  function keepPoint(r, verb = 'is now at', wayOut = '') {
+  function keepPoint(r, verb = 'is now at', { wayOut = '', pace = false } = {}) {
     if (!r.ok) { syncSaid(r.reason + wayOut, true); return false }
-    commit(r.timing)
+    // The last point also sets the tempo the score goes on at.
+    const played = pace ? paceUpTo(r.timing, bars, r.at) : null
+    const newTempo = played !== null && played >= MIN_BPM && played <= MAX_BPM && played !== r.timing.bpm
+    commit(newTempo ? { ...r.timing, bpm: played } : r.timing)
+    if (newTempo) tempo.value = String(played)
     setSynced(r.at)
-    syncSaid(`${pointName(synced)} ${verb} ${formatChordStart(synced ? syncedAt : timing.anchor)}.`)
+    syncSaid(`${pointName(synced)} ${verb} ${formatChordStart(synced ? syncedAt : timing.anchor)}.${newTempo ? ` Tempo set to ${played}.` : ''}`)
     tick() // the song may be paused; the cursor moves at once
     return true
   }
@@ -671,8 +704,9 @@ export function createNotationPanel(el, {
     const t = songTime()
     if (!timing || t === null || !bars.length) return
     if (unreadable(syncBar) || unreadable(syncBeat)) { syncSaid('Type numbers only, such as 2 or 2.5.', true); return }
-    if (!keepPoint(addSyncPoint(timing, bars, parseFloat(syncBar.value), syncBeat.value === '' ? null : parseFloat(syncBeat.value), t, onsets))) return
-    syncTyped = false
+    if (!keepPoint(addSyncPoint(timing, bars, parseFloat(syncBar.value), syncBeat.value === '' ? null : parseFloat(syncBeat.value), t, onsets,
+      passChosen ? Number(syncPass.value) : null), undefined, { pace: true })) return
+    syncTyped = false; passChosen = false
     syncBar.blur(); syncBeat.blur()
     showSyncPlace(t)
   }
@@ -680,13 +714,13 @@ export function createNotationPanel(el, {
   const CLEAR_HINT = ' Clear marks removes the points.'
   function setAnchor() {
     const t = songTime()
-    if (timing && t !== null) keepPoint(setBarOne(timing, bars, t), undefined, CLEAR_HINT)
+    if (timing && t !== null) keepPoint(setBarOne(timing, bars, t), undefined, { wayOut: CLEAR_HINT })
   }
   function nudge(d) {
     if (!timing || !Number.isFinite(timing.anchor)) return
     checkSynced()
     if (synced) keepPoint(moveSyncPoint(timing, bars, synced, d), 'moved to')
-    else keepPoint(setBarOne(timing, bars, Math.max(0, Math.round((timing.anchor + d) * 1000) / 1000)), 'moved to', CLEAR_HINT)
+    else keepPoint(setBarOne(timing, bars, Math.max(0, Math.round((timing.anchor + d) * 1000) / 1000)), 'moved to', { wayOut: CLEAR_HINT })
   }
   function tapBar() {
     if (!timing || !bars.length) return false
@@ -695,7 +729,7 @@ export function createNotationPanel(el, {
     const next = addMark(timing, bars, t)
     if (next === timing) { syncSaid('No bar starts between the two sync points here.', true); return true }
     const mark = next.marks === timing.marks ? { bar: 0 } : next.marks.find((m) => !timing.marks.includes(m))
-    keepPoint({ ok: true, timing: next, at: { bar: mark.bar, beat: 0 } })
+    keepPoint({ ok: true, timing: next, at: { bar: mark.bar, beat: 0 } }, undefined, { pace: true })
     return true
   }
   function clearMarks() {
@@ -714,12 +748,14 @@ export function createNotationPanel(el, {
   tap.addEventListener('click', tapBar)
   clear.addEventListener('click', clearMarks)
   syncBtn.addEventListener('click', syncHere)
+  // Picking a time through keeps the bar and beat as they are, like typing does.
+  syncPass.addEventListener('change', () => { passChosen = true; syncTyped = true })
   for (const input of [syncBar, syncBeat]) {
-    input.addEventListener('input', () => { syncTyped = !!(syncBar.value || syncBeat.value) || unreadable(syncBar) || unreadable(syncBeat); syncSaid('') })
+    input.addEventListener('input', () => { syncTyped = !!(syncBar.value || syncBeat.value) || unreadable(syncBar) || unreadable(syncBeat); if (!syncTyped) passChosen = false; syncSaid(''); if (timing) showSyncPlace(time()) })
     input.addEventListener('keydown', (e) => {
       if (e.isComposing) return
       if (e.key === 'Enter') { e.preventDefault(); syncHere() }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); syncTyped = false; input.blur(); if (timing) showSyncPlace(time()) }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); syncTyped = false; passChosen = false; input.blur(); if (timing) showSyncPlace(time()) }
     })
   }
   tempo.addEventListener('change', () => {
@@ -748,7 +784,7 @@ export function createNotationPanel(el, {
   retry.addEventListener('click', () => { if (xml) render() })
   // Un-hiding the panel (or a parent), minimize/restore and window resizes all
   // change the score box's size without calling show(); re-check widths then.
-  const ro = typeof RO === 'function' ? new RO(() => { syncNarrow(); cache.forEach((e) => relayout(e)); refreshNames(cache.get(xml)) }) : null
+  const ro = typeof RO === 'function' ? new RO(() => { syncNarrow(); cache.forEach((e) => relayout(e)); refreshNames(cache.get(xml)); if (ready && lastKey && lastKey !== 'none') followScroll() }) : null
   if (ro) ro.observe(score)
 
   function destroy() {
