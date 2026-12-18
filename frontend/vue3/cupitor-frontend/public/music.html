@@ -6398,6 +6398,10 @@ Can you hear it?       &gt; ask()"></textarea>
       // Natural end (played to the segment boundary): reset the ▶/⏹ toggle. Inline (not
       // stopVarPlayback) so we don't re-enter the player's stop() from inside its own stop.
       onEnd: () => { varPlaying = false; const b = document.getElementById('varPlay'); if (b) b.textContent = '▶ Play'; },
+      // The cursor also steps on every counted beat between the notes, as on the main sheet.
+      beatsBetween: (a, b, ownBar) => (varRenderer && varRenderer.countedBeatsBetween ? varRenderer.countedBeatsBetween(a, b, ownBar) : []),
+      onBeat: (beat) => { if (varRenderer && varRenderer.stepCursorBetween) varRenderer.stepCursorBetween(beat); },
+      secondsPerBeat: () => 60 / currentTempo(),
     });
     return varPlayer;
   }

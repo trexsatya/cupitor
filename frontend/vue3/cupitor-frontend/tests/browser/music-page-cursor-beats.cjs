@@ -2,6 +2,7 @@
 // Given a piece of one whole note per bar at tempo 60,
 // when it plays,
 // then the cursor takes four places in bar 1, left to right, all inside bar 1.
+// The same holds for a saved variation played on the Variations sheet.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const { serveMusicApp } = require('./music-page.cjs')
@@ -12,29 +13,46 @@ const xml = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"
   `<direction><sound tempo="60"/></direction>${whole('C')}</measure>` +
   ['D', 'E', 'F'].map((s, i) => `<measure number="${i + 2}">${whole(s)}</measure>`).join('') + '</part></score-partwise>'
 
+// Plays with ▶ `button` and returns where the cursor on `sheet` stood, left to right, before bar 2's note.
+async function placesInBar1(page, sheet, button) {
+  const bar2 = await page.evaluate(s => [...document.querySelectorAll(`${s} .vf-notehead`)].map(n => n.getBoundingClientRect().left).sort((a, b) => a - b)[1], sheet)
+  await page.click(button)
+  const seen = []
+  for (let i = 0; i < 50; i++) {
+    const x = await page.evaluate(s => { const c = document.querySelector(`${s} [id^="cursorImg"]`); return c && c.style.display !== 'none' ? c.getBoundingClientRect().left : null }, sheet)
+    if (x != null && x < bar2 - 20 && seen[seen.length - 1] !== Math.round(x)) seen.push(Math.round(x))
+    await page.waitForTimeout(100)
+  }
+  await page.click(button).catch(() => {})
+  return seen
+}
+
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CUPITOR_CHROME_PATH, args: ['--autoplay-policy=no-user-gesture-required'] })
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
-    await page.route('**/*', serveMusicApp(xml))
+    const app = serveMusicApp(xml)
+    // One saved variation of the piece: the same whole notes.
+    const variation = { id: 'var-1', pieceId: 'moon-eighths', measureStart: 1, measureEnd: 4, variationXml: xml, variationVoiceIds: ['1'], variationLabel: 'Whole notes' }
+    await page.route('**/*', route => (new URL(route.request().url()).pathname.endsWith('/vocab.json') ? route.fulfill({ json: [variation] }) : app(route)))
     await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
     await page.locator('#osmdPreview svg').first().waitFor()
     await page.locator('#tempoInput').fill('60')
-    const bar2 = await page.evaluate(() => [...document.querySelectorAll('#osmdPreview .vf-notehead')].map(n => n.getBoundingClientRect().left).sort((a, b) => a - b)[1])
-    await page.click('#playBtn')
-    const seen = []
-    for (let i = 0; i < 50; i++) {
-      const x = await page.evaluate(() => { const c = document.querySelector('#osmdPreview [id^="cursorImg"]'); return c && c.style.display !== 'none' ? c.getBoundingClientRect().left : null })
-      if (x != null && x < bar2 - 20 && seen[seen.length - 1] !== Math.round(x)) seen.push(Math.round(x))
-      await page.waitForTimeout(100)
-    }
-    await page.click('#playBtn').catch(() => {})
-    assert.ok(seen.length >= 4, `the cursor takes four places in bar 1: ${seen}`)
-    for (let i = 1; i < seen.length; i++) assert.ok(seen[i] > seen[i - 1], `left to right: ${seen}`)
+    const main = await placesInBar1(page, '#osmdPreview', '#playBtn')
+    assert.ok(main.length >= 4, `the cursor takes four places in bar 1: ${main}`)
+    for (let i = 1; i < main.length; i++) assert.ok(main[i] > main[i - 1], `left to right: ${main}`)
+
+    await page.goto('http://127.0.0.1:3000/music.html?vocab=var-1')
+    await page.locator('#varSheet svg').first().waitFor()
+    await page.waitForFunction(() => !document.getElementById('varPlay').disabled)
+    await page.locator('#tempoInput').fill('60')
+    const varied = await placesInBar1(page, '#varSheet', '#varPlay')
+    assert.ok(varied.length >= 4, `on the Variations sheet too: ${varied}`)
+    for (let i = 1; i < varied.length; i++) assert.ok(varied[i] > varied[i - 1], `left to right: ${varied}`)
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
-  console.log('Play on the music page steps the cursor on every beat of a whole-note bar')
+  console.log('Play on the music page and on the Variations sheet steps the cursor on every beat of a whole-note bar')
 }
 main().catch(e => { console.error(e.message || e); process.exitCode = 1 })

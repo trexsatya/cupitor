@@ -367,8 +367,9 @@ paused.
 The cursor follows the song on every note and on every counted beat (the counts
 printed under the score). On a beat where no note starts, it sits between the note
 before and the next note, or the end of the bar, spaced by beats. Play notation, and
-Play on the music page, step the cursor the same way. Before a jump in the repeats, or
-a pause between kept bars, only the rest of that bar steps.
+Play on the music page and on its Variations sheet, step the cursor the same way.
+Before a jump in the repeats, or a pause between kept bars, only the rest of that
+bar steps.
 
 The bar number is the one printed in the score. For a repeated bar a list next
 to the boxes says which time through (1st time, 2nd time). It shows the one
