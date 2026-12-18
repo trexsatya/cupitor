@@ -178,10 +178,11 @@ async function checkPracticeControls(browser) {
       await page.locator('#practiceMode .keyboard-shortcuts-btn').evaluate(el => el.click())
       await page.locator('#keyboardShortcutsDialog').waitFor({ state: 'visible' })
       // The dialog is generated from the same list as the keyboard matcher.
-      // New shortcuts must not break the browser test's stale row count.
+      // New shortcuts must not break the browser test's stale row count. This
+      // is a language page, so shortcuts for another subject (music) are left out.
       const shortcutCount = await page.evaluate(async () => {
         const { KEYBOARD_SHORTCUTS } = await import('/language/keyboard-shortcuts.js')
-        return KEYBOARD_SHORTCUTS.length
+        return KEYBOARD_SHORTCUTS.filter(shortcut => !shortcut.subject).length
       })
       assert.equal(await page.locator('#keyboardShortcutsDialog tr').count(), shortcutCount)
       await page.keyboard.press('ArrowRight')
