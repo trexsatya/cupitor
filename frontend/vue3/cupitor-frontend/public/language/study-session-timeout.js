@@ -15,7 +15,8 @@ export function sessionTimeLeftLabel(status) {
   const m = Math.floor(total / 60) % 60
   const s = String(total % 60).padStart(2, '0')
   const time = h ? h + ':' + String(m).padStart(2, '0') + ':' + s : m + ':' + s
-  return 'Session time left: ' + time + (status.counting ? '' : ' (paused until you tap or type)')
+  const note = status.paused ? ' (paused)' : status.counting ? '' : ' (paused until you tap or type)'
+  return 'Session time left: ' + time + note
 }
 
 // idleAfterMs: with it, only active time counts. Each activity() keeps the
@@ -28,6 +29,7 @@ export function createStudySessionTimeout(onExpire, { canStart = () => true, idl
   let lastActivity = 0
   let timer = null
   let expired = false
+  let paused = false
 
   function cancel() {
     clearTimeout(timer)
@@ -35,6 +37,7 @@ export function createStudySessionTimeout(onExpire, { canStart = () => true, idl
     budget = null
     used = 0
     expired = false
+    paused = false
   }
 
   // Active time since the last activity, at most idleAfterMs.
@@ -44,14 +47,14 @@ export function createStudySessionTimeout(onExpire, { canStart = () => true, idl
   }
 
   function activity(now = Date.now()) {
-    if (budget == null) return
+    if (budget == null || paused) return
     used += counted(now)
     lastActivity = now
     check()
   }
 
   function check() {
-    if (budget == null) return
+    if (budget == null || paused) return
     clearTimeout(timer)
     timer = null
     const now = Date.now()
@@ -84,8 +87,28 @@ export function createStudySessionTimeout(onExpire, { canStart = () => true, idl
     return true
   }
 
+  // A manual pause: nothing counts, not even activity or busy(), until resume().
+  function pause() {
+    if (budget == null || paused) return
+    const now = Date.now()
+    used += counted(now)
+    lastActivity = now
+    clearTimeout(timer)
+    timer = null
+    paused = true
+  }
+
+  function resume() {
+    if (!paused) return
+    paused = false
+    lastActivity = Date.now()
+    check()
+  }
+
   return {
     start,
+    pause,
+    resume,
     cancel,
     check,
     activity,
@@ -94,6 +117,7 @@ export function createStudySessionTimeout(onExpire, { canStart = () => true, idl
     status(now = Date.now()) {
       if (expired) return { expired: true }
       if (budget == null) return null
+      if (paused) return { remainingMs: Math.max(0, budget - used), counting: false, paused: true }
       const recording = !!idleAfterMs && busy()
       const since = recording ? Math.max(0, now - lastActivity) : counted(now)
       return {
@@ -102,6 +126,7 @@ export function createStudySessionTimeout(onExpire, { canStart = () => true, idl
       }
     },
     get expired() { return expired },
+    isPaused: () => paused,
     get blocked() { return !canStart() },
     ensure(value) {
       if (!canStart()) return false

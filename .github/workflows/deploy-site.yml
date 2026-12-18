@@ -196,6 +196,7 @@ jobs:
           SCREENSHOT_DIR: test-results/dialog-browser-results
         run: |
           node tests/browser/practice-timeout.cjs
+          node tests/browser/practice-timer-pause.cjs
           node tests/browser/startup-steps.cjs
           node tests/browser/private-repo.cjs
           node tests/browser/sync-reminder.cjs
@@ -326,6 +327,7 @@ jobs:
           node tests/browser/practice-log.cjs
           node tests/browser/practice-show-both.cjs
           node tests/browser/practice-timeout.cjs
+          node tests/browser/practice-timer-pause.cjs
           node tests/browser/study-calls.cjs
           node tests/browser/practice-controls.cjs
           node tests/browser/practice-manual-video.cjs

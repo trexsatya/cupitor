@@ -116,3 +116,84 @@ test('with an idle limit, activity before start or after cancel does nothing', (
   jest.advanceTimersByTime(5 * 60000)
   expect(expire).not.toHaveBeenCalled()
 })
+
+// Given a 2-minute session with 30s used, when it is paused, then nothing
+// counts, whatever happens, until it is resumed.
+describe('manual pause', () => {
+  test('given a pause, when time passes with activity, then the time left stays and no expiry fires', () => {
+    const expire = jest.fn()
+    const timeout = createStudySessionTimeout(expire, { idleAfterMs: 60000 })
+    timeout.start(2)
+    jest.advanceTimersByTime(30000)
+    timeout.pause()
+    expect(timeout.isPaused()).toBe(true)
+    for (let i = 0; i < 20; i++) { jest.advanceTimersByTime(30000); timeout.activity() }
+    expect(expire).not.toHaveBeenCalled()
+    expect(timeout.status()).toEqual({ remainingMs: 90000, counting: false, paused: true })
+    expect(sessionTimeLeftLabel(timeout.status())).toBe('Session time left: 1:30 (paused)')
+  })
+
+  test('given a pause during a recording, then busy time does not count', () => {
+    const expire = jest.fn()
+    const timeout = createStudySessionTimeout(expire, { idleAfterMs: 60000, busy: () => true })
+    timeout.start(2)
+    jest.advanceTimersByTime(30000)
+    timeout.pause()
+    jest.advanceTimersByTime(10 * 60000)
+    timeout.check()
+    expect(expire).not.toHaveBeenCalled()
+    expect(timeout.status().remainingMs).toBe(90000)
+  })
+
+  test('given a resume, then it continues from the same time left and expires on time', () => {
+    const expire = jest.fn()
+    const timeout = createStudySessionTimeout(expire, { idleAfterMs: 60000 })
+    timeout.start(2)
+    jest.advanceTimersByTime(30000)
+    timeout.pause()
+    jest.advanceTimersByTime(5 * 60000)
+    timeout.resume()
+    expect(timeout.isPaused()).toBe(false)
+    expect(timeout.status()).toEqual({ remainingMs: 90000, counting: true })
+    jest.advanceTimersByTime(30000)
+    timeout.activity()
+    jest.advanceTimersByTime(59000)
+    expect(expire).not.toHaveBeenCalled()
+    jest.advanceTimersByTime(1000)
+    expect(expire).toHaveBeenCalledTimes(1)
+  })
+
+  test('given a resume, then the idle rule still applies', () => {
+    const expire = jest.fn()
+    const timeout = createStudySessionTimeout(expire, { idleAfterMs: 60000 })
+    timeout.start(5)
+    timeout.pause()
+    timeout.resume()
+    jest.advanceTimersByTime(10 * 60000)
+    expect(expire).not.toHaveBeenCalled()
+    expect(timeout.status()).toEqual({ remainingMs: 4 * 60000, counting: false })
+  })
+
+  test('given no running session, then pause does nothing', () => {
+    const timeout = createStudySessionTimeout(() => {})
+    timeout.pause()
+    expect(timeout.isPaused()).toBe(false)
+    expect(timeout.status()).toBe(null)
+    timeout.start(0)
+    timeout.pause()
+    expect(timeout.isPaused()).toBe(false)
+  })
+
+  test('given a pause, when the session is cancelled or started again, then the pause is gone', () => {
+    const timeout = createStudySessionTimeout(() => {})
+    timeout.start(1)
+    timeout.pause()
+    timeout.cancel()
+    expect(timeout.isPaused()).toBe(false)
+    timeout.start(1)
+    timeout.pause()
+    timeout.start(1)
+    expect(timeout.isPaused()).toBe(false)
+    expect(timeout.status().counting).toBe(true)
+  })
+})

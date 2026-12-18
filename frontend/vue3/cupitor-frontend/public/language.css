@@ -3584,7 +3584,15 @@ body.practice-mode #mediaContainer #youtubePlayer iframe {
 @media (pointer: coarse) {
     .keyboard-shortcuts-btn { display: none !important; }
 }
+/* Where the top-bar buttons show icons, the chip shows only its icon. On
+   phones it takes the place of the item count, so every top-bar button stays
+   on the one row. */
+@media (max-width: 999px) {
+    #practiceMode .practice-paused-chip { width: 32px; padding: 0; }
+    #practiceMode .practice-paused-text { display: none; }
+}
 @media (max-width: 480px) {
+    #practiceMode.practice-timer-paused .practice-count { display: none; }
     #practiceMode .practice-topbar { gap: 4px; }
     #practiceMode .practice-player-btn { padding: 4px 7px; font-size: 12px; }
 }
@@ -3666,6 +3674,27 @@ body.practice-mode #mediaContainer #youtubePlayer iframe {
 #practiceMode .practice-info-head { font-weight: bold; margin-bottom: 4px; }
 #practiceMode .practice-info-meta { color: #ccc; font-family: monospace; word-break: break-all; }
 #practiceMode .practice-info-timeout { margin-top: 6px; color: #ffd180; font-variant-numeric: tabular-nums; }
+#practiceMode .practice-pause-btn {
+    margin-top: 6px;
+    padding: 4px 12px;
+    font-size: 13px;
+    border: 1px solid #ffd180;
+    background: transparent;
+    color: #ffd180;
+    border-radius: 6px;
+    cursor: pointer;
+}
+#practiceMode .practice-pause-btn[aria-pressed="true"] { background: #ffd180; color: #212121; }
+#practiceMode .practice-paused-chip {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 13px;
+    border: none;
+    background: rgba(25, 118, 210, 0.85);
+    color: #fff;
+    border-radius: 16px;
+    cursor: pointer;
+}
 #practiceMode.minimized .practice-info-panel,
 #practiceMode.minimized .practice-settings-panel { display: none !important; }
 /* Shadowing bar — Rec / Keep / discard for takes spoken over a clip. Sits

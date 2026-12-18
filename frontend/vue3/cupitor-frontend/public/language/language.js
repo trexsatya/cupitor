@@ -25630,6 +25630,7 @@ function openPracticeMode(opts) {
   window._practiceActive = true
   _endTapModeForStudy()
   _practiceSessionTimeout.start(window._appSettings.studySessionTimeoutMinutes)
+  _renderPracticePause()
   _setOpenView('practice')
   // Any dialog left open before this covered the screen would be behind it.
   _coverOpenDialogsForStudy()
@@ -25648,6 +25649,7 @@ function openPracticeMode(opts) {
     $p = $(`<div id="practiceMode">
       <div class="practice-topbar">
         <span class="practice-count"></span>
+        <button type="button" class="practice-paused-chip" aria-label="Resume the session timer" title="Resume the session timer" style="display:none;">⏸<span class="practice-paused-text"> Paused</span></button>
         <button type="button" class="practice-info" aria-label="Show item details" title="Show item details" aria-expanded="false">ℹ</button>
         <button type="button" class="practice-shuffle" aria-label="Shuffle" title="Shuffle order" aria-pressed="false">🔀</button>
         <button type="button" class="practice-playback-settings" aria-label="Playback controls" title="Playback controls">⚙</button>
@@ -25662,6 +25664,7 @@ function openPracticeMode(opts) {
         <div class="practice-info-head"></div>
         <div class="practice-info-meta"></div>
         <div class="practice-info-timeout" role="timer" aria-live="off"></div>
+        <button type="button" class="practice-pause-btn" aria-pressed="false" title="Pause the session timer" style="display:none;">Pause</button>
       </div>
       <div class="practice-settings-panel" style="display:none;">
         <button type="button" class="keyboard-shortcuts-btn">Keyboard shortcuts</button>
@@ -25773,6 +25776,7 @@ function openPracticeMode(opts) {
     $p.on('click', '.practice-edit', _editCurrentPracticeCard)
     $p.on('click', '.practice-info', _togglePracticeInfoPanel)
     $p.on('click', '.practice-shuffle', _togglePracticeShuffle)
+    $p.on('click', '.practice-pause-btn, .practice-paused-chip', _togglePracticePause)
     $p.on('click', '.practice-settings', _togglePracticeSettingsPanel)
     $p.on('click', '.practice-playback-settings', () => openSettingsDialog('playback'))
     $p.on('change', '.practice-speakover-toggle', function () {
@@ -25944,6 +25948,7 @@ var _practiceSwipe = null
 function closePracticeMode() {
   if (_practiceSwipe) { _practiceSwipe.kill(); _practiceSwipe = null }
   _practiceSessionTimeout.cancel()
+  _renderPracticePause()
   if (window._practiceTemporary) window._practiceCards = []
   const temporary = window._practiceTemporary
   window._practiceTemporary = false
@@ -26413,10 +26418,32 @@ function _watchPracticeSessionTimeLeft() {
     const $el = $('#practiceMode .practice-info-panel:visible .practice-info-timeout')
     if (!$el.length) { clearInterval(_practiceTimeLeftTimer); _practiceTimeLeftTimer = null; return }
     $el.text(sessionTimeLeftLabel(_practiceSessionTimeout.status()))
+    _renderPracticePause()
   }
   clearInterval(_practiceTimeLeftTimer)
   _practiceTimeLeftTimer = setInterval(show, 1000)
   show()
+}
+// The Pause / Resume button in the info panel and the Paused chip in the top
+// bar. The button shows only while a session timer runs; the chip only while
+// it is paused.
+function _renderPracticePause() {
+  const status = _practiceSessionTimeout.status()
+  const paused = !!status?.paused
+  const $p = $('#practiceMode')
+  $p.find('.practice-pause-btn')
+    .toggle(!!status && !status.expired)
+    .text(paused ? 'Resume' : 'Pause')
+    .attr({ 'aria-pressed': paused ? 'true' : 'false', title: paused ? 'Resume the session timer' : 'Pause the session timer' })
+  $p.find('.practice-paused-chip').toggle(paused)
+  $p.toggleClass('practice-timer-paused', paused)
+}
+function _togglePracticePause() {
+  if (_practiceSessionTimeout.isPaused()) _practiceSessionTimeout.resume()
+  else _practiceSessionTimeout.pause()
+  _renderPracticePause()
+  const $el = $('#practiceMode .practice-info-panel:visible .practice-info-timeout')
+  if ($el.length) $el.text(sessionTimeLeftLabel(_practiceSessionTimeout.status()))
 }
 function _togglePracticeSettingsPanel() {
   const $p = $('#practiceMode')
