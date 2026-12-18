@@ -224,7 +224,8 @@ async function main() {
       const d = await page.locator('#studyMediaDivider').boundingBox()
       const x = d.x + d.width / 2, y = d.y + d.height / 2
       await page.mouse.move(x, y); await page.mouse.down()
-      for (let i = 1; i <= 20; i++) { await page.mouse.move(x, y + i * 4); await page.waitForTimeout(60) }
+      // Upward, so the score box grows: downward it soon stops at the room kept for one line of music.
+      for (let i = 1; i <= 20; i++) { await page.mouse.move(x, y - i * 4); await page.waitForTimeout(60) }
       await page.mouse.up(); await page.waitForTimeout(500)
       const t = await page.evaluate(() => ({ ro: window.__roMs, long: window.__long }))
       const h1 = await page.locator(`${PRACTICE} .notation-score`).evaluate(e => e.clientHeight)

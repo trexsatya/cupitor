@@ -2,7 +2,7 @@ import fs from 'fs'
 import { measureBeatCounters } from '../music-beats.js'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, landingBeat, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
+  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, takeTap, syncAtBeat, removeSyncPoint, syncPoints, landingBeat, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -469,3 +469,99 @@ describe('beatClicks', () => {
     expect(c.map((x) => x.accent)).toEqual([true, false])
   })
 })
+
+describe('takes', () => {
+  // Ten bars of four beats; bar 1 at 10 s, 60 bpm: bar n starts at 10 + 4(n-1).
+  const ten = Array.from({ length: 10 }, (_, i) => ({ written: i, number: i + 1, beats: 4, startBeat: i * 4 }))
+  const t0 = { anchor: 10, bpm: 60, marks: [] }
+  const tapAll = (tm, times) => {
+    let take = null
+    const out = []
+    for (const t of times) {
+      const r = takeTap(tm, ten, take, t)
+      expect(r.ok).toBe(true)
+      tm = r.timing; take = r.take; out.push(r)
+    }
+    return { tm, take, out }
+  }
+  test('each tap is the next bar, even when the tempo drifts far from the set one', () => {
+    // Played at 40 bpm: bars are 6 s. Nearest-bar guessing would skip bars.
+    const { tm } = tapAll(t0, [16, 22, 28, 34, 40])
+    expect(tm.marks.map((m) => m.bar)).toEqual([1, 2, 3, 4, 5])
+  })
+  test('a gap of about two bars skips one bar', () => {
+    const { tm } = tapAll(t0, [14, 18, 26, 30])
+    expect(tm.marks.map((m) => [m.bar, m.t])).toEqual([[1, 14], [2, 18], [4, 26], [5, 30]])
+  })
+  test('the first tap goes to the bar after the last point when soon after it, else to the nearest bar start', () => {
+    expect(tapAll(t0, [21.5]).tm.marks).toEqual([{ bar: 3, t: 21.5 }])
+    expect(tapAll(t0, [19.5]).tm.marks).toEqual([{ bar: 1, t: 19.5 }])
+    // Sync here on bar 6, then tap on: the take goes on from bar 7.
+    expect(tapAll({ ...t0, marks: [{ bar: 5, t: 40 }] }, [45.5]).tm.marks).toEqual([{ bar: 5, t: 40 }, { bar: 6, t: 45.5 }])
+  })
+  test('with no bar 1 yet, the first tap sets bar 1', () => {
+    const r = takeTap({ anchor: null, bpm: 60, marks: [] }, ten, null, 7)
+    expect(r.timing.anchor).toBe(7)
+    expect(r.at).toEqual({ bar: 0, beat: 0 })
+  })
+  test('tapping a stretch again replaces its points and drops later ones out of order', () => {
+    // An earlier take that ran late, and a bar 5 point now out of order.
+    const before = { ...t0, marks: [{ bar: 1, t: 14 }, { bar: 2, t: 18 }, { bar: 3, t: 22 }, { bar: 4, t: 17 }, { bar: 8, t: 50 }] }
+    const { tm, out } = tapAll(before, [12.2, 15, 18.3])
+    expect(tm.marks).toEqual([{ bar: 1, t: 12.2 }, { bar: 2, t: 15 }, { bar: 3, t: 18.3 }, { bar: 8, t: 50 }])
+    expect(out.map((r) => r.removed)).toEqual([1, 1, 2])
+  })
+  test('a gap of more than four bars, a tap back in time or no tempo starts a new take', () => {
+    const { take } = tapAll(t0, [14, 18])
+    expect(takeTap(t0, ten, take, 40).take.count).toBe(1)
+    expect(takeTap(t0, ten, take, 12).take.count).toBe(1)
+    expect(takeTap(t0, ten, take, 22).take.count).toBe(3)
+  })
+  test('past the last bar the take stops', () => {
+    const { tm, take } = tapAll(t0, [46, 50])
+    expect(take.bar).toBe(10)
+    const r = takeTap(tm, ten, take, 54)
+    expect(r.ok).toBe(false)
+  })
+})
+
+describe('note clicks and points', () => {
+  const ten = Array.from({ length: 10 }, (_, i) => ({ written: i, number: i + 1, beats: 4, startBeat: i * 4 }))
+  const t0 = { anchor: 10, bpm: 60, marks: [] }
+  test('syncAtBeat puts the note at the time', () => {
+    const r = syncAtBeat(t0, ten, 9, 20)
+    expect(r.ok).toBe(true)
+    expect(r.timing.marks).toEqual([{ bar: 2, beat: 1, t: 20 }])
+    expect(syncAtBeat(t0, ten, 0, 8).timing.anchor).toBe(8)
+    expect(syncAtBeat(t0, ten, 99, 8).ok).toBe(false)
+  })
+  test('a note in a repeated bar takes the time through nearest the time, or the chosen one', () => {
+    const rep = [0, 1, 0, 1, 2].map((w, i) => ({ written: w, number: w + 1, beats: 4, startBeat: w * 4 }))
+    expect(syncAtBeat(t0, rep, 5, 23).timing.marks).toEqual([{ bar: 3, beat: 1, t: 23 }])
+    expect(syncAtBeat(t0, rep, 5, 23, 1).timing.marks).toEqual([{ bar: 1, beat: 1, t: 23 }])
+  })
+  test('out of order is refused', () => {
+    const tm = { ...t0, marks: [{ bar: 5, t: 30 }] }
+    expect(syncAtBeat(tm, ten, 9, 31).ok).toBe(false)
+  })
+  test('syncPoints lists bar 1 and every usable mark; removeSyncPoint removes one', () => {
+    const tm = { ...t0, marks: [{ bar: 2, t: 18 }, { bar: 3, beat: 2, t: 24 }, { bar: 40, t: 99 }] }
+    expect(syncPoints(tm, ten)).toEqual([{ bar: 0, beat: 0, t: 10 }, { bar: 2, beat: 0, t: 18 }, { bar: 3, beat: 2, t: 24 }])
+    expect(removeSyncPoint(tm, { bar: 3, beat: 2 }).marks).toEqual([{ bar: 2, t: 18 }, { bar: 40, t: 99 }])
+    expect(syncPoints({ anchor: null, bpm: 60, marks: [] }, ten)).toEqual([])
+  })
+})
+
+describe('take review cases', () => {
+  const ten = Array.from({ length: 10 }, (_, i) => ({ written: i, number: i + 1, beats: 4, startBeat: i * 4 }))
+  const run = (tm, times) => { let take = null; for (const t of times) { const r = takeTap(tm, ten, take, t); tm = r.timing; take = r.take } return tm.marks.map((m) => m.bar) }
+  test('soon after Bar 1 the first tap is bar 2, even when the set tempo is far too fast', () => {
+    // Set to 90, played at 55: a bar is 4.36 s.
+    expect(run({ anchor: 0, bpm: 90, marks: [] }, [4.36, 8.72, 13.08])).toEqual([1, 2, 3])
+  })
+  test('a bar played half again slower is one bar, a bar left out is skipped', () => {
+    expect(run({ anchor: 0, bpm: 60, marks: [] }, [4, 8, 14.1, 18.1])).toEqual([1, 2, 3, 4])
+    expect(run({ anchor: 0, bpm: 60, marks: [] }, [4, 8, 15.2, 19.2])).toEqual([1, 2, 4, 5])
+  })
+})
+

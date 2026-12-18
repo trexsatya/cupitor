@@ -1219,6 +1219,9 @@ export function createMusicRenderer(container, opts = {}) {
   const onWindowChange = opts.onWindowChange; // called with { chords, measureRange } when the chord window moves
   const onSuppressionChange = opts.onSuppressionChange;   // fired after a user change to S, T, or hearAll
   const onSeek = opts.onSeek;   // fired when the click-to-play-from start note changes (set or cleared)
+  // Called with { measure, beats } on a notehead click in the default view; returning true
+  // takes the click (no play-from start is set).
+  const onNoteClick = opts.onNoteClick;
   let totalMeasures = 0;
   let measureOffset = 0;     // sequential MeasureNumber − printed number (the pickup/anacrusis shift)
   let sourceXml = '';        // the piece's MusicXML as stored, so the layout can be rebuilt from it
@@ -2795,6 +2798,11 @@ export function createMusicRenderer(container, opts = {}) {
     if (!head) return;
     const n = orderedRenderedNotes().find((o) => o.el === head || (o.el && o.el.contains && o.el.contains(head)));
     if (!n || n.midi == null) return;
+    if (onNoteClick && !phrasePaintMode && !tagMode && !suppressMode) {
+      let taken = false;
+      try { taken = onNoteClick({ measure: n.measure, beats: n.onsetBeats }) === true; } catch (_) {}
+      if (taken) return;
+    }
     const id = { measure: n.measure, midi: n.midi, beats: n.onsetBeats };
     const key = suppressionKey(id);
     if (phrasePaintMode) {   // correct the active phrase's contents; wins over tag/suppress
@@ -3867,6 +3875,25 @@ export function createMusicRenderer(container, opts = {}) {
     // Note ids [{measure,midi,beats}] of every drawn note in a printed-measure range — the play-set for
     // one occurrence of a detected phrase. Empty when those bars aren't on the drawn sheet.
     barRangeNoteIds(from, to) { return noteIdsInBarRange(from, to); },
+    // Screen boxes of the drawn measures: [{ index, left, top, right, bottom }], `index` the measure's
+    // place in the written score (0 = first), staves of a grand staff joined. Empty before a render.
+    measureRects() {
+      const svg = container && container.querySelector && container.querySelector('svg');
+      const list = osmd.graphic && osmd.graphic.measureList;
+      const ctm = svg && typeof svg.getScreenCTM === 'function' ? svg.getScreenCTM() : null;
+      if (!ctm || !list) return [];
+      const at = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(ctm); };
+      const out = [];
+      list.forEach((measures, a) => {
+        const b = measureUnionBox(measures);
+        if (!b) return;
+        const sm = measures && measures[0] && measures[0].parentSourceMeasure;
+        const index = sm && Number.isFinite(sm.measureListIndex) ? sm.measureListIndex : a;
+        const p = at(b.x1, b.y1), q = at(b.x2, b.y2);
+        out.push({ index, left: p.x, top: p.y, right: q.x, bottom: q.y });
+      });
+      return out;
+    },
     // Shade the current fretboard step's measures in a distinct blue band (echoing the fretboard
     // dots), independent of the vocab-range highlight. Tracks stepping; persists across re-renders.
     highlightStepMeasures(range) { stepHighlight = (range && range.length === 2) ? [range[0], range[1]] : null; applyMeasureHighlight(); },

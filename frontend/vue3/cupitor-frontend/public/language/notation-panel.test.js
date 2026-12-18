@@ -18,7 +18,7 @@ function setup({ loadLibrary, renderer, time = { t: 0 }, card } = {}) {
   const makeRenderer = jest.fn(() => r)
   const onTimingChange = jest.fn()
   const panel = createNotationPanel(el, {
-    getVideoTime: () => time.t, seekVideo: jest.fn(), onTimingChange,
+    getVideoTime: () => time.t, seekVideo: jest.fn(), onTimingChange, isVideoPlaying: () => !!time.playing,
     loadLibrary: loadLibrary || (() => Promise.resolve()), makeRenderer, loadTone: () => Promise.resolve(),
   })
   const c = card || { notation: { xml, source: 'import', timing: { anchor: 10, bpm: 120, marks: [] } } }
@@ -121,7 +121,7 @@ describe('Sync here', () => {
     expect(s.note.textContent).toBe('Bar 1 is now at 0:09.00.')
     expect(s.r.showCursorAtBeat).toHaveBeenCalledWith(0)
     click(s.el, '.notation-nudge-back'); expect(s.note.textContent).toBe('Bar 1 moved to 0:08.95.')
-    s.time.t = 11; click(s.el, '.notation-tap'); expect(s.note.textContent).toBe('Bar 2 is now at 0:11.00.')
+    s.time.t = 11; click(s.el, '.notation-tap'); expect(s.note.textContent).toBe('Bar 2 is now at 0:11.00. Tap 1. Backspace undoes it.')
     click(s.el, '.notation-clear'); expect(s.note.textContent).toBe('Removed 1 mark. Bar 1 and the tempo stay.')
     click(s.el, '.notation-clear'); expect(s.note.textContent).toBe('There are no marks to clear.')
     const tempo = q(s, '.notation-tempo')
@@ -1163,4 +1163,89 @@ test('a score that cannot be edited has no Remove notation', async () => {
   const panel = createNotationPanel(el, { getVideoTime: () => 0, canEdit: () => false, loadLibrary: () => Promise.resolve(), loadTone: () => Promise.resolve(), makeRenderer: () => r })
   panel.show(cardOf(xml)); await flush()
   expect(el.querySelector('.notation-remove').hidden).toBe(true)
+})
+
+describe('takes, note clicks and points', () => {
+  // simple-4-4: four bars of four beats. Bar 1 at 10 s, 120 bpm: bars every 2 s.
+  const q = (s, c) => s.el.querySelector(c)
+  const last = (s) => s.onTimingChange.mock.calls.at(-1)[0]
+  async function open(opts) { const s = setup(opts); s.panel.show(s.card); await flush(); return { ...s, note: q(s, '.notation-sync-note') } }
+  const tapAt = (s, t) => { s.time.t = t; return s.panel.tapBar() }
+
+  test('while the song plays each tap is the next bar, and Backspace takes taps back', async () => {
+    const s = await open(); s.time.playing = true
+    // Played at half the set tempo: guessing the nearest bar would skip bars.
+    tapAt(s, 12); tapAt(s, 16); tapAt(s, 20)
+    expect(last(s).marks).toEqual([{ bar: 1, t: 12 }, { bar: 2, t: 16 }, { bar: 3, t: 20 }])
+    expect(s.note.textContent).toBe('Bar 4 is now at 0:20.00. Tap 3. Backspace undoes it.')
+    expect(s.panel.undoTap()).toBe(true)
+    expect(last(s).marks).toEqual([{ bar: 1, t: 12 }, { bar: 2, t: 16 }])
+    expect(s.note.textContent).toBe('Took back the last tap. Bar 3 at 0:16.00 is the last one.')
+    tapAt(s, 20.2)
+    expect(last(s).marks.at(-1)).toEqual({ bar: 3, t: 20.2 })
+    s.panel.undoTap(); s.panel.undoTap(); s.panel.undoTap()
+    expect(last(s).marks).toEqual([])
+    expect(s.panel.undoTap()).toBe(false)
+  })
+  test('a pause ends the take; the next tap goes to the nearest bar', async () => {
+    const s = await open(); s.time.playing = true
+    tapAt(s, 12); tapAt(s, 16)
+    s.time.playing = false
+    // A take would make this bar 4's end (two bars of 4 s); a new take takes the nearest bar start, bar 4 at 18 s.
+    tapAt(s, 23.9)
+    expect(last(s).marks).toEqual([{ bar: 1, t: 12 }, { bar: 2, t: 16 }, { bar: 3, t: 23.9 }])
+    expect(s.note.textContent).toContain('Tap 1.')
+  })
+  test('Sync here on a bar, then tapping goes on from the next bar; a typed bar does not move a take', async () => {
+    const s = await open(); s.time.playing = true
+    const bar = q(s, '.notation-sync-bar'), beat = q(s, '.notation-sync-beat')
+    bar.value = '3'; bar.dispatchEvent(new Event('input')); beat.value = ''; beat.dispatchEvent(new Event('input'))
+    s.time.t = 15; click(s.el, '.notation-sync-here')
+    bar.value = '1'; bar.dispatchEvent(new Event('input'))
+    tapAt(s, 18); tapAt(s, 21)
+    expect(last(s).marks).toEqual([{ bar: 2, t: 15 }, { bar: 3, t: 18 }, { bar: 4, t: 21 }])
+  })
+  test('Undo tap takes a tap back like Backspace, and is off with nothing to take back', async () => {
+    const s = await open(); s.time.playing = true
+    const undo = q(s, '.notation-undo-tap')
+    expect(undo.disabled).toBe(true)
+    tapAt(s, 12); tapAt(s, 16)
+    expect(undo.disabled).toBe(false)
+    undo.click(); undo.click()
+    expect(last(s).marks).toEqual([])
+    expect(undo.disabled).toBe(true)
+  })
+  test('timing shown from elsewhere (a discard, another score) ends the take', async () => {
+    const s = await open(); s.time.playing = true
+    tapAt(s, 12); tapAt(s, 16)
+    s.card.notation.timing = { anchor: 10, bpm: 120, marks: [] }
+    s.panel.show(s.card); await flush()
+    expect(s.panel.undoTap()).toBe(false)
+    expect(q(s, '.notation-undo-tap').disabled).toBe(true)
+    // The panel's own change shown again keeps the take.
+    tapAt(s, 12); s.panel.show(s.card); await flush()
+    expect(s.panel.undoTap()).toBe(true)
+  })
+  test('Sync on note click puts the clicked note at the song time, only when on', async () => {
+    const s = await open()
+    const { onNoteClick } = s.makeRenderer.mock.calls[0][1]
+    s.time.t = 13
+    expect(onNoteClick({ measure: 1, beats: 5 })).toBe(false)
+    expect(s.onTimingChange).not.toHaveBeenCalled()
+    const box = q(s, '.notation-note-sync'); box.checked = true
+    expect(onNoteClick({ measure: 1, beats: 5 })).toBe(true)
+    expect(last(s).marks).toEqual([{ bar: 1, beat: 1, t: 13 }])
+    expect(s.note.textContent).toBe('Bar 2 beat 2 is now at 0:13.00.')
+  })
+  test('Remove point removes the chosen point only', async () => {
+    const s = await open()
+    const remove = q(s, '.notation-remove-point')
+    expect(remove.disabled).toBe(true)
+    tapAt(s, 12.1); tapAt(s, 14.2)
+    expect(remove.disabled).toBe(false)
+    click(s.el, '.notation-remove-point')
+    expect(last(s).marks).toEqual([{ bar: 1, t: 12.1 }])
+    expect(s.note.textContent).toBe('Removed Bar 3.')
+    expect(remove.disabled).toBe(true)
+  })
 })

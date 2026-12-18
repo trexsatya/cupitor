@@ -7402,7 +7402,15 @@ body.music-subject :is(
 .notation-panel .notation-score-inner :is(.vf-stem, .vf-beam, .vf-flag, .vf-slur, .vf-curve, .vf-tie, .vf-stavetie, .vf-line) path { stroke: #999 !important; }
 .notation-panel .notation-score-inner :is(.vf-beam, .vf-flag) path { fill: #999 !important; }
 .notation-panel .notation-score-inner [id^="cursorImg"] { filter: saturate(1.6) brightness(.6); }
-.notation-panel .notation-score { max-height: 38vh; overflow: auto; }
+.notation-panel .notation-score { max-height: 38vh; overflow: auto; position: relative; }
+/* Sync point markers sit over the top of their bar, at their beat. */
+.notation-panel .notation-score-inner { padding-top: 16px; } /* room for the markers above the first line */
+.notation-panel .notation-marks { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
+/* Above the printed bar number, so both stay readable. */
+.notation-panel button.notation-mark { position: absolute; transform: translate(-50%, -100%); margin-top: -15px; min-width: 12px; min-height: 0; height: 14px; padding: 0 3px; border: 0; border-radius: 4px 4px 0 0; font: 600 10px/14px system-ui, sans-serif; color: #0d1b24; background: #6cc3ff; opacity: .85; cursor: pointer; }
+.notation-panel button.notation-mark:hover:not(:disabled) { background: #9bd6ff; opacity: 1; }
+.notation-panel button.notation-mark.notation-mark-on, .notation-panel button.notation-mark.notation-mark-on:hover:not(:disabled) { background: #ffcc00; opacity: 1; }
+.notation-panel button.notation-mark:disabled { cursor: default; opacity: .85; }
 .notation-panel .notation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .notation-panel .notation-controls[hidden], .notation-panel .notation-msg[hidden], .notation-panel .notation-empty[hidden] { display: none; }
 .notation-panel button { min-height: 32px; padding: 4px 11px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 8px; color: #eee; background: rgba(255, 255, 255, .07); font-size: 13px; cursor: pointer; }
@@ -7417,6 +7425,10 @@ body.music-subject :is(
 .notation-panel .notation-controls label[hidden], .notation-panel.notation-narrow:not(.notation-more-open) .notation-controls label.notation-extra { display: none; }
 .notation-panel :is(.notation-sync, .notation-nudge) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .notation-panel :is(.notation-sync, .notation-nudge)[hidden], .notation-panel .notation-sync-note[hidden] { display: none; }
+/* A narrow panel keeps the nudge buttons, the point and Remove on one line; a long point name is cut short. */
+.notation-panel.notation-narrow .notation-nudge:not([hidden]) { flex-wrap: nowrap; max-width: 100%; }
+.notation-panel.notation-narrow .notation-nudge .notation-point { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notation-panel.notation-narrow .notation-nudge button { flex: none; padding: 4px 8px; }
 /* In a score with repeats the list keeps its place for bars played once, so the controls do not move while the song plays. */
 .notation-panel .notation-sync-pass[hidden] { display: none; }
 .notation-panel .notation-repeats .notation-sync-pass[hidden] { display: inline-block !important; visibility: hidden; }

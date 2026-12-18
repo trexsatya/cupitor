@@ -27,7 +27,11 @@ async function score(browser, width, height) {
     assert(video.height >= height * 0.35 - 1, `${at}: the video keeps a third of the screen (${video.height})`)
     for (const c of ['.notation-bar1', '.notation-tap', '.notation-play', '.notation-more']) assert.equal(await inView(page, '#songNotationPanel ' + c), true, `${at}: ${c} is in view`)
     await page.locator('#songNotationPanel .notation-more').tap()
-    for (const c of ['.notation-clear', '.notation-fill']) assert.equal(await inView(page, '#songNotationPanel ' + c), true, `${at}: ${c} is in view`)
+    // The open list scrolls on a small phone: each control can be brought into view.
+    for (const c of ['.notation-clear', '.notation-fill']) {
+      await page.locator('#songNotationPanel ' + c).evaluate(el => el.scrollIntoView({ block: 'nearest' }))
+      assert.equal(await inView(page, '#songNotationPanel ' + c), true, `${at}: ${c} is in view`)
+    }
     const sb = await page.locator('#songNotationPanel .notation-score').boundingBox()
     assert(sb.y < height - 30 && sb.height >= 30, `${at}: the score box is in view ${JSON.stringify(sb)}`)
     await page.locator('#songNotationPanel .notation-bar1').tap()

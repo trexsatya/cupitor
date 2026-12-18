@@ -26999,6 +26999,19 @@ $(document).on('keydown', function (e) {
     : _studyViewUp() ? (window._practiceActive ? null : _notationPlayer) : (_songNotationHere() ? _notationSong : null)
   if (panel && panel.isVisible() && panel.tapBar()) e.preventDefault()
 })
+// Backspace takes back the last bar tap. Typing in a field is left alone.
+$(document).on('keydown', function (e) {
+  if (e.key !== 'Backspace' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat ||
+      e.originalEvent?.isComposing || e.isDefaultPrevented()) return
+  if (!isMusicSubject(getLangFromUrl().definition)) return
+  if ($('.ui-dialog:visible').not('.behind-study-view').length) return
+  const t = e.target
+  if (t && (t.isContentEditable || $(t).closest('input,textarea,select,audio,video,[role="textbox"],[role="combobox"],[role="slider"],.ck').length)) return
+  const practiceUp = !!window._practiceActive && !window._practiceMinimized
+  const panel = practiceUp ? _notationPractice
+    : _studyViewUp() ? (window._practiceActive ? null : _notationPlayer) : (_songNotationHere() ? _notationSong : null)
+  if (panel && panel.isVisible() && panel.undoTap()) e.preventDefault()
+})
 
 // Poll the YouTube playhead and pause once it passes `stop`. Practice mode runs
 // with syncSubtitle=false, so the global ontimeupdate interval-stopper is

@@ -5,7 +5,7 @@ import { createMusicRenderer } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import {
-  playedBars, positionAt, beatClicks, clipLinesToDuration, addMark, addSyncPoint, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
+  playedBars, positionAt, beatClicks, clipLinesToDuration, takeTap, syncAtBeat, syncPoints, removeSyncPoint, addSyncPoint, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
 } from './clip-notation.js'
 import { createMetronome, downbeatAlignment, loadMetronomeVolume, saveMetronomeVolume } from '../music-metronome.js'
 import { formatChordStart } from './chord-track.js'
@@ -118,7 +118,8 @@ export function createNotationPanel(el, {
   // The readout between the nudge buttons says which point they move, and where it is.
   const nudgeBox = doc.createElement('span'); nudgeBox.className = 'notation-nudge'
   const point = doc.createElement('span'); point.className = 'notation-point'
-  nudgeBox.append(back, point, fwd)
+  const removePt = button(doc, 'notation-remove-point', 'Remove', 'Remove the point shown here. Bar 1 stays.')
+  nudgeBox.append(back, point, fwd, removePt)
   const syncBox = doc.createElement('span'); syncBox.className = 'notation-sync'
   const numberField = (cls, text, min) => {
     const label = doc.createElement('label')
@@ -137,7 +138,9 @@ export function createNotationPanel(el, {
   syncBox.append(syncBtn)
   const syncNote = doc.createElement('span'); syncNote.className = 'notation-sync-note'; syncNote.hidden = true
   syncNote.setAttribute('role', 'status')
-  const tap = button(doc, 'notation-tap', 'Tap bar', 'Mark where a bar starts (key B)')
+  const tap = button(doc, 'notation-tap', 'Tap bar', 'Tap each bar start while the song plays (key B)')
+  const undo = button(doc, 'notation-undo-tap', 'Undo tap', 'Take back the last tap (Backspace)')
+  undo.disabled = true
   const clear = button(doc, 'notation-clear', 'Clear marks', 'Remove the tapped bars and synced beats. Bar 1 and the tempo stay.')
   const tempoLabel = doc.createElement('label'); tempoLabel.className = 'notation-tempo-label'
   tempoLabel.append('Tempo ')
@@ -151,6 +154,10 @@ export function createNotationPanel(el, {
   const namesLabel = doc.createElement('label'); namesLabel.className = 'notation-names-label'
   const namesBox = doc.createElement('input'); namesBox.type = 'checkbox'; namesBox.className = 'notation-names'
   namesLabel.append(namesBox, ' Note names')
+  const noteSyncLabel = doc.createElement('label'); noteSyncLabel.className = 'notation-note-sync-label'
+  const noteSyncBox = doc.createElement('input'); noteSyncBox.type = 'checkbox'; noteSyncBox.className = 'notation-note-sync'
+  noteSyncLabel.title = 'Click a note in the score: that note is heard now'
+  noteSyncLabel.append(noteSyncBox, ' Sync on note click')
   const metroLabel = doc.createElement('label'); metroLabel.className = 'notation-metro-label'
   const metroBox = doc.createElement('input'); metroBox.type = 'checkbox'; metroBox.className = 'notation-metro'
   metroLabel.append(metroBox, ' Metronome')
@@ -168,8 +175,8 @@ export function createNotationPanel(el, {
   // A narrow panel hides these behind the More button; `hidden` still wins.
   const moreBtn = button(doc, 'notation-more', MORE_TEXT)
   moreBtn.setAttribute('aria-expanded', 'false')
-  for (const node of [syncBox, nudgeBox, clear, tempoLabel, muteLabel, namesLabel, metroVolLabel, change, remove, fillBtn, openScore]) node.classList.add('notation-extra')
-  controls.append(bar1, tap, syncBox, nudgeBox, clear, tempoLabel, playBtn, muteLabel, namesLabel, metroLabel, metroVolLabel, moreBtn, change, remove, fillBtn, fillNote, openScore, syncNote)
+  for (const node of [syncBox, nudgeBox, noteSyncLabel, clear, tempoLabel, muteLabel, namesLabel, metroVolLabel, change, remove, fillBtn, openScore]) node.classList.add('notation-extra')
+  controls.append(bar1, tap, undo, syncBox, nudgeBox, noteSyncLabel, clear, tempoLabel, playBtn, muteLabel, namesLabel, metroLabel, metroVolLabel, moreBtn, change, remove, fillBtn, fillNote, openScore, syncNote)
   const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
   const changeControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
   changeBox.append(changeControls.el)
@@ -180,6 +187,8 @@ export function createNotationPanel(el, {
   const fillCancel = button(doc, 'notation-fill-cancel', 'Cancel')
   fillBox.append(fillList, fillErr, fillSave, fillCancel)
   el.append(msg, empty, score, controls, fillBox, changeBox)
+  // One marker per sync point, over its bar in the score.
+  const markLayer = doc.createElement('div'); markLayer.className = 'notation-marks'
 
   let card = null, xml = '', timing = null, bars = [], onsets = []
   // One renderer per score, kept for the last MAX_CACHED scores. A renderer
@@ -194,7 +203,7 @@ export function createNotationPanel(el, {
   namesBox.checked = noteNames
   // The room above the score for its labels decides how much the Practice
   // divider must leave open, so the page re-checks it when that changes.
-  const namesFitChanged = () => el.dispatchEvent(new CustomEvent('notation-names-fit', { bubbles: true }))
+  const namesFitChanged = () => { el.dispatchEvent(new CustomEvent('notation-names-fit', { bubbles: true })); scheduleMarks() }
   // A cached renderer is brought in line when it is shown again. The renderer
   // sizes the labels itself; a score that was hidden when it last drew them
   // is measured again now that it is shown.
@@ -216,6 +225,10 @@ export function createNotationPanel(el, {
   // The bar and beat boxes follow the song until the learner types in them.
   // `synced` is the point set last, when that is not Bar 1; the nudge buttons move it.
   let syncTyped = false, passChosen = false, synced = null, syncedAt = null
+  // The take being tapped (see takeTap), and what each of its taps replaced, for Backspace.
+  // `own` is the timing this panel set last; any other timing shown ends the take.
+  let take = null, takeUndo = [], own = null
+  const endTake = () => { take = null; takeUndo = []; undo.disabled = true }
 
   const time = () => {
     try { const t = Number(getVideoTime && getVideoTime()); return Number.isFinite(t) ? t : NaN } catch (_) { return NaN }
@@ -251,7 +264,7 @@ export function createNotationPanel(el, {
     const host = doc.createElement('div'); host.className = 'notation-score-inner'
     score.appendChild(host)
     let r
-    try { r = makeRenderer(host) } catch (err) { host.remove(); throw err }
+    try { r = makeRenderer(host, { onNoteClick }) } catch (err) { host.remove(); throw err }
     if (typeof r.setNoteNameOptions === 'function') { try { r.setNoteNameOptions({ fit: NOTE_NAME_FIT, onFit: namesFitChanged }) } catch (_) {} }
     e = { key, host, r, state: 'loading' }
     cache.set(key, e)
@@ -399,12 +412,13 @@ export function createNotationPanel(el, {
   }
 
   const commit = (next) => {
-    timing = next; lastKey = null
+    timing = next; own = next; lastKey = null
     if (card && card.notation) card.notation.timing = next
     if (onTimingChange) onTimingChange(next)
     closeFill()
     refreshFill()
     showPoint()
+    scheduleMarks()
   }
 
   // Fill chords from the score: offered only when bar 1 is set and the clip
@@ -490,6 +504,7 @@ export function createNotationPanel(el, {
       renderer = entry.r; ready = true; lastKey = null
       applyNames(entry)
       try { renderer.hideCursor() } catch (_) {}
+      scheduleMarks()
     } catch (_) {
       if (mine === token) setMsg(RENDER_MSG)
     } finally {
@@ -544,7 +559,7 @@ export function createNotationPanel(el, {
   function show(next) {
     // Practice may pass a fresh copy of the same card; its notation is shared.
     const sameCard = next === card || (!!next && !!card && !!next.notation && next.notation === card.notation)
-    if (!sameCard) { resetSync(); stopPlayback(); closeFill(); fillNote.hidden = true; metroOff(); setMoreOpen(false) }
+    if (!sameCard) { endTake(); resetSync(); stopPlayback(); closeFill(); fillNote.hidden = true; metroOff(); setMoreOpen(false) }
     card = next || null
     el.hidden = false
     syncNarrow()
@@ -553,7 +568,8 @@ export function createNotationPanel(el, {
     // A score the learner may not change (another user's song) keeps only the
     // controls that read: the score, Play notation and Mute.
     const editable = !canEdit || !!canEdit()
-    for (const node of [bar1, syncBox, nudgeBox, tap, clear, tempoLabel, change, remove, sources]) node.hidden = !editable
+    for (const node of [bar1, syncBox, nudgeBox, noteSyncLabel, tap, undo, clear, tempoLabel, change, remove, sources]) node.hidden = !editable
+    if (!editable) noteSyncBox.checked = false
     fillBtn.hidden = !(getChordFloor && saveChordLines && editable)
     if (!editable) { changeBox.hidden = true; syncNote.hidden = true }
     const n = card && card.notation
@@ -570,6 +586,7 @@ export function createNotationPanel(el, {
     openScore.hidden = !href
     if (href) openScore.href = href
     const base = n.timing || {}
+    if (base !== own || n.xml !== xml) endTake()
     const scoreBpm = readTempo(n.xml)
     const fallbackBpm = scoreBpm >= MIN_BPM && scoreBpm <= MAX_BPM ? scoreBpm : DEFAULT_BPM
     const okBpm = Number.isFinite(base.bpm) && base.bpm >= MIN_BPM && base.bpm <= MAX_BPM
@@ -582,7 +599,7 @@ export function createNotationPanel(el, {
     checkSynced()
     showPoint()
     if (n.xml !== xml) { resetSync(); stopPlayback(); closeFill(); fillNote.hidden = true }
-    if (n.xml === xml && (ready || loading || msg.hidden === false)) { relayout(cache.get(xml)); applyNames(cache.get(xml)); refreshFill(); return }
+    if (n.xml === xml && (ready || loading || msg.hidden === false)) { relayout(cache.get(xml)); applyNames(cache.get(xml)); refreshFill(); scheduleMarks(); return }
     xml = n.xml
     try { bars = playedBars(xml) } catch (_) { bars = [] }
     try { onsets = noteOnsets(xml) } catch (_) { onsets = [] }
@@ -590,7 +607,7 @@ export function createNotationPanel(el, {
     render()
   }
 
-  function hide() { el.hidden = true; closeFill(); stopPlayback(); stopMetro(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
+  function hide() { el.hidden = true; endTake(); closeFill(); stopPlayback(); stopMetro(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
 
   function followScroll() {
     const host = cache.get(xml) && cache.get(xml).host
@@ -642,12 +659,16 @@ export function createNotationPanel(el, {
     synced = at && (at.bar || at.beat) ? at : null
     syncedAt = synced ? syncPointTime(timing, bars, synced) : null
     showPoint()
+    scheduleMarks()
   }
   function showPoint() {
     const at = synced ? syncedAt : timing && timing.anchor
     const set = Number.isFinite(at)
     const text = set ? `${pointName(synced)} at ${formatChordStart(at)}` : 'Bar 1 not set'
     back.disabled = fwd.disabled = !set
+    removePt.disabled = !synced
+    removePt.title = synced ? `Remove ${pointName(synced)}. Bar 1 stays.` : 'Choose a point in the score first. Bar 1 stays.'
+    removePt.setAttribute('aria-label', synced ? `Remove ${pointName(synced)}` : 'Remove point')
     back.title = `${pointName(synced)} 0.05 s earlier`
     fwd.title = `${pointName(synced)} 0.05 s later`
     if (point.textContent !== text) point.textContent = text
@@ -681,7 +702,7 @@ export function createNotationPanel(el, {
     if (!passChosen && nearest !== null && syncPass.value !== String(nearest)) syncPass.value = String(nearest)
   }
   // Keeps a changed point and says where it is now, or says why not.
-  function keepPoint(r, verb = 'is now at', { wayOut = '', pace = false } = {}) {
+  function keepPoint(r, verb = 'is now at', { wayOut = '', pace = false, after = '' } = {}) {
     if (!r.ok) { syncSaid(r.reason + wayOut, true); return false }
     // The last point also sets the tempo the score goes on at.
     const played = pace ? paceUpTo(r.timing, bars, r.at) : null
@@ -689,7 +710,7 @@ export function createNotationPanel(el, {
     commit(newTempo ? { ...r.timing, bpm: played } : r.timing)
     if (newTempo) tempo.value = String(played)
     setSynced(r.at)
-    syncSaid(`${pointName(synced)} ${verb} ${formatChordStart(synced ? syncedAt : timing.anchor)}.${newTempo ? ` Tempo set to ${played}.` : ''}`)
+    syncSaid(`${pointName(synced)} ${verb} ${formatChordStart(synced ? syncedAt : timing.anchor)}.${newTempo ? ` Tempo set to ${played}.` : ''}${after}`)
     tick() // the song may be paused; the cursor moves at once
     return true
   }
@@ -702,6 +723,7 @@ export function createNotationPanel(el, {
   // A number box reads as empty when its text is not a number.
   const unreadable = (input) => !!(input.validity && input.validity.badInput)
   function syncHere() {
+    endTake()
     const t = songTime()
     if (!timing || t === null || !bars.length) return
     if (unreadable(syncBar) || unreadable(syncBeat)) { syncSaid('Type numbers only, such as 2 or 2.5.', true); return }
@@ -714,29 +736,114 @@ export function createNotationPanel(el, {
 
   const CLEAR_HINT = ' Clear marks removes the points.'
   function setAnchor() {
+    endTake()
     const t = songTime()
     if (timing && t !== null) keepPoint(setBarOne(timing, bars, t), undefined, { wayOut: CLEAR_HINT })
   }
   function nudge(d) {
     if (!timing || !Number.isFinite(timing.anchor)) return
+    endTake()
     checkSynced()
     if (synced) keepPoint(moveSyncPoint(timing, bars, synced, d), 'moved to')
     else keepPoint(setBarOne(timing, bars, Math.max(0, Math.round((timing.anchor + d) * 1000) / 1000)), 'moved to', { wayOut: CLEAR_HINT })
   }
+  // Tap bar: the next bar of the take (see takeTap). A take ends when the song pauses.
   function tapBar() {
     if (!timing || !bars.length) return false
     const t = songTime()
     if (t === null) return false
-    const next = addMark(timing, bars, t)
-    if (next === timing) { syncSaid('No bar starts between the two sync points here.', true); return true }
-    const mark = next.marks === timing.marks ? { bar: 0 } : next.marks.find((m) => !timing.marks.includes(m))
-    keepPoint({ ok: true, timing: next, at: { bar: mark.bar, beat: 0 } }, undefined, { pace: true })
+    if (take && !isVideoPlaying()) endTake()
+    const before = timing, was = take
+    const r = takeTap(timing, bars, take, t)
+    if (!r.ok) { if (r.take === null) take = null; syncSaid(r.reason, true); return true }
+    if (r.take.count === 1) takeUndo = []
+    takeUndo.push({ timing: before, take: r.take.count === 1 ? null : was })
+    take = r.take; undo.disabled = false
+    const replaced = r.removed ? ` Replaced ${r.removed} ${r.removed === 1 ? 'point' : 'points'}.` : ''
+    keepPoint({ ok: true, timing: r.timing, at: r.at }, undefined, { pace: true, after: ` Tap ${r.take.count}.${replaced} Backspace undoes it.` })
     return true
+  }
+  // Backspace: the take as it was before its last tap.
+  function undoTap() {
+    if (!timing || !takeUndo.length) return false
+    const s = takeUndo.pop()
+    take = s.take; undo.disabled = !takeUndo.length
+    commit(s.timing)
+    tempo.value = String(s.timing.bpm)
+    setSynced(take ? { bar: take.bar, beat: 0 } : null)
+    syncSaid(take ? `Took back the last tap. ${pointName(synced)} at ${formatChordStart(take.t)} is the last one.` : 'Took back the tap.')
+    tick()
+    return true
+  }
+  // Sync on note click: the clicked note is heard at the song's time now.
+  function onNoteClick(note) {
+    if (!noteSyncBox.checked || !timing || !bars.length || !note || !Number.isFinite(note.beats)) return false
+    const t = songTime()
+    if (t === null) return true
+    endTake()
+    keepPoint(syncAtBeat(timing, bars, note.beats, t, passChosen ? Number(syncPass.value) : null), undefined, { pace: true })
+    syncTyped = false; passChosen = false
+    return true
+  }
+  function selectPoint(at) {
+    setSynced(at)
+    const there = synced ? syncedAt : timing.anchor
+    syncSaid(`${pointName(synced)} at ${formatChordStart(there)}. Move it with −0.05 s and +0.05 s${synced ? ', or Remove it' : ''}.`)
+  }
+  function removePoint() {
+    if (!timing || !synced) return
+    endTake()
+    const name = pointName(synced)
+    commit(removeSyncPoint(timing, synced))
+    setSynced(null)
+    syncSaid(`Removed ${name}.`)
+    tick()
+  }
+  let marksQueued = false
+  function scheduleMarks() {
+    if (marksQueued) return
+    marksQueued = true
+    const w = doc.defaultView
+    const run = () => { marksQueued = false; drawMarks() }
+    if (w && typeof w.requestAnimationFrame === 'function') w.requestAnimationFrame(run); else setTimeout(run, 0)
+  }
+  function drawMarks() {
+    markLayer.replaceChildren()
+    const e = cache.get(xml)
+    if (destroyed || !ready || !e || el.hidden || !timing || !bars.length) return
+    if (markLayer.parentNode !== score) score.append(markLayer)
+    let rects = []
+    try { rects = typeof e.r.measureRects === 'function' ? e.r.measureRects() : [] } catch (_) {}
+    if (!rects.length) return
+    const box = score.getBoundingClientRect()
+    const editable = !canEdit || !!canEdit()
+    for (const q of syncPoints(timing, bars)) {
+      const end = q.bar >= bars.length
+      const p = end ? bars.length - 1 : q.bar, b = bars[p]
+      const r = rects.find((x) => x.index === b.written)
+      if (!r || !(r.right > r.left)) continue
+      r.width = r.right - r.left
+      const at = { bar: q.bar, beat: q.beat }
+      const passes = passesOf(bars, b.number)
+      const mark = doc.createElement('button'); mark.type = 'button'; mark.className = 'notation-mark'
+      mark.textContent = passes.length > 1 && !end ? String(passes.indexOf(p) + 1) : ''
+      mark.title = `${q.bar === 0 && !q.beat ? 'Bar 1' : placeText(bars, at)} at ${formatChordStart(q.t)}`
+      mark.style.left = `${r.left - box.left + score.scrollLeft + ((end ? b.beats : q.beat) / b.beats) * r.width}px`
+      mark.style.top = `${r.top - box.top + score.scrollTop}px`
+      const on = synced ? synced.bar === q.bar && Math.abs((synced.beat || 0) - q.beat) < 1e-6 : q.bar === 0 && !q.beat
+      mark.classList.toggle('notation-mark-on', on)
+      mark.setAttribute('aria-pressed', String(on))
+      mark.setAttribute('aria-label', `Sync point: ${mark.title}`)
+      mark.disabled = !editable
+      mark.addEventListener('click', (ev) => { ev.stopPropagation(); selectPoint(at) })
+      markLayer.append(mark)
+    }
   }
   function clearMarks() {
     if (!timing) return
     if (!timing.marks.length) { syncSaid('There are no marks to clear.', true); return }
     const n = timing.marks.length
+    endTake()
     commit({ ...timing, marks: [] })
     setSynced(null)
     syncSaid(`Removed ${n} ${n === 1 ? 'mark' : 'marks'}. Bar 1 and the tempo stay.`)
@@ -747,7 +854,9 @@ export function createNotationPanel(el, {
   back.addEventListener('click', () => nudge(-NUDGE))
   fwd.addEventListener('click', () => nudge(NUDGE))
   tap.addEventListener('click', tapBar)
+  undo.addEventListener('click', undoTap)
   clear.addEventListener('click', clearMarks)
+  removePt.addEventListener('click', removePoint)
   syncBtn.addEventListener('click', syncHere)
   // Picking a time through keeps the bar and beat as they are, like typing does.
   syncPass.addEventListener('change', () => { passChosen = true; syncTyped = true })
@@ -763,6 +872,7 @@ export function createNotationPanel(el, {
     const v = parseFloat(tempo.value)
     if (!timing) return
     if (!(v >= MIN_BPM && v <= MAX_BPM)) { tempo.value = String(timing.bpm); syncSaid(`The tempo can be ${MIN_BPM} to ${MAX_BPM}.`, true); return }
+    endTake()
     commit({ ...timing, bpm: v })
     syncSaid(`The tempo is now ${v}.`)
     tick()
@@ -773,6 +883,7 @@ export function createNotationPanel(el, {
     noteNames = namesBox.checked
     const st = store(); try { if (st) st.setItem(NOTE_NAMES_KEY, noteNames ? '1' : '0') } catch (_) {}
     applyNames(cache.get(xml))
+    scheduleMarks()
   })
   metroBox.addEventListener('change', metroChanged)
   metroVol.addEventListener('input', () => { const v = saveMetronomeVolume(metroVol.value); if (metro) { try { metro.setVolume(v) } catch (_) {} } })
@@ -785,7 +896,7 @@ export function createNotationPanel(el, {
   retry.addEventListener('click', () => { if (xml) render() })
   // Un-hiding the panel (or a parent), minimize/restore and window resizes all
   // change the score box's size without calling show(); re-check widths then.
-  const ro = typeof RO === 'function' ? new RO(() => { syncNarrow(); cache.forEach((e) => relayout(e)); refreshNames(cache.get(xml)); if (ready && lastKey && lastKey !== 'none') followScroll() }) : null
+  const ro = typeof RO === 'function' ? new RO(() => { syncNarrow(); cache.forEach((e) => relayout(e)); refreshNames(cache.get(xml)); scheduleMarks(); if (ready && lastKey && lastKey !== 'none') followScroll() }) : null
   if (ro) ro.observe(score)
 
   function destroy() {
@@ -800,5 +911,5 @@ export function createNotationPanel(el, {
   }
 
   el.hidden = true
-  return { show, hide, tick, tapBar, destroy, notice: (text) => setMsg(text), isVisible: () => !el.hidden && !!timing, seekVideo }
+  return { show, hide, tick, tapBar, undoTap, destroy, notice: (text) => setMsg(text), isVisible: () => !el.hidden && !!timing, seekVideo }
 }

@@ -318,14 +318,36 @@ then shows just those bars.
 Notation follows the video. Its timing is saved on the card:
 
 - **Bar 1.** Play to where bar 1 begins and choose **Bar 1 starts here**.
-- **Nudge.** `-0.05 s` and `+0.05 s` move the point you set last: Bar 1, a tapped
-  bar or a synced beat. The text between them names it and its time, such as
-  "Bar 3 at 0:18.20". They are off until Bar 1 is set.
+- **Nudge.** `-0.05 s` and `+0.05 s` move the chosen point: the one you set or
+  picked last, Bar 1 at first. The text between them names it and its time, such
+  as "Bar 3 at 0:18.20". They are off until Bar 1 is set. **Remove** removes
+  the chosen point; Bar 1 cannot be removed.
+- **Point markers.** Each point (Bar 1, a tapped bar, a synced beat) shows as a
+  small blue marker above its bar in the score, at its beat. In a repeated bar
+  the marker shows which time through it is (1, 2). Click a marker to choose its
+  point; the chosen one is yellow.
 - **Tempo.** It starts from the tempo written in the file. If the file has
   none, it is 90. You can change it.
-- **Bar marks.** Press **Tap bar** (or the B key) as a bar starts. It marks the
-  bar start nearest to now. Between marks and synced beats the notation moves
-  evenly. After the last one it uses the tempo.
+- **Bar marks (takes).** While the song plays, press **Tap bar** (or the B key)
+  as each bar starts. The taps form a take: the first tap goes to the bar after
+  the last point when it comes within about a bar and a half of it, else to the
+  bar start nearest to now, and each next tap is the next bar. To start at a
+  given bar, Sync here on it, then tap on. From the third tap on, a gap of at
+  least 1.75 bars at the pace of the last tapped bar skips bars, so a bar played
+  slower stays one bar. A take ends when the song pauses, at a tap back in time, or after a
+  gap of more than four bars; the next tap starts a new one. Each tap replaces the
+  points since the take's last tap and removes later points that would be out of
+  order, and says how many it replaced: "Bar 13 is now at 0:41.20. Tap 4.
+  Replaced 1 point. Backspace undoes it." **Backspace** (outside a text box) or
+  **Undo tap** takes back the last tap of the take. To fix a stretch, tap it again from its
+  first bar. Between points the notation moves evenly. After the last one it uses
+  the tempo.
+- **Sync on note click.** With this box ticked, clicking a note in the score puts
+  that note at the song's time now. With **stay paused** on in the subtitle list,
+  clicking a line holds the song at the line's exact start, so a line and then a
+  note links the two: a correct SRT, of chords, notes or text, can time the score
+  this way. A note in a repeated bar uses the chosen time through, else the one
+  nearest to now. Unticked, clicking a note does what it did before.
 - **Sync here.** Pause on a note, type its **Bar** and **beat**, and press
   **Sync here** (or Enter). That beat then falls exactly at this moment. This
   works at any beat, also when the score is more than a bar off. The boxes
@@ -336,7 +358,7 @@ Notation follows the video. Its timing is saved on the card:
   A point that would be
   out of order with another point is refused, and the panel says which one is in the way.
   The same holds for moving Bar 1 past a later point.
-- **Clear marks** removes the bar marks and the synced beats.
+- **Clear marks** removes every point but Bar 1.
 
 Each of these controls says what it did ("Bar 1 is now at 0:10.00."), or in red
 why it did nothing. The cursor in the score moves at once, also while the song is
