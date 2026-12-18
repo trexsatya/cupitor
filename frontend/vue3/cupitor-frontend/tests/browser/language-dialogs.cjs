@@ -409,6 +409,15 @@ async function checkVocabInsertPositions(browser, mobile) {
     const category = await categoryPicker.boundingBox()
     const editor = await textarea.boundingBox()
     assert.equal(category.width, editor.width)
+    // The formatting buttons sit right above the text box, nothing between.
+    const tools = await dialog.getByRole('group', { name: 'Insert formatting' }).boundingBox()
+    const ai = await dialog.getByRole('group', { name: 'Ask AI' }).boundingBox()
+    if (process.env.SCREENSHOT_DIR) {
+      fs.mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true })
+      await dialog.locator('..').screenshot({ path: path.join(process.env.SCREENSHOT_DIR, `add-to-vocab-${width}.png`) })
+    }
+    assert(tools.y + tools.height <= editor.y && editor.y - (tools.y + tools.height) <= 12 &&
+      ai.y + ai.height <= editor.y && ai.y <= tools.y, JSON.stringify({ tools, ai, editor }))
     if (mobile && process.env.SCREENSHOT_DIR) {
       fs.mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true })
       await dialog.locator('..').screenshot({ path: path.join(process.env.SCREENSHOT_DIR, 'add-to-vocab-mobile.png') })
