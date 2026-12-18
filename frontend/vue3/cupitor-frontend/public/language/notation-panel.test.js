@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { createNotationPanel, loadNotationLibrary, loadToneLibrary } from './notation-panel.js'
 import { downbeatAlignment } from '../music-metronome.js'
-import { playedBars, positionAt, noteOnsets, landingBeat } from './clip-notation.js'
+import { playedBars, positionAt, noteOnsets, landingBeat, beatStep } from './clip-notation.js'
 
 const xml = fs.readFileSync(path.join(__dirname, 'fixtures/notation/simple-4-4.musicxml'), 'utf8')
 const flush = () => new Promise((r) => setTimeout(r, 0))
@@ -13,7 +13,7 @@ function setup({ loadLibrary, renderer, time = { t: 0 }, card } = {}) {
   document.body.appendChild(el)
   const r = renderer || {
     loadDetail: jest.fn().mockResolvedValue(),
-    showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(),
+    showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(),
   }
   const makeRenderer = jest.fn(() => r)
   const onTimingChange = jest.fn()
@@ -36,11 +36,14 @@ test('tick moves the cursor to the mapped beat and hides it before bar 1', async
   const s = setup(); s.panel.show(s.card); await flush()
   s.time.t = 5; s.panel.tick()
   expect(s.r.hideCursor).toHaveBeenCalled()
-  expect(s.r.showCursorAtBeat).not.toHaveBeenCalled()
+  expect(s.r.showCursorBetween).not.toHaveBeenCalled()
   s.time.t = 11
   s.panel.tick()
-  const want = landingBeat(noteOnsets(xml), positionAt(s.card.notation.timing, playedBars(xml), 11).cursorBeat)
-  expect(s.r.showCursorAtBeat).toHaveBeenCalledWith(want)
+  // Bar 1 holds one whole note: at 0:11 (120 bpm) the cursor is on beat 3, past the note.
+  const pos = positionAt(s.card.notation.timing, playedBars(xml), 11)
+  expect(landingBeat(noteOnsets(xml), pos.cursorBeat)).toBe(0)
+  expect(beatStep(playedBars(xml), pos)).toBe(2)
+  expect(s.r.showCursorBetween).toHaveBeenCalledWith(2)
 })
 
 test('Bar 1 starts here sets the anchor to the video time', async () => {
@@ -116,10 +119,10 @@ describe('Sync here', () => {
   })
   test('every timing control says what it did, and the cursor moves while the song is paused', async () => {
     const s = await open()
-    s.time.t = 9; s.panel.tick(); s.r.showCursorAtBeat.mockClear()
+    s.time.t = 9; s.panel.tick(); s.r.showCursorBetween.mockClear()
     click(s.el, '.notation-bar1')
     expect(s.note.textContent).toBe('Bar 1 is now at 0:09.00.')
-    expect(s.r.showCursorAtBeat).toHaveBeenCalledWith(0)
+    expect(s.r.showCursorBetween).toHaveBeenCalledWith(0)
     click(s.el, '.notation-nudge-back'); expect(s.note.textContent).toBe('Bar 1 moved to 0:08.95.')
     s.time.t = 11; click(s.el, '.notation-tap'); expect(s.note.textContent).toBe('Bar 2 is now at 0:11.00. Tap 1. Backspace undoes it.')
     click(s.el, '.notation-clear'); expect(s.note.textContent).toBe('Removed 1 mark. Bar 1 and the tempo stay.')
@@ -190,7 +193,7 @@ describe('Sync here', () => {
   test('a song that stops a hair before a note shows that note', async () => {
     const s = await open()
     s.time.t = 11.999; s.panel.tick()
-    expect(s.r.showCursorAtBeat).toHaveBeenLastCalledWith(4)
+    expect(s.r.showCursorBetween).toHaveBeenLastCalledWith(4)
   })
   test('another card starts clean', async () => {
     const s = await open()
@@ -226,7 +229,7 @@ test('a library that fails to load shows a message and Retry', async () => {
 test('a score that fails to render shows a message and does not throw', async () => {
   const renderer = {
     loadDetail: jest.fn().mockRejectedValue(new Error('bad')),
-    showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(),
+    showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(),
   }
   const s = setup({ renderer }); s.panel.show(s.card); await flush()
   expect(s.el.textContent).toContain("This score couldn't be shown.")
@@ -278,7 +281,7 @@ test('A, B, A, B builds one renderer per score and reuses them', async () => {
 test('a second show during a load does not start another render', async () => {
   let release
   const gate = new Promise((r) => { release = r })
-  const renderer = { loadDetail: jest.fn(() => gate), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+  const renderer = { loadDetail: jest.fn(() => gate), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
   const s = setup({ renderer })
   s.panel.show(cardOf(xml)); await flush()
   s.panel.show(cardOf(xml)); await flush()
@@ -294,15 +297,18 @@ test('only the last 3 scores keep a renderer; an evicted one has its container r
   expect(s.el.querySelectorAll('.notation-score-inner').length).toBe(3)
 })
 
-test('tick walks the cursor only when the landing note changes', async () => {
+test('tick walks the cursor on every beat, even with no note there, and only when it moves', async () => {
   const s = setup(); s.panel.show(s.card); await flush()
   s.time.t = 10.1; s.panel.tick()
   s.time.t = 10.4; s.panel.tick()
-  s.time.t = 10.9; s.panel.tick()
-  expect(s.r.showCursorAtBeat).toHaveBeenCalledTimes(1)
+  expect(s.r.showCursorBetween).toHaveBeenCalledTimes(1)
+  expect(s.r.showCursorBetween).toHaveBeenLastCalledWith(0)
+  s.time.t = 10.6; s.panel.tick()
+  expect(s.r.showCursorBetween).toHaveBeenCalledTimes(2)
+  expect(s.r.showCursorBetween).toHaveBeenLastCalledWith(1)
   s.time.t = 12.1; s.panel.tick()
-  expect(s.r.showCursorAtBeat).toHaveBeenCalledTimes(2)
-  expect(s.r.showCursorAtBeat).toHaveBeenLastCalledWith(4)
+  expect(s.r.showCursorBetween).toHaveBeenCalledTimes(3)
+  expect(s.r.showCursorBetween).toHaveBeenLastCalledWith(4)
 })
 
 test('tempo outside 20-300 is refused and the field is restored', async () => {
@@ -319,7 +325,7 @@ test('tempo outside 20-300 is refused and the field is restored', async () => {
 
 test('controls and tick do nothing, without throwing, when video time is unavailable', async () => {
   const el = document.createElement('div')
-  const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+  const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
   const onTimingChange = jest.fn()
   const panel = createNotationPanel(el, {
     getVideoTime: () => { throw new Error('player not ready') }, onTimingChange,
@@ -352,7 +358,7 @@ function widthSetup({ gates = [], RO = 'fake' } = {}) {
     makeRenderer: (host) => {
       Object.defineProperty(host, 'clientWidth', { get: () => (host.hidden || el.hidden || s.outerHidden ? 0 : s.w) })
       const i = s.renderers.length
-      const r = { loadDetail: jest.fn(() => gates[i] || Promise.resolve()), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+      const r = { loadDetail: jest.fn(() => gates[i] || Promise.resolve()), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
       s.renderers.push(r)
       return r
     },
@@ -493,7 +499,7 @@ describe('accepting a new score', () => {
   test('renders first, keeps timing when the learner chooses, then saves', async () => {
     const onNotationChange = jest.fn()
     const el = document.createElement('div'); document.body.appendChild(el)
-    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
     const confirm = jest.fn(() => true)
     const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onNotationChange, confirm, loadLibrary: () => Promise.resolve(), makeRenderer: () => r })
     const card = { notation: { xml, source: {}, timing: { anchor: 3, bpm: 100, marks: [] } } }
@@ -514,7 +520,7 @@ describe('accepting a new score', () => {
     const onNotationChange = jest.fn()
     const el = document.createElement('div'); document.body.appendChild(el)
     let calls = 0
-    const r = { loadDetail: jest.fn(() => (++calls > 1 ? Promise.reject(new Error('bad')) : Promise.resolve())), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), showCursorAtBeat: jest.fn() }
+    const r = { loadDetail: jest.fn(() => (++calls > 1 ? Promise.reject(new Error('bad')) : Promise.resolve())), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), showCursorBetween: jest.fn() }
     const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onNotationChange, confirm: () => true, loadLibrary: () => Promise.resolve(), makeRenderer: () => r })
     const card = { notation: { xml, source: {}, timing: { anchor: 3, bpm: 100, marks: [] } } }
     panel.show(card); await flush()
@@ -532,7 +538,7 @@ describe('a score too big to sync', () => {
   test('is refused at accept time with a plain message and the card is unchanged', async () => {
     const onNotationChange = jest.fn()
     const el = document.createElement('div'); document.body.appendChild(el)
-    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
     const panel = createNotationPanel(el, { getVideoTime: () => 0, seekVideo: jest.fn(), onNotationChange, confirm: () => true,
       loadLibrary: () => Promise.resolve(), makeRenderer: () => r, syncLimitBytes: xml.length + 200 })
     const card = { notes: 'x', notation: { xml, source: {}, timing: { anchor: 3, bpm: 100, marks: [] } } }
@@ -551,7 +557,7 @@ describe('a score too big to sync', () => {
 describe('play notation on its own', () => {
   function playSetup(extra = {}) {
     const el = document.createElement('div'); document.body.appendChild(el)
-    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), osmd: { cursor: {} } }
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), osmd: { cursor: {} } }
     const time = { t: 11 }
     const fake = { setSchedule: jest.fn(), play: jest.fn().mockResolvedValue(), stop: jest.fn() }
     const opts = {}
@@ -583,10 +589,10 @@ describe('play notation on its own', () => {
     const s = playSetup(); s.panel.show(s.card); await flush()
     click(s.el, '.notation-play'); await flush()
     s.panel.tick()
-    expect(s.r.showCursorAtBeat).not.toHaveBeenCalled()
+    expect(s.r.showCursorBetween).not.toHaveBeenCalled()
     click(s.el, '.notation-play')
     expect(s.fake.stop).toHaveBeenCalled()
-    expect(s.r.showCursorAtBeat).toHaveBeenCalled()
+    expect(s.r.showCursorBetween).toHaveBeenCalled()
     expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
   })
 
@@ -594,7 +600,7 @@ describe('play notation on its own', () => {
     const s = playSetup(); s.panel.show(s.card); await flush()
     click(s.el, '.notation-play'); await flush()
     s.opts.onEnd()
-    expect(s.r.showCursorAtBeat).toHaveBeenCalled()
+    expect(s.r.showCursorBetween).toHaveBeenCalled()
     expect(s.fake.stop).not.toHaveBeenCalled()
   })
 
@@ -614,7 +620,7 @@ describe('play notation on its own', () => {
     expect(s.el.querySelector('.notation-msg-text').textContent).toBe("Couldn't load the sound player.")
     expect(s.fake.play).not.toHaveBeenCalled()
     s.time.t = 11; s.panel.tick()
-    expect(s.r.showCursorAtBeat).toHaveBeenCalled()
+    expect(s.r.showCursorBetween).toHaveBeenCalled()
   })
 
   test('the player scrolls the score with the notes', async () => {
@@ -841,7 +847,7 @@ describe('Fill chords from score', () => {
 describe('Note names', () => {
   const KEY = 'cupitor:notationNoteNames'
   const fakeRenderer = () => ({
-    loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), setNoteNames: jest.fn(),
+    loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), setNoteNames: jest.fn(),
   })
   beforeEach(() => localStorage.removeItem(KEY))
   const names = (s) => s.el.querySelector('.notation-names')
@@ -921,7 +927,7 @@ describe('metronome', () => {
     const el = document.createElement('div'); document.body.appendChild(el)
     const vis = { on: true }
     el.getClientRects = () => (vis.on ? [{}] : [])
-    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), osmd: { cursor: {} }, anacrusisBeats: () => 4 }
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), osmd: { cursor: {} }, anacrusisBeats: () => 4 }
     const clicks = []
     const metro = {
       setTempo: jest.fn(), setBeatsPerMeasure: jest.fn(), setVolume: jest.fn(), restart: jest.fn(), start: jest.fn(), stop: jest.fn(),
@@ -1140,7 +1146,7 @@ test('More starts closed for a new card and the extras are marked', async () => 
 
 test('Remove notation asks, then takes the score off the card and offers the sources again', async () => {
   const el = document.createElement('div'); document.body.appendChild(el)
-  const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+  const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
   const onNotationChange = jest.fn(), confirm = jest.fn(() => false)
   const panel = createNotationPanel(el, { getVideoTime: () => 0, onNotationChange, confirm, loadLibrary: () => Promise.resolve(), loadTone: () => Promise.resolve(), makeRenderer: () => r })
   const card = cardOf(xml)
@@ -1159,7 +1165,7 @@ test('Remove notation asks, then takes the score off the card and offers the sou
 
 test('a score that cannot be edited has no Remove notation', async () => {
   const el = document.createElement('div'); document.body.appendChild(el)
-  const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorAtBeat: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+  const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
   const panel = createNotationPanel(el, { getVideoTime: () => 0, canEdit: () => false, loadLibrary: () => Promise.resolve(), loadTone: () => Promise.resolve(), makeRenderer: () => r })
   panel.show(cardOf(xml)); await flush()
   expect(el.querySelector('.notation-remove').hidden).toBe(true)

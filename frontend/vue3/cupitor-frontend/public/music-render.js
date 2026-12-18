@@ -1169,6 +1169,8 @@ export function createMusicRenderer(container, opts = {}) {
     try { if (Math.abs(scrollBox.scrollTop - wantScrollTop) >= 1) scrollBox.scrollTop = wantScrollTop; } catch (_) {}
   }
   const _osmdRender = osmd.render.bind(osmd);
+  let between = null;   // { beat, at, left }: where positionCursorBetween last put the cursor, the beat of the note its walk stopped
+  // on, and the image's left there. Anything else that moves the cursor (playback, a note click) changes them.
   let _inRender = false;
   let renderGen = 0;   // counts layouts; a fitted note-name size belongs to one
   osmd.render = (...a) => {
@@ -1179,6 +1181,7 @@ export function createMusicRenderer(container, opts = {}) {
       osmd.rules.MinSkyBottomDistBetweenSystems = showBeatCounters
         ? Math.max(counterSystemGap, 4.5 * counterLabelScale()) : counterSystemGap;
     }
+    const placed = (() => { try { const c = osmd.cursor, img = c && (c.cursorElement || (c.cursorElements && c.cursorElements[0])); return img && img.style.left; } catch (_) { return null; } })();
     const out = _osmdRender(...a);
     if (!_inRender) {
       _inRender = true;
@@ -1188,6 +1191,15 @@ export function createMusicRenderer(container, opts = {}) {
         for (let pass = 0; pass < 4 && fitBeatCounterBars(); pass++) _osmdRender(...a);
         postRender();
       } finally { _inRender = false; }
+    }
+    // A render puts the cursor back on the note its walk stopped on; put it back between the notes,
+    // unless something else has moved it since.
+    if (!_inRender && between) {
+      try {
+        const t = osmd.cursor && !osmd.cursor.hidden && osmd.cursor.iterator && osmd.cursor.iterator.currentTimeStamp;
+        const cb = (t && typeof t.RealValue === 'number') ? t.RealValue * 4 : null;
+        if (cb != null && cb === between.at && placed === between.left) positionCursorBetween(between.beat); else between = null;
+      } catch (_) { between = null; }
     }
     restoreScroll();
     // Again once layout has settled: the SVG's final height can land after this call returns, and a
@@ -3081,6 +3093,7 @@ export function createMusicRenderer(container, opts = {}) {
   // score start) and show it. Reset, then step forward. No-op if the cursor isn't ready. Shared by the
   // public showCursorAtBeat (fretboard stepping) and click-to-play-from.
   function positionCursorAtBeat(beat) {
+    between = null;
     try {
       const c = osmd.cursor;
       if (!c) return;
@@ -3095,6 +3108,71 @@ export function createMusicRenderer(container, opts = {}) {
         }
       }
       c.show();
+    } catch (_) {}
+  }
+
+  // Screen boxes of the drawn measures (see measureRects).
+  function measureRectList() {
+    const svg = container && container.querySelector && container.querySelector('svg');
+    const list = osmd.graphic && osmd.graphic.measureList;
+    const ctm = svg && typeof svg.getScreenCTM === 'function' ? svg.getScreenCTM() : null;
+    if (!ctm || !list) return [];
+    const at = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(ctm); };
+    const out = [];
+    list.forEach((measures, a) => {
+      const b = measureUnionBox(measures);
+      if (!b) return;
+      const sm = measures && measures[0] && measures[0].parentSourceMeasure;
+      const index = sm && Number.isFinite(sm.measureListIndex) ? sm.measureListIndex : a;
+      const p = at(b.x1, b.y1), q = at(b.x2, b.y2);
+      out.push({ index, left: p.x, top: p.y, right: q.x, bottom: q.y });
+    });
+    return out;
+  }
+
+  // Show the cursor at absolute `beat` even where no note starts: on the note that starts there, else
+  // between the note before and the next note (or the bar's end when the next note is in a later bar),
+  // spaced by beats. OSMD's cursor stops only on notes, so the image is moved by hand.
+  function positionCursorBetween(beat) {
+    between = null;
+    try {
+      const c = osmd.cursor;
+      if (!c) return;
+      c.reset();
+      c.show();
+      const img = c.cursorElement || (c.cursorElements && c.cursorElements[0]);
+      const at = () => { const t = c.iterator && c.iterator.currentTimeStamp; return (t && typeof t.RealValue === 'number') ? t.RealValue * 4 : null; };
+      let prev = null, guard = 0;
+      while (guard++ < 5000) {
+        const cb = at();
+        if (cb == null || cb >= beat - 1e-6 || (c.iterator && c.iterator.EndReached)) break;
+        // The latest note before `beat`; a repeat walks earlier bars again, and those must not count.
+        if (img && (!prev || cb >= prev.beat)) prev = { beat: cb, left: parseFloat(img.style.left), top: img.style.top, height: img.getAttribute('height'), width: img.getAttribute('width') };
+        c.next();
+      }
+      const cb = at();
+      const ended = !c.iterator || c.iterator.EndReached || cb == null;
+      if (!prev || !Number.isFinite(prev.left) || (!ended && Math.abs(cb - beat) < 1e-6)) return;
+      between = { beat, at: cb };
+      const sms = (osmd.Sheet && osmd.Sheet.SourceMeasures) || [];
+      let m = 0;   // the bar (0-based) holding the note before
+      while (m + 1 < sms.length && measureStartBeat(m + 2) <= prev.beat + 1e-6) m++;
+      const barEnd = m + 1 < sms.length ? measureStartBeat(m + 2) : measureStartBeat(m + 1) + ((sms[m] && sms[m].Duration && sms[m].Duration.RealValue * 4) || 0);
+      let nextBeat, nextLeft;
+      if (!ended && cb < barEnd - 1e-6 && Number.isFinite(parseFloat(img.style.left))) { nextBeat = cb; nextLeft = parseFloat(img.style.left); }
+      img.style.left = prev.left + 'px'; img.style.top = prev.top;
+      if (prev.height != null) img.setAttribute('height', prev.height);
+      if (prev.width != null) img.setAttribute('width', prev.width);
+      if (nextLeft == null) {
+        const rect = measureRectList().find((r) => r.index === m);
+        if (!rect) return;
+        nextBeat = barEnd;
+        nextLeft = prev.left + (rect.right - img.getBoundingClientRect().left) - (img.getBoundingClientRect().width || 0);
+      }
+      if (!(nextBeat > prev.beat) || !(nextLeft > prev.left)) return;
+      const f = Math.min(1, Math.max(0, (beat - prev.beat) / (nextBeat - prev.beat)));
+      img.style.left = (prev.left + f * (nextLeft - prev.left)) + 'px';
+      between.left = img.style.left;
     } catch (_) {}
   }
 
@@ -3877,23 +3955,7 @@ export function createMusicRenderer(container, opts = {}) {
     barRangeNoteIds(from, to) { return noteIdsInBarRange(from, to); },
     // Screen boxes of the drawn measures: [{ index, left, top, right, bottom }], `index` the measure's
     // place in the written score (0 = first), staves of a grand staff joined. Empty before a render.
-    measureRects() {
-      const svg = container && container.querySelector && container.querySelector('svg');
-      const list = osmd.graphic && osmd.graphic.measureList;
-      const ctm = svg && typeof svg.getScreenCTM === 'function' ? svg.getScreenCTM() : null;
-      if (!ctm || !list) return [];
-      const at = (x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(ctm); };
-      const out = [];
-      list.forEach((measures, a) => {
-        const b = measureUnionBox(measures);
-        if (!b) return;
-        const sm = measures && measures[0] && measures[0].parentSourceMeasure;
-        const index = sm && Number.isFinite(sm.measureListIndex) ? sm.measureListIndex : a;
-        const p = at(b.x1, b.y1), q = at(b.x2, b.y2);
-        out.push({ index, left: p.x, top: p.y, right: q.x, bottom: q.y });
-      });
-      return out;
-    },
+    measureRects() { return measureRectList(); },
     // Shade the current fretboard step's measures in a distinct blue band (echoing the fretboard
     // dots), independent of the vocab-range highlight. Tracks stepping; persists across re-renders.
     highlightStepMeasures(range) { stepHighlight = (range && range.length === 2) ? [range[0], range[1]] : null; applyMeasureHighlight(); },
@@ -3902,7 +3964,9 @@ export function createMusicRenderer(container, opts = {}) {
     // scale as a schedule event's `beat`) and show it. Lets the sheet cursor follow fretboard stepping:
     // reset, then step forward to the first entry at/after `beat`. No-op if the cursor isn't ready yet.
     showCursorAtBeat(beat) { positionCursorAtBeat(beat); },
-    hideCursor() { try { const c = osmd.cursor; if (c) { c.reset(); c.hide(); } } catch (_) {} },
+    // The same, but at exactly `beat`: where no note starts there, between the notes around it.
+    showCursorBetween(beat) { positionCursorBetween(beat); },
+    hideCursor() { between = null; try { const c = osmd.cursor; if (c) { c.reset(); c.hide(); } } catch (_) {} },
     // Bring the play cursor into view, scrolling whichever box actually scrolls: the preview pane on
     // mobile (it is the fixed, overflow:auto dialog) or the page itself on desktop. Returns true only
     // when it moved something, so callers can tell "followed" from "already visible". Silent on any

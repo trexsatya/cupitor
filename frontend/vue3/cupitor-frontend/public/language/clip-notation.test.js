@@ -2,7 +2,7 @@ import fs from 'fs'
 import { measureBeatCounters } from '../music-beats.js'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, takeTap, syncAtBeat, removeSyncPoint, syncPoints, landingBeat, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
+  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, takeTap, syncAtBeat, removeSyncPoint, syncPoints, landingBeat, beatStep, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -337,6 +337,24 @@ describe('noteOnsets and landingBeat', () => {
     expect(landingBeat(on, 99)).toBe(12)
   })
   test('no onsets for bad xml', () => { expect(noteOnsets('nope')).toEqual([]) })
+})
+
+describe('beatStep', () => {
+  test('the last counted beat at or before the place, in absolute beats', () => {
+    const at = (played, beatInBar) => beatStep(four, { played, beatInBar })
+    expect(at(0, 0)).toBe(0)
+    expect(at(0, 2.99)).toBe(2)
+    expect(at(0, 3)).toBe(3)
+    expect(at(1, 0.5)).toBe(4)
+  })
+  test('counts eighths in 6/8 and a pickup from its first count', () => {
+    const eighths = '<note><duration>1</duration></note>'.repeat(6)
+    const six = playedBars(score(part('<attributes><divisions>2</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>' + eighths)))
+    expect(beatStep(six, { played: 0, beatInBar: 0.7 })).toBe(0.5)
+    const pick = playedBars(fx('pickup.musicxml'))
+    expect(beatStep(pick, { played: 0, beatInBar: 0 })).toBe(0)
+    expect(beatStep(pick, { played: 1, beatInBar: 1.2 })).toBe(pick[1].startBeat + 1)
+  })
 })
 
 

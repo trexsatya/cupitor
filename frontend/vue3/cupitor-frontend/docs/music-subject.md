@@ -364,6 +364,10 @@ Each of these controls says what it did ("Bar 1 is now at 0:10.00."), or in red
 why it did nothing. The cursor in the score moves at once, also while the song is
 paused.
 
+The cursor follows the song on every note and on every counted beat (the counts
+printed under the score). On a beat where no note starts, it sits between the note
+before and the next note, or the end of the bar, spaced by beats.
+
 The bar number is the one printed in the score. For a repeated bar a list next
 to the boxes says which time through (1st time, 2nd time). It shows the one
 nearest to now; pick another when the score is far off. Messages name it too:

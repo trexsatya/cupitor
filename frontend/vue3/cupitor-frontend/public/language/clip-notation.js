@@ -187,6 +187,14 @@ export function noteOnsets(xml) {
   return Array.from(set).sort((a, b) => a - b)
 }
 
+// The last counted beat (a count the score prints, see countAt) at or before `pos` (from positionAt), in the
+// renderer's absolute quarter beats.
+export function beatStep(bars, pos) {
+  const b = bars[pos.played]
+  const count = Math.floor(countAt(b, pos.beatInBar) + 1e-6)
+  return b.startBeat + Math.max(0, beatAtCount(b, count))
+}
+
 // The onset the cursor lands on for a beat: the greatest onset at or before it.
 export function landingBeat(onsets, beat) {
   let lo = 0

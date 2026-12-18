@@ -5,7 +5,7 @@ import { createMusicRenderer } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import {
-  playedBars, positionAt, beatClicks, clipLinesToDuration, takeTap, syncAtBeat, syncPoints, removeSyncPoint, addSyncPoint, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
+  playedBars, positionAt, beatClicks, clipLinesToDuration, takeTap, syncAtBeat, syncPoints, removeSyncPoint, addSyncPoint, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, beatStep, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
 } from './clip-notation.js'
 import { createMetronome, downbeatAlignment, loadMetronomeVolume, saveMetronomeVolume } from '../music-metronome.js'
 import { formatChordStart } from './chord-track.js'
@@ -632,13 +632,13 @@ export function createNotationPanel(el, {
     const t = time()
     const pos = Number.isFinite(t) ? positionAt(timing, bars, t + SEEK_SLACK) : null
     showSyncPlace(t)
-    // Walk the cursor only when it would land somewhere new.
-    const landing = pos ? landingBeat(onsets, pos.cursorBeat) : null
+    // The cursor steps on every note and every counted beat. Walk it only when it would land somewhere new.
+    const landing = pos ? Math.max(landingBeat(onsets, pos.cursorBeat), beatStep(bars, pos)) : null
     const key = pos ? String(landing) : 'none'
     if (key === lastKey) return
     lastKey = key
     try {
-      if (pos) { renderer.showCursorAtBeat(landing); followScroll() } else renderer.hideCursor()
+      if (pos) { renderer.showCursorBetween(landing); followScroll() } else renderer.hideCursor()
     } catch (_) {}
   }
 
