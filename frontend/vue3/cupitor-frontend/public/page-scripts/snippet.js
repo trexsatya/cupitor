@@ -1339,13 +1339,16 @@
       // Find the cue under the playhead (binary search on sorted cues). This
       // drives BOTH chunk progression (onPlayheadCue) and the row highlight,
       // so it runs even when there's no list element.
-      const t = state.currentVideo.currentTime;
+      // A cue runs from its start up to its end, so where one cue ends and the
+      // next starts the next one wins; a seek that lands a hair early still
+      // counts as the line it went to.
+      const t = state.currentVideo.currentTime + 0.01;
       let lo = 0, hi = state.cues.length - 1, idx = -1;
       while (lo <= hi) {
         const mid = (lo + hi) >> 1;
         const c = state.cues[mid];
         if (t < c.start) hi = mid - 1;
-        else if (t > c.end) lo = mid + 1;
+        else if (t >= c.end) lo = mid + 1;
         else { idx = mid; break; }
       }
       if (idx === state.activeIdx) return;
