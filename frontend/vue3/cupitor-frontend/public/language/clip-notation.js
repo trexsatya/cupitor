@@ -195,6 +195,19 @@ export function beatStep(bars, pos) {
   return b.startBeat + Math.max(0, beatAtCount(b, count))
 }
 
+// Every counted beat of the score (see beatStep), once per written bar, in absolute quarter beats, sorted.
+export function countedBeats(bars) {
+  const out = new Set()
+  for (const b of bars) {
+    for (let k = Math.ceil((b.first || 1) - 1e-6); ; k++) {
+      const beat = beatAtCount(b, k)
+      if (beat >= b.beats - 1e-6) break
+      out.add(b.startBeat + Math.max(0, beat))
+    }
+  }
+  return [...out].sort((a, b) => a - b)
+}
+
 // The onset the cursor lands on for a beat: the greatest onset at or before it.
 export function landingBeat(onsets, beat) {
   let lo = 0

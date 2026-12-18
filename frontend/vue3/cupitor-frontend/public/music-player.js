@@ -44,6 +44,39 @@ export function scheduleEnd(schedule) {
   return Number(((last.time || 0) + (last.duration || 0)).toFixed(6));
 }
 
+// The beats to step the cursor on between the notes of `schedule` ([{ time, beat, duration }], time
+// in seconds, beat in absolute quarter beats as drawn). `beatsBetween(a, b, ownBar)` names the beats
+// strictly between two beats; `ownBar` true means only those in the bar of `a`. Between two notes
+// the beats are timed evenly. Where the next note is not where the tempo would get to (a repeat,
+// an ending or D.S. jump, a pause) or after the last note, only the rest of that note's bar steps,
+// at the tempo: `spb` seconds a beat (the tempo the schedule was built at). Returns [{ time, beat }]
+// by time.
+export function beatSteps(schedule, beatsBetween, spb) {
+  const onsets = [];
+  for (const e of schedule || []) {
+    if (e.beat == null || !Number.isFinite(e.time)) return [];
+    const last = onsets[onsets.length - 1];
+    if (!last || e.time > last.time + 1e-9) onsets.push({ time: e.time, beat: e.beat });
+  }
+  if (!(spb > 0)) return [];
+  const out = [];
+  const end = scheduleEnd(schedule);
+  onsets.forEach((a, i) => {
+    const b = onsets[i + 1];
+    const until = b ? b.time : end;
+    if (!(until > a.time)) return;
+    const reach = a.beat + (until - a.time) / spb;   // where the tempo gets to by the next note
+    const steady = !!b && b.beat > a.beat && Math.abs(reach - b.beat) < 0.01;
+    // Never past the next note: the cursor only moves forward, so it could not come back to it.
+    const upTo = steady ? b.beat : b && b.beat > a.beat ? Math.min(reach, b.beat) : reach;
+    const each = steady ? (b.time - a.time) / (b.beat - a.beat) : spb;
+    for (const g of beatsBetween(a.beat, upTo, !steady) || []) {
+      if (g > a.beat + 1e-6 && g < upTo - 1e-6) out.push({ time: a.time + (g - a.beat) * each, beat: g });
+    }
+  });
+  return out;
+}
+
 const PITCH_STEP_SEMITONES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
 function pitchToMidi(noteEl) {
@@ -422,7 +455,10 @@ export function soundfontSampleMap(instrument, { baseUrl = SOUNDFONT_BASE, forma
 // Browser glue: drive Tone.js from a buildSchedule() result and follow with the OSMD cursor.
 // opts.Tone defaults to the global Tone (vendored UMD). opts.getCursor returns the OSMD
 // cursor (or null) lazily so the player isn't coupled to a specific renderer instance.
-export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove } = {}) {
+// `beatsBetween`, `onBeat` and `secondsPerBeat` (all optional): the cursor also steps on beats between
+// the notes (see beatSteps), and `onBeat(beat)` moves it there. `secondsPerBeat()` is the tempo the
+// schedules are built at.
+export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsBetween, onBeat, secondsPerBeat } = {}) {
   const T = Tone || (typeof globalThis !== 'undefined' ? globalThis.Tone : undefined);
   if (!T) throw new Error('Tone.js is not available');
   // Fallback timbres (no samples) — used offline or if the soundfont can't load. All are
@@ -554,7 +590,19 @@ export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove } = {})
       seenTimes.add(e.time);
       return [e.time, { ...e, _step: step, _first: e.time === firstTime }];
     });
+    if (beatsBetween && onBeat && secondsPerBeat) {
+      for (const b of beatSteps(schedule, beatsBetween, secondsPerBeat())) events.push([b.time, { _beat: b.beat }]);
+      events.sort((p, q) => p[0] - q[0]);
+    }
     part = new T.Part((time, ev) => {
+      if (ev._beat != null) {
+        if (!stopping) T.Draw.schedule(() => {
+          if (stopping) return;   // a step drawn just after Stop would move the cursor again
+          try { onBeat(ev._beat); } catch (_) {}
+          if (onCursorMove) { try { onCursorMove(); } catch (_) {} }
+        }, time);
+        return;
+      }
       // `stopping` guards the note the Part re-fires at position 0 when the boundary stop resets the
       // Transport — otherwise the first note sounds again just as playback ends.
       if (!ev.muted && !stopping) synth.triggerAttackRelease(T.Frequency(ev.midi, 'midi').toNote(), ev.duration, time);

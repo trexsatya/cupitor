@@ -5,7 +5,7 @@ import { createMusicRenderer } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import {
-  playedBars, positionAt, beatClicks, clipLinesToDuration, takeTap, syncAtBeat, syncPoints, removeSyncPoint, addSyncPoint, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, beatStep, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
+  playedBars, positionAt, beatClicks, clipLinesToDuration, takeTap, syncAtBeat, syncPoints, removeSyncPoint, addSyncPoint, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, beatStep, countedBeats, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
 } from './clip-notation.js'
 import { createMetronome, downbeatAlignment, loadMetronomeVolume, saveMetronomeVolume } from '../music-metronome.js'
 import { formatChordStart } from './chord-track.js'
@@ -190,7 +190,7 @@ export function createNotationPanel(el, {
   // One marker per sync point, over its bar in the score.
   const markLayer = doc.createElement('div'); markLayer.className = 'notation-marks'
 
-  let card = null, xml = '', timing = null, bars = [], onsets = []
+  let card = null, xml = '', timing = null, bars = [], onsets = [], grid = []
   // One renderer per score, kept for the last MAX_CACHED scores. A renderer
   // adds window listeners it never removes, so reusing beats rebuilding.
   const cache = new Map()
@@ -388,7 +388,19 @@ export function createNotationPanel(el, {
     try { schedule = buildSchedule(myXml, { tempo: timing.bpm }) } catch (_) { schedule = [] }
     if (!schedule || !schedule.length) { pending = false; setMsg(EMPTY_MSG); return }
     try {
-      if (!player) player = makePlayer({ getCursor: () => renderer && renderer.osmd && renderer.osmd.cursor, onEnd: () => { if (playing) finishPlayback() }, onCursorMove: followScroll })
+      if (!player) {
+        player = makePlayer({
+          getCursor: () => renderer && renderer.osmd && renderer.osmd.cursor, onEnd: () => { if (playing) finishPlayback() }, onCursorMove: followScroll,
+          // The cursor steps on every counted beat here too, not only on notes.
+          beatsBetween: (a, b, ownBar) => {
+            const bar = ownBar && bars.find((x) => a >= x.startBeat - 1e-6 && a < x.startBeat + x.beats - 1e-6)
+            const upTo = bar ? Math.min(b, bar.startBeat + bar.beats) : b
+            return grid.filter((g) => g > a && g < upTo)
+          },
+          onBeat: (beat) => { if (renderer && renderer.stepCursorBetween) renderer.stepCursorBetween(beat) },
+          secondsPerBeat: () => 60 / timing.bpm, // the tempo the schedule is built at
+        })
+      }
       player.setSchedule(schedule)
       playStartBeat = schedule[0].beat || 0
       playing = true; playBtn.textContent = 'Stop'
@@ -575,7 +587,7 @@ export function createNotationPanel(el, {
     const n = card && card.notation
     openScore.hidden = true
     if (!n || typeof n.xml !== 'string' || !n.xml) {
-      stopPlayback(); token++; deactivate(); xml = ''; bars = []; onsets = []; timing = null
+      stopPlayback(); token++; deactivate(); xml = ''; bars = []; onsets = []; grid = []; timing = null
       setMsg(''); empty.hidden = false; controls.hidden = true; changeBox.hidden = true; closeFill()
       return
     }
@@ -603,6 +615,7 @@ export function createNotationPanel(el, {
     xml = n.xml
     try { bars = playedBars(xml) } catch (_) { bars = [] }
     try { onsets = noteOnsets(xml) } catch (_) { onsets = [] }
+    grid = countedBeats(bars)
     refreshFill()
     render()
   }

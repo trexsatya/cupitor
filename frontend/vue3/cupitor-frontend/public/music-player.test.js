@@ -1,5 +1,5 @@
 // public/music-player.test.js
-import { buildSchedule, NOTE_TYPE_BEATS, parseYouTubeId, instrumentVoiceKey, scheduleEnd, buildScheduleFromMusicXml, gmInstrumentForVoice, soundfontSampleMap, isSuppressed, compressKeptEvents, dedupeUnisons } from './music-player.js';
+import { buildSchedule, NOTE_TYPE_BEATS, parseYouTubeId, instrumentVoiceKey, scheduleEnd, buildScheduleFromMusicXml, gmInstrumentForVoice, soundfontSampleMap, isSuppressed, compressKeptEvents, dedupeUnisons, beatSteps } from './music-player.js';
 
 // Primary voice = the one with the most notes. midi=pitch, duration=<type> string|null, measureIndex 1-based.
 function voice(pitch, duration, measureIndex) {
@@ -92,6 +92,51 @@ describe('instrumentVoiceKey', () => {
     expect(instrumentVoiceKey('')).toBe('synth');
     expect(instrumentVoiceKey(null)).toBe('synth');
     expect(instrumentVoiceKey(undefined)).toBe('synth');
+  });
+});
+
+describe('beatSteps', () => {
+  const quarters = (a, b) => { const out = []; for (let g = Math.floor(a) + 1; g < b; g++) out.push(g); return out; };
+  test('steps on the beats between notes, timed between them, and after the last note', () => {
+    // Two whole notes at 120 bpm (0.5 s a beat).
+    const schedule = [{ midi: 60, time: 0, duration: 2, beat: 0 }, { midi: 62, time: 2, duration: 2, beat: 4 }];
+    expect(beatSteps(schedule, quarters, 0.5)).toEqual([
+      { time: 0.5, beat: 1 }, { time: 1, beat: 2 }, { time: 1.5, beat: 3 },
+      { time: 2.5, beat: 5 }, { time: 3, beat: 6 }, { time: 3.5, beat: 7 },
+    ]);
+  });
+  test('a chord counts once, and no beats means no steps', () => {
+    const chord = [{ midi: 60, time: 0, duration: 1, beat: 0 }, { midi: 64, time: 0, duration: 1, beat: 0 }, { midi: 62, time: 1, duration: 1, beat: 2 }];
+    expect(beatSteps(chord, quarters, 0.5).map((b) => b.beat)).toEqual([1, 3]);
+    expect(beatSteps([{ midi: 60, time: 0, duration: 1 }, { midi: 62, time: 1, duration: 1 }], quarters, 0.5)).toEqual([]);
+  });
+  test('before a jump (a repeat back, or past a 1st ending) only the rest of the bar steps, at the tempo', () => {
+    // 0.5 s a beat. A half note on beat 3 of bar 1 (beat 2), then back to beat 0; later a jump ahead from beat 2 to 12.
+    const asked = [];
+    const grid = (a, b, ownBar) => { asked.push(ownBar); return quarters(a, ownBar ? Math.min(b, Math.floor(a / 4) * 4 + 4) : b); };   // 4/4 bars
+    const back = [{ midi: 60, time: 0, duration: 1, beat: 2 }, { midi: 62, time: 1, duration: 1, beat: 0 }, { midi: 64, time: 2, duration: 1, beat: 2 }, { midi: 65, time: 3, duration: 2, beat: 12 }];
+    expect(beatSteps(back, grid, 0.5)).toEqual([
+      { time: 0.5, beat: 3 },                     // beat 4 of the bar before the repeat
+      { time: 1.5, beat: 1 },
+      { time: 2.5, beat: 3 },                     // not the beats of the bars jumped over
+      { time: 3.5, beat: 13 }, { time: 4, beat: 14 }, { time: 4.5, beat: 15 },
+    ]);
+    expect(asked).toEqual([true, false, true, true]);
+  });
+  test('kept bars with a short pause between them (rhythm play): only the played bars step, at the tempo', () => {
+    // 0.5 s a beat. Whole notes in bars 1, 3 and 4 kept, a 1-beat pause after bar 1: bar 3 starts at 2.5 s.
+    const bar = (a, b, ownBar) => quarters(a, ownBar ? Math.min(b, Math.floor(a / 4) * 4 + 4) : b);
+    const kept = [{ midi: 60, time: 0, duration: 2, beat: 0 }, { midi: 62, time: 2.5, duration: 2, beat: 8 }, { midi: 64, time: 4.5, duration: 2, beat: 12 }];
+    expect(beatSteps(kept, bar, 0.5)).toEqual([
+      { time: 0.5, beat: 1 }, { time: 1, beat: 2 }, { time: 1.5, beat: 3 },          // bar 2 is not played
+      { time: 3, beat: 9 }, { time: 3.5, beat: 10 }, { time: 4, beat: 11 },
+      { time: 5, beat: 13 }, { time: 5.5, beat: 14 }, { time: 6, beat: 15 },
+    ]);
+  });
+  test('never past the next note when the time to it is longer than its beats', () => {
+    // 0.5 s a beat: from beat 0 to beat 2 takes 2 s (a pause), so only beat 1 steps, at the tempo.
+    const long = [{ midi: 60, time: 0, duration: 0.5, beat: 0 }, { midi: 62, time: 2, duration: 1, beat: 2 }];
+    expect(beatSteps(long, quarters, 0.5).filter((b) => b.beat < 2)).toEqual([{ time: 0.5, beat: 1 }]);
   });
 });
 

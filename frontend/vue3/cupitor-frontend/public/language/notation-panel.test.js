@@ -585,6 +585,17 @@ describe('play notation on its own', () => {
     expect(s.el.querySelector('.notation-play').textContent).toBe('Stop')
   })
 
+  test('while playing, the cursor also steps on every counted beat between notes', async () => {
+    const s = playSetup(); s.r.stepCursorBetween = jest.fn(); s.panel.show(s.card); await flush()
+    click(s.el, '.notation-play'); await flush()
+    expect(s.opts.beatsBetween(0, 4)).toEqual([1, 2, 3])
+    expect(s.opts.beatsBetween(3, 9)).toEqual([4, 5, 6, 7, 8])
+    expect(s.opts.beatsBetween(2, 9, true)).toEqual([3]) // before a jump: only the rest of the bar
+    expect(s.opts.secondsPerBeat()).toBe(0.5) // the schedule's tempo, 120
+    s.opts.onBeat(2)
+    expect(s.r.stepCursorBetween).toHaveBeenCalledWith(2)
+  })
+
   test('tick leaves the cursor alone while playing; Stop stops and tick resumes', async () => {
     const s = playSetup(); s.panel.show(s.card); await flush()
     click(s.el, '.notation-play'); await flush()

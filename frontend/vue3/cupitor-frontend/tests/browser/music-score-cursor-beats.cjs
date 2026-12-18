@@ -3,6 +3,7 @@
 // when the song is at beats 1 to 4 of a bar,
 // then the cursor moves on every beat, evenly, inside that bar, and on beat 1 of
 // the next bar it is on that bar's note. In the last bar it still moves on every beat.
+// Play notation steps the cursor on every beat too.
 // When the panel is resized while paused between notes, the cursor stays there.
 // In a score with a 1st and 2nd ending, a held note in either ending keeps the cursor in that bar.
 const { chromium } = require('playwright')
@@ -75,6 +76,17 @@ async function main() {
     for (const t of [12.1, 13.1, 14.1, 15.1]) bar4.push(await cursorAt(t))
     for (let i = 1; i < 4; i++) assert.ok(bar4[i] > bar4[i - 1] + 5, `last bar, beat ${i + 1} is right of beat ${i}: ${bar4}`)
     assert.ok(bar4[3] < bars[3].right, 'beat 4 of the last bar is inside it')
+
+    // Play notation (tempo 60, a beat a second): the cursor takes four places in bar 1, not one.
+    await page.click(`${panel} .notation-play`)
+    const seen = new Set()
+    for (let i = 0; i < 40; i++) {
+      const v = await x()
+      if (v < bars[1].left) seen.add(Math.round(v))
+      await page.waitForTimeout(100)
+    }
+    await page.click(`${panel} .notation-play`)
+    assert.ok(seen.size >= 4, `Play notation steps on the beats of bar 1: ${[...seen]}`)
 
     // Paused on beat 3 of bar 1, the panel gets narrower: the cursor stays between the notes.
     await cursorAt(2.1)

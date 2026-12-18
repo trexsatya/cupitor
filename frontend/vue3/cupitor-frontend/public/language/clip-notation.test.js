@@ -2,7 +2,7 @@ import fs from 'fs'
 import { measureBeatCounters } from '../music-beats.js'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, takeTap, syncAtBeat, removeSyncPoint, syncPoints, landingBeat, beatStep, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
+  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, takeTap, syncAtBeat, removeSyncPoint, syncPoints, landingBeat, beatStep, countedBeats, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -337,6 +337,22 @@ describe('noteOnsets and landingBeat', () => {
     expect(landingBeat(on, 99)).toBe(12)
   })
   test('no onsets for bad xml', () => { expect(noteOnsets('nope')).toEqual([]) })
+})
+
+describe('countedBeats', () => {
+  test('every counted beat once per written bar: quarters in 4/4, eighths in 6/8, a pickup from its first count', () => {
+    expect(countedBeats(four)).toEqual([...Array(16).keys()])
+    const eighths = '<note><duration>1</duration></note>'.repeat(6)
+    const six = playedBars(score(part('<attributes><divisions>2</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>' + eighths)))
+    expect(countedBeats(six)).toEqual([0, 0.5, 1, 1.5, 2, 2.5])
+    const pick = playedBars(fx('pickup.musicxml'))
+    expect(countedBeats(pick).slice(0, 3)).toEqual([0, pick[1].startBeat, pick[1].startBeat + 1])
+  })
+  test('a repeated bar is listed once', () => {
+    const rep = playedBars(fx('repeat.musicxml'))
+    const all = countedBeats(rep)
+    expect(new Set(all).size).toBe(all.length)
+  })
 })
 
 describe('beatStep', () => {

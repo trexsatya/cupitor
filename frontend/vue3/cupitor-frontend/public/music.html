@@ -1730,7 +1730,11 @@ Can you hear it?       &gt; ask()"></textarea>
       },
       // Natural completion (fires only when Loop is off): the piece ended, so stop the "on play" click
       // and reset the transport label. With Loop on this never fires, so the click keeps running.
-      onEnd: () => { midiPlaying = false; paused = false; updatePauseLabel(); updateMetro(false); cmpHideCursor(); } });
+      onEnd: () => { midiPlaying = false; paused = false; updatePauseLabel(); updateMetro(false); cmpHideCursor(); },
+      // The cursor also steps on every counted beat between the notes.
+      beatsBetween: (a, b, ownBar) => (renderer && renderer.countedBeatsBetween ? renderer.countedBeatsBetween(a, b, ownBar) : []),
+      onBeat: (beat) => { if (renderer && renderer.stepCursorBetween) renderer.stepCursorBetween(beat); },
+      secondsPerBeat: () => 60 / currentTempo() });
     return player;
   }
   function segmentRange() {
