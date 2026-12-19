@@ -177,7 +177,7 @@ still goes to the song; a button reached with the Tab key keeps its own Space.
 
 **Undo last tap** removes the last tap of this tap session. Next to the chord
 box, the position setter shows `starts <m:ss.cc>` with **-0.05 s**, **+0.05 s**
-and **Start here**. It acts on the chord just tapped. Before the first tap it
+and **Player's position**. It acts on the chord just tapped. Before the first tap it
 acts on the saved chord playing now. Seeking updates it.
 
 In the song's line list, YouTube or local, each line shows its start as
@@ -210,7 +210,7 @@ edit. Off, the song plays from the line. The choice is remembered on the device.
 The language subjects' main player has the same button.
 
 - **-0.05 s** and **+0.05 s** move the chord's start.
-- **Start here** moves the nearest chord's start to the current time. It also
+- **Player's position** moves the nearest chord's start to where the player is now. It also
   works before the first chord or in a gap, and says which chord moved.
 - **Change chord** renames the chord and keeps its timing.
 - **Delete** removes the chord. The chord before it then lasts until the next

@@ -23067,10 +23067,10 @@ function _chordEditLines() {
   if (!lines.length) return null
   const now = getCurrentTime() || 0
   const playing = chordIndexAt(lines, now)
-  // Before the first chord or in a gap no chord plays; Start here still works, on the nearest one.
+  // Before the first chord or in a gap no chord plays; Player's position still works, on the nearest one.
   return { link, lines, i: playing >= 0 ? playing : _chordStartHereIndex(lines, now), playing: playing >= 0 }
 }
-// The chord Start here moves: the one whose start is nearest to the current time.
+// The chord Player's position moves: the one whose start is nearest to the current time.
 function _chordStartHereIndex(lines, now) {
   let best = 0
   lines.forEach((l, k) => { if (Math.abs(l.start - now) < Math.abs(lines[best].start - now)) best = k })
