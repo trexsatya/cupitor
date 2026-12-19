@@ -5,7 +5,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, openSyncBar, openScoreMenu } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, openSyncBar, openScoreMenu, assertSyncFits } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const hex8 = stem => crypto.createHash('sha256').update(stem.normalize('NFC').toLowerCase()).digest('hex').slice(0, 8)
@@ -92,7 +92,7 @@ async function desktop(browser, shots) {
   await openScoreMenu(page, panel)
   await shots(page, '1280-menu')
   await panel.locator('.notation-menu-btn').click()
-  await openSyncBar(page, panel)
+  await assertSyncFits(page, '#songNotationPanel', '1280x720 song')
   assert.equal(await page.locator('#songScoreBtn').getAttribute('aria-pressed'), 'true')
   await shots(page, '1280-score')
 

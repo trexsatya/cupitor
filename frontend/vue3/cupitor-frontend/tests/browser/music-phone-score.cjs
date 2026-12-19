@@ -3,7 +3,7 @@
 // line in the player's list only seeks.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, scoreXml, fakeScoreRepo, openSyncBar } = require('./music-page.cjs')
+const { openMusicPage, scoreXml, fakeScoreRepo, openSyncBar, openScoreMenu } = require('./music-page.cjs')
 
 const stored = { source: { kind: 'file', name: 'study.musicxml' }, xml: scoreXml, timing: { anchor: 1, bpm: 60, marks: [] } }
 const inView = (page, sel) => page.locator(sel).evaluate(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1 })
@@ -33,6 +33,12 @@ async function score(browser, width, height) {
       await page.locator('#songNotationPanel ' + c).evaluate(el => el.scrollIntoView({ block: 'nearest' }))
       assert.equal(await inView(page, '#songNotationPanel ' + c), true, `${at}: ${c} is in view`)
     }
+    await openScoreMenu(page, '#songNotationPanel')
+    await page.locator('#songNotationPanel .notation-change').click()
+    await page.locator('#songNotationPanel .notation-change-box').waitFor({ state: 'visible' })
+    await openScoreMenu(page, '#songNotationPanel')
+    await page.locator('#songNotationPanel .notation-change').click()
+    await page.locator('#songNotationPanel .notation-change-box').waitFor({ state: 'hidden' })
     const sb = await page.locator('#songNotationPanel .notation-score').boundingBox()
     assert(sb.y < height - 30 && sb.height >= 60, `${at}: the score keeps 60 px with the sync bar open ${JSON.stringify(sb)}`)
     await page.locator('#songNotationPanel .notation-bar1').tap()

@@ -70,6 +70,7 @@ export function loadToneLibrary(win = window) {
   return _loadingTone
 }
 
+let _panelSeq = 0
 function button(doc, cls, text, title) {
   const b = doc.createElement('button')
   b.type = 'button'
@@ -138,6 +139,7 @@ export function createNotationPanel(el, {
   // What the two "here" buttons will use: the player's position now.
   const nowReadout = () => { const n = doc.createElement('span'); n.className = 'notation-now'; return n }
   const bar1Now = nowReadout(), syncNow = nowReadout()
+  bar1Now.textContent = syncNow.textContent = 'player at —'
   syncBox.append(syncBtn, syncNow, keepTempoBtn)
   const syncNote = doc.createElement('span'); syncNote.className = 'notation-sync-note'; syncNote.hidden = true
   syncNote.setAttribute('role', 'status')
@@ -189,6 +191,7 @@ export function createNotationPanel(el, {
   row.append(playBtn, metroLabel, metroVolLabel, muteLabel, namesLabel, syncToggle, menu)
   // The sync bar: the steps of syncing in the order they are done.
   const syncbar = doc.createElement('div'); syncbar.className = 'notation-syncbar'; syncbar.hidden = true
+  syncbar.id = `notation-syncbar-${++_panelSeq}`; syncToggle.setAttribute('aria-controls', syncbar.id)
   const step = (label, ...nodes) => {
     const g = doc.createElement('div'); g.className = 'notation-step'
     const l = doc.createElement('span'); l.className = 'notation-step-label'; l.textContent = label
@@ -906,7 +909,7 @@ export function createNotationPanel(el, {
       mark.setAttribute('aria-pressed', String(on))
       mark.setAttribute('aria-label', `Sync point: ${mark.title}`)
       mark.disabled = !editable
-      mark.addEventListener('click', (ev) => { ev.stopPropagation(); setSyncOpen(true); selectPoint(at) })
+      mark.addEventListener('click', (ev) => { ev.stopPropagation(); closeMenu(); setSyncOpen(true); selectPoint(at) })
       markLayer.append(mark)
     }
   }
@@ -922,7 +925,7 @@ export function createNotationPanel(el, {
   }
 
   syncToggle.addEventListener('click', () => setSyncOpen(!syncOpen))
-  syncDone.addEventListener('click', () => setSyncOpen(false))
+  syncDone.addEventListener('click', () => { setSyncOpen(false); syncToggle.focus() })
   bar1.addEventListener('click', setAnchor)
   back.addEventListener('click', () => nudge(-NUDGE))
   fwd.addEventListener('click', () => nudge(NUDGE))
@@ -966,7 +969,7 @@ export function createNotationPanel(el, {
   fillCancel.addEventListener('click', () => { if (!saving) closeFill() })
   const outside = (e) => { if (menu.open && !menu.contains(e.target)) closeMenu() }
   doc.addEventListener('click', outside)
-  menu.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu.open) { closeMenu(); menuBtn.focus() } })
+  menu.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu.open) { e.preventDefault(); e.stopPropagation(); closeMenu(); menuBtn.focus() } })
   menuList.addEventListener('click', closeMenu)
   change.addEventListener('click', () => { changeBox.hidden = !changeBox.hidden })
   remove.addEventListener('click', removeNotation)

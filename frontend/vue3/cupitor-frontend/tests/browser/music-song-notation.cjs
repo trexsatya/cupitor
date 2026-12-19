@@ -28,7 +28,7 @@ async function main() {
     assert(pb.y >= vb.y + vb.height - 1, 'the panel is under the video')
     assert(pb.y + pb.height <= cb.y + cb.height + 1, 'the panel stays inside the player container')
     assert(vb.height > 100, 'the video keeps some height: ' + vb.height)
-    const cs = await page.locator('#songNotationPanel .notation-controls').boundingBox(), ss = await page.locator('#songNotationPanel .notation-score').boundingBox()
+    const cs = await page.locator('#songNotationPanel .notation-row').boundingBox(), ss = await page.locator('#songNotationPanel .notation-score').boundingBox()
     assert(cs.y < ss.y, 'controls come before the score')
 
     // Note names: off by default, a real click draws them in the score, another removes them.

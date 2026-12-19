@@ -7467,11 +7467,14 @@ body.music-subject :is(
 .notation-panel .notation-repeats .notation-sync-pass[hidden] { display: inline-block !important; visibility: hidden; }
 .notation-panel .notation-point { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .notation-panel .notation-sync-note { padding: 4px 10px; border-radius: 8px; color: #a9e8c3; background: #16382a; }
-/* A small screen with every control open: the controls scroll, the score keeps its
-   room, and the answer to a press stays in view. */
-.notation-panel .notation-sync-note { position: sticky; bottom: 0; }
-:is(#songNotationPanel, #practiceMode .practice-notation).notation-narrow.notation-syncing .notation-controls { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-:is(#songNotationPanel, #practiceMode .practice-notation).notation-narrow.notation-syncing .notation-score { flex: 1 1 60px; }
+/* While syncing: the row stays, the sync bar scrolls in the room left, the score keeps 60 px. */
+:is(#songNotationPanel, #practiceMode .practice-notation).notation-syncing .notation-controls:not([hidden]) { display: contents; }
+:is(#songNotationPanel, #practiceMode .practice-notation).notation-syncing .notation-row { flex: none; }
+:is(#songNotationPanel, #practiceMode .practice-notation).notation-syncing .notation-syncbar { flex: 0 1 auto; min-height: 64px; overflow-y: auto; }
+:is(#songNotationPanel, #practiceMode .practice-notation).notation-syncing .notation-score { flex: 1 1 60px; }
+/* Done and the status line stay in view while the steps scroll. */
+.notation-panel .notation-syncbar-foot { position: sticky; bottom: 0; background: #0f1a24; }
+body.song-score-open #songNotationPanel.notation-syncing { max-height: 60%; }
 .notation-panel .notation-sync-note.notation-refused { color: #ffb4ae; background: #45201e; }
 @keyframes notation-flash { from { box-shadow: 0 0 0 3px currentColor; } to { box-shadow: 0 0 0 3px transparent; } }
 .notation-panel .notation-flash { animation: notation-flash .7s ease-out; }

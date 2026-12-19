@@ -2,7 +2,7 @@
 // a song in the player (desktop and phone) and on a clip in Practice.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, openMusicClipPractice, scoreXml, fakeScoreRepo, openSyncBar } = require('./music-page.cjs')
+const { openMusicPage, openMusicClipPractice, scoreXml, fakeScoreRepo, openSyncBar, assertSyncFits } = require('./music-page.cjs')
 
 const stored = { source: { kind: 'file', name: 'study.musicxml' }, xml: scoreXml, timing: { anchor: 10, bpm: 60, marks: [] } }
 const inView = loc => loc.evaluate(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1 })
@@ -85,8 +85,9 @@ async function practice(browser) {
   const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720 })
   await openMusicClipPractice(page)
   const panel = page.locator('#practiceMode .practice-notation')
-  await openSyncBar(page, panel)
+  await assertSyncFits(page, '#practiceMode .practice-notation', '1280x720 practice')
   await panel.locator('.notation-sync').waitFor({ state: 'visible' })
+  await shot(page, 'practice-sync')
   await panel.locator('.notation-sync-bar').click()
   await page.keyboard.type('1')
   await page.keyboard.press('Escape')

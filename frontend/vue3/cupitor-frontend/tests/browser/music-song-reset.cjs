@@ -30,7 +30,6 @@ async function main() {
       const panel = page.locator('#songNotationPanel')
       const showScore = async () => { if (await page.locator('#songScoreBtn').getAttribute('aria-pressed') !== 'true') await page.locator('#songScoreBtn').click() }
       const remove = async () => {
-        if (await panel.locator('.notation-more').isVisible() && await panel.locator('.notation-more').innerText() === 'More…') await panel.locator('.notation-more').click()
         await openScoreMenu(page, panel)
         await panel.locator('.notation-remove').click()
       }

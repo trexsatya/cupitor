@@ -1176,6 +1176,23 @@ describe('score menu and default row', () => {
     expect(menu.open).toBe(false)
     expect(box.hidden).toBe(false)
   })
+  test('Escape in the menu closes it and does not reach the page', async () => {
+    const s = await open()
+    const seen = jest.fn(); document.addEventListener('keydown', seen)
+    const menu = q(s, '.notation-menu'); menu.open = true
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    document.removeEventListener('keydown', seen)
+    expect(menu.open).toBe(false); expect(seen).not.toHaveBeenCalled()
+  })
+  test('the readouts start at player at — and the toggle controls the sync bar; Done focuses the toggle', async () => {
+    const s = await open()
+    expect([...s.el.querySelectorAll('.notation-now')].map((n) => n.textContent)).toEqual(['player at —', 'player at —'])
+    const t = q(s, '.notation-sync-toggle')
+    expect(t.getAttribute('aria-controls')).toBe(q(s, '.notation-syncbar').id)
+    expect(q(s, '.notation-syncbar').id).toBeTruthy()
+    t.click(); click(s.el, '.notation-sync-done')
+    expect(document.activeElement).toBe(t)
+  })
   test("a panel that can't edit has no Change, Fill or Remove in the menu", async () => {
     const el = document.createElement('div'); document.body.appendChild(el)
     const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
@@ -1293,7 +1310,9 @@ describe('sync bar', () => {
     const marks = s.el.querySelectorAll('.notation-mark')
     expect(marks.length).toBe(2)
     expect(s.panel.isSyncOpen()).toBe(false)
+    q(s, '.notation-menu').open = true
     marks[1].click()
+    expect(q(s, '.notation-menu').open).toBe(false)
     expect(s.panel.isSyncOpen()).toBe(true)
     expect(q(s, '.notation-point').textContent).toBe('Bar 2 at 0:12.50')
   })

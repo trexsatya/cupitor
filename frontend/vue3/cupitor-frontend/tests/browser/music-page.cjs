@@ -159,4 +159,26 @@ async function openScoreMenu(page, panel) {
   await list.waitFor({ state: 'visible' })
 }
 
-module.exports = { openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+// With the sync bar open: the score keeps 60 px on screen, Done is in view, the panel does not scroll,
+// and the ⋯ menu opens and an item takes a real click.
+async function assertSyncFits(page, panel, at) {
+  const assert = require('node:assert/strict')
+  await openSyncBar(page, panel)
+  const m = await page.evaluate(sel => {
+    const p = document.querySelector(sel), r = x => p.querySelector(x).getBoundingClientRect()
+    const sc = r('.notation-score'), d = r('.notation-sync-done')
+    return { sh: sc.height, st: sc.top, sb: sc.bottom, dt: d.top, db: d.bottom, ph: innerHeight, scroll: p.scrollHeight - p.clientHeight }
+  }, typeof panel === 'string' ? panel : await panel.evaluate(el => '#' + el.id))
+  assert(m.sh >= 60 && m.st >= 0 && m.sb <= m.ph + 1, `${at}: the score keeps 60 px on screen ${JSON.stringify(m)}`)
+  assert(m.dt >= 0 && m.db <= m.ph + 1, `${at}: Done is in view ${JSON.stringify(m)}`)
+  assert(m.scroll <= 1, `${at}: the panel does not scroll ${JSON.stringify(m)}`)
+  await openScoreMenu(page, panel)
+  await (typeof panel === 'string' ? page.locator(panel) : panel).locator('.notation-change').click()
+  const P = typeof panel === 'string' ? page.locator(panel) : panel
+  await P.locator('.notation-change-box').waitFor({ state: 'visible' })
+  await openScoreMenu(page, panel)
+  await P.locator('.notation-change').click()
+  await P.locator('.notation-change-box').waitFor({ state: 'hidden' })
+}
+
+module.exports = { assertSyncFits, openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
