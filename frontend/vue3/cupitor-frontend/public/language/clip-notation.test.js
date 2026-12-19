@@ -2,7 +2,7 @@ import fs from 'fs'
 import { measureBeatCounters } from '../music-beats.js'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, takeTap, syncAtBeat, removeSyncPoint, syncPoints, landingBeat, beatStep, countedBeats, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
+  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, syncAtTempo, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, takeTap, syncAtBeat, removeSyncPoint, syncPoints, landingBeat, beatStep, countedBeats, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -599,3 +599,36 @@ describe('take review cases', () => {
   })
 })
 
+
+describe('syncAtTempo (Keep tempo up to here)', () => {
+  const t0 = { anchor: 10, bpm: 60, marks: [] }
+  test('the typed bar and beat gets the time the tempo puts it at, from Bar 1', () => {
+    const r = syncAtTempo(t0, four, 3, 1)
+    expect(r).toMatchObject({ ok: true, at: { bar: 2, beat: 0 }, from: { bar: 0, beat: 0, t: 10 } })
+    expect(r.timing.marks).toEqual([{ bar: 2, t: 18 }])
+    expect(syncAtTempo({ ...t0, bpm: 120 }, four, 2, 2.5).timing.marks).toEqual([{ bar: 1, beat: 1.5, t: 12.75 }])
+  })
+  test('it counts from the point before it, not from Bar 1', () => {
+    const tm = { ...t0, marks: [{ bar: 1, t: 16 }] }
+    const r = syncAtTempo(tm, four, 4, 1)
+    expect(r.from).toEqual({ bar: 1, beat: 0, t: 16 })
+    expect(r.timing.marks).toEqual([{ bar: 1, t: 16 }, { bar: 3, t: 24 }])
+  })
+  test('a place the tempo puts after the next point is refused', () => {
+    const tm = { ...t0, marks: [{ bar: 2, t: 15 }] }
+    expect(syncAtTempo(tm, four, 2, 1).timing.marks).toEqual([{ bar: 1, t: 14 }, { bar: 2, t: 15 }])
+    expect(syncAtTempo(tm, four, 2, 3)).toEqual({ ok: false, reason: 'Bar 3 beat 1 is already set at 0:15.00. Bar 2 beat 3 must come before it.' })
+  })
+  test('a repeated bar: the time through chosen, else the first one that fits', () => {
+    const b = playedBars(fx('repeat.musicxml')) // played 1 2 1 2 3
+    expect(syncAtTempo(t0, b, 2, 1).at).toEqual({ bar: 1, beat: 0 })
+    expect(syncAtTempo(t0, b, 2, 1, [], 3).timing.marks).toEqual([{ bar: 3, t: 22 }])
+  })
+  test('it needs Bar 1, a tempo, and a place after Bar 1', () => {
+    expect(syncAtTempo({ ...t0, anchor: NaN }, four, 2, 1)).toEqual({ ok: false, reason: 'Set bar 1 first.' })
+    expect(syncAtTempo({ ...t0, bpm: 0 }, four, 2, 1)).toEqual({ ok: false, reason: 'Set the tempo first.' })
+    expect(syncAtTempo(t0, four, 1, 1)).toEqual({ ok: false, reason: 'The first bar is set with Bar 1 starts here.' })
+    expect(syncAtTempo(t0, four, NaN, 1)).toEqual({ ok: false, reason: 'Type a bar number.' })
+    expect(syncAtTempo(t0, four, 2, 9)).toEqual(addSyncPoint(t0, four, 2, 9, 12))
+  })
+})

@@ -102,6 +102,19 @@ describe('Sync here', () => {
     s.bar.focus(); type(s.bar, '3'); type(s.beat, '1'); key(s.beat, 'Enter')
     expect(last(s).marks).toEqual([{ bar: 2, t: 13 }])
   })
+  test('Keep tempo up to here puts the typed bar and beat where the tempo puts it, also with the song not playing', async () => {
+    const s = await open(), btn = q(s, '.notation-keep-tempo')
+    expect(btn.textContent).toBe('Keep tempo up to here')
+    s.time.t = NaN; type(s.bar, '4'); click(s.el, '.notation-keep-tempo')
+    expect(last(s)).toMatchObject({ anchor: 10, bpm: 120, marks: [{ bar: 3, t: 16 }] })
+    expect(s.note.textContent).toBe('Bar 4 is now at 0:16.00. Counted at tempo 120 from Bar 1.')
+    expect(q(s, '.notation-point').textContent).toBe('Bar 4 at 0:16.00')
+    expect(s.bar.value).toBe('4')
+    // Bar 1 is not set this way; refusals say why.
+    type(s.bar, '1'); click(s.el, '.notation-keep-tempo')
+    expect(s.note.textContent).toBe('The first bar is set with Bar 1 starts here.')
+    expect(s.note.classList.contains('notation-refused')).toBe(true)
+  })
   test('the nudge buttons move the point set last, and the readout names it', async () => {
     const s = await open(), point = q(s, '.notation-point')
     expect(point.textContent).toBe('Bar 1 at 0:10.00')

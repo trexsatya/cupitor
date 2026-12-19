@@ -466,6 +466,18 @@ const TYPED_SLACK = 0.01
 // through nearest to `t` that keeps the points in order, or the played bar `pass`. `onsets` (see noteOnsets)
 // pulls a rounded beat onto its note.
 export function addSyncPoint(timing, bars, number, beat, t, onsets = [], pass = null) {
+  const typed = typedPlaces(timing, bars, number, beat, onsets, pass)
+  if (!typed.ok) return typed
+  const starts = playedStarts(bars)
+  const pts = knownPoints(timing, bars, starts)
+  const off = (at) => Math.abs(timeOfBeat(timing, pts, starts[at.bar] + at.beat) - t)
+  const tries = typed.places.sort((a, b) => off(a) - off(b)).map((at) => placeAt(timing, bars, at, t))
+  return tries.find((x) => x.ok) || tries[0]
+}
+
+// The places { bar, beat } a typed printed bar and beat can mean: one per time
+// through, or only the played bar `pass`. A beat near a note goes onto it.
+function typedPlaces(timing, bars, number, beat, onsets, pass) {
   if (!Number.isFinite(timing.anchor)) return { ok: false, reason: 'Set bar 1 first.' }
   if (!Number.isFinite(number)) return { ok: false, reason: 'Type a bar number.' }
   const passes = passesOf(bars, number).filter((i, k, all) => !all.includes(pass) || i === pass)
@@ -481,10 +493,28 @@ export function addSyncPoint(timing, bars, number, beat, t, onsets = [], pass = 
     const from = fmtBeat(countAt(b, 0)), to = fmtBeat(Math.max(countAt(b, 0), lastCount(b)))
     return { ok: false, reason: from === to ? `Bar ${number} has only beat ${from}.` : `Bar ${number} has beats ${from} to ${to}.` }
   }
+  return { ok: true, places: fits.map((bar) => ({ bar, beat: into(bar) })) }
+}
+
+// Keep tempo up to here: the typed printed bar and beat gets the time the tempo
+// puts it at, counted from the point before it. For a stretch played at a known
+// tempo before a hold or a tempo change. A repeated bar uses the played bar
+// `pass`, else the first time through that keeps the points in order.
+// `from` is the point it was counted from.
+export function syncAtTempo(timing, bars, number, beat, onsets = [], pass = null) {
+  const typed = typedPlaces(timing, bars, number, beat, onsets, pass)
+  if (!typed.ok) return typed
+  if (!(timing.bpm > 0)) return { ok: false, reason: 'Set the tempo first.' }
   const starts = playedStarts(bars)
   const pts = knownPoints(timing, bars, starts)
-  const off = (i) => Math.abs(timeOfBeat(timing, pts, starts[i] + into(i)) - t)
-  const tries = fits.sort((a, b) => off(a) - off(b)).map((bar) => placeAt(timing, bars, { bar, beat: into(bar) }, t))
+  const tries = typed.places.map((at) => {
+    const pos = starts[at.bar] + at.beat
+    if (pos === 0) return { ok: false, reason: 'The first bar is set with Bar 1 starts here.' }
+    const from = pts.filter((q) => q.pos < pos).pop()
+    const t = Math.round((from.t + ((pos - from.pos) * 60) / timing.bpm) * 1000) / 1000
+    const r = placeAt(timing, bars, at, t)
+    return r.ok ? { ...r, from: { bar: from.bar, beat: from.beat, t: from.t } } : r
+  })
   return tries.find((x) => x.ok) || tries[0]
 }
 

@@ -63,7 +63,8 @@ async function main() {
     assert.match(await note.textContent(), /^Bar 2 at 0:04\.\d\d\. Move it with .*, or Remove it\.$/)
     await page.click(`${panel} .notation-remove-point`)
     assert.equal(await note.textContent(), 'Removed Bar 2.')
-    assert.equal(await marks.count(), 2)
+    // The markers are drawn again on the next frame.
+    await page.waitForFunction(p => document.querySelectorAll(`${p} .notation-mark`).length === 2, panel)
 
     // Sync on note click: the note of bar 2 is heard at 0:07.50.
     await page.check(`${panel} .notation-note-sync`)

@@ -5,7 +5,7 @@ import { createMusicRenderer } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import {
-  playedBars, positionAt, beatClicks, clipLinesToDuration, takeTap, syncAtBeat, syncPoints, removeSyncPoint, addSyncPoint, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, beatStep, countedBeats, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
+  playedBars, positionAt, beatClicks, clipLinesToDuration, takeTap, syncAtBeat, syncPoints, removeSyncPoint, addSyncPoint, syncAtTempo, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, beatStep, countedBeats, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
 } from './clip-notation.js'
 import { createMetronome, downbeatAlignment, loadMetronomeVolume, saveMetronomeVolume } from '../music-metronome.js'
 import { formatChordStart } from './chord-track.js'
@@ -135,7 +135,9 @@ export function createNotationPanel(el, {
   syncPass.setAttribute('aria-label', 'Which time through')
   syncBox.append(syncPass)
   const syncBtn = button(doc, 'notation-sync-here', 'Sync here', 'This bar and beat is heard now')
-  syncBox.append(syncBtn)
+  // For a stretch at a known tempo before a hold or a change: no need to find the moment by ear.
+  const keepTempoBtn = button(doc, 'notation-keep-tempo', 'Keep tempo up to here', 'Put this bar and beat where the tempo puts it, counted from the point before it')
+  syncBox.append(syncBtn, keepTempoBtn)
   const syncNote = doc.createElement('span'); syncNote.className = 'notation-sync-note'; syncNote.hidden = true
   syncNote.setAttribute('role', 'status')
   const tap = button(doc, 'notation-tap', 'Tap bar', 'Tap each bar start while the song plays (key B)')
@@ -747,6 +749,19 @@ export function createNotationPanel(el, {
     showSyncPlace(t)
   }
 
+  // Keep tempo up to here: the typed bar and beat, at the tempo from the point before it.
+  function keepTempo() {
+    endTake()
+    if (!timing || !bars.length) return
+    if (unreadable(syncBar) || unreadable(syncBeat)) { syncSaid('Type numbers only, such as 2 or 2.5.', true); return }
+    // A repeated bar uses the time through the list shows.
+    const r = syncAtTempo(timing, bars, parseFloat(syncBar.value), syncBeat.value === '' ? null : parseFloat(syncBeat.value), onsets,
+      syncPass.hidden ? null : Number(syncPass.value))
+    if (!keepPoint(r, undefined, { after: r.ok ? ` Counted at tempo ${timing.bpm} from ${pointName(r.from)}.` : '' })) return
+    // The typed bar and beat stay: the next step is often Sync here just after them.
+    syncBar.blur(); syncBeat.blur()
+  }
+
   const CLEAR_HINT = ' Clear marks removes the points.'
   function setAnchor() {
     endTake()
@@ -871,6 +886,7 @@ export function createNotationPanel(el, {
   clear.addEventListener('click', clearMarks)
   removePt.addEventListener('click', removePoint)
   syncBtn.addEventListener('click', syncHere)
+  keepTempoBtn.addEventListener('click', keepTempo)
   // Picking a time through keeps the bar and beat as they are, like typing does.
   syncPass.addEventListener('change', () => { passChosen = true; syncTyped = true })
   for (const input of [syncBar, syncBeat]) {

@@ -369,6 +369,15 @@ Notation follows the video. Its timing is saved on the card:
   A point that would be
   out of order with another point is refused, and the panel says which one is in the way.
   The same holds for moving Bar 1 past a later point.
+- **Keep tempo up to here.** Type a **Bar** and **beat** and press **Keep tempo up
+  to here**. That place gets the time the **Tempo** puts it at, counted from the
+  point before it, so the score keeps that tempo up to it. The song does not need
+  to play. Use it for a stretch played at a known tempo before a hold, a pause or
+  a tempo change: set the tempo, keep it up to the last beat at that tempo, then
+  Sync here the first beat after the change. A repeated bar uses the chosen time
+  through the list shows. It does not change the tempo. The **Tempo** counts
+  quarter notes per minute: in 6/8 a dotted quarter of 60 is a tempo of 90.
+  The typed bar and beat stay in the boxes.
 - **Clear marks** removes every point but Bar 1.
 
 Each of these controls says what it did ("Bar 1 is now at 0:10.00."), or in red
