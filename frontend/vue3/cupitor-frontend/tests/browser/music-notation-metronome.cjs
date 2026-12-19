@@ -3,7 +3,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, openSyncBar } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const hex8 = stem => crypto.createHash('sha256').update(stem.normalize('NFC').toLowerCase()).digest('hex').slice(0, 8)
@@ -42,18 +42,16 @@ async function main() {
     await page.waitForTimeout(1000)
     assert.equal(await page.evaluate(() => window._notationMetronomeClicks.length), n, 'no new clicks while paused')
 
-    const tempo = panel.locator('.notation-tempo'), more = panel.locator('.notation-more')
+    const tempo = panel.locator('.notation-tempo')
     await page.setViewportSize({ width: 600, height: 800 })
-    await more.waitFor({ state: 'visible' })
-    assert.equal(await tempo.isVisible(), false, 'Tempo is behind More on a narrow screen')
-    await more.click()
+    assert.equal(await panel.locator('.notation-more').count(), 0, 'there is no More button')
+    assert.equal(await tempo.isVisible(), false, 'Tempo is in the sync bar, closed on a narrow screen')
+    await openSyncBar(page, panel)
     await tempo.waitFor({ state: 'visible' })
-    assert.equal(await more.textContent(), 'Less')
     await page.setViewportSize({ width: 1280, height: 800 })
     await tempo.waitFor({ state: 'visible' })
-    assert.equal(await more.isVisible(), false, 'More is hidden on a wide screen')
     assert.deepEqual(errors, [])
-    console.log('The Score panel metronome clicks with a playing song and stops when it pauses; More hides extras when narrow')
+    console.log('The Score panel metronome clicks with a playing song and stops when it pauses; Tempo is in the sync bar')
   } finally { await browser.close() }
 }
 if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1 })

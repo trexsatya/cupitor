@@ -4,7 +4,7 @@
 // works anywhere in the song.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, scoreXml, fakeScoreRepo, chordSrt } = require('./music-page.cjs')
+const { openMusicPage, scoreXml, fakeScoreRepo, chordSrt, openSyncBar, openScoreMenu } = require('./music-page.cjs')
 
 const stored = { source: { kind: 'file', name: 'study.musicxml' }, xml: scoreXml, timing: { anchor: 10, bpm: 60, marks: [] } }
 
@@ -22,7 +22,7 @@ async function main() {
     })
     await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode'))
     const panel = page.locator('#songNotationPanel')
-    await panel.locator('.notation-bar1').waitFor({ state: 'visible' })
+    await openSyncBar(page, panel)
     assert.equal(await page.locator('#songScoreBtn').getAttribute('aria-pressed'), 'true', 'a song with a score shows it')
     const [pb, vb, hb, cb] = await Promise.all(['#songNotationPanel', '#youtubePlayer', '#youtubeMediaHeader', '#mediaContainer'].map(s => page.locator(s).boundingBox()))
     assert(pb.y >= vb.y + vb.height - 1, 'the panel is under the video')
@@ -43,6 +43,7 @@ async function main() {
 
     // Real clicks work at once (no wake-tap trap). Score changes write nothing until Save changes.
     await page.evaluate(() => { window.__yt.time = 4 })
+    await openSyncBar(page, panel)
     await panel.locator('.notation-bar1').click()
     await page.evaluate(() => { window.__yt.time = 4.5 })
     await panel.locator('.notation-fwd, .notation-nudge-fwd').click()
@@ -69,6 +70,7 @@ async function main() {
 
     // Another device saved a newer score: Save writes nothing, the player offers the choice, the newer file is untouched.
     await page.evaluate(() => { const p = Object.keys(window.__repo.files).find(k => /\.notation\.json$/.test(k)); const j = JSON.parse(window.__repo.files[p]); j.timing.anchor = 77; window.__repo.files[p] = JSON.stringify(j, null, 1) + '\n' })
+    await openSyncBar(page, panel)
     await panel.locator('.notation-bar1').click()
     await page.locator('#songSaveBtn').click()
     await page.locator('#songConflict').waitFor({ state: 'visible' })
@@ -78,8 +80,11 @@ async function main() {
 
     // Fill chords works with bar 1 set after the chord track (which ends at 9 s); the chords wait for Save changes.
     await page.evaluate(() => { window.__yt.time = 10 })
+    await openSyncBar(page, panel)
     await panel.locator('.notation-bar1').click()
+    await openScoreMenu(page, panel)
     await panel.locator('.notation-fill:not([disabled])').waitFor()
+    await openScoreMenu(page, panel)
     await panel.locator('.notation-fill').click()
     await panel.locator('.notation-fill-box').waitFor({ state: 'visible' })
     const offered = await panel.locator('.notation-fill-list li').count()

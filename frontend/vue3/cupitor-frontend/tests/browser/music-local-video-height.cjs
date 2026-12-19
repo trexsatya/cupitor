@@ -2,7 +2,7 @@
 // chord edit row showing.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, chordSrt } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, chordSrt, openSyncBar } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const baseOf = stem => `On this device || ${stem} || local-0badc0de`
@@ -18,7 +18,7 @@ async function main() {
     // Given a local video song with a score and chords
     await page.setInputFiles('#localFiles', { name: 'Clip.mp4', mimeType: 'video/mp4', buffer: makeWav(20) })
     await page.waitForFunction(() => window.mediaBeingPlayed?.link === 'local:Clip' && document.body.classList.contains('local-media-mode'))
-    await page.locator('#songNotationPanel .notation-bar1').waitFor({ state: 'visible' })
+    await openSyncBar(page, '#songNotationPanel')
     // When the edit row shows (a chord is playing) with the score open
     await page.evaluate(() => { const v = document.querySelector('#localMedia video, #localMedia audio'); v.pause(); v.currentTime = 3.5 })
     await page.locator('#chordEditRow').waitFor({ state: 'visible' })

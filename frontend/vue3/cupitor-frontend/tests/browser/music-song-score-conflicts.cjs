@@ -3,7 +3,7 @@
 // offers Reload theirs or Keep mine. Changes of one song never reach another.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, scoreXml, fakeScoreRepo, stubYoutube, chordSrt } = require('./music-page.cjs')
+const { openMusicPage, scoreXml, fakeScoreRepo, stubYoutube, chordSrt, openSyncBar } = require('./music-page.cjs')
 
 const txt = o => JSON.stringify(o, null, 1) + '\n'
 const scoreA = { source: { kind: 'file', name: 'A.musicxml' }, xml: scoreXml, timing: { anchor: 10, bpm: 60, marks: [] } }
@@ -29,7 +29,7 @@ async function openSong(page, name, link) {
   await page.evaluate(() => window.openSongsDialog())
   await page.locator('#songsDialog .song-row', { hasText: name }).first().click()
   await page.waitForFunction(l => window.mediaBeingPlayed?.link === l && document.body.classList.contains('youtube-media-mode'), link)
-  await page.locator('#songNotationPanel .notation-bar1').waitFor({ state: 'visible' })
+  await openSyncBar(page, '#songNotationPanel')
 }
 async function tapBar1(page, time) {
   await page.evaluate(t => { window.__yt.time = t }, time)

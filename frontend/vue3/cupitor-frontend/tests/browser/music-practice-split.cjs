@@ -8,7 +8,7 @@ async function layout(page, label) {
   await page.waitForTimeout(800)
   const m = await page.evaluate(() => {
     const r = s => document.querySelector(s).getBoundingClientRect()
-    const controls = [...document.querySelectorAll('#practiceMode .notation-controls > button, #practiceMode .notation-controls input')].filter(n => n.getClientRects().length)
+    const controls = [...document.querySelectorAll('#practiceMode .notation-controls button, #practiceMode .notation-controls input')].filter(n => n.getClientRects().length)
     const hit = controls.map(n => { const b = n.getBoundingClientRect(); const e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return { name: n.className, ok: e === n || n.contains(e), inside: b.top >= 0 && b.bottom <= innerHeight } })
     const score = r('#practiceMode .notation-score'), bar = r('#practiceMode .practice-rec-bar'), card = r('#practiceMode .practice-card')
     const sys = document.querySelectorAll('#practiceMode .notation-score .vf-measure')
@@ -16,7 +16,7 @@ async function layout(page, label) {
     return { hit, score: { t: score.top, b: score.bottom, h: score.height }, bar: bar.top, card: { t: card.top, h: card.height, b: card.bottom }, firstMeasure: { t: firstTop.top, b: firstTop.bottom },
       scrollTop: document.querySelector('#practiceMode .notation-score').scrollTop }
   })
-  assert(m.hit.length >= 8, label + ': controls present')
+  assert(m.hit.length >= 5, label + ': controls present')
   for (const c of m.hit) assert(c.ok && c.inside, `${label}: ${c.name} is visible and gets the click`)
   assert(m.card.h >= 40 && m.card.b <= m.bar + 1, `${label}: the clip card stays visible above the bar ${JSON.stringify(m.card)}`)
   assert(m.firstMeasure.t >= m.score.t - 1 && m.firstMeasure.b <= m.score.b + 1, `${label}: the score shows its first system ${JSON.stringify({ m: m.firstMeasure, s: m.score })}`)

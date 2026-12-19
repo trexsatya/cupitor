@@ -3,7 +3,7 @@
 // reaches under the speak-over bar. Real pointer input only.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, openMusicClipPractice } = require('./music-page.cjs')
+const { openMusicPage, openMusicClipPractice, openSyncBar, openScoreMenu } = require('./music-page.cjs')
 
 async function check(browser, width, height) {
   const { page, errors } = await openMusicPage(browser, { width, height })
@@ -24,16 +24,18 @@ async function check(browser, width, height) {
     assert(m.card.h >= 50 && m.card.y >= m.panel.b - 1 && m.card.b <= m.bar.y + 1, `${at}: the clip card is visible between the panel and the bar: ${JSON.stringify(m.card)}`)
     assert.equal(m.panelScrolls, false, `${at}: the score scrolls inside its own box, not the panel`)
     // Every control is the element a real click would reach.
-    const targets = await page.locator('#practiceMode .practice-notation .notation-controls > button, #practiceMode .practice-notation .notation-controls input, #practiceMode .practice-rec-bar button').evaluateAll(nodes =>
+    const targets = await page.locator('#practiceMode .practice-notation .notation-controls button, #practiceMode .practice-notation .notation-controls input, #practiceMode .practice-rec-bar button').evaluateAll(nodes =>
       nodes.filter(n => n.getClientRects().length).map(n => {
         const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
         return { name: n.className || n.tagName, inside: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, hit: hit === n || n.contains(hit) }
       }))
-    assert(targets.length >= 10, `${at}: notation and recording controls are present (${targets.length})`)
+    assert(targets.length >= 8, `${at}: notation and recording controls are present (${targets.length})`)
     for (const t of targets) assert(t.inside && t.hit, `${at}: ${t.name} is fully visible and gets the click`)
     await page.evaluate(() => { window.__clicks = 0; document.addEventListener('click', e => { if (e.target.closest('.notation-tap')) window.__clicks++ }, true) })
+    await openSyncBar(page, '#practiceMode .practice-notation')
     await page.locator('#practiceMode .notation-tap').click()
     await page.locator('#practiceMode .notation-clear').click()
+    await openScoreMenu(page, '#practiceMode .practice-notation')
     await page.locator('#practiceMode .notation-fill').click()
     assert.equal(await page.evaluate(() => window.__clicks), 1, `${at}: a real click reaches Tap bar`)
     // Note names work in Practice's panel too.

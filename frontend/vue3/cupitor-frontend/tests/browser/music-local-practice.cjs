@@ -8,7 +8,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, stubYoutube } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, stubYoutube, openSyncBar } = require('./music-page.cjs')
 
 const STEM = 'Moon River - practice'
 const LINK = 'local:' + STEM
@@ -115,11 +115,12 @@ async function desktop(browser, shots) {
   await page.waitForTimeout(300)
   assert.equal(await page.locator(PLAYER_EL).evaluate(a => a.paused), true, "Practice stops the player's clip")
   const panel = page.locator('#practiceMode .practice-notation')
-  await panel.locator('.notation-bar1').waitFor({ state: 'visible' })
+  await openSyncBar(page, panel)
   // The Practice panel never reads the player's element, even for the same card.
   await page.locator(AUDIO).waitFor({ state: 'visible' })
   await page.locator(PLAYER_EL).evaluate(a => { a.currentTime = 15 })
   await page.waitForTimeout(200)
+  await openSyncBar(page, panel)
   await panel.locator('.notation-bar1').click()
   await page.waitForTimeout(400)
   assert.notEqual(await anchorOf(page, 'A'), 15, "Bar 1 in Practice does not save the player's time")
@@ -163,6 +164,7 @@ async function desktop(browser, shots) {
 
   // The score panel: Bar 1 reads the element, Play notation mutes and pauses it, Note names show.
   await page.locator(AUDIO).evaluate(a => { a.currentTime = 2 })
+  await openSyncBar(page, panel)
   await panel.locator('.notation-bar1').click()
   await page.waitForFunction(() => window._recording.items.Manual.Card.find(c => c.source === 'A').notation.timing.anchor === 2)
   await page.evaluate(() => { window.__yt.state = 1 })
@@ -217,7 +219,7 @@ async function missing(browser, shots, { width, height, mobile }) {
   await page.locator('#practiceMode .practice-next').click()
   await page.waitForFunction(() => window._practiceCards[window._practiceIdx].source === 'B')
   const bar1 = page.locator('#practiceMode .practice-notation .notation-bar1')
-  await bar1.waitFor({ state: 'visible' })
+  await openSyncBar(page, '#practiceMode .practice-notation')
   // Every element (the player's and A's in Practice) stands at 7 s; none is B's.
   await page.waitForTimeout(500)
   await page.evaluate(() => document.querySelectorAll('audio, video').forEach(a => { if (a.readyState >= 1) a.currentTime = 7 }))
@@ -253,7 +255,7 @@ async function missing(browser, shots, { width, height, mobile }) {
     const queue = window._recording.items.Manual.Card.map((it, i) => Object.assign(it, { _recName: window._recording.currentName, _st: 'Manual', _w: 'Card', _idx: i }))
     window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
   })
-  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor({ state: 'visible' })
+  await openSyncBar(page, '#practiceMode .practice-notation')
   await page.locator('#practiceMode .practice-play').click()
   await prompt.waitFor({ state: 'visible' })
   assert.equal((await prompt.locator('.local-song-prompt-text').innerText()).trim(), PROMPT)
@@ -285,7 +287,7 @@ async function videoFile(browser, shots, { width, height, mobile }) {
     const queue = window._recording.items.Manual.Card.map((it, i) => Object.assign(it, { _recName: window._recording.currentName, _st: 'Manual', _w: 'Card', _idx: i }))
     window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
   }, scoreXml)
-  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor({ state: 'visible' })
+  await openSyncBar(page, '#practiceMode .practice-notation')
   await page.locator('#practiceMode .practice-play').click()
   await playing(page, VIDEO)
   assert(await page.locator(VIDEO).evaluate(v => v.currentTime >= 0.95), 'the video starts at the clip start')
@@ -314,7 +316,7 @@ async function promptOwner(browser) {
     const queue = window._recording.items.Manual.Card.map((it, i) => Object.assign(it, { _recName: window._recording.currentName, _st: 'Manual', _w: 'Card', _idx: i }))
     window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
   }, scoreXml)
-  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor({ state: 'visible' })
+  await openSyncBar(page, '#practiceMode .practice-notation')
   const prompt = page.locator('#localClipPrompt')
   // Play twice.
   await page.locator('#practiceMode .practice-play').click()
@@ -361,7 +363,7 @@ async function loopPrompt(browser) {
     window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
   }, scoreXml)
   await open()
-  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor({ state: 'visible' })
+  await openSyncBar(page, '#practiceMode .practice-notation')
   const prompt = page.locator('#localClipPrompt')
   const loop = page.locator('#practiceMode .practice-rec-bar .prec-loop-toggle')
 
@@ -374,7 +376,7 @@ async function loopPrompt(browser) {
   await prompt.waitFor({ state: 'hidden' })
 
   // Loop on N, then close Practice.
-  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor({ state: 'visible' })
+  await openSyncBar(page, '#practiceMode .practice-notation')
   await loop.click()
   await prompt.waitFor({ state: 'visible' })
   assert.equal((await prompt.locator('.local-song-prompt-text').innerText()).trim(), 'Pick Night Train to play this clip')
@@ -386,7 +388,7 @@ async function loopPrompt(browser) {
 
   // A prompt from Loop that is still for the card on screen stays up.
   await open()
-  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor({ state: 'visible' })
+  await openSyncBar(page, '#practiceMode .practice-notation')
   await loop.click()
   await prompt.waitFor({ state: 'visible' })
   await page.waitForTimeout(600)

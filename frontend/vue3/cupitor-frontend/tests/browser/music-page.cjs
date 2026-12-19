@@ -64,7 +64,7 @@ async function openMusicClipPractice(page, xmlOverride) {
     const queue = rec.items.Manual.Card.map((it, i) => ({ ...it, _recName: 'Songs', _st: 'Manual', _w: 'Card', _idx: i }))
     window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
   }, xmlOverride || scoreXml)
-  await page.locator('#practiceMode .practice-notation .notation-bar1').waitFor()
+  await page.locator('#practiceMode .practice-notation .notation-sync-toggle').waitFor()
 }
 
 // A fake GitHub for a song's files (score, chord track, index.json): reads
@@ -142,4 +142,21 @@ function serveMusicApp(xml) {
   }
 }
 
-module.exports = { stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+// The score panel: its sync bar and its ⋯ menu are closed until opened. `panel` is a selector or a locator.
+const inPanel = (page, panel) => (typeof panel === 'string' ? page.locator(panel) : panel)
+async function openSyncBar(page, panel) {
+  const p = inPanel(page, panel)
+  const bar = p.locator('.notation-syncbar')
+  await p.locator('.notation-sync-toggle').waitFor({ state: 'visible' })
+  if (!(await bar.isVisible())) await p.locator('.notation-sync-toggle').click()
+  await bar.waitFor({ state: 'visible' })
+}
+async function openScoreMenu(page, panel) {
+  const p = inPanel(page, panel)
+  const list = p.locator('.notation-menu-list')
+  await p.locator('.notation-menu-btn').waitFor({ state: 'visible' })
+  if (!(await list.isVisible())) await p.locator('.notation-menu-btn').click()
+  await list.waitFor({ state: 'visible' })
+}
+
+module.exports = { openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

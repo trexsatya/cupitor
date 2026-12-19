@@ -2,7 +2,7 @@
 // a song in the player (desktop and phone) and on a clip in Practice.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, openMusicClipPractice, scoreXml, fakeScoreRepo } = require('./music-page.cjs')
+const { openMusicPage, openMusicClipPractice, scoreXml, fakeScoreRepo, openSyncBar } = require('./music-page.cjs')
 
 const stored = { source: { kind: 'file', name: 'study.musicxml' }, xml: scoreXml, timing: { anchor: 10, bpm: 60, marks: [] } }
 const inView = loc => loc.evaluate(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1 })
@@ -18,12 +18,10 @@ async function song(browser, width, height, mobile) {
   await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode'))
   const panel = page.locator('#songNotationPanel')
   if (mobile) { await page.waitForTimeout(800); await page.locator('#songScoreBtn').tap() }
-  await panel.locator('.notation-bar1').waitFor({ state: 'visible' })
-  if (mobile) {
-    assert.equal(await panel.locator('.notation-sync').isVisible(), false, at + ': Sync here is behind More')
-    await page.waitForTimeout(800)
-    await panel.locator('.notation-more').tap()
-  }
+  await panel.locator('.notation-sync-toggle').waitFor({ state: 'visible' })
+  assert.equal(await panel.locator('.notation-sync').isVisible(), false, at + ': Sync here waits for the sync bar')
+  if (mobile) await page.waitForTimeout(800)
+  await openSyncBar(page, panel)
   const bar = panel.locator('.notation-sync-bar'), beat = panel.locator('.notation-sync-beat'), here = panel.locator('.notation-sync-here')
   for (const l of [bar, beat, here]) assert.equal(await inView(l), true, at + ': the sync controls are in view')
   await page.waitForFunction(() => document.querySelector('#songNotationPanel .notation-score svg'))
@@ -87,6 +85,7 @@ async function practice(browser) {
   const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720 })
   await openMusicClipPractice(page)
   const panel = page.locator('#practiceMode .practice-notation')
+  await openSyncBar(page, panel)
   await panel.locator('.notation-sync').waitFor({ state: 'visible' })
   await panel.locator('.notation-sync-bar').click()
   await page.keyboard.type('1')

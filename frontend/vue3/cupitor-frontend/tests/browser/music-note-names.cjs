@@ -80,11 +80,8 @@ async function practiceAt(browser, width, xml, { height } = {}) {
   const { page, errors } = await openMusicPage(browser, { width, height: height || (mobile ? 844 : 720), mobile })
   await openMusicClipPractice(page, xml)
   const click = s => mobile ? page.locator(s).tap() : page.locator(s).click()
-  // On a narrow panel Note names is behind More.
-  if (!(await page.locator(`${PRACTICE} .notation-names`).isVisible())) {
-    assert.equal(await page.locator(`${PRACTICE} .notation-more`).isVisible(), true, 'More is shown when Note names is hidden')
-    await click(`${PRACTICE} .notation-more`)
-  }
+  // Note names is in the default row at every width.
+  assert.equal(await page.locator(`${PRACTICE} .notation-names`).isVisible(), true, 'Note names is shown')
   await click(`${PRACTICE} .notation-names`)
   await page.locator(`${PRACTICE} .note-name-layer foreignObject`).first().waitFor({ state: 'attached' })
   await page.waitForTimeout(600)

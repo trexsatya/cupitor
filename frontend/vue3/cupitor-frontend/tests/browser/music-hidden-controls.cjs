@@ -53,7 +53,7 @@ async function main() {
     // Practice and the playlist Player
     await openMusicClipPractice(page)
     await expectHidden(page, 'practice', ['#practiceMode .practice-search', '#practiceMode .practice-unflip'])
-    await expectShown(page, 'practice', ['#practiceMode .practice-speed', '#practiceMode .practice-play', '#practiceMode .prec-toggle', '#practiceMode .notation-bar1'])
+    await expectShown(page, 'practice', ['#practiceMode .practice-speed', '#practiceMode .practice-play', '#practiceMode .prec-toggle', '#practiceMode .notation-sync-toggle'])
     await page.locator('#practiceMode .practice-settings').click()
     await expectHidden(page, 'practice settings', ['#practiceMode label:has(> .practice-reveal-select)', '#practiceMode label:has(> .practice-speakover-mode)'])
     await expectShown(page, 'practice settings', ['#practiceMode .practice-speeds-input', '#practiceMode .practice-speakover-toggle'])

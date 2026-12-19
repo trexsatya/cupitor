@@ -8,7 +8,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { openMusicPage, fakeScoreRepo, makeWav } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, openSyncBar } = require('./music-page.cjs')
 
 const xml = fs.readFileSync(path.join(__dirname, '../../public/language/fixtures/notation/simple-4-4.musicxml'), 'utf8')
 const stored = { source: { kind: 'file', name: 's.musicxml' }, xml, timing: { anchor: 0, bpm: 60, marks: [] } }
@@ -43,6 +43,11 @@ async function main() {
     assert.deepEqual(await markerBars(), ['1'])
 
     await audio.evaluate(a => { a.muted = true; return a.play() })
+    // B does nothing while the sync bar is closed.
+    await page.keyboard.press('b')
+    await page.waitForTimeout(150)
+    assert.equal(await marks.count(), 1, 'B does not tap while the sync bar is closed')
+    await openSyncBar(page, panel)
     // Bars are 6 s long in this recording, not 4 s: nearest-bar guessing would skip bars.
     // Each tap waits for the song to reach its time, so it can land a little later.
     for (const t of [4.2, 10.2, 16.2]) {
@@ -59,7 +64,9 @@ async function main() {
     await audio.evaluate(a => a.pause())
 
     // A marker picks its point; Remove removes only that one.
+    await page.click(`${panel} .notation-sync-done`)
     await marks.nth(1).click()
+    await page.locator(`${panel} .notation-syncbar`).waitFor({ state: 'visible' })
     assert.match(await note.textContent(), /^Bar 2 at 0:04\.\d\d\. Move it with .*, or Remove it\.$/)
     await page.click(`${panel} .notation-remove-point`)
     assert.equal(await note.textContent(), 'Removed Bar 2.')

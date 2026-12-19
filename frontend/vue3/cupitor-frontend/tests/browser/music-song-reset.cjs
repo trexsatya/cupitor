@@ -2,7 +2,7 @@
 // player, and the local player's Speed list.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, chordSrt } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, chordSrt, openSyncBar, openScoreMenu } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const score = { source: { kind: 'file', name: 'study.musicxml' }, xml: scoreXml, timing: { anchor: 10, bpm: 60, marks: [] } }
@@ -31,6 +31,7 @@ async function main() {
       const showScore = async () => { if (await page.locator('#songScoreBtn').getAttribute('aria-pressed') !== 'true') await page.locator('#songScoreBtn').click() }
       const remove = async () => {
         if (await panel.locator('.notation-more').isVisible() && await panel.locator('.notation-more').innerText() === 'More…') await panel.locator('.notation-more').click()
+        await openScoreMenu(page, panel)
         await panel.locator('.notation-remove').click()
       }
 
@@ -51,7 +52,7 @@ async function main() {
       await open('Bar')
       await page.waitForTimeout(300)
       await showScore()
-      await panel.locator('.notation-bar1').waitFor({ state: 'visible' })
+      await openSyncBar(page, panel)
       await remove()
       // Then the sources show, it waits on the device, and GitHub still has the score
       await panel.locator('.notation-import').first().waitFor({ state: 'visible' })
@@ -73,7 +74,7 @@ async function main() {
       await page.waitForFunction(() => document.getElementById('songNotationPanel').inert && document.getElementById('chordTools').inert)
       assert.equal(await page.locator('#songSaveBtn').isDisabled(), true)
       await page.evaluate(() => window.__release())
-      await panel.locator('.notation-bar1').waitFor({ state: 'visible' })
+      await openSyncBar(page, panel)
       await page.waitForFunction(() => !document.getElementById('songNotationPanel').inert && !document.getElementById('chordTools').inert)
       assert.equal(await count('local:Bar'), 0)
       assert.equal(await page.locator('#songDiscardBtn').isVisible(), false)
