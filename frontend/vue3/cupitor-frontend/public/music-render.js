@@ -814,8 +814,8 @@ function setNameRoom(container, svg, room, opts) {
   if (opts && typeof opts.onFit === 'function') { try { opts.onFit({ room }); } catch (_) {} }
 }
 
-const NAME_INK = 'color:#444;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 2px #fff;';
-const NAME_PATCH = 'background:#fff;border-radius:.15em;padding:0 .12em;width:fit-content;margin:0 auto;';
+const NAME_INK = 'color:var(--score-label,#444);text-shadow:0 0 2px var(--score-bg,#fff),0 0 2px var(--score-bg,#fff),0 0 2px var(--score-bg,#fff);';
+const NAME_PATCH = 'background:var(--score-bg,#fff);border-radius:.15em;padding:0 .12em;width:fit-content;margin:0 auto;';
 
 function paintFittedNames(container, svg, notes, opts) {
   const fit = opts.fit;
@@ -939,7 +939,7 @@ export function paintNoteNames(osmd, container, on = true, opts = null) {
       // line can't strike through the glyph) is a CSS text-shadow instead of paint-order stroke.
       layer.appendChild(svgHtmlLabel(document, {
         x: b.x + b.width / 2, y: b.y - 2, fontSize: 7, anchor: 'middle',
-        css: 'color:#444;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 2px #fff;',
+        css: 'color:var(--score-label,#444);text-shadow:0 0 2px var(--score-bg,#fff),0 0 2px var(--score-bg,#fff),0 0 2px var(--score-bg,#fff);',
         text: label,
       }));
     });
@@ -1970,7 +1970,7 @@ export function createMusicRenderer(container, opts = {}) {
           const fo = svgHtmlLabel(document, {
             x, y: side === 0 ? (aboveY - k * 11) : (belowY + k * 11),
             fontSize: isSel ? 11 : 9, anchor: 'start',
-            css: `font-weight:700;cursor:pointer;color:${isSel ? '#c62828' : '#1565c0'};`
+            css: `font-weight:700;cursor:pointer;color:${isSel ? 'var(--chord-sel,#c62828)' : 'var(--chord-lbl,#1565c0)'};`
               + (isSel ? 'text-decoration:underline;' : ''),
             text: (isSel ? '✓ ' : '') + (ch.displayName || chordDisplayName(ch.name)) + (ch.kind === 'arpeggio' ? ' · arp.' : ''),
           });

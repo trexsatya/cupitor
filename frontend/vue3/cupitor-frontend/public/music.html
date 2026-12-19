@@ -8,6 +8,15 @@
     <script src="/github-utils.js"></script>
     <script src="/vendor/opensheetmusicdisplay.min.js"></script>
     <script src="/vendor/tone.js"></script>
+    <script>
+      // Theme before first paint: the saved choice, else the system setting.
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem('cupitor:music:theme'); } catch (e) {}
+        if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
     <link rel="stylesheet" href="/music.css">
     <script src="https://www.youtube.com/iframe_api"></script>
     <style>
@@ -76,7 +85,7 @@
         }
 
         .accordion {
-            border: 1px solid #ccc;
+            border: 1px solid var(--bd-ccc);
             border-radius: 8px;
             margin-bottom: 10px;
         }
@@ -106,7 +115,7 @@
             width: 100%;
             text-align: left;
             padding: 12px 16px;
-            background: #f3f3f3;
+            background: var(--bg-f3f3f3);
             border: none;
             outline: none;
             cursor: pointer;
@@ -115,20 +124,20 @@
         }
 
         .accordion-header:hover {
-            background: #e6e6e6;
+            background: var(--bg-e6e6e6);
         }
 
         .accordion-header.active {
-            background: #ccc;
-            color: #222;
+            background: var(--bg-ccc);
+            color: var(--fg-222);
         }
 
         .accordion-content {
             max-height: 0;
             overflow: hidden;
             transition: max-height 0.3s ease, padding 0.3s ease;
-            background: #fafafa;
-            border: 1px solid #ddd;
+            background: var(--bg-fafafa);
+            border: 1px solid var(--bd-ddd);
             border-top: none;
             padding: 0 16px;
         }
@@ -141,20 +150,20 @@
         #appLayout { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
         #searchView { flex: 1 1 320px; min-width: 280px; }
         #musicPreview { flex: 2 1 460px; min-width: 280px; }
-        #results .resultRow { padding: 6px 8px; border: 1px solid #ddd; border-radius: 6px; margin: 4px 0; cursor: pointer; }
-        #results .resultRow:hover { background: #f3f3f3; }
-        .chordChip { display: inline-flex; gap: 4px; align-items: center; border: 1px solid #ccc; border-radius: 6px; padding: 4px 6px; margin: 2px; }
-        .match-chip { margin: 0 .15em; padding: .05em .5em; font-size: .9em; border-radius: 3px; cursor: pointer; border: 1px solid #1565c0; background: #eef4ff; color: #1565c0; }
+        #results .resultRow { padding: 6px 8px; border: 1px solid var(--bd-ddd); border-radius: 6px; margin: 4px 0; cursor: pointer; }
+        #results .resultRow:hover { background: var(--bg-f3f3f3); }
+        .chordChip { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--bd-ccc); border-radius: 6px; padding: 4px 6px; margin: 2px; }
+        .match-chip { margin: 0 .15em; padding: .05em .5em; font-size: .9em; border-radius: 3px; cursor: pointer; border: 1px solid var(--bd-1565c0); background: var(--bg-eef4ff); color: var(--fg-1565c0); }
         .match-chip.on { border-color: #b8860b; background: #ffcc00; color: #4a3500; font-weight: 600; }
-        .extPill { border: 1px solid #bbb; border-radius: 10px; padding: 0 8px; cursor: pointer; background: #fff; }
+        .extPill { border: 1px solid var(--bd-bbb); border-radius: 10px; padding: 0 8px; cursor: pointer; background: var(--bg-fff); }
         .extPill.active { background: #2563eb; color: #fff; border-color: #2563eb; }
         #managerSection { margin-bottom: 1rem; }
         #managerSection > summary { cursor: pointer; font-weight: 600; }
 
         /* Native fullscreen (#previewFullscreenBtn): give the pane a solid background and let it
            scroll, since the fullscreen element otherwise renders on a black, non-scrolling backdrop. */
-        #musicPreview:fullscreen { background: #fff; overflow: auto; padding: 1rem; }
-        #musicPreview:-webkit-full-screen { background: #fff; overflow: auto; padding: 1rem; }
+        #musicPreview:fullscreen { background: var(--bg-fff); overflow: auto; padding: 1rem; }
+        #musicPreview:-webkit-full-screen { background: var(--bg-fff); overflow: auto; padding: 1rem; }
 
         /* On phones the inline preview is too cramped; show it as a full-screen modal dialog.
            #musicPreview is toggled via display:none/block, so when shown these rules make it a
@@ -182,7 +191,7 @@
             box-sizing: border-box;  /* keep the 1rem padding inside the viewport box (no overflow) */
             z-index: 1000;
             margin: 0;
-            background: #fff;
+            background: var(--bg-fff);
             overflow: auto;
             -webkit-overflow-scrolling: touch;
             padding: 1rem;
@@ -196,7 +205,7 @@
           #musicPreview > div:first-child {
             position: sticky;
             top: 0;
-            background: #fff;
+            background: var(--bg-fff);
             padding-bottom: .4rem;
             z-index: 1;
           }
@@ -221,22 +230,22 @@
           }
           body.preview-open { overflow: hidden; }   /* lock the page behind the dialog */
         }
-        #fretboardPanel.fb-wrap{background:#fff;border:1px solid #d8dee8;border-radius:10px;padding:10px 14px;margin-top:1rem}
+        #fretboardPanel.fb-wrap{background:var(--bg-fff);border:1px solid var(--bd-d8dee8);border-radius:10px;padding:10px 14px;margin-top:1rem}
         #fretboardPanel summary{cursor:pointer;font-weight:600}
         /* Nested "Controls" collapsible: subtler than the panel's own summary. */
         #fretboardPanel .fb-controls{margin:6px 0}
-        #fretboardPanel .fb-controls>summary{font-weight:500;font-size:12.5px;color:#555;list-style:none}
+        #fretboardPanel .fb-controls>summary{font-weight:500;font-size:12.5px;color:var(--fg-555);list-style:none}
         #fretboardPanel .fb-controls>summary::-webkit-details-marker{display:none}
-        #fretboardPanel .fb-controls>summary::before{content:'▸ ';color:#888}
+        #fretboardPanel .fb-controls>summary::before{content:'▸ ';color:var(--fg-888)}
         #fretboardPanel .fb-controls[open]>summary::before{content:'▾ '}
         #fretboardPanel .fb-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;margin:8px 0}
-        #fretboardPanel .fb-chip{border:1px solid #1565c0;color:#1565c0;border-radius:999px;padding:2px 10px;cursor:pointer;background:#eef4ff}
-        #fretboardPanel .fb-chip.alt{border-color:#bbb;color:#555;background:#fff}
-        #fretboardPanel .fb-btn{border:1px solid #1565c0;border-radius:6px;padding:3px 12px;cursor:pointer}
+        #fretboardPanel .fb-chip{border:1px solid var(--bd-1565c0);color:var(--fg-1565c0);border-radius:999px;padding:2px 10px;cursor:pointer;background:var(--bg-eef4ff)}
+        #fretboardPanel .fb-chip.alt{border-color:var(--bd-bbb);color:var(--fg-555);background:var(--bg-fff)}
+        #fretboardPanel .fb-btn{border:1px solid var(--bd-1565c0);border-radius:6px;padding:3px 12px;cursor:pointer}
         #fretboardPanel .fb-paths{margin:8px 0;font-size:13px}
-        #fretboardPanel .fb-paths select{font:12.5px monospace;padding:4px 8px;border:1px solid #1565c0;border-radius:6px;min-width:320px}
+        #fretboardPanel .fb-paths select{font:12.5px monospace;padding:4px 8px;border:1px solid var(--bd-1565c0);border-radius:6px;min-width:320px}
         #fretboardPanel .fb-step{display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0;flex-wrap:wrap}
-        #fretboardPanel .fb-msg{color:#c62828;font-size:12px}
+        #fretboardPanel .fb-msg{color:var(--fg-c62828);font-size:12px}
         /* Keep Prev / Step / Next together on one line even when the row wraps. */
         #fretboardPanel .fb-nav{display:inline-flex;gap:8px;align-items:center;flex-wrap:nowrap}
         #fretboardPanel .fb-step-lbl{white-space:nowrap}
@@ -259,15 +268,15 @@
         .np-panel>summary{cursor:pointer;font-weight:600;font-size:13.5px}
         /* In-panel toggle: shows/hides THIS panel's tags/phrases on the sheet (dim the rest),
            independent of whether the panel itself is open. */
-        .np-vis{border:1px solid #bbb;background:#fff;border-radius:6px;padding:1px 7px;cursor:pointer;font-size:12.5px;font-weight:400;vertical-align:middle}
-        .np-vis[aria-pressed="true"]{background:#1565c0;border-color:#1565c0;color:#fff}
+        .np-vis{border:1px solid var(--bd-bbb);background:var(--bg-fff);border-radius:6px;padding:1px 7px;cursor:pointer;font-size:12.5px;font-weight:400;vertical-align:middle}
+        .np-vis[aria-pressed="true"]{background:#1565c0;border-color:var(--bd-1565c0);color:#fff}
         /* The three sheet panels open from this row of buttons rather than from accordion headers, so
            the row stays put and only the open panel's card floats over the score. Each panel is still a
            <details> — the open/closed model the rest of the code reads — with its summary hidden and its
            own box collapsed to nothing, so the row alone occupies the flow. */
         .np-tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:.25rem 0}
-        .np-tab.active{background:#e8f0ff;border-color:#2563eb;color:#1e40af;font-weight:600}
-        .np-tab.active:hover{background:#dce8ff}
+        .np-tab.active{background:var(--bg-e8f0ff);border-color:#2563eb;color:var(--fg-1e40af);font-weight:600}
+        .np-tab.active:hover{background:var(--bg-dce8ff)}
         /* "Showing on the sheet" — the panel's own 👁 is on, even while its card is closed. */
         .np-tab.vis::after{content:"👁";margin-left:5px;font-size:.85em;opacity:.85}
         .np-panel.np-tabbed{margin:0;padding:0;border:0;background:none}
@@ -302,44 +311,44 @@
           background:linear-gradient(135deg,transparent 46%,currentColor 46%,currentColor 56%,transparent 56%,
             transparent 68%,currentColor 68%,currentColor 78%,transparent 78%)}
         .np-size:hover{opacity:.9}
-        #tagPanel[open]>.np-body{background:#f6f3ff;border:1px solid #ddd0ff}
-        #phrasePanel[open]>.np-body{background:#eef4ff;border:1px solid #cfe0ff}
-        .pattern-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;margin:.25rem 0;padding:.35rem .6rem;background:#fafafa;border:1px solid #e5e5e5;border-radius:4px}
-        .pattern-controls select{padding:3px 6px;border:1px solid #ccc;border-radius:5px;font-size:13px}
+        #tagPanel[open]>.np-body{background:var(--bg-f6f3ff);border:1px solid var(--bd-ddd0ff)}
+        #phrasePanel[open]>.np-body{background:var(--bg-eef4ff);border:1px solid var(--bd-cfe0ff)}
+        .pattern-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;margin:.25rem 0;padding:.35rem .6rem;background:var(--bg-fafafa);border:1px solid var(--bd-e5e5e5);border-radius:4px}
+        .pattern-controls select{padding:3px 6px;border:1px solid var(--bd-ccc);border-radius:5px;font-size:13px}
         /* Pattern tags */
         #tagPanel .tag-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
-        #tagPanel .tag-lbl{color:#555}
-        #tagPanel select,#tagPanel #tagNew{padding:3px 6px;border:1px solid #c9b8ff;border-radius:5px;font-size:13px}
+        #tagPanel .tag-lbl{color:var(--fg-555)}
+        #tagPanel select,#tagPanel #tagNew{padding:3px 6px;border:1px solid var(--bd-c9b8ff);border-radius:5px;font-size:13px}
         #tagPanel .tag-list{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-        #tagPanel .tag-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #ddd0ff;border-radius:999px;padding:3px 8px;font-size:12.5px;background:#fff}
+        #tagPanel .tag-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--bd-ddd0ff);border-radius:999px;padding:3px 8px;font-size:12.5px;background:var(--bg-fff)}
         #tagPanel .tag-pill .sw{width:12px;height:12px;border-radius:3px;display:inline-block}
-        #tagPanel .tag-pill .cnt{color:#888}
-        #tagPanel .tag-pill .del{border:none;background:none;color:#a33;cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
-        #tagPanel .tag-pill .ren{border:none;background:none;color:#556;cursor:pointer;font-size:12px;line-height:1;padding:0 2px}
+        #tagPanel .tag-pill .cnt{color:var(--fg-888)}
+        #tagPanel .tag-pill .del{border:none;background:none;color:var(--fg-a33);cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+        #tagPanel .tag-pill .ren{border:none;background:none;color:var(--fg-556);cursor:pointer;font-size:12px;line-height:1;padding:0 2px}
         /* Renaming a motif in place: the pill becomes its own editor, so the scope choice sits next to
            the name being changed instead of in a modal that hides the sheet behind it. */
-        #tagPanel .tag-pill.editing{background:#fdf8ef;border-color:#e0c9a0}
-        #tagPanel .tag-pill .ren-in{font-size:12.5px;padding:1px 4px;border:1px solid #c9b48a;border-radius:4px;width:11em}
-        #tagPanel .tag-pill .scope{border:1px solid #c9b48a;background:#fff;border-radius:999px;padding:1px 8px;cursor:pointer;font-size:11.5px;white-space:nowrap}
+        #tagPanel .tag-pill.editing{background:var(--bg-fdf8ef);border-color:var(--bd-e0c9a0)}
+        #tagPanel .tag-pill .ren-in{font-size:12.5px;padding:1px 4px;border:1px solid var(--bd-c9b48a);border-radius:4px;width:11em}
+        #tagPanel .tag-pill .scope{border:1px solid var(--bd-c9b48a);background:var(--bg-fff);border-radius:999px;padding:1px 8px;cursor:pointer;font-size:11.5px;white-space:nowrap}
         /* Check/uncheck-all sits just before the tag pills. */
         #tagPanel .tag-list-head{display:flex;align-items:flex-start;gap:8px;margin-top:8px}
         #tagPanel .tag-list-head .tag-list{margin-top:0}
-        #tagPanel .icon-btn{border:1px solid #bbb;background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:15px;line-height:1.5;flex:none}
+        #tagPanel .icon-btn{border:1px solid var(--bd-bbb);background:var(--bg-fff);border-radius:6px;padding:2px 8px;cursor:pointer;font-size:15px;line-height:1.5;flex:none}
         /* Phrases panel: one card per phrase (header row of actions + a wrap of member-tag checkboxes). */
         #phrasePanel .tag-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
-        #phrasePanel .tag-lbl{color:#555}
+        #phrasePanel .tag-lbl{color:var(--fg-555)}
         #phrasePanel .tag-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
-        #phrasePanel .phrase-row{border:1px solid #cfe0ff;border-radius:6px;padding:6px 8px;background:#fff}
+        #phrasePanel .phrase-row{border:1px solid var(--bd-cfe0ff);border-radius:6px;padding:6px 8px;background:var(--bg-fff)}
         #phrasePanel .phrase-head{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-        #phrasePanel .phrase-tags{display:flex;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px dashed #e0e8f5}
+        #phrasePanel .phrase-tags{display:flex;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px dashed var(--bd-e0e8f5)}
         #phrasePanel .sw{width:12px;height:12px;border-radius:3px;display:inline-block}
-        #phrasePanel .del{border:none;background:none;color:#a33;cursor:pointer;font-size:15px;line-height:1;padding:0 2px;margin-left:auto}
-        #phrasePanel .btn.active{background:#1565c0;color:#fff;border-color:#1565c0}
+        #phrasePanel .del{border:none;background:none;color:var(--fg-a33);cursor:pointer;font-size:15px;line-height:1;padding:0 2px;margin-left:auto}
+        #phrasePanel .btn.active{background:#1565c0;color:#fff;border-color:var(--bd-1565c0)}
         /* Rhythm panel: pick one of the rhythms the piece uses; its occurrences light up teal. */
-        #rhythmPanel[open]>.np-body{background:#f0faf6;border:1px solid #c3e8da}
+        #rhythmPanel[open]>.np-body{background:var(--bg-f0faf6);border:1px solid var(--bd-c3e8da)}
         /* Every floating card needs its own opaque background: the body has none of its own, and the
            sticky drag bar inherits it, so a panel without this rule shows the score straight through. */
-        #scriptPanel[open]>.np-body{background:#fdf8ef;border:1px solid #ecdcc2;
+        #scriptPanel[open]>.np-body{background:var(--bg-fdf8ef);border:1px solid var(--bd-ecdcc2);
           /* Wider than the other cards: this one holds whole script LINES (words, then `>`, then the
              commands) and the builder's eight-column table, where 360px meant reading everything
              through a horizontal scrollbar. No media query needed — the 92vw cap is what a phone
@@ -349,17 +358,17 @@
         #scriptPanel .np-drag{color:#a5854f}
         #rhythmPanel .np-drag{color:#4f9c85}
         #rhythmPanel .tag-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
-        #rhythmPanel .tag-lbl{color:#555}
-        #rhythmPanel select{padding:3px 6px;border:1px solid #a8ddc9;border-radius:5px;font-size:13px;max-width:100%}
+        #rhythmPanel .tag-lbl{color:var(--fg-555)}
+        #rhythmPanel select{padding:3px 6px;border:1px solid var(--bd-a8ddc9);border-radius:5px;font-size:13px;max-width:100%}
         /* Monospace so the rhythm letter-strings line up down the list. */
         #rhythmPanel #rhythmSel{width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-        #rhythmPanel .rh-msg{font-size:12px;color:#555;margin-top:6px;min-height:1.2em}
-        #rhythmPanel .rh-legend{font-size:11.5px;color:#8a8a8a;margin-top:5px;line-height:1.4}
+        #rhythmPanel .rh-msg{font-size:12px;color:var(--fg-555);margin-top:6px;min-height:1.2em}
+        #rhythmPanel .rh-legend{font-size:11.5px;color:var(--fg-8a8a8a);margin-top:5px;line-height:1.4}
         /* Rhythm groups: one card per group (name + its bars + actions), below the pattern picker. */
-        #rhythmPanel .rg-block{margin-top:8px;padding-top:8px;border-top:1px dashed #c3e8da}
-        #rhythmPanel input:not([type=checkbox]){padding:3px 6px;border:1px solid #a8ddc9;border-radius:5px;font-size:13px}
+        #rhythmPanel .rg-block{margin-top:8px;padding-top:8px;border-top:1px dashed var(--bd-c3e8da)}
+        #rhythmPanel input:not([type=checkbox]){padding:3px 6px;border:1px solid var(--bd-a8ddc9);border-radius:5px;font-size:13px}
         #rhythmPanel .rg-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
-        #rhythmPanel .rg-row{border:1px solid #c3e8da;border-radius:6px;padding:5px 7px;background:#fff}
+        #rhythmPanel .rg-row{border:1px solid var(--bd-c3e8da);border-radius:6px;padding:5px 7px;background:var(--bg-fff)}
         #rhythmPanel .rg-head{display:flex;gap:6px;align-items:center}
         #rhythmPanel .rg-acts{display:flex;gap:6px;align-items:center;margin-top:4px}
         /* The name can be a long rhythm string ("e e e e e e") — let it ellipsize rather than push
@@ -367,50 +376,50 @@
         #rhythmPanel .rg-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         #rhythmPanel .rg-bars{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
         #rhythmPanel .rg-sw{width:12px;height:12px;border-radius:3px;display:inline-block;flex:none}
-        #rhythmPanel .rg-what{font-size:11.5px;color:#777;margin-top:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+        #rhythmPanel .rg-what{font-size:11.5px;color:var(--fg-777);margin-top:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
         #rhythmPanel .rg-fig{width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
-        #rhythmPanel .rg-bound{font-size:11px;color:#0b7285;font-family:system-ui,sans-serif}
-        #rhythmPanel .rg-row .del{border:none;background:none;color:#a33;cursor:pointer;font-size:15px;line-height:1;padding:0 2px;margin-left:auto}
+        #rhythmPanel .rg-bound{font-size:11px;color:var(--fg-0b7285);font-family:system-ui,sans-serif}
+        #rhythmPanel .rg-row .del{border:none;background:none;color:var(--fg-a33);cursor:pointer;font-size:15px;line-height:1;padding:0 2px;margin-left:auto}
         #rhythmPanel .btn.active{background:#0ca678;color:#fff;border-color:#0ca678}
-        #rhythmPanel .rg-empty{font-size:11.5px;color:#888}
+        #rhythmPanel .rg-empty{font-size:11.5px;color:var(--fg-888)}
         /* Variations panel — decorate a voice over a ≤3-measure segment with non-chord-tone techniques.
            Normal-flow (not the floating .np-body overlay) because it hosts its own render sheet. */
-        #variationsSection{background:#f2fbf4;border:1px solid #c6e9cf}
-        #variationsSection>summary{color:#1b7f3b}
+        #variationsSection{background:var(--bg-f2fbf4);border:1px solid var(--bd-c6e9cf)}
+        #variationsSection>summary{color:var(--fg-1b7f3b)}
         #variationsSection .var-body{margin-top:.5rem;display:flex;flex-direction:column;gap:.5rem}
         #variationsSection .var-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
-        #variationsSection .var-controls select{padding:3px 6px;border:1px solid #b5ddc0;border-radius:5px;font-size:13px}
-        #variationsSection .var-techs{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;color:#333}
+        #variationsSection .var-controls select{padding:3px 6px;border:1px solid var(--bd-b5ddc0);border-radius:5px;font-size:13px}
+        #variationsSection .var-techs{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--fg-333)}
         #variationsSection .var-techs label{display:inline-flex;gap:4px;align-items:center}
         #variationsSection #varGenerate{background:#1b7f3b;color:#fff;border-color:#1b7f3b}
-        #variationsSection #varGenerate:disabled{background:#cfe6d6;border-color:#cfe6d6;color:#6d8a76;cursor:not-allowed}
-        #variationsSection .var-warn{font-size:12px;color:#b42318}
+        #variationsSection #varGenerate:disabled{background:var(--bg-cfe6d6);border-color:#cfe6d6;color:var(--fg-6d8a76);cursor:not-allowed}
+        #variationsSection .var-warn{font-size:12px;color:var(--fg-b42318)}
         #variationsSection .var-picker{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:.25rem 0}
-        #variationsSection #varSelect{flex:1;min-width:160px;padding:4px 6px;border:1px solid #b5ddc0;border-radius:5px;font-size:13px;background:#fff}
-        #variationsSection #varPlay,#variationsSection #varFret,#variationsSection #varSilence,#variationsSection #varHearAll,#variationsSection #varSaveVocab{border:1px solid #1b7f3b;background:#fff;color:#1b7f3b;border-radius:5px;cursor:pointer;padding:3px 10px;font-size:13px}
+        #variationsSection #varSelect{flex:1;min-width:160px;padding:4px 6px;border:1px solid var(--bd-b5ddc0);border-radius:5px;font-size:13px;background:var(--bg-fff)}
+        #variationsSection #varPlay,#variationsSection #varFret,#variationsSection #varSilence,#variationsSection #varHearAll,#variationsSection #varSaveVocab{border:1px solid #1b7f3b;background:var(--bg-fff);color:var(--fg-1b7f3b);border-radius:5px;cursor:pointer;padding:3px 10px;font-size:13px}
         #variationsSection #varSelect:disabled,#variationsSection #varPlay:disabled,#variationsSection #varFret:disabled,#variationsSection #varSilence:disabled,#variationsSection #varHearAll:disabled,#variationsSection #varSaveVocab:disabled{opacity:.5;cursor:not-allowed}
         #variationsSection #varSilence.active,#variationsSection #varHearAll.active{background:#1b7f3b;color:#fff}
-        #variationsSection .var-silence-hint{font-size:12px;color:#a0660a}
-        #variationsSection .var-empty{font-size:12.5px;color:#777}
+        #variationsSection .var-silence-hint{font-size:12px;color:var(--fg-a0660a)}
+        #variationsSection .var-empty{font-size:12.5px;color:var(--fg-777)}
         #variationsSection #varSheet{margin-top:.25rem;overflow-x:auto}
-        #fretboardPanel:fullscreen{background:#fff;overflow:auto;padding:24px}
+        #fretboardPanel:fullscreen{background:var(--bg-fff);overflow:auto;padding:24px}
         #fretboardPanel:fullscreen #fbSvg{width:100%;height:auto;max-width:none}
         /* Colour legend: names every colour currently painted on the sheet. Hidden when empty. */
-        .color-legend{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:.3rem 0;font-size:12px;color:#555}
+        .color-legend{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:.3rem 0;font-size:12px;color:var(--fg-555)}
         .color-legend:empty{display:none}
-        .color-legend .cl-head{color:#888}
+        .color-legend .cl-head{color:var(--fg-888)}
         .color-legend .cl-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
         .color-legend .cl-sw{width:12px;height:12px;border-radius:3px;display:inline-block;border:1px solid rgba(0,0,0,.18);flex:none}
         /* Two-tone swatch for the rhythm highlight, which alternates shades between occurrences. */
         .color-legend .cl-sw.cl-sw2{border-radius:3px}
-        .color-legend .cl-sub{color:#9a9a9a}
+        .color-legend .cl-sub{color:var(--fg-9a9a9a)}
         /* Chord-window controls (shown only while the Chord window toggle is on; JS drives display). */
-        #windowPanel{margin:.25rem 0;padding:.3rem .4rem;background:#f4f8ff;border:1px solid #cfe0ff;border-radius:4px}
+        #windowPanel{margin:.25rem 0;padding:.3rem .4rem;background:var(--bg-f4f8ff);border:1px solid var(--bd-cfe0ff);border-radius:4px}
         /* Touch-friendly chord-window move/resize buttons (alternative to dragging) */
         #windowNudge.win-nudge{display:inline-flex;gap:6px;align-items:center;margin-right:.5em;vertical-align:middle}
-        #windowNudge .win-btn{min-width:40px;height:36px;border:1px solid #1565c0;background:#eef4ff;color:#1565c0;border-radius:6px;font-size:16px;line-height:1;cursor:pointer;font-weight:700}
+        #windowNudge .win-btn{min-width:40px;height:36px;border:1px solid var(--bd-1565c0);background:var(--bg-eef4ff);color:var(--fg-1565c0);border-radius:6px;font-size:16px;line-height:1;cursor:pointer;font-weight:700}
         #windowNudge .win-btn:active{background:#1565c0;color:#fff}
-        #windowNudge .win-sep{display:inline-block;width:1px;height:22px;background:#cfe0ff}
+        #windowNudge .win-sep{display:inline-block;width:1px;height:22px;background:var(--bg-cfe0ff)}
         /* Fretboard panel — mobile layout: bigger touch targets, full-width select, stacked controls */
         @media (max-width:640px){
           #fretboardPanel.fb-wrap{padding:8px 10px}
@@ -423,41 +432,41 @@
           #windowNudge .win-btn{min-width:48px;height:42px;font-size:18px}
         }
         /* Practice log */
-        #practiceSection{margin:.5rem 0;border:1px solid #e3dcff;border-radius:8px;padding:.35rem .6rem;background:#faf8ff}
+        #practiceSection{margin:.5rem 0;border:1px solid var(--bd-e3dcff);border-radius:8px;padding:.35rem .6rem;background:var(--bg-faf8ff)}
         #practiceSection > summary{cursor:pointer;font-weight:600}
         .pl-form{margin:.5rem 0;display:flex;flex-direction:column;gap:8px}
         .pl-form .pl-row{display:flex;gap:12px;flex-wrap:wrap}
-        .pl-form label{display:flex;flex-direction:column;font-size:12px;color:#555;gap:2px}
+        .pl-form label{display:flex;flex-direction:column;font-size:12px;color:var(--fg-555);gap:2px}
         .pl-form .pl-wide{width:100%}
         .pl-form input[type=text],.pl-form textarea,.pl-form input[type=date],.pl-form select,
-        .pl-addfield input,.pl-addfield select{padding:4px 6px;border:1px solid #c9b8ff;border-radius:5px;font-size:13px}
+        .pl-addfield input,.pl-addfield select{padding:4px 6px;border:1px solid var(--bd-c9b8ff);border-radius:5px;font-size:13px}
         .pl-form .pl-wide input,.pl-form textarea{width:100%}
-        .pl-fields{border:1px dashed #d8ccff;border-radius:6px;padding:6px 8px}
-        .pl-fields-head{font-size:11.5px;color:#777;margin-bottom:4px}
+        .pl-fields{border:1px dashed var(--bd-d8ccff);border-radius:6px;padding:6px 8px}
+        .pl-fields-head{font-size:11.5px;color:var(--fg-777);margin-bottom:4px}
         .pl-addfield{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
         .pl-field-row{display:flex;gap:6px;align-items:center;margin:3px 0;font-size:13px}
         .pl-field-row .pl-fname{font-weight:600;min-width:8em}
         .pl-field-row .pl-fval{flex:1}
-        .pl-field-row .pl-fx{border:none;background:none;color:#a33;cursor:pointer;font-size:15px}
+        .pl-field-row .pl-fx{border:none;background:none;color:var(--fg-a33);cursor:pointer;font-size:15px}
         .pl-form-foot{display:flex;gap:8px;align-items:center}
-        .pl-form-foot #plSave{background:#1565c0;color:#fff;border-color:#1565c0}
+        .pl-form-foot #plSave{background:#1565c0;color:#fff;border-color:var(--bd-1565c0)}
         #practiceList{display:flex;flex-direction:column;gap:8px;margin-top:6px}
-        .pl-entry{border:1px solid #e6e0f7;border-radius:8px;padding:8px 10px;background:#fff}
+        .pl-entry{border:1px solid var(--bd-e6e0f7);border-radius:8px;padding:8px 10px;background:var(--bg-fff)}
         .pl-entry-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
         .pl-entry-week{font-weight:700;font-size:13px}
         .pl-entry-goal{flex:1;min-width:8em}
-        .pl-piece-link{color:#1565c0;cursor:pointer;text-decoration:underline;font-size:12.5px}
-        .pl-entry-notes{color:#444;font-size:12.5px;margin-top:4px;white-space:pre-wrap}
+        .pl-piece-link{color:var(--fg-1565c0);cursor:pointer;text-decoration:underline;font-size:12.5px}
+        .pl-entry-notes{color:var(--fg-444);font-size:12.5px;margin-top:4px;white-space:pre-wrap}
         .pl-entry-fields{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-        .pl-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #e0e0e0;border-radius:999px;padding:1px 8px;font-size:12px;background:#fafafa}
+        .pl-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--bd-e0e0e0);border-radius:999px;padding:1px 8px;font-size:12px;background:var(--bg-fafafa)}
         .pl-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
         .pl-status-badge{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:600;color:#fff}
-        .pl-entry .icon-btn{border:1px solid #bbb;background:#fff;border-radius:6px;padding:1px 7px;cursor:pointer;font-size:13px}
+        .pl-entry .icon-btn{border:1px solid var(--bd-bbb);background:var(--bg-fff);border-radius:6px;padding:1px 7px;cursor:pointer;font-size:13px}
         /* Mobile floating play/pause button */
         #fabPlay{display:none}
         /* Script panel: the editor, the running step, and parse errors. */
         .script-text{width:100%;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
-          font-size:12.5px;line-height:1.5;padding:6px 8px;border:1px solid #cfd8e3;border-radius:6px;
+          font-size:12.5px;line-height:1.5;padding:6px 8px;border:1px solid var(--bd-cfd8e3);border-radius:6px;
           resize:vertical;white-space:pre;overflow-wrap:normal;overflow-x:auto;flex:1 1 auto;min-width:0}
         /* Gutter: the line numbers, and one ▶ that rides the caret's line. `white-space:pre` above is
            what makes both honest — no wrapping, so a line of text is always exactly one row to measure
@@ -468,12 +477,12 @@
         /* pointer-events:none — the numbers are a readout, and must never eat a click meant for the
            text (or for the ▶ sitting over them). */
         .script-nums{position:absolute;left:0;top:0;text-align:right;pointer-events:none;user-select:none;
-          font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#9aa7b8}
+          font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--fg-9aa7b8)}
         .script-nums div{padding-right:4px}
-        .script-nums div.on{color:#2563eb;font-weight:700}   /* the caret's line, like the ▶ */
+        .script-nums div.on{color:var(--fg-2563eb);font-weight:700}   /* the caret's line, like the ▶ */
         .script-line-run{position:absolute;right:1px;width:18px;padding:0;border:0;background:transparent;
-          color:#2563eb;cursor:pointer;font-size:10px;text-align:center;border-radius:4px}
-        .script-line-run:hover{background:#e8efff}
+          color:var(--fg-2563eb);cursor:pointer;font-size:10px;text-align:center;border-radius:4px}
+        .script-line-run:hover{background:var(--bg-e8efff)}
         /* Run and Stop are opposites: exactly one of them is ever the thing to press. */
         #scriptRunBtn:disabled,#scriptStopBtn:disabled{opacity:.4;cursor:not-allowed}
         /* What the running step SAYS, over the sheet. Not a toast: a toast expires after a few
@@ -485,23 +494,23 @@
           cursor:pointer;display:none}
         #scriptBannerSub{display:block;font-size:.74em;opacity:.72;margin-top:3px;
           font-family:ui-monospace,Menlo,monospace}
-        .script-stage{border:1px solid #cfe0ff;background:#f6f9ff;border-radius:8px;padding:8px 10px;margin:6px 0}
-        #scriptSay{font-size:1.02em;line-height:1.4;color:#12325c}
-        #scriptDoing{font-size:.78em;color:#5a6b85;margin-top:3px;font-family:ui-monospace,Menlo,monospace}
-        .script-stage.asking{border-color:#ffc46b;background:#fff8ec}
-        .script-errors{font-size:.78em;color:#b42318;margin-top:4px;white-space:pre-line}
-        .script-help{font-size:.78em;color:#444;background:#fafafa;border:1px solid #eee;border-radius:6px;
+        .script-stage{border:1px solid var(--bd-cfe0ff);background:var(--bg-f6f9ff);border-radius:8px;padding:8px 10px;margin:6px 0}
+        #scriptSay{font-size:1.02em;line-height:1.4;color:var(--fg-12325c)}
+        #scriptDoing{font-size:.78em;color:var(--fg-5a6b85);margin-top:3px;font-family:ui-monospace,Menlo,monospace}
+        .script-stage.asking{border-color:#ffc46b;background:var(--bg-fff8ec)}
+        .script-errors{font-size:.78em;color:var(--fg-b42318);margin-top:4px;white-space:pre-line}
+        .script-help{font-size:.78em;color:var(--fg-444);background:var(--bg-fafafa);border:1px solid var(--bd-eee);border-radius:6px;
           padding:6px 8px;margin:4px 0;max-height:11em;overflow:auto}
-        .script-help code{background:#eef2ff;border-radius:3px;padding:0 3px;font-size:.95em}
+        .script-help code{background:var(--bg-eef2ff);border-radius:3px;padding:0 3px;font-size:.95em}
         /* Compare overlay: stretches stacked, each on one staff line, columns shared. */
-        .cmp-overlay{position:fixed;inset:auto 0 0 0;top:0;z-index:11500;background:rgba(250,251,254,.98);
+        .cmp-overlay{position:fixed;inset:auto 0 0 0;top:0;z-index:11500;background:var(--overlay);
           display:flex;flex-direction:column;overflow:auto;padding:10px 12px}
         .cmp-bar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:.85em;
           position:sticky;top:0;background:inherit;padding-bottom:8px}
         .cmp-in{width:6em;font-size:1em;padding:1px 4px}
-        .cmp-vs{color:#7b8798;font-size:.9em}
-        .cmp-msg{font-size:.85em;color:#5a6b85}
-        .cmp-opt{display:inline-flex;align-items:center;gap:3px;color:#3c4c66;white-space:nowrap}
+        .cmp-vs{color:var(--fg-7b8798);font-size:.9em}
+        .cmp-msg{font-size:.85em;color:var(--fg-5a6b85)}
+        .cmp-opt{display:inline-flex;align-items:center;gap:3px;color:var(--fg-3c4c66);white-space:nowrap}
         /* The hosted Motifs panel sits in the flow here, not as the floating card it is on the page:
            there is nothing to move it off, and a card hovering over the panes would cover the very
            bars being compared. !important because fitPanelBox writes an inline max-height sized
@@ -514,13 +523,13 @@
            in this overlay. Clicking it folds the panel away when the panes need the room. */
         .cmp-motifs .np-panel>summary{display:block;font-size:13px;margin-bottom:3px}
         .cmp-panes{display:flex;flex-direction:column;gap:10px}
-        .cmp-pane{border:1px solid #dde7f7;border-radius:8px;background:#fff;padding:4px 6px 2px}
-        .cmp-tag{font-size:.76em;color:#12325c;font-weight:700;font-family:ui-monospace,Menlo,monospace}
-        .cmp-play{border:1px solid #cfe0ff;background:#f6f9ff;color:#1565c0;border-radius:5px;
+        .cmp-pane{border:1px solid var(--bd-dde7f7);border-radius:8px;background:var(--bg-fff);padding:4px 6px 2px}
+        .cmp-tag{font-size:.76em;color:var(--fg-12325c);font-weight:700;font-family:ui-monospace,Menlo,monospace}
+        .cmp-play{border:1px solid var(--bd-cfe0ff);background:var(--bg-f6f9ff);color:var(--fg-1565c0);border-radius:5px;
           font-size:1em;line-height:1;padding:1px 5px;cursor:pointer}
-        .cmp-play:hover{background:#e8f0ff}
+        .cmp-play:hover{background:var(--bg-e8f0ff)}
         /* The pane being heard, so the ear and the eye are on the same stretch. */
-        .cmp-pane.cmp-sounding{border-color:#1565c0;box-shadow:0 0 0 2px rgba(21,101,192,.14)}
+        .cmp-pane.cmp-sounding{border-color:var(--bd-1565c0);box-shadow:0 0 0 2px rgba(21,101,192,.14)}
         /* The pad keeps a shorter stretch's box the same width as the longest one, so the two read as a
            pair of equal frames rather than one looking cut short. */
         .cmp-sheet{overflow:hidden;position:relative}
@@ -530,92 +539,93 @@
         .cmp-pane{display:block}
         /* Command builder: the script as a table — a row per line, a column per thing a line carries.
            Rows group under `#` titles, one <tbody> per group so every section shares one column grid. */
-        .script-builder{border:1px solid #cfe0ff;background:#f6f9ff;border-radius:8px;padding:6px 7px;margin:4px 0}
+        .script-builder{border:1px solid var(--bd-cfe0ff);background:var(--bg-f6f9ff);border-radius:8px;padding:6px 7px;margin:4px 0}
         .script-builder .sb-wrap{overflow-x:auto;max-height:22em;overflow-y:auto}
         .sb-table{border-collapse:collapse;font-size:.8em;width:100%}
-        .sb-table th{position:sticky;top:0;z-index:1;background:#eaf1ff;color:#5a6b85;font-weight:600;
-          text-align:left;padding:2px 5px;border-bottom:1px solid #cfe0ff;white-space:nowrap}
-        .sb-table td{padding:2px 5px;border-bottom:1px solid #e8eef8;vertical-align:top}
-        .sb-table tbody.sb-group{border-left:3px solid #cfe0ff}
-        .sb-table tbody.sb-group + tbody.sb-group tr:first-child td{border-top:1px solid #cfe0ff}
-        .sb-table tr.sb-grouphead td{background:#e4ecfb;padding:3px 5px}
-        .sb-table .sb-n{color:#9aa7ba;font-size:.85em;text-align:right;width:3.1em;user-select:none;
+        .sb-table th{position:sticky;top:0;z-index:1;background:var(--bg-eaf1ff);color:var(--fg-5a6b85);font-weight:600;
+          text-align:left;padding:2px 5px;border-bottom:1px solid var(--bd-cfe0ff);white-space:nowrap}
+        .sb-table td{padding:2px 5px;border-bottom:1px solid var(--bd-e8eef8);vertical-align:top}
+        .sb-table tbody.sb-group{border-left:3px solid var(--bd-cfe0ff)}
+        .sb-table tbody.sb-group + tbody.sb-group tr:first-child td{border-top:1px solid var(--bd-cfe0ff)}
+        .sb-table tr.sb-grouphead td{background:var(--bg-e4ecfb);padding:3px 5px}
+        .sb-table .sb-n{color:var(--fg-9aa7ba);font-size:.85em;text-align:right;width:3.1em;user-select:none;
           white-space:nowrap}
         /* ▶ per row (run this step) and per section title (run the section). The off state is an empty
            span of the same width, so the numbers stay in one column whether a line is runnable or not. */
         .sb-table .sb-run{display:inline-block;width:14px;border:none;background:transparent;padding:0;
-          margin-right:2px;color:#2563eb;cursor:pointer;font-size:10px;text-align:center;border-radius:3px}
+          margin-right:2px;color:var(--fg-2563eb);cursor:pointer;font-size:10px;text-align:center;border-radius:3px}
         .sb-table .sb-run-off{cursor:default}
-        .sb-table .sb-run:hover{background:#dbe7ff}
+        .sb-table .sb-run:hover{background:var(--bg-dbe7ff)}
         .sb-table tr.sb-grouphead .sb-run{font-size:11px}
-        .sb-table .sb-title{font-weight:700;color:#12325c;border:1px solid transparent;background:transparent;
+        .sb-table .sb-title{font-weight:700;color:var(--fg-12325c);border:1px solid transparent;background:transparent;
           font-size:1em;width:16em;padding:1px 3px;border-radius:4px}
-        .sb-table .sb-title:hover,.sb-table .sb-title:focus{border-color:#a9c4ee;background:#fff}
-        .sb-table .sb-fold{border:none;background:none;cursor:pointer;color:#5a6b85;font-size:11px;padding:0 4px 0 0}
-        .sb-table .sb-count{font-size:.85em;color:#7b8798;margin-left:8px}
+        .sb-table .sb-title:hover,.sb-table .sb-title:focus{border-color:var(--bd-a9c4ee);background:var(--bg-fff)}
+        .sb-table .sb-fold{border:none;background:none;cursor:pointer;color:var(--fg-5a6b85);font-size:11px;padding:0 4px 0 0}
+        .sb-table .sb-count{font-size:.85em;color:var(--fg-7b8798);margin-left:8px}
         .script-builder input,.script-builder select{font-size:1em;padding:1px 2px}
         .script-builder .sb-words{width:15em;min-width:7em}
         .script-builder .sb-acts{display:flex;flex-direction:column;gap:2px}
         .script-builder .sb-act{display:flex;gap:3px;align-items:center;flex-wrap:wrap}
         .script-builder .sb-num{width:3.6em}
         .script-builder .sb-pick{max-width:9em}
-        .script-builder .sb-bad{color:#b42318}
+        .script-builder .sb-bad{color:var(--fg-b42318)}
         /* A scope on a line that plays its own phrase: still usable, so it can be cleared. */
-        .script-builder .sb-clash{border-color:#b42318;color:#b42318}
-        .script-builder .sb-x{border:none;background:none;color:#a33;cursor:pointer;font-size:13px;
+        .script-builder .sb-clash{border-color:var(--bd-b42318);color:var(--fg-b42318)}
+        .script-builder .sb-x{border:none;background:none;color:var(--fg-a33);cursor:pointer;font-size:13px;
           line-height:1;padding:0 2px}
         .script-builder .sb-foot{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:5px}
-        .script-builder .sb-note{font-size:.76em;color:#7b8798}
-        .script-builder .sb-note.bad{color:#b42318}
+        .script-builder .sb-note{font-size:.76em;color:var(--fg-7b8798)}
+        .script-builder .sb-note.bad{color:var(--fg-b42318)}
         /* Practice notes — the piece's panel and the per-vocab-item editor share this look. */
         .note-panel{margin:.35rem 0;max-width:44em}
-        .note-panel > summary{cursor:pointer;font-size:.85em;color:#555;list-style:none;
-          display:inline-block;padding:1px 8px;border:1px solid #e0e0e0;border-radius:999px;background:#fafafa;
+        .note-panel > summary{cursor:pointer;font-size:.85em;color:var(--fg-555);list-style:none;
+          display:inline-block;padding:1px 8px;border:1px solid var(--bd-e0e0e0);border-radius:999px;background:var(--bg-fafafa);
           max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
         .note-panel > summary::-webkit-details-marker{display:none}
-        .note-panel > summary:hover{background:#f0f4ff;border-color:#c9d8ff}
+        .note-panel > summary:hover{background:var(--bg-f0f4ff);border-color:var(--bd-c9d8ff)}
         .note-panel[open] > summary{margin-bottom:.3rem}
         .note-panel.has-note > summary{background:#fff8e1;border-color:#ffe08a;color:#7a5b00}
         .note-text{width:100%;box-sizing:border-box;font:inherit;font-size:.9em;line-height:1.4;
-          padding:6px 8px;border:1px solid #cfd8e3;border-radius:6px;resize:vertical}
+          padding:6px 8px;border:1px solid var(--bd-cfd8e3);border-radius:6px;resize:vertical}
         #pieceNote{width:100%;box-sizing:border-box;font:inherit;font-size:.9em;line-height:1.4;
-          padding:6px 8px;border:1px solid #cfd8e3;border-radius:6px;resize:vertical}
+          padding:6px 8px;border:1px solid var(--bd-cfd8e3);border-radius:6px;resize:vertical}
         .vocabNoteBox{margin:.25rem 0 .5rem 1.2em;max-width:40em}
         /* Per-occurrence chips for the picked detected phrase. Filled = counted, hollow = switched off. */
         #autoPhraseOccs{display:inline-flex;flex-wrap:wrap;gap:4px;margin-left:6px;vertical-align:middle}
-        .occ-chip{border:1.5px solid #bbb;border-radius:999px;padding:1px 8px;font-size:11.5px;
-          font-weight:600;cursor:pointer;background:#fff;line-height:1.5;white-space:nowrap}
+        .occ-chip{border:1.5px solid var(--bd-bbb);border-radius:999px;padding:1px 8px;font-size:11.5px;
+          font-weight:600;cursor:pointer;background:var(--bg-fff);line-height:1.5;white-space:nowrap}
         .occ-chip[aria-pressed="false"]{text-decoration:line-through}
         /* Which ▶ the floating button is bound to. Hidden for the main sheet (the default); a short
            tag when a panel's ▶ last had the transport, so it is clear that pressing it replays THAT
            and not the whole piece. */
-        #fabTag{position:absolute;top:-5px;right:-5px;background:#fff;color:#1565c0;
-          border:1px solid #1565c0;border-radius:999px;padding:0 5px;
+        #fabTag{position:absolute;top:-5px;right:-5px;background:var(--bg-fff);color:var(--fg-1565c0);
+          border:1px solid var(--bd-1565c0);border-radius:999px;padding:0 5px;
           font-size:10px;font-weight:700;line-height:15px;letter-spacing:.2px}
         /* Guessed-key badge in the piece list */
         .key-badge{display:inline-block;background:#fff3cd;color:#7a5b00;border:1px solid #ffe08a;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:600;white-space:nowrap;vertical-align:baseline}
         .key-badge.manual{background:#e0f2fe;color:#075985;border-color:#7dd3fc}
         /* Split-collection confirm dialog */
         .split-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:1000}
-        .split-box{background:#fff;color:#222;border-radius:10px;max-width:560px;width:92%;max-height:82vh;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:16px 18px}
+        .split-box{background:var(--bg-fff);color:var(--fg-222);border-radius:10px;max-width:560px;width:92%;max-height:82vh;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.3);padding:16px 18px}
         .split-head{font-weight:700;font-size:16px;margin-bottom:2px}
-        .split-sub{color:#666;font-size:12.5px;margin-bottom:10px}
+        .split-sub{color:var(--fg-666);font-size:12.5px;margin-bottom:10px}
         .split-prefix{margin-bottom:10px}
-        .split-prefix label{display:flex;align-items:center;gap:8px;font-size:12.5px;color:#555}
-        .split-prefix input{flex:1;padding:6px 8px;border:1px solid #c9b8ff;border-radius:6px;font-size:13px}
-        .split-list{overflow:auto;border:1px solid #eee;border-radius:8px;padding:4px}
-        .split-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid #f2f2f2}
+        .split-prefix label{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--fg-555)}
+        .split-prefix input{flex:1;padding:6px 8px;border:1px solid var(--bd-c9b8ff);border-radius:6px;font-size:13px}
+        .split-list{overflow:auto;border:1px solid var(--bd-eee);border-radius:8px;padding:4px}
+        .split-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--bd-f2f2f2)}
         .split-row:last-child{border-bottom:none}
         .split-title{flex:1;font-size:13.5px}
-        .split-meta{color:#999;font-size:11.5px;white-space:nowrap}
+        .split-meta{color:var(--fg-999);font-size:11.5px;white-space:nowrap}
         .split-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
-        .split-foot button{padding:6px 14px;border-radius:6px;border:1px solid #ccc;background:#f7f7f7;cursor:pointer}
-        .split-foot .split-add{background:#1565c0;color:#fff;border-color:#1565c0;font-weight:600}
+        .split-foot button{padding:6px 14px;border-radius:6px;border:1px solid var(--bd-ccc);background:var(--bg-f7f7f7);cursor:pointer}
+        .split-foot .split-add{background:#1565c0;color:#fff;border-color:var(--bd-1565c0);font-weight:600}
         .split-foot .split-add:disabled{opacity:.5;cursor:default}
     </style>
 </head>
 <body>
-<h2 style="margin:.25rem 0">Music study — <span id="systemLabel"></span></h2>
+<h2 style="margin:.25rem 0">Music study — <span id="systemLabel"></span>
+  <button id="themeBtn" type="button" class="btn" style="margin-left:.5rem;font-size:.6em;vertical-align:middle" aria-pressed="false" aria-label="Dark theme" title="Dark theme">🌙</button></h2>
 <details id="managerSection">
   <summary>Manage library (add / rebuild / push pieces)</summary>
   <div class="controls">
@@ -630,11 +640,11 @@
   <!-- Name filter: 175+ pieces make scanning the list by eye hopeless. Substring, case-insensitive,
        matched against the title (and the id, which is what a file was added as). -->
   <div style="margin:.35rem 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <label style="font-size:.9em;color:#555">Filter by name
+    <label style="font-size:.9em;color:var(--fg-555)">Filter by name
       <input id="nameFilter" type="search" placeholder="type part of a title…" autocomplete="off"
-             style="width:14em;padding:3px 6px;border:1px solid #ccc;border-radius:5px" title="Show only pieces whose title contains this">
+             style="width:14em;padding:3px 6px;border:1px solid var(--bd-ccc);border-radius:5px" title="Show only pieces whose title contains this">
     </label>
-    <span id="nameFilterCount" style="font-size:.85em;color:#777"></span>
+    <span id="nameFilterCount" style="font-size:.85em;color:var(--fg-777)"></span>
   </div>
   <div id="tagFilterBar" style="margin:.35rem 0"></div>
   <div id="keyFilterBar" style="margin:.35rem 0"></div>
@@ -709,7 +719,7 @@
       <div id="vocabList"></div>
     </details>
   </div>
-<div id="musicPreview" style="display:none;border-top:1px solid #ddd;padding-top:1rem">
+<div id="musicPreview" style="display:none;border-top:1px solid var(--bd-ddd);padding-top:1rem">
   <div style="margin-bottom:.5rem" class="previewControls">
     <div><strong id="previewTitle"></strong> <button type="button" id="pieceKeyBadge" class="key-badge" style="display:none" aria-controls="pieceKeyPanel"></button></div>
     <details id="pieceKeyPanel" class="note-panel">
@@ -779,7 +789,7 @@
          is seen wherever you are scrolled to instead of only when this row is on screen. -->
   </div>
   <!-- Combine-parts picker: merge selected parts into one concert-pitch staff (view + playback/chords/fretboard). -->
-  <div id="combinePanel" style="display:none; position:absolute; z-index:60; background:#fff; border:1px solid #bbb; border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.18); padding:.6rem .7rem; min-width:220px; font-size:.9rem">
+  <div id="combinePanel" style="display:none; position:absolute; z-index:60; background:var(--bg-fff); border:1px solid var(--bd-bbb); border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.18); padding:.6rem .7rem; min-width:220px; font-size:.9rem">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:.35rem">
       <strong>Combine parts</strong>
       <button id="combineCloseBtn" type="button" style="border:none;background:none;font-size:1.1rem;cursor:pointer;line-height:1">×</button>
@@ -789,7 +799,7 @@
       <input type="checkbox" id="combineFitGuitar"> Fit to guitar range
     </label>
     <div id="combineOctaveRow" style="display:none; align-items:center; gap:.35rem; margin-bottom:.4rem" title="A dense two-hand piece folded onto one guitar staff sits low (its bass is the guitar's low register). Nudge the whole arrangement up or down by an octave to place it on the staff.">
-      <span style="color:#555">Octave:</span>
+      <span style="color:var(--fg-555)">Octave:</span>
       <button id="combineOctDown" type="button" style="min-width:2rem">▼</button>
       <button id="combineOctUp" type="button" style="min-width:2rem">▲</button>
     </div>
@@ -798,7 +808,7 @@
       <button id="combineResetBtn" type="button" style="display:none">Reset</button>
       <button id="combineSaveBtn" type="button" style="display:none" title="Save the combined version to your library">Save…</button>
     </div>
-    <div id="combineMsg" style="color:#666; margin-top:.35rem; font-size:.82rem"></div>
+    <div id="combineMsg" style="color:var(--fg-666); margin-top:.35rem; font-size:.82rem"></div>
   </div>
   <div id="mediaRow" style="margin:.25rem 0" class="previewControls">
     <button id="ytToggleBtn" class="btn" title="Show / hide the YouTube link field"><span class="ic">🔗</span><span class="txt">🔗 YouTube link</span></button>
@@ -849,18 +859,18 @@
     <button id="beatCountResetAll" type="button" class="btn">Reset all counts</button>
     <span id="beatCountSaveStatus" role="status"></span>
   </div>
-  <div id="suppressPanel" style="display:none; margin:.25rem 0; padding:.3rem .4rem; background:#fff8f0; border:1px solid #ffd9b0; border-radius:4px">
+  <div id="suppressPanel" style="display:none; margin:.25rem 0; padding:.3rem .4rem; background:var(--bg-fff8f0); border:1px solid var(--bd-ffd9b0); border-radius:4px">
     <button class="btn toggle" data-for="suppressModeChk" title="Click notes to silence them"><span class="ic">🔇</span><span class="txt">Suppress notes</span></button>
     <button class="btn toggle" data-for="hearAllChk" title="Temporarily hear every suppressed note"><span class="ic">👂</span><span class="txt">Hear all</span></button>
     <span id="voiceChips"></span>
     <span id="registerChips" role="group" aria-label="Suppress by pitch" style="display:none"></span>
     <button id="recalculateChordsBtn" type="button" class="btn" aria-label="Recalculate chords" title="Recalculate chords from the notes left audible"><span class="ic">↻</span><span class="txt">Recalculate chords</span></button>
     <button id="whatIfChordsBtn" type="button" class="btn" aria-expanded="false" aria-controls="chordWhatIfPanel" title="Explore chords after moving any note up or down in the chosen scale"><span class="ic">↕</span><span class="txt">What-if chords</span></button>
-    <span id="suppressHint" style="font-size:.8em;color:#a0660a"></span>
+    <span id="suppressHint" style="font-size:.8em;color:var(--fg-a0660a)"></span>
     <input type="checkbox" id="suppressModeChk" hidden>
     <input type="checkbox" id="hearAllChk" hidden>
   </div>
-  <section id="chordWhatIfPanel" aria-label="What-if chords" hidden style="margin:.4rem 0;padding:.6rem;border:1px solid #97bdc9;border-radius:6px;background:#f4fafb">
+  <section id="chordWhatIfPanel" aria-label="What-if chords" hidden style="margin:.4rem 0;padding:.6rem;border:1px solid var(--bd-97bdc9);border-radius:6px;background:var(--bg-f4fafb)">
     <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">
       <strong>What-if chords</strong>
       <label>Key <select id="chordWhatIfKey" aria-label="What-if key"></select></label>
@@ -884,9 +894,9 @@
       <button type="button" id="winShrink" class="win-btn" title="Shrink window" aria-label="Shrink window">–</button>
       <button type="button" id="winExpand" class="win-btn" title="Expand window" aria-label="Expand window">+</button>
     </div>
-    <span style="font-size:.85em;color:#555">Chords:</span>
+    <span style="font-size:.85em;color:var(--fg-555)">Chords:</span>
     <span id="windowChords"></span>
-    <span id="windowRange" style="font-size:.8em;color:#777"></span>
+    <span id="windowRange" style="font-size:.8em;color:var(--fg-777)"></span>
     <button id="captureWindowBtn" class="btn" style="margin-left:.5em" title="Capture this window to vocab"><span class="ic">➕</span><span class="txt">Capture window → vocab</span></button>
   </div>
   <!-- Motifs / Phrases / Rhythm open from the button row below and overlay the sheet (see .np-body
@@ -925,7 +935,7 @@
     </div>
     <div class="tag-row" style="margin-top:6px">
       <button id="findPatternBtn" class="btn" title="Find other occurrences of the checked tags' note patterns on the open sheet"><span class="ic">🔎</span><span class="txt">Find pattern</span></button>
-      <span id="patternMsg" style="font-size:.8em;color:#555"></span>
+      <span id="patternMsg" style="font-size:.8em;color:var(--fg-555)"></span>
     </div>
     <div class="tag-list-head">
       <button id="tagCheckAllBtn" class="icon-btn" title="Check / uncheck all tags" aria-label="Check or uncheck all tags">☑</button>
@@ -952,11 +962,11 @@
         <input id="phraseFrom" type="number" min="1" style="width:3em" placeholder="from">–<input id="phraseTo" type="number" min="1" style="width:3em" placeholder="to">
       </label>
       <button id="addPhraseBtn" class="btn"><span class="ic">➕</span><span class="txt">Add</span></button>
-      <span id="phraseMsg" style="font-size:.8em;color:#555"></span>
+      <span id="phraseMsg" style="font-size:.8em;color:var(--fg-555)"></span>
     </div>
     <!-- Automatic phrase detection: read the piece's phrases off the score instead of building them by
          hand. Picking one shades its bars behind the notes (see renderer.shadePhrase). -->
-    <div class="tag-row" id="autoPhraseRow" style="border-top:1px dashed #cfe0ff;padding-top:6px">
+    <div class="tag-row" id="autoPhraseRow" style="border-top:1px dashed var(--bd-cfe0ff);padding-top:6px">
       <label class="tag-lbl" title="How long a phrase is. Most music is in 8-bar phrases; 4 finds half-phrases, 16 finds long ones.">Detect
         <select id="autoPhraseBars">
           <option value="2">2</option>
@@ -986,7 +996,7 @@
       <input id="autoPhraseName" maxlength="24" placeholder="rename…" autocomplete="off"
         title="Give the picked phrase a name of your own — scripts refer to it by this" style="width:7em">
       <button id="autoPhraseSaveBtn" class="btn" title="Keep these phrases with the piece, so they are here next time and scripts can use them without scanning"><span class="ic">💾</span><span class="txt">Keep</span></button>
-      <span id="autoPhraseMsg" style="font-size:.8em;color:#555"></span>
+      <span id="autoPhraseMsg" style="font-size:.8em;color:var(--fg-555)"></span>
       <!-- One chip per occurrence of the picked phrase, all on. Switching one off takes it off the
            sheet AND out of playback, so a single modification can be studied on its own. -->
       <span id="autoPhraseOccs" style="display:none"></span>
@@ -995,7 +1005,7 @@
          whatever the Motifs panel has lit — worth having ("hear the motif where it sits in the phrase")
          and a surprise when you wanted the bars. So it is a choice here, not something inferred from
          which other panel happens to be showing. Either way 🔇 Suppress notes still silences. -->
-    <div class="tag-row" id="phrasePlayRow" style="border-top:1px dashed #cfe0ff;padding-top:6px">
+    <div class="tag-row" id="phrasePlayRow" style="border-top:1px dashed var(--bd-cfe0ff);padding-top:6px">
       <label class="tag-lbl">▶ plays
         <select id="phrasePlayMode" title="Highlighted: with a motif / phrase view on, only the lit notes inside the phrase sound — the rest stay silent but keep their timing. All notes: every note of the phrase's bars sounds however the sheet is dimmed. 🔇 Suppress notes silences in both.">
           <option value="lit">only the highlighted notes</option>
@@ -1076,7 +1086,7 @@
       <label class="tag-lbl" title="Quiet between one step and the next, in seconds — time to take in what you just heard before the script moves on. A line can set its own with gap(n).">gap
         <input type="number" id="scriptGap" min="0" max="30" step="0.5" value="1" style="width:3.2em">s
       </label>
-      <span id="scriptPos" style="font-size:.8em;color:#555"></span>
+      <span id="scriptPos" style="font-size:.8em;color:var(--fg-555)"></span>
     </div>
     <div id="scriptStage" class="script-stage" style="display:none">
       <div id="scriptSay"></div>
@@ -1086,7 +1096,7 @@
     <div class="tag-row" style="margin-top:6px">
       <button id="scriptHelpBtn" class="btn" title="What you can write in a script"><span class="ic">❓</span><span class="txt">Commands</span></button>
       <button id="scriptBuildBtn" class="btn" aria-pressed="false" title="Edit this line's commands with menus instead of typing them — the motifs, phrases and rhythm groups of this piece are offered by name"><span class="ic">🧩</span><span class="txt">Build</span></button>
-      <span id="scriptMsg" style="font-size:.8em;color:#555"></span>
+      <span id="scriptMsg" style="font-size:.8em;color:var(--fg-555)"></span>
     </div>
     <div id="scriptHelp" class="script-help" style="display:none"></div>
     <!-- Command builder for the line the caret is on. The textarea stays the one source of truth: this
@@ -1163,7 +1173,7 @@ Can you hear it?       &gt; ask()"></textarea>
   <!-- What the colours on the sheet mean right now (voices, a picked rhythm, motifs, phrases, chords).
        Rebuilt from the live state, and empty — so hidden — when nothing is colour-coded. -->
   <div id="colorLegend" class="color-legend" aria-live="polite"></div>
-  <div id="chordWhatIfScore" hidden style="margin:.4rem 0;padding:.45rem .6rem;border:1px dashed #7e22ce;border-radius:5px;background:#faf5ff;color:#6b21a8">
+  <div id="chordWhatIfScore" hidden style="margin:.4rem 0;padding:.45rem .6rem;border:1px dashed var(--bd-7e22ce);border-radius:5px;background:var(--bg-faf5ff);color:var(--fg-6b21a8)">
     <strong id="chordWhatIfScoreText"></strong>
     <button id="chordWhatIfScoreClear" type="button" class="btn" style="margin-left:.4rem">Clear preview</button>
     <div id="chordWhatIfScoreNotes" style="display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;margin:.3rem 0"></div>
@@ -1389,7 +1399,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const bar = document.getElementById('tagFilterBar');
     const tags = allTags();
     if (!tags.length) { bar.innerHTML = ''; return; }
-    bar.innerHTML = '<span style="font-size:.8em;color:#555">Filter by tag:</span> '
+    bar.innerHTML = '<span style="font-size:.8em;color:var(--fg-555)">Filter by tag:</span> '
       + tags.map(t => `<button class="tagChip${tagFilter.has(t) ? ' active' : ''}" data-tag="${esc(t)}">${esc(t)}</button>`).join(' ')
       + (tagFilter.size ? ` <button class="tagChip" data-tag="" title="Clear filter">clear ✕</button>` : '');
   }
@@ -1406,7 +1416,7 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!keys.length) { bar.innerHTML = ''; return; }
     const opts = ['<option value="">All keys</option>']
       .concat(keys.map(k => `<option value="${esc(k)}"${keyFilter === k ? ' selected' : ''}>${esc(k)}</option>`));
-    bar.innerHTML = '<span style="font-size:.8em;color:#555">Filter by key:</span> '
+    bar.innerHTML = '<span style="font-size:.8em;color:var(--fg-555)">Filter by key:</span> '
       + `<select id="keyFilterSel" style="font-size:.85em;padding:2px 6px">${opts.join('')}</select>`
       + (keyFilter ? ` <span class="key-badge">${esc(keyFilter)}</span>` : '');
   }
@@ -1435,9 +1445,9 @@ Can you hear it?       &gt; ask()"></textarea>
       + `<input class="pieceTags" data-id="${e.id}" value="${esc((e.tags || []).join(', '))}" placeholder="tags…" style="width:10em;font-size:.85em"> `
       + `${e.pieceCount > 1 ? `<button class="pieceSplit" data-id="${e.id}" title="Split into ${e.pieceCount} separate pieces">✂️</button> ` : ''}`
       + `<button class="pieceDel" data-id="${e.id}" title="Delete piece + its vocab">🗑</button>`
-      + `${unpushedIds.has(e.id) ? ` <span style="color:#c00;font-weight:600">● not pushed</span> <button class="pieceRevert" data-id="${e.id}" title="Discard the local edits to this piece and go back to the published version">↩ revert</button>` : ''}</label>`));
+      + `${unpushedIds.has(e.id) ? ` <span style="color:var(--fg-c00);font-weight:600">● not pushed</span> <button class="pieceRevert" data-id="${e.id}" title="Discard the local edits to this piece and go back to the published version">↩ revert</button>` : ''}</label>`));
     pending.forEach(p => rows.push(
-      `<label style="display:block;color:#a06000"><input type="checkbox" class="sel" data-id="${p.id}" checked disabled> ${esc(p.title)} <small>(new — Push to publish)</small></label>`));
+      `<label style="display:block;color:var(--fg-a06000)"><input type="checkbox" class="sel" data-id="${p.id}" checked disabled> ${esc(p.title)} <small>(new — Push to publish)</small></label>`));
     document.getElementById('pieceList').innerHTML = rows.join('') || '<em>No pieces match.</em>';
     const count = document.getElementById('nameFilterCount');
     if (count) count.textContent = nameFilter ? `${shown.length} of ${index.length}` : '';
@@ -1608,7 +1618,7 @@ Can you hear it?       &gt; ask()"></textarea>
       const sel = windowPicks.has(c.name);
       const chip = document.createElement('button');
       chip.textContent = (sel ? '✓ ' : '') + chordDisplayName(c.name);
-      chip.style.cssText = `margin:0 .15em; padding:.05em .4em; font-size:.85em; border-radius:3px; cursor:pointer; border:1px solid ${sel ? '#c62828' : '#1565c0'}; background:${sel ? '#ffe3e3' : '#eef4ff'}; color:${sel ? '#c62828' : '#1565c0'}`;
+      chip.style.cssText = `margin:0 .15em; padding:.05em .4em; font-size:.85em; border-radius:3px; cursor:pointer; border:1px solid ${sel ? 'var(--fg-c62828)' : 'var(--fg-1565c0)'}; background:${sel ? 'var(--bg-ffe3e3)' : 'var(--bg-eef4ff)'}; color:${sel ? 'var(--fg-c62828)' : 'var(--fg-1565c0)'}`;
       chip.onclick = () => {
         if (windowPicks.has(c.name)) windowPicks.delete(c.name); else windowPicks.add(c.name);
         renderWindowChips();
@@ -1675,6 +1685,30 @@ Can you hear it?       &gt; ask()"></textarea>
   // Toast notifications for media/vocab actions: stacked, auto-dismissing popups that float over the
   // page (replacing the old inline status pill). Tone sets the colour; errors linger longer; a toast
   // also dismisses on click. setMediaMsg keeps its (text, tone) signature so all call sites are unchanged.
+  // Light / Dark theme. The head script already applied the saved or system choice; the button flips it
+  // and remembers it. With nothing saved, the page keeps following the system setting.
+  (function themeSwitch() {
+    const btn = document.getElementById('themeBtn');
+    const root = document.documentElement;
+    const paint = () => {
+      const dark = root.dataset.theme === 'dark';
+      btn.textContent = dark ? '☀️' : '🌙';   // the name stays "Dark theme"; aria-pressed says whether it is on
+      btn.setAttribute('aria-pressed', String(dark));
+    };
+    const saved = () => { try { const t = localStorage.getItem('cupitor:music:theme'); return t === 'light' || t === 'dark' ? t : null; } catch (e) { return null; } };
+    btn.addEventListener('click', () => {
+      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('cupitor:music:theme', root.dataset.theme); } catch (e) {}
+      paint();
+    });
+    const system = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
+    if (system && system.addEventListener) system.addEventListener('change', (e) => {
+      if (saved()) return;
+      root.dataset.theme = e.matches ? 'dark' : 'light';
+      paint();
+    });
+    paint();
+  })();
   function toastHost() {
     let c = document.getElementById('toastHost');
     if (!c) {
@@ -1695,7 +1729,7 @@ Can you hear it?       &gt; ask()"></textarea>
     // and a column of identical toasts reads as a bug.
     const last = toastHost().lastElementChild;
     if (last && last.textContent === text && last._refresh && last._refresh()) return;
-    const palette = { info: ['#eef2ff', '#3730a3', '#c7d2fe'], ok: ['#e7f6ec', '#1b7f3b', '#a7e3bd'], err: ['#fdecec', '#b42318', '#f3b4ad'] };
+    const palette = { info: ['var(--info-bg)', 'var(--info-fg)', 'var(--info-bd)'], ok: ['var(--ok-bg)', 'var(--ok-fg)', 'var(--ok-bd)'], err: ['var(--err-bg)', 'var(--err-fg)', 'var(--err-bd)'] };
     const [bg, fg, border] = palette[tone] || palette.info;
     const t = document.createElement('div');
     t.textContent = text;
@@ -2289,7 +2323,7 @@ Can you hear it?       &gt; ask()"></textarea>
       chip.textContent = `V${v.id + 1}`;
       chip.style.borderColor = v.color;
       chip.style.color = v.allSuppressed ? '#fff' : v.color;
-      chip.style.background = v.allSuppressed ? v.color : '#fff';
+      chip.style.background = v.allSuppressed ? v.color : 'var(--bg-fff)';
       chip.title = v.allSuppressed ? 'Restore this voice' : 'Silence this whole voice';
       chip.onclick = () => { renderer.suppressVoice(v.id, !v.allSuppressed); };
       box.appendChild(chip);
@@ -2354,7 +2388,7 @@ Can you hear it?       &gt; ask()"></textarea>
     clearChordWhatIfScore();
     if (selected || !renderer.setChordWhatIf({ measure: c.measure, onset: c.onset, kind: c.kind, changes: s.changes,
       chords: s.chords, evidence: s.evidence, chordTones: s.chordTones, original, displayName: s.displayName })) return;
-    button.setAttribute('aria-pressed', 'true'); button.closest('tr').style.background = '#f3e8ff';
+    button.setAttribute('aria-pressed', 'true'); button.closest('tr').style.background = 'var(--bg-f3e8ff)';
     const location = `m${c.measure}${c.beat != null ? ` beat ${c.beat}` : ''}`;
     document.getElementById('chordWhatIfScoreText').textContent = original
       ? `Original harmony · ${location} · ${s.displayName} (arpeggio reading)`
@@ -2363,8 +2397,8 @@ Can you hear it?       &gt; ask()"></textarea>
     const caption = document.createElement('strong'); caption.textContent = 'Notes used:'; notesUsed.appendChild(caption);
     s.evidence.forEach(item => {
       const chip = document.createElement('span'); chip.className = 'chord-what-if-evidence-chip'; chip.dataset.noteId = item.id;
-      const color = item.extra ? '#a16207' : item.changed ? '#7e22ce' : '#0f766e';
-      chip.style.cssText = `border:1px solid ${color};border-radius:4px;padding:2px 5px;color:${color};background:white;font-size:.9em`;
+      const color = item.extra ? 'var(--wi-extra, #a16207)' : item.changed ? 'var(--wi-changed, #7e22ce)' : 'var(--wi-keep, #0f766e)';
+      chip.style.cssText = `border:1px solid ${color};border-radius:4px;padding:2px 5px;color:${color};background:var(--bg-white);font-size:.9em`;
       chip.textContent = `${item.id} · ${item.changed ? `${item.from} → ${item.to}` : item.from}${item.extra ? ' (additional)' : ''}`; notesUsed.appendChild(chip);
     });
     const formula = document.createElement('strong'); formula.textContent = `⇒ ${chordDisplayName(s.chords[0])} = ${(s.chordTones[0] || []).join(' + ')}`; notesUsed.appendChild(formula);
@@ -2387,7 +2421,7 @@ Can you hear it?       &gt; ask()"></textarea>
       button.textContent = 'Show on score'; button.style.cssText = 'font-size:.85em;white-space:nowrap'; button.setAttribute('aria-pressed', 'false');
       button.onclick = () => previewChordReading(h, reading, button, true); row.insertCell().appendChild(button);
       [`m${h.measure}`, reading.displayName, reading.notes.join(' ') + (reading.additionalNotes.length ? `; additional: ${reading.additionalNotes.join(' ')}` : '')].forEach(text => {
-        const cell = row.insertCell(); cell.textContent = text; cell.style.cssText = 'padding:.35rem;border-bottom:1px solid #cbdde2';
+        const cell = row.insertCell(); cell.textContent = text; cell.style.cssText = 'padding:.35rem;border-bottom:1px solid var(--bd-cbdde2)';
       });
     }));
     box.appendChild(table);
@@ -2410,7 +2444,7 @@ Can you hear it?       &gt; ask()"></textarea>
     }
     matched.forEach(c => {
       const card = document.createElement('details'); card.className = 'chord-what-if-card';
-      card.style.cssText = 'background:white;border:1px solid #cbdde2;border-radius:4px;padding:.4rem .5rem;margin:.35rem 0';
+      card.style.cssText = 'background:var(--bg-white);border:1px solid var(--bd-cbdde2);border-radius:4px;padding:.4rem .5rem;margin:.35rem 0';
       const heading = document.createElement('summary');
       heading.textContent = `m${c.measure}${c.beat != null ? ` · beat ${c.beat}` : ''}${c.kind === 'bar' ? ' · collected notes' : ''} · ${c.notes.join(' ')} · ${c.kind === 'bar' ? 'Group' : 'Moment'}: ${c.originalChords.map(chordDisplayName).join(' / ') || 'no exact match'}${c.barChords.length ? ` · Across bar: ${c.barChords.join(' / ')}` : ''} · ${c.suggestions.length} alternatives`;
       card.appendChild(heading);
@@ -2418,12 +2452,12 @@ Can you hear it?       &gt; ask()"></textarea>
       const scroll = document.createElement('div'); scroll.style.overflowX = 'auto';
       const table = document.createElement('table'); table.style.cssText = 'width:100%;font-size:.9em;border-collapse:collapse;margin-top:.4rem';
       const header = table.createTHead().insertRow();
-      ['Preview', 'Replacement', 'Resulting notes', 'Possible chords'].forEach(text => { const th = document.createElement('th'); th.textContent = text; th.style.cssText = 'text-align:left;padding:.3rem;border-bottom:1px solid #cbdde2'; header.appendChild(th); });
+      ['Preview', 'Replacement', 'Resulting notes', 'Possible chords'].forEach(text => { const th = document.createElement('th'); th.textContent = text; th.style.cssText = 'text-align:left;padding:.3rem;border-bottom:1px solid var(--bd-cbdde2)'; header.appendChild(th); });
       const body = table.createTBody();
       c.suggestions.forEach(s => {
         const row = body.insertRow();
         [s.changes.map(change => `${change.delta < 0 ? '↓' : '↑'} ${change.from} → ${change.to}${change.outsideKey ? ' (outside key)' : ''}`).join('; '), s.notes.join(' '), s.chords.map(chordDisplayName).join(' / ')].forEach(text => {
-          const cell = row.insertCell(); cell.textContent = text; cell.style.cssText = 'padding:.3rem;border-bottom:1px solid #edf2f3;vertical-align:top';
+          const cell = row.insertCell(); cell.textContent = text; cell.style.cssText = 'padding:.3rem;border-bottom:1px solid var(--bd-edf2f3);vertical-align:top';
         });
         const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'btn chord-what-if-show';
         preview.textContent = 'Show on score'; preview.style.cssText = 'font-size:.85em;white-space:nowrap'; preview.setAttribute('aria-pressed', 'false');
@@ -2697,7 +2731,7 @@ Can you hear it?       &gt; ask()"></textarea>
       const overlay = document.createElement('div');
       overlay.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10000;padding:1em';
       const box = document.createElement('div');
-      box.style.cssText = 'background:#fff;border-radius:10px;padding:1.2em;width:24em;max-width:100%;box-sizing:border-box;box-shadow:0 8px 32px rgba(0,0,0,.3)';
+      box.style.cssText = 'background:var(--bg-fff);border-radius:10px;padding:1.2em;width:24em;max-width:100%;box-sizing:border-box;box-shadow:0 8px 32px rgba(0,0,0,.3)';
       const msg = document.createElement('div');
       msg.style.cssText = 'margin-bottom:1em;line-height:1.45';
       msg.append('This passage is already saved as ');
@@ -2711,7 +2745,7 @@ Can you hear it?       &gt; ask()"></textarea>
       const mk = (label, val, primary) => {
         const btn = document.createElement('button');
         btn.className = 'btn'; btn.textContent = label;
-        if (primary) btn.style.cssText = 'background:#1565c0;color:#fff;border-color:#1565c0';
+        if (primary) btn.style.cssText = 'background:#1565c0;color:#fff;border-color:var(--bd-1565c0)';
         btn.onclick = () => finish(val);
         return btn;
       };
@@ -4032,7 +4066,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const list = document.getElementById('phraseList');
     list.innerHTML = '';
     if (!phrases.length) {
-      list.innerHTML = '<span style="font-size:.85em;color:#888">No phrases yet — name a stretch of bars above.</span>';
+      list.innerHTML = '<span style="font-size:.85em;color:var(--fg-888)">No phrases yet — name a stretch of bars above.</span>';
       return;
     }
     const mkBtn = (txt, title, fn, active) => {
@@ -4062,16 +4096,16 @@ Can you hear it?       &gt; ask()"></textarea>
       const from = mk(p.from), to = mk(p.to);
       const apply = () => renderer.setPhraseRange(p.name, from.value, to.value);
       from.onchange = apply; to.onchange = apply;
-      const dash = document.createElement('span'); dash.textContent = '–'; dash.style.cssText = 'font-size:.8em;color:#666';
+      const dash = document.createElement('span'); dash.textContent = '–'; dash.style.cssText = 'font-size:.8em;color:var(--fg-666)';
       const bars = document.createElement('span');
-      bars.style.cssText = 'font-size:.78em;color:#666;margin-right:8px;display:inline-flex;align-items:center;gap:2px';
+      bars.style.cssText = 'font-size:.78em;color:var(--fg-666);margin-right:8px;display:inline-flex;align-items:center;gap:2px';
       bars.append(document.createTextNode('m'), from, dash, to);
       // What the bars alone do not say: the notes taken out of them and the ones brought in from
       // outside. Shown only when there are any, so an ordinary phrase stays a name and a range.
       const nDrop = (p.drop || []).length, nAdd = (p.add || []).length;
       if (nDrop || nAdd) {
         const fix = document.createElement('span');
-        fix.style.cssText = 'font-size:.72em;color:#0d6efd;margin-right:6px;font-family:ui-monospace,Menlo,monospace';
+        fix.style.cssText = 'font-size:.72em;color:var(--fg-0d6efd);margin-right:6px;font-family:ui-monospace,Menlo,monospace';
         fix.textContent = `${nDrop ? `−${nDrop}` : ''}${nDrop && nAdd ? ' ' : ''}${nAdd ? `+${nAdd}` : ''}`;
         fix.title = `${nDrop ? `${nDrop} note${nDrop === 1 ? '' : 's'} in these bars left out` : ''}`
           + `${nDrop && nAdd ? '; ' : ''}${nAdd ? `${nAdd} note${nAdd === 1 ? '' : 's'} brought in from outside` : ''}`;
@@ -4106,7 +4140,7 @@ Can you hear it?       &gt; ask()"></textarea>
   function phraseRenameEditor(from) {
     const input = document.createElement('input');
     input.value = from;
-    input.style.cssText = 'font-size:12.5px;padding:1px 4px;border:1px solid #9ec1ff;border-radius:4px;width:9em;margin-right:6px';
+    input.style.cssText = 'font-size:12.5px;padding:1px 4px;border:1px solid var(--bd-9ec1ff);border-radius:4px;width:9em;margin-right:6px';
     input.title = `New name for "${from}"`;
     // See #phraseInput: names are case-sensitive, so nothing may re-case what was typed.
     input.setAttribute('autocapitalize', 'off');
@@ -4490,9 +4524,9 @@ Can you hear it?       &gt; ask()"></textarea>
       const paint = () => {
         const on = autoPhraseOn.has(i);
         chip.setAttribute('aria-pressed', on ? 'true' : 'false');
-        chip.style.background = on ? p.color : '#fff';
-        chip.style.color = on ? '#fff' : '#999';
-        chip.style.borderColor = on ? p.color : '#ccc';
+        chip.style.background = on ? p.color : 'var(--bg-fff)';
+        chip.style.color = on ? '#fff' : 'var(--fg-999)';
+        chip.style.borderColor = on ? p.color : 'var(--bd-ccc)';
       };
       chip.onclick = () => {
         if (autoPhraseOn.has(i)) autoPhraseOn.delete(i); else autoPhraseOn.add(i);
@@ -7009,7 +7043,7 @@ Can you hear it?       &gt; ask()"></textarea>
         const title = (index.find(x => x.id === e.pieceId) || {}).title || e.pieceId;
         const mark = (e.startSeconds != null || e.youtube) ? ' ▶' : '';
         const varMark = e.variationXml ? '🎶 ' : '';   // a saved variation replays its own embellished notes
-        const noteHtml = e.note ? ` <small style="color:#666">— ${escapeHtml(e.note)}</small>` : '';
+        const noteHtml = e.note ? ` <small style="color:var(--fg-666)">— ${escapeHtml(e.note)}</small>` : '';
         const off = e.measureOffset || 0;   // show the item's PRINTED measure numbers
         const row = document.createElement('div');
         row.className = 'resultRow vocabRow';
@@ -7034,7 +7068,7 @@ Can you hear it?       &gt; ask()"></textarea>
         const status = vocabItemStatus(e, remoteVocab);
         if (status !== 'same') {
           const mark = document.createElement('span');
-          mark.style.cssText = 'color:#c00;font-weight:600;font-size:.8em;margin:0 .4em';
+          mark.style.cssText = 'color:var(--fg-c00);font-weight:600;font-size:.8em;margin:0 .4em';
           mark.textContent = status === 'new' ? '● new' : '● changed';
           mark.title = status === 'new' ? 'Not in the published library yet' : 'Differs from the published version';
           row.appendChild(mark);
@@ -7122,7 +7156,7 @@ Can you hear it?       &gt; ask()"></textarea>
         + (fields ? `<div class="pl-entry-fields">${fields}</div>` : '')
         + `</div>`;
     });
-    document.getElementById('practiceList').innerHTML = rows.join('') || '<em style="color:#888;font-size:13px">No practice entries yet.</em>';
+    document.getElementById('practiceList').innerHTML = rows.join('') || '<em style="color:var(--fg-888);font-size:13px">No practice entries yet.</em>';
   }
   function renderPractice() { refreshPracticeInputs(); renderPracticeDraft(); renderPracticeList(); }
   function resetPracticeForm() {

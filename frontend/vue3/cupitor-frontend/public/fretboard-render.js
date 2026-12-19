@@ -69,7 +69,7 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
   // Chord/step name for the current step, centered above the neck.
   if (label) {
     const title = htmlLabel({ x: width / 2, y: 18, fontSize: 15, anchor: 'middle',
-      css: 'color:#1565c0;font-weight:700;', text: label });
+      css: 'color:var(--fb-title,#1565c0);font-weight:700;', text: label });
     title.setAttribute('class', 'fb-title');
     svgEl.appendChild(title);
   }
@@ -95,7 +95,7 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
     const y = stringY(s);
     g.appendChild(el('line', { x1: PAD_LEFT, y1: y, x2: PAD_LEFT + NUM_FRETS * FRET_W, y2: y,
       stroke: '#b9a886', 'stroke-width': 1, class: 'fb-string' }));
-    g.appendChild(htmlLabel({ x: 4, y: y + 4, fontSize: 11, css: 'color:#6b5836;', text: STRING_LABELS[s - 1] }));
+    g.appendChild(htmlLabel({ x: 4, y: y + 4, fontSize: 11, css: 'color:var(--fb-ink,#6b5836);', text: STRING_LABELS[s - 1] }));
   }
 
   // Fret-number axis.
