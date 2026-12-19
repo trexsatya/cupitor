@@ -2,7 +2,7 @@
 // not saved yet; Cancel brings back the saved lines and Done shows the kept ones.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, fakeScoreRepo, makeWav } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, openChordEdit } = require('./music-page.cjs')
 
 const wav = { name: 'song.wav', mimeType: 'audio/wav', buffer: makeWav(5) }
 const audio = page => page.locator('#localMedia audio')
@@ -27,6 +27,7 @@ async function main() {
     await page.setInputFiles('#localFiles', [wav])
     await page.waitForFunction(() => window.mediaBeingPlayed && window.mediaBeingPlayed.link === 'local:song' && document.body.classList.contains('local-media-mode'))
     await audio(page).evaluate(a => a.pause())
+    await openChordEdit(page)
     await page.locator('#tapChordsBtn').click()
     await page.locator('#tapChord').waitFor({ state: 'visible' })
     assert.deepEqual(await rows(page), [], 'a new song has no lines')
@@ -47,6 +48,7 @@ async function main() {
     await page.waitForFunction(() => !document.querySelector('#localCaptionPanel .cup-sub-cue'))
 
     // Done: the kept chords show as the song's lines, not greyed.
+    await openChordEdit(page)
     await page.locator('#tapChordsBtn').click()
     await tap(page, 1, 'C')
     await at(page, 3)
@@ -56,6 +58,7 @@ async function main() {
     assert.deepEqual(await rows(page), [[1, 'C', false]])
 
     // Tapping again: the kept chord is not greyed, the new one is.
+    await openChordEdit(page)
     await page.locator('#tapChordsBtn').click()
     await tap(page, 2, 'F')
     assert.deepEqual(await rows(page), [[1, 'C', false], [2, 'F', true]])
@@ -73,6 +76,7 @@ async function main() {
     // The edit row: nudging the chord playing now keeps it highlighted.
     await at(page, 1.5)
     await page.waitForFunction(() => document.querySelector('#localCaptionPanel .cup-sub-cue.cup-active'))
+    await openChordEdit(page)
     await page.locator('#chordLaterBtn').click()
     await page.waitForFunction(() => document.querySelector('#localCaptionPanel .cup-sub-cue').dataset.start === '1.05')
     assert.deepEqual(await active(page), ['C'])

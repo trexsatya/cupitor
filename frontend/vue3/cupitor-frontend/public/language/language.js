@@ -22969,7 +22969,6 @@ function _tapStop({ restore = true } = {}) {
     _refreshMediaSubtitleLanguage({ keepView: true }).catch(error => console.warn('chord lines: tap lines not cleared', error))
   }
   $('#tapPanel').hide()
-  $('#tapChordsBtn, #importChordsBtn, #exportChordsBtn').show()
   _refreshChordEditRow()
 }
 async function startTapAlong() {
@@ -22982,7 +22981,6 @@ async function startTapAlong() {
   const baseLines = chordLinesOf(chords)
   _tap = { link, base: chords, baseLines, busy: false, shown: false, session: createTapEditSession(baseLines) }
   _tapMessage('')
-  $('#tapChordsBtn, #importChordsBtn, #exportChordsBtn').hide()
   _tapRenderRecent()
   $('#tapCount').text('0 chords tapped')
   $('#tapPanel').show()
@@ -23111,13 +23109,38 @@ function _chordStartHereIndex(lines, now) {
   lines.forEach((l, k) => { if (Math.abs(l.start - now) < Math.abs(lines[best].start - now)) best = k })
   return best
 }
+// The chord edit bar: Edit chords opens it for the song shown. It closes when
+// another song is shown, and is not offered where the song can't be edited.
+// Tap mode's panel takes the bar's place until it ends.
+let _chordEditOpenFor = null
+function _chordEditable() {
+  const link = _songNotationHere() ? _songLink() : null
+  return link && _dsHasSelf() && !_isReadOnlyLink(link) ? link : null
+}
+function _renderChordEditBar() {
+  const link = _chordEditable()
+  if (_chordEditOpenFor && _chordEditOpenFor !== link) _chordEditOpenFor = null
+  $('#chordEditToggle').prop('hidden', !link).prop('disabled', !!_tap).attr('aria-expanded', _chordEditOpenFor ? 'true' : 'false')
+  $('#chordEditBar').prop('hidden', !_chordEditOpenFor || !!_tap)
+}
+function _setChordEditOpen(open) {
+  _chordEditOpenFor = open ? _chordEditable() : null
+  _renderChordEditBar()
+}
+$(document).on('click', '#chordEditToggle', () => _setChordEditOpen(!_chordEditOpenFor))
+$(document).on('click', '#chordEditDone', () => { _setChordEditOpen(false); $('#chordEditToggle').trigger('focus') })
+document.addEventListener('click', e => { const menu = document.getElementById('chordMenu'); if (menu && menu.open && !menu.contains(e.target)) menu.open = false })
+$(document).on('click', '#chordMenu .chord-menu-list', () => { document.getElementById('chordMenu').open = false })
+$(document).on('keydown', '#chordMenu', e => { if (e.key === 'Escape' && e.currentTarget.open) { e.preventDefault(); e.currentTarget.open = false; $('#chordMenu summary').trigger('focus') } })
 function _refreshChordEditRow() {
+  _renderChordEditBar()
   const at = _chordEditLines()
   const key = at ? `${at.link}|${at.i}|${at.playing}|${at.lines[at.i].start}|${at.lines[at.i].text}` : null
   if (key === _chordEditKey) return
   _chordEditKey = key
   const $row = $('#chordEditRow')
   $row.prop('hidden', !at)
+  $('#chordClearBtn').prop('hidden', !at)
   if (!at) return
   const line = at.lines[at.i]
   const name = String(line.text).split(/\r?\n/)[0]
@@ -27029,8 +27052,9 @@ async function _syncSongNotation(on) {
   _songConflictLink = null
   $('#songSaveMsg').text('')
   document.body.classList.remove('song-score-open')
-  if (!on || !_songNotationHere()) { btn.hide(); document.body.classList.remove('song-score-open'); _renderSongChanges(); _showSongNotationPanel(); return }
+  if (!on || !_songNotationHere()) { btn.hide(); document.body.classList.remove('song-score-open'); _renderSongChanges(); _renderChordEditBar(); _showSongNotationPanel(); return }
   btn.show()
+  _renderChordEditBar()
   const link = _songLink()
   _songScoreFailed = false
   let opened = { notation: null, chords: null, count: 0 }

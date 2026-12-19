@@ -2,7 +2,7 @@
 // local play button and the YouTube video stay in view and reachable.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, fakeScoreRepo, makeWav } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, openChordEdit } = require('./music-page.cjs')
 
 async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
@@ -27,6 +27,7 @@ async function main() {
           await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode'))
         }
         await page.evaluate(() => window._addChordLines(window.mediaBeingPlayed.link, [{ start: 0, end: 5, text: 'Am' }, { start: 15, end: 19, text: 'F' }]))
+        await openChordEdit(page)
         await page.locator('#chordEditRow').waitFor({ state: 'visible' })
         await page.locator('#songSaveBtn').waitFor({ state: 'visible' })
         const seen = await page.evaluate(selector => {

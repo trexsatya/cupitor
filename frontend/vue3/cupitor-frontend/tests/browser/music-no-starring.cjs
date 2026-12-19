@@ -21,11 +21,11 @@ async function main() {
     // Minimized: the chord column is gone; Back to player brings the row back.
     await page.locator('#youtubeClosePlayer').click()
     await page.waitForFunction(() => !document.body.classList.contains('youtube-media-mode'))
-    for (const s of ['#subtitleColumn', '#chordTrack', '#chordTools', '#subtitle-timestamp']) assert.equal(await visible(page, s), false, s + ' is hidden while the song is minimized')
+    for (const s of ['#subtitleColumn', '#chordTrack', '#chordMenu', '#subtitle-timestamp']) assert.equal(await visible(page, s), false, s + ' is hidden while the song is minimized')
     assert.equal(await page.locator('#chordNow .link-special').count(), 0)
     await page.locator('#returnToMediaPlayer').click()
     await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode'))
-    assert.equal(await visible(page, '#chordTools'), true, 'the chord row is back in the player view')
+    assert.equal(await visible(page, '#chordMenu'), true, 'the chord row is back in the player view')
     assert.equal(await visible(page, '#chordTrack'), true)
     for (const s of ['#starredLines', '#playStarredLinesBtn']) assert.equal(await visible(page, s), false, s + ' stays hidden')
     assert.deepEqual(errors, [])

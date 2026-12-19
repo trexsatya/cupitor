@@ -2,7 +2,7 @@
 // player, and the local player's Speed list.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, chordSrt, openSyncBar, openScoreMenu } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, chordSrt, openSyncBar, openScoreMenu, openChordEdit, openChordMenu } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const score = { source: { kind: 'file', name: 'study.musicxml' }, xml: scoreXml, timing: { anchor: 10, bpm: 60, marks: [] } }
@@ -114,6 +114,7 @@ async function main() {
       await showScore().catch(() => {})
       if (width < 1000) await page.locator('#songScoreBtn').click() // the open score hides the chord tools on a phone
       await page.evaluate(() => { const a = document.querySelector('#localMedia audio'); a.pause(); a.currentTime = 5 })
+      await openChordEdit(page)
       await page.locator('#tapChordsBtn').click()
       await page.locator('#tapChord').fill('Em')
       await page.locator('#tapChord').press('Enter')
@@ -124,17 +125,20 @@ async function main() {
       assert.match(await page.evaluate(() => window._songChanges.shown('local:New').chords), /00:00:05,050 --> 00:00:20,000\nEm/)
 
       // When the chords are exported, Then the file holds what is shown, unsaved changes included
+      await openChordMenu(page)
       const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#exportChordsBtn').click()])
       assert.equal(download.suggestedFilename(), 'New chords.srt')
       assert.equal(require('node:fs').readFileSync(await download.path(), 'utf8'), '1\n00:00:01,000 --> 00:00:05,050\nC\n\n2\n00:00:05,050 --> 00:00:20,000\nEm\n')
       // When Clear all chords is cancelled nothing changes; when confirmed every chord goes, as one waiting change
       const before = await count('local:New')
       await page.evaluate(() => { window.__asked = []; window.__answer = false })
+      await openChordEdit(page)
       await page.locator('#chordClearBtn').click()
       await page.waitForFunction(() => window.__asked.length === 1)
       assert.deepEqual(await page.evaluate(() => window.__asked), ['Remove all 2 chords from this song? Save changes then removes them from GitHub too.'])
       assert.equal(await count('local:New'), before)
       await page.evaluate(() => { window.__answer = true })
+      await openChordEdit(page)
       await page.locator('#chordClearBtn').click()
       await page.locator('#chordToolsMsg', { hasText: 'All chords removed.' }).waitFor({ state: 'visible' })
       assert.equal(await page.evaluate(() => window._songChanges.shown('local:New').chords), '')
@@ -149,6 +153,7 @@ async function main() {
         await page.waitForTimeout(500)
       }
       await openYt()
+      await openChordEdit(page)
       await page.locator('#chordClearBtn').click()
       await page.waitForFunction(() => window._songChanges.count('testVideo01') === 1)
       await page.locator('#songSaveBtn').click()
@@ -158,6 +163,7 @@ async function main() {
       await open('Empty')
       await page.waitForTimeout(300)
       if (width < 1000 && await page.locator('#songScoreBtn').getAttribute('aria-pressed') === 'true') await page.locator('#songScoreBtn').click()
+      await openChordMenu(page)
       await page.locator('#exportChordsBtn').click()
       await page.locator('#chordToolsMsg', { hasText: 'This song has no chords to export.' }).waitFor({ state: 'visible' })
       await openYt()

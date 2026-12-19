@@ -2,7 +2,7 @@
 // chord edit row showing.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, chordSrt, openSyncBar } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, chordSrt, openSyncBar, openChordEdit } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const baseOf = stem => `On this device || ${stem} || local-0badc0de`
@@ -21,6 +21,7 @@ async function main() {
     await openSyncBar(page, '#songNotationPanel')
     // When the edit row shows (a chord is playing) with the score open
     await page.evaluate(() => { const v = document.querySelector('#localMedia video, #localMedia audio'); v.pause(); v.currentTime = 3.5 })
+    await openChordEdit(page)
     await page.locator('#chordEditRow').waitFor({ state: 'visible' })
     // Then the video keeps a height floor
     const box = await page.locator('#localVideoContainer').boundingBox()

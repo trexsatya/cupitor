@@ -134,8 +134,9 @@ player view back.
 In the YouTube player view (the view that opens when you add or play a song),
 and in the local player for a song from a file, the chords and the chord tools
 sit in one row under the song title: the
-current chord and the next two on the left, the tools on the right. The chord
-there is only a display. Clicking it does nothing. The row goes back to the
+current chord and the next two on the left, the song's controls on the right:
+**Score**, **Save changes** (when changes wait), **Edit chords** and a **⋯**
+menu. The chord there is only a display. Clicking it does nothing. The row goes back to the
 main page when the player closes. The player's line list shows the chord
 lines of the song, and it reloads after a chord save. Clicking a line, or a
 chord in it, seeks to that line.
@@ -143,7 +144,8 @@ chord in it, seeks to that line.
 Chord symbols are checked against the music app's chord names. A symbol that
 is not known, such as `N.C.` or `A/C#`, is still kept.
 
-You can make a chord track in three ways:
+The row is for listening. **Edit chords** opens the chord edit bar under it
+(see "The edit bar"). You can make a chord track in three ways:
 
 - **Tap chords.** Play the song, type or pick a chord, and press **Tap**
   (or Enter in the chord box) at each change. The chords you used last appear as
@@ -153,10 +155,9 @@ You can make a chord track in three ways:
   skipped.
 - **Line editor.** Change a single line with the usual subtitle line editor.
 
-**Export chords (.srt)** saves the song's chords, waiting changes included, as
+**Export chords (.srt)**, in the **⋯** menu, saves the song's chords, waiting changes included, as
 `<song title> chords.srt`: a browser download, or the app's save dialog in the
-installed app. It also works for the other user's songs. It is hidden in tap
-mode, like Import. A song without chords says "This song has no chords to
+installed app. It also works for the other user's songs. A song without chords says "This song has no chords to
 export."
 
 ### Tapping
@@ -198,10 +199,23 @@ to the end of the song.
 Tap mode ends without keeping the taps if another song plays, Practice opens, a
 playlist starts, the song's chords are reloaded or the song is deleted.
 
-### The edit row
+### The edit bar
 
-In the song player, an edit row shows the chord playing now (pause on it, or
-click a line in the line list, which seeks there):
+**Edit chords** (a toggle with `aria-expanded`) opens the chord edit bar, a
+bordered box under the song's row, like the score's sync bar. It has:
+
+- **Add**: **Tap chords** and **Import chords (.srt)**.
+- **Fix**: the edit row, described below.
+- **Clear all chords** (red) and **Done** on the right. **Done** closes the
+  bar and puts the focus back on **Edit chords**.
+
+The bar closes when another song is shown. **Edit chords** is not offered when
+you are signed out or the song is from the other user's library. In tap mode the
+tap panel takes the bar's place until its **Done** or **Cancel**, then the bar
+shows again. **Save changes** and the status line show in both modes.
+
+The edit row shows the chord playing now (pause on it, or click a line in the
+line list, which seeks there):
 `<chord> starts <m:ss.cc>` with six buttons.
 
 With **⏸** (Go to a line and stay paused) on in the line list's bar, clicking a
@@ -220,8 +234,7 @@ The language subjects' main player has the same button.
 
 The chord before a moved chord ends at the new start, so no gaps appear. A start
 cannot move onto or past its neighbours' starts (the minimum space is 0.05 s).
-The edit row is hidden when you are signed out or the song is from the other
-user's library. Tapping then says "Set up your repo to save changes."
+The edit row is hidden while no chord exists and in tap mode.
 
 The chord file stays an `.srt`, and its lines are renumbered 1 to n on every save.
 

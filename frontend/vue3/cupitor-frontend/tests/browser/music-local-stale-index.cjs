@@ -6,7 +6,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, openChordEdit } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const hex8 = stem => crypto.createHash('sha256').update(stem.normalize('NFC').toLowerCase()).digest('hex').slice(0, 8)
@@ -19,12 +19,14 @@ async function open(page, name) {
   await page.setInputFiles('#localFiles', { name, mimeType: 'audio/wav', buffer: makeWav(5) })
   await page.waitForFunction(b => window.mediaBeingPlayed && window.mediaBeingPlayed !== b && window.mediaBeingPlayed.source === 'local' &&
     document.body.classList.contains('local-media-mode'), before)
+  await openChordEdit(page)
   await page.locator('#tapChordsBtn').waitFor({ state: 'visible' })
   await page.evaluate(() => { document.querySelector('#localMedia audio').pause() })
   return page.evaluate(() => window.mediaBeingPlayed.link)
 }
 const at = (page, t) => page.evaluate(x => { document.querySelector('#localMedia audio').currentTime = x }, t)
 async function tap(page, chord, from, to) {
+  await openChordEdit(page)
   await page.locator('#tapChordsBtn').click()
   await page.locator('#tapChord').waitFor({ state: 'visible' })
   await at(page, from)

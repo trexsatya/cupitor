@@ -2,7 +2,7 @@
 // out of tap mode; Enter in the chord box taps the chord and leaves the box.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, fakeScoreRepo, makeWav } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, openChordEdit } = require('./music-page.cjs')
 
 async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] })
@@ -27,6 +27,7 @@ async function main() {
       await space('Space toggles the song')
       await space('Space toggles it back')
       // Given tap mode: in the chord box Space types, Enter taps and leaves the box
+      await openChordEdit(page)
       await page.locator('#tapChordsBtn').click()
       const before = await playing()
       await page.locator('#tapChord').press('Enter')
@@ -62,6 +63,7 @@ async function main() {
       await page.waitForTimeout(300)
       assert.equal(await playing(), false)
       assert(Math.abs(await time() - 30) < 0.1, kind + ' is at the line: ' + await time())
+      await openChordEdit(page)
       await page.locator('#chordEditRow .chord-edit-name', { hasText: 'Am' }).waitFor({ state: 'visible' })
       await space('Space plays on from there')
       await panel.locator('[data-act="stay-paused"]').click()

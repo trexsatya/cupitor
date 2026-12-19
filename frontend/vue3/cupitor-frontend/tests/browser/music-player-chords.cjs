@@ -3,7 +3,7 @@
 // main page when the player closes.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage } = require('./music-page.cjs')
+const { openMusicPage, openChordEdit, openChordMenu } = require('./music-page.cjs')
 
 async function playSong(page, id) {
   await page.evaluate(id => { window.prompt = () => 'https://www.youtube.com/watch?v=' + id; window.addSongFromLink() }, id)
@@ -27,7 +27,7 @@ async function main() {
     await page.waitForFunction(() => document.getElementById('chordNow').innerText.trim() === 'G')
     assert.equal(await page.locator('#chordNext .chord').count(), 2, 'the next two chords are listed')
     const box = async s => page.locator(s).boundingBox()
-    const header = await box('#youtubeMediaHeader'), t = await box('#chordTrack'), tl = await box('#chordTools'), player = await box('#youtubePlayer'), media = await box('#mediaContainer')
+    const header = await box('#youtubeMediaHeader'), t = await box('#chordTrack'), tl = await box('#chordMenu'), player = await box('#youtubePlayer'), media = await box('#mediaContainer')
     for (const el of ['#chordTrack', '#chordTools']) assert.equal(await page.locator(el).evaluate(e => !!e.closest('#mediaContainer')), true, el + ' sits in the player container')
     assert(t.y >= header.y + header.height - 1, 'chord display is under the header')
     assert(player.y >= t.y + t.height - 1, 'the video is under the chord row')
@@ -41,10 +41,15 @@ async function main() {
     assert.equal(await page.evaluate(() => window.__yt.state), 1, 'clicking the chord does not pause the video')
     assert.equal(await page.locator('#subtitleWordPopoverSpecial').isVisible().catch(() => false), false, 'no Star menu opens')
     assert.equal(await page.locator('#chordNow .chord.link-special').count(), 0)
-    for (const id of ['tapChordsBtn', 'importChordsBtn', 'exportChordsBtn']) {
+    assert.equal(await hits(page, '#chordEditToggle'), true, 'Edit chords receives a real click')
+    await openChordEdit(page)
+    for (const id of ['tapChordsBtn', 'importChordsBtn']) {
       assert.equal(await page.locator('#' + id).isVisible(), true, id + ' is visible')
       assert.equal(await hits(page, '#' + id), true, id + ' receives a real click')
     }
+    await openChordMenu(page)
+    assert.equal(await hits(page, '#exportChordsBtn'), true, 'exportChordsBtn receives a real click')
+    await page.keyboard.press('Escape')
     await page.locator('#tapChordsBtn').click()
     await page.locator('#tapPanel').waitFor({ state: 'visible' })
     assert.equal(await page.locator('#tapPanel').evaluate(e => !!e.closest('#mediaContainer')), true)
@@ -55,7 +60,7 @@ async function main() {
     await page.evaluate(() => window.returnToMediaPlayer || null)
     await page.locator('#returnToMediaPlayer').click()
     await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode'))
-    assert.equal(await page.locator('#chordTools').isVisible(), true, 'the row comes back when the player opens again')
+    assert.equal(await page.locator('#chordMenu').isVisible(), true, 'the row comes back when the player opens again')
     assert.deepEqual(errors, [])
     console.log('Player view shows chords and tools in one compact row under the title')
   } finally { await browser.close() }

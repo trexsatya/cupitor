@@ -4,7 +4,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { openMusicPage, fakeScoreRepo, makeWav } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, openChordEdit } = require('./music-page.cjs')
 
 const CHORDS = ['C', 'F#m7b5', 'G', 'AAAA', 'Bbmaj7/D', 'A-E-', 'C#m7b5', 'G7']
 const at = s => `00:00:${String(s).padStart(2, '0')},000`
@@ -23,6 +23,7 @@ async function steady(browser, width, height, mobile) {
   await page.setInputFiles('#localFiles', [{ name: 'Steady.wav', mimeType: 'audio/wav', buffer: makeWav(40) }])
   await page.waitForFunction(() => window.mediaBeingPlayed?.link === 'local:Steady')
   await page.waitForTimeout(1000)
+  await openChordEdit(page)
   const measure = async (what, selectors) => {
     const seen = new Map()
     for (let i = 0; i < CHORDS.length; i++) {

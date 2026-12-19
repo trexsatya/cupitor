@@ -39,7 +39,7 @@ async function main() {
     await page.evaluate(() => { window.prompt = () => 'https://www.youtube.com/watch?v=testVideo01'; window.addSongFromLink() })
     await page.locator('#youtubeCaptionPanel .cup-sub-cue').first().waitFor()
     await expectHidden(page, 'player view', ['#youtubeCaptionPanel [data-act=translate]', '#youtubeCaptionPanel [data-act=copy]', '#youtubeCaptionPanel [data-act=clear]'])
-    await expectShown(page, 'player view', ['#youtubeCaptionPanel [data-act=prev]', '#youtubeCaptionPanel [data-act=pick]', '#youtubeCaptionPanel [data-act=settings]', '#tapChordsBtn'])
+    await expectShown(page, 'player view', ['#youtubeCaptionPanel [data-act=prev]', '#youtubeCaptionPanel [data-act=pick]', '#youtubeCaptionPanel [data-act=settings]', '#chordEditToggle'])
     // The replay strategies stay; the translation fields and strategy 2 go.
     await page.locator('#youtubeCaptionPanel [data-act=settings]').click()
     const modal = page.locator('.cup-sub-modal')

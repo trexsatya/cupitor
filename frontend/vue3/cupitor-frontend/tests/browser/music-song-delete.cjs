@@ -3,7 +3,7 @@
 // go; the player closes; a failed commit changes nothing. Real clicks throughout.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, fakeScoreRepo, chordSrt, scoreXml } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, chordSrt, scoreXml, openChordEdit } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const PENDING = 'cupitor:songChanges:trexsatya/trexsatya.github.io:music'
@@ -69,6 +69,7 @@ async function main() {
     }, stored)
     assert.ok(await page.evaluate(k => (JSON.parse(localStorage.getItem(k) || '{}')).testVideo03, PENDING), 'the changes are kept on the device')
     assert.equal(await page.evaluate(() => window._songChanges.count('testVideo03')), 2)
+    await openChordEdit(page)
     await page.locator('#tapChordsBtn').click()
     await page.locator('#tapPanel').waitFor({ state: 'visible' })
 

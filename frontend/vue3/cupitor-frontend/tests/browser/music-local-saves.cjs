@@ -6,7 +6,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, openChordEdit } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const hex8 = stem => crypto.createHash('sha256').update(stem.normalize('NFC').toLowerCase()).digest('hex').slice(0, 8)
@@ -14,18 +14,22 @@ const baseOf = stem => `On this device || ${stem} || local-${hex8(stem)}`
 const score = { source: { kind: 'file', name: 's.musicxml' }, xml: '<score-partwise/>', timing: { anchor: 1, bpm: 60, marks: [] } }
 
 // Opens a file and returns the link the app gave the song.
-async function open(page, name) {
+async function open(page, name, { edit = true } = {}) {
   const before = await page.evaluate(() => window.mediaBeingPlayed)
   await page.setInputFiles('#localFiles', { name, mimeType: /mp3$/.test(name) ? 'audio/mpeg' : 'audio/wav', buffer: makeWav(5) })
   await page.waitForFunction(b => window.mediaBeingPlayed && window.mediaBeingPlayed !== b && window.mediaBeingPlayed.source === 'local' &&
     document.body.classList.contains('local-media-mode'), before)
-  await page.locator('#tapChordsBtn').waitFor({ state: 'visible' })
+  if (edit) {
+    await openChordEdit(page)
+    await page.locator('#tapChordsBtn').waitFor({ state: 'visible' })
+  }
   await page.evaluate(() => { const a = document.querySelector('#localMedia audio'); a.pause() })
   return page.evaluate(() => window.mediaBeingPlayed.link)
 }
 const at = (page, t) => page.evaluate(x => { document.querySelector('#localMedia audio').currentTime = x }, t)
 // Done keeps the chords on the device; Save changes writes them.
 async function tap(page, chord, from, to) {
+  await openChordEdit(page)
   await page.locator('#tapChordsBtn').click()
   await page.locator('#tapChord').waitFor({ state: 'visible' })
   await at(page, from)
@@ -100,8 +104,9 @@ async function main() {
     const out = await openMusicPage(browser, { width: 1280, height: 720 })
     await fakeScoreRepo(out.page)
     await out.page.evaluate(() => { window.cupitorShowSetupPrompt = m => { window.__prompt = m } })
-    const outLink = await open(out.page, 'Quiet Song.wav')
-    await out.page.locator('#tapChordsBtn').click()
+    const outLink = await open(out.page, 'Quiet Song.wav', { edit: false })
+    assert.equal(await out.page.locator('#chordEditToggle').isVisible(), false, 'signed out: Edit chords is not offered')
+    await out.page.evaluate(() => window.startTapAlong())
     await out.page.waitForFunction(() => window.__prompt)
     assert.equal(await out.page.evaluate(() => window.__prompt), 'Set up your repo to save changes.', "today's sign-in prompt shows")
     assert.equal(await out.page.locator('#tapPanel').isVisible(), false, 'tap mode did not start')
@@ -126,9 +131,9 @@ async function main() {
     assert.equal(refusal, "This song is from the other user's library and is read-only.")
     assert.equal(await page.evaluate(() => window.__repo.commits.length), 0, 'read-only: no commit')
     // Opened from its file, a read-only song's Score panel cannot be edited, and a save is refused.
-    assert.equal(await open(page, 'theirs.WAV'), 'local:Theirs', "the other library's entry is found by its stem")
+    assert.equal(await open(page, 'theirs.WAV', { edit: false }), 'local:Theirs', "the other library's entry is found by its stem")
     await page.evaluate(() => window.srts.push({ link: 'local:Others', name: 'p || q || r', source: 'local', readOnly: true }))
-    assert.equal(await open(page, 'Others.mp3'), 'local:Others')
+    assert.equal(await open(page, 'Others.mp3', { edit: false }), 'local:Others')
     await page.locator('#songScoreBtn[aria-pressed="false"]').click()
     await page.locator('#songNotationPanel .notation-empty').waitFor({ state: 'visible' })
     await page.evaluate(async () => {

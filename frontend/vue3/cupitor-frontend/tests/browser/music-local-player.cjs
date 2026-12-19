@@ -5,7 +5,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, openSyncBar, openScoreMenu, assertSyncFits } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, openSyncBar, openScoreMenu, assertSyncFits, openChordEdit } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const hex8 = stem => crypto.createHash('sha256').update(stem.normalize('NFC').toLowerCase()).digest('hex').slice(0, 8)
@@ -50,6 +50,7 @@ async function desktop(browser, shots) {
   assert.equal(await page.locator('#localMediaName').innerText(), 'song.wav')
 
   // Tap G from 1 s to 3 s with real clicks; Done keeps it on the device and Save changes creates the song.
+  await openChordEdit(page)
   await page.locator('#tapChordsBtn').click()
   await page.locator('#tapChord').waitFor({ state: 'visible' })
   await at(page, 1)

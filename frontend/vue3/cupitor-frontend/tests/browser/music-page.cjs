@@ -185,4 +185,17 @@ async function assertSyncFits(page, panel, at, { twoSteps = false } = {}) {
   await P.locator('.notation-change-box').waitFor({ state: 'hidden' })
 }
 
-module.exports = { assertSyncFits, openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+// The song view's chord edit bar and ⋯ menu: opened only when closed.
+async function openChordEdit(page) {
+  const toggle = page.locator('#chordEditToggle')
+  await toggle.waitFor({ state: 'visible' })
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  await page.locator('#chordEditBar').waitFor({ state: 'visible' })
+}
+async function openChordMenu(page) {
+  const menu = page.locator('#chordMenu')
+  if (!(await menu.evaluate(e => e.open))) await menu.locator('summary').click()
+  await page.locator('#exportChordsBtn').waitFor({ state: 'visible' })
+}
+
+module.exports = { openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

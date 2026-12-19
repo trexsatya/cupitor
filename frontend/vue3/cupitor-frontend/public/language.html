@@ -912,18 +912,32 @@
             <div id="subtitle-timestamp" style="font-size: 0.8em; color: #888; font-family: monospace;"></div>
             <div id="chordTrack" class="chord-track" style="display: none;"><div id="chordNow"></div><div id="chordNext"></div></div>
             <div id="chordTools" class="chord-tools" style="display: none;">
-                <button type="button" id="tapChordsBtn" class="lang-tool-btn" onclick="startTapAlong()">Tap chords</button>
-                <button type="button" id="importChordsBtn" class="lang-tool-btn" onclick="$('#importChordsInput').click()" aria-label="Import chords (.srt)">Import<span class="wide-only"> chords (.srt)</span></button>
-                <button type="button" id="exportChordsBtn" class="lang-tool-btn" onclick="exportChords()" title="Save the song's chords as an .srt file" aria-label="Export chords (.srt)">Export<span class="wide-only"> chords (.srt)</span></button>
+                <button type="button" id="chordEditToggle" class="lang-tool-btn chord-edit-toggle" aria-expanded="false" aria-controls="chordEditBar" title="Tap, import, move, change or delete chords" hidden>Edit chords</button>
+                <details id="chordMenu" class="chord-menu">
+                    <summary class="chord-menu-btn" aria-label="Chord menu">⋯</summary>
+                    <div class="chord-menu-list">
+                        <button type="button" id="exportChordsBtn" onclick="exportChords()" title="Save the song's chords as an .srt file">Export chords (.srt)</button>
+                    </div>
+                </details>
                 <input type="file" id="importChordsInput" accept=".srt" style="display: none;">
-                <div id="chordEditRow" hidden>
-                    <span class="chord-edit-name"></span> <span class="wide-only">starts</span> <span class="chord-edit-start"></span>
-                    <button type="button" id="chordEarlierBtn" class="lang-tool-btn" aria-label="Start 0.05 s earlier" onclick="nudgeChordStart(-0.05)">−0.05 s</button>
-                    <button type="button" id="chordLaterBtn" class="lang-tool-btn" aria-label="Start 0.05 s later" onclick="nudgeChordStart(0.05)">+0.05 s</button>
-                    <button type="button" id="chordHereBtn" class="lang-tool-btn" title="Move the nearest chord's start to the player's position" onclick="chordStartHere()">Player's position</button>
-                    <button type="button" id="chordRenameBtn" class="lang-tool-btn" onclick="renameChordNow()">Change chord</button>
-                    <button type="button" id="chordDeleteBtn" class="lang-tool-btn player-danger" onclick="deleteChordNow()">Delete</button>
-                    <button type="button" id="chordClearBtn" class="lang-tool-btn player-danger" onclick="clearChords()" title="Remove every chord of this song">Clear all chords</button>
+                <div id="chordEditBar" class="chord-editbar" hidden>
+                    <div class="chord-edit-step"><span class="chord-edit-label">Add</span>
+                        <button type="button" id="tapChordsBtn" class="lang-tool-btn" onclick="startTapAlong()">Tap chords</button>
+                        <button type="button" id="importChordsBtn" class="lang-tool-btn" onclick="$('#importChordsInput').click()" aria-label="Import chords (.srt)">Import<span class="wide-only"> chords (.srt)</span></button>
+                    </div>
+                    <div id="chordEditRow" class="chord-edit-step" hidden>
+                        <span class="chord-edit-label">Fix</span>
+                        <span class="chord-edit-name"></span> <span class="wide-only">starts</span> <span class="chord-edit-start"></span>
+                        <button type="button" id="chordEarlierBtn" class="lang-tool-btn" aria-label="Start 0.05 s earlier" onclick="nudgeChordStart(-0.05)">−0.05 s</button>
+                        <button type="button" id="chordLaterBtn" class="lang-tool-btn" aria-label="Start 0.05 s later" onclick="nudgeChordStart(0.05)">+0.05 s</button>
+                        <button type="button" id="chordHereBtn" class="lang-tool-btn" title="Move the nearest chord's start to the player's position" onclick="chordStartHere()">Player's position</button>
+                        <button type="button" id="chordRenameBtn" class="lang-tool-btn" onclick="renameChordNow()">Change chord</button>
+                        <button type="button" id="chordDeleteBtn" class="lang-tool-btn player-danger" onclick="deleteChordNow()">Delete</button>
+                    </div>
+                    <div class="chord-editbar-foot">
+                        <button type="button" id="chordClearBtn" class="lang-tool-btn player-danger" onclick="clearChords()" title="Remove every chord of this song" hidden>Clear all chords</button>
+                        <button type="button" id="chordEditDone" class="lang-tool-btn player-primary">Done</button>
+                    </div>
                 </div>
                 <div id="tapPanel" style="display: none;">
                     <input type="text" id="tapChord" placeholder="Chord, e.g. Am7" autocomplete="off" aria-label="Chord">
@@ -1055,14 +1069,15 @@
         <details name="musicGuide" class="music-guide-topic">
             <summary>Chord track</summary>
             <p>A song's chords are shown big while it plays. The next two chords show beside the current one.</p>
-            <p>You can make a chord track in three ways. Tap chords while the song plays. Use <strong>Import chords (.srt)</strong> to add a file of chords. Or use <strong>Fill chords from score</strong> once the song has a score with Bar 1 set. It lists the chords. Press <strong>Save</strong> to add them, then <strong>Save changes</strong> to save them.</p>
+            <p>The row under the song's title is for listening. <strong>Edit chords</strong> opens a bar with the chord editing buttons. <strong>Done</strong> closes it. The bar closes when you open another song. It is not offered when you are signed out or the song is from another library.</p>
+            <p>You can make a chord track in three ways. Tap chords while the song plays. Use <strong>Import chords (.srt)</strong> in the bar to add a file of chords. Or use <strong>Fill chords from score</strong> once the song has a score with Bar 1 set. It lists the chords. Press <strong>Save</strong> to add them, then <strong>Save changes</strong> to save them.</p>
             <p>Imported and filled chords are only added after the end of the last chord.</p>
-            <p><strong>Export chords (.srt)</strong> saves the song's chords to a file, with the changes you have not saved yet.</p>
+            <p><strong>Export chords (.srt)</strong>, in the <strong>⋯</strong> menu, saves the song's chords to a file, with the changes you have not saved yet.</p>
         </details>
         <details name="musicGuide" class="music-guide-topic">
             <summary>Tapping chords</summary>
             <ol>
-                <li>Play the song.</li>
+                <li>Press <strong>Edit chords</strong>, then <strong>Tap chords</strong>, and play the song.</li>
                 <li>Type or pick a chord.</li>
                 <li>Press Enter, or <strong>Tap</strong>, where the chord starts.</li>
             </ol>
@@ -1073,7 +1088,7 @@
         </details>
         <details name="musicGuide" class="music-guide-topic">
             <summary>Fixing a chord</summary>
-            <p>Pause on a chord, or turn on ⏸ (<strong>Go to a line and stay paused</strong>) above the line list and click a line. The edit row shows the chord and its start time.</p>
+            <p>Pause on a chord, or turn on ⏸ (<strong>Go to a line and stay paused</strong>) above the line list and click a line. Press <strong>Edit chords</strong>. The bar's Fix part shows the chord and its start time.</p>
             <ul>
                 <li><strong>−0.05 s</strong> and <strong>+0.05 s</strong> move the start.</li>
                 <li><strong>Player's position</strong> moves the nearest chord's start to where the player is now.</li>
@@ -1081,7 +1096,7 @@
                 <li><strong>Delete</strong> removes it.</li>
                 <li><strong>Clear all chords</strong> asks first, then removes every chord of the song. The score stays.</li>
             </ul>
-            <p>The edit row is hidden while you tap chords, when you are signed out, or when the song is from another library.</p>
+            <p>While you tap chords, the tap panel takes the place of the bar. <strong>Done</strong> or <strong>Cancel</strong> brings the bar back.</p>
         </details>
         <details name="musicGuide" class="music-guide-topic">
             <summary>Saving</summary>
