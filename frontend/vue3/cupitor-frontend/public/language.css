@@ -7294,6 +7294,9 @@ body.no-ai [data-feature~="ai"] { display: none !important; }
 }
 #tapRecent .tap-chip:hover, #tapRecent .tap-chip:focus-visible { background: rgba(160, 200, 175, 0.2); }
 #chordToolsMsg { margin-top: 0.4em; min-height: 1.2em; }
+/* A chord tapped in tap mode and not kept yet (Done keeps it): greyed in the line list. */
+.cup-sub-cue.cup-sub-pending { border-left: 2px dashed #8a8a8a; }
+.cup-sub-cue.cup-sub-pending .cup-sub-time, .cup-sub-cue.cup-sub-pending .cup-sub-text { color: #8a8a8a; font-style: italic; }
 
 /* Music: the chord row in the YouTube player view, under the title. */
 .media-chord-row[hidden] { display: none; }

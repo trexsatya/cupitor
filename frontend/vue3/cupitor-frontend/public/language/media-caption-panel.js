@@ -53,6 +53,23 @@ export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onWord, o
       : 'Open an SRT file to see subtitles. Select lines with ☑ and send them with ⤴.'));
     return cues.length;
   }
+  // Lines {start, end, text, pending} in seconds, shown as they are. A pending
+  // line is greyed: tapped and not kept yet. The list keeps its scroll, and the
+  // line at index `focus` is scrolled into view.
+  function showLines(lines, language, focus = -1) {
+    const list = ui.element && ui.element.querySelector('.cup-sub-list');
+    const top = list ? list.scrollTop : 0;
+    ui.replaceCues(lines.map(l => ({ start: l.start, end: l.end, text: String(l.text).trim() })), language);
+    const rows = ui.element.querySelectorAll('.cup-sub-cue');
+    lines.forEach((l, i) => {
+      if (!rows[i] || !l.pending) return;
+      rows[i].classList.add('cup-sub-pending');
+      rows[i].title = 'Tapped, not kept yet: press Done';
+    });
+    ui.showNotice(lines.length ? '' : 'This song has no chord lines yet.');
+    if (list) list.scrollTop = top;
+    if (rows[focus] && rows[focus].scrollIntoView) rows[focus].scrollIntoView({ block: 'nearest' });
+  }
   function close() { ui.setSplit(false); ui.setVideoElement(null); }
-  return {open, load, close};
+  return {open, load, showLines, close};
 }

@@ -1,4 +1,4 @@
-import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, linesFromBarChords, recentChords, importChordLines, appendChordBlocks, chordLinesOf, chordSrtText, chordIndexAt, tapChord, finishTaps, moveChordStart, renameChord, deleteChord, formatChordStart, createTapEditSession } from './chord-track.js'
+import { parseChordSymbol, chordWindow, lastLineEnd, nextLineNumber, linesFromBarChords, recentChords, importChordLines, appendChordBlocks, chordLinesOf, chordSrtText, chordIndexAt, tapChord, finishTaps, moveChordStart, renameChord, deleteChord, formatChordStart, createTapEditSession, tapViewLines } from './chord-track.js'
 
 const SRT = '1\n00:00:00,000 --> 00:00:05,000\nAm\n\n2\n00:00:05,000 --> 00:00:10,000\nG\n'
 
@@ -241,5 +241,25 @@ describe('createTapEditSession', () => {
   test('finish closes the open chord and leaves the input alone', () => {
     const s = createTapEditSession(L); s.tap(10, 'C')
     expect(s.finish(11).lines.at(-1)).toEqual({ start: 10, end: 11, text: 'C' }); expect(L).toHaveLength(4)
+  })
+})
+
+describe('tapViewLines', () => {
+  const base = [{ start: 1, end: 4, text: 'C' }, { start: 4, end: 7, text: 'G' }]
+  test('a tapped chord is pending; saved chords are not, also when a tap shortened them', () => {
+    const lines = tapChord(base, 5.5, 'Am').lines
+    expect(tapViewLines(base, lines, 20).map(l => [l.start, l.end, l.text, l.pending])).toEqual([
+      [1, 4, 'C', false], [4, 5.5, 'G', false], [5.5, 7, 'Am', true]])
+  })
+  test('a moved or renamed chord is pending', () => {
+    const moved = moveChordStart(base, 1, 4.2).lines
+    expect(tapViewLines(base, moved).map(l => l.pending)).toEqual([false, true])
+    expect(tapViewLines(base, tapChord(base, 4, 'Em').lines).map(l => l.pending)).toEqual([false, true])
+  })
+  test('the open chord runs to the end of the song, or 2 s when that is not known', () => {
+    const open = tapChord([], 3, 'D').lines
+    expect(tapViewLines([], open, 10)[0]).toEqual({ start: 3, end: 10, text: 'D', pending: true })
+    expect(tapViewLines([], open, null)[0].end).toBe(5)
+    expect(tapViewLines([], open, 3)[0].end).toBe(5)
   })
 })

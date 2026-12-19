@@ -114,3 +114,17 @@ test('a music song in the local panel has no Open SRT option and keeps room for 
   expect(root.textContent).toContain('Open an SRT file');
   panel.close();
 });
+
+test('showLines lists the lines given and greys the pending ones', () => {
+  document.body.innerHTML = '<audio></audio>';
+  const panel = createMediaCaptionPanel({});
+  panel.open(document.querySelector('audio'), false, { music: true });
+  panel.showLines([{ start: 0, end: 2, text: 'C' }, { start: 2, end: 4, text: 'G', pending: true }], 'sv');
+  const rows = [...document.querySelectorAll('#localCaptionPanel .cup-sub-cue')];
+  expect(rows.map(r => [r.dataset.start, r.querySelector('.cup-sub-text').textContent.trim(), r.classList.contains('cup-sub-pending')]))
+    .toEqual([['0', 'C', false], ['2', 'G', true]]);
+  expect(rows[1].title).toBe('Tapped, not kept yet: press Done');
+  panel.showLines([], 'sv');
+  expect(document.querySelectorAll('#localCaptionPanel .cup-sub-cue')).toHaveLength(0);
+  expect(document.body.textContent).toContain('This song has no chord lines yet.');
+});

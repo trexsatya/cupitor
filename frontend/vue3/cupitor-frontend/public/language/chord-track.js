@@ -94,6 +94,20 @@ export function finishTaps(lines, t, songEnd = null) {
   return { ok: true, lines: out }
 }
 
+// The lines of a tap session as the line list shows them. The open chord runs
+// like finishTaps would close it at its own start. A line whose start and chord
+// are not in the saved track is pending: tapped, moved or renamed, not kept yet.
+export function tapViewLines(base, lines, songEnd = null) {
+  const key = l => `${ms3(l.start)}|${String(l.text).trim()}`
+  const saved = new Set(base.map(key))
+  return lines.map(l => ({
+    start: l.start,
+    end: l.end != null ? l.end : finishTaps([l], l.start, songEnd).lines[0].end,
+    text: l.text,
+    pending: !saved.has(key(l)),
+  }))
+}
+
 export function moveChordStart(lines, i, start) {
   const out = copyLines(lines)
   const line = out[i], prev = out[i - 1], next = out[i + 1]

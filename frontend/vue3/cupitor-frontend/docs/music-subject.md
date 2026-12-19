@@ -180,6 +180,14 @@ box, the position setter shows `starts <m:ss.cc>` with **-0.05 s**, **+0.05 s**
 and **Start here**. It acts on the chord just tapped. Before the first tap it
 acts on the saved chord playing now. Seeking updates it.
 
+While tap mode is on, the song's line list shows the chords as they are being
+tapped. A chord this tap session added, moved or retyped shows greyed, in
+italics, with "Tapped, not kept yet: press Done" on hover. The list keeps its
+scroll and brings the chord just tapped or moved into view. An open last chord
+runs to the end of the song in the list, or 2 s when the song's length is not
+known yet. **Cancel** shows the saved lines again; **Done**
+shows the kept ones.
+
 **Done** ends tap mode and keeps the taps as waiting changes: "Done. Press Save
 changes to save your chords." A chord tapped after the last one ends where you press Done. If
 the song has not played on since the tap (it was paused, say), the chord lasts

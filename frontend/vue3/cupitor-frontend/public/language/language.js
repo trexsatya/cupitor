@@ -17,7 +17,7 @@ const _userData = await userDataReady();
 import { LANGUAGES, languageDefinition, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
 import { songFromOembed, chordCaptureDetail, songTitle, filterSongs, sameSongLink, songIndexWithout } from './music-song.js';
-import { createTapEditSession, formatChordStart, recentChords, importChordLines, appendChordBlocks, lastLineEnd, chordLinesOf, chordSrtText, chordIndexAt, moveChordStart, renameChord, deleteChord } from './chord-track.js';
+import { createTapEditSession, formatChordStart, recentChords, importChordLines, appendChordBlocks, lastLineEnd, chordLinesOf, chordSrtText, chordIndexAt, moveChordStart, renameChord, deleteChord, tapViewLines } from './chord-track.js';
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { songScoreToText } from './song-score.js';
 import { createSongChangesStore, SONG_CHANGED } from './song-changes.js';
@@ -7322,6 +7322,7 @@ async function _refreshMediaSubtitleLanguage() {
   ])
   if (window.mediaBeingPlayed === media) {
     _localCaptionPanel.load(pair?.sv, pair?.en, getLangFromUrl().code, preferred)
+    _tapShowLines() // tap mode keeps showing its own lines
   }
 }
 
@@ -7435,6 +7436,7 @@ function _renderLocalSubtitleStatus(preferred) {
     : 'No subtitles attached. Add an SRT file to see captions.')
   const pair = window.allSubtitles[selection.link]
   _getLocalCaptionPanel().load(pair?.sv, pair?.en, getLangFromUrl().code, preferred)
+  _tapShowLines()
   if (window.playingAudio) showAudioPlayer()
   else if (window.playingVideo) showVideoPlayer()
 }
@@ -7735,6 +7737,7 @@ async function playNewMedia(link, source, mediaFile, autoPlay = true) {
   if (source === 'local') _renderLocalSubtitleStatus(preferred)
   else if (window.mediaBeingPlayed?.link === link && source === 'link') {
     _getLocalCaptionPanel().load(sv, en, getLangFromUrl().code, preferred)
+    _tapShowLines()
     $('#youtubeMediaName').text(_mediaTitle(link))
   }
 
@@ -11737,6 +11740,7 @@ async function loadYoutubeVideo(videoId, {
         .then(([pair, preferred]) => {
           if (isCurrent() && window.mediaBeingPlayed?.link === videoId) {
             _getLocalCaptionPanel().load(pair?.sv, pair?.en, getLangFromUrl().code, preferred)
+            _tapShowLines()
           }
         }).catch(error => console.warn('subtitles unavailable for', videoId, error?.message))
     }
@@ -22913,8 +22917,22 @@ function _chordSaveError(error) {
 function _chordLoadError(error) {
   _tapMessage((error && error.message) || CHORD_TRACK_UNREADABLE)
 }
-function _tapStop() {
+// While tapping, the line list shows the chords as they are being tapped; the
+// ones not kept yet are greyed. When tap mode ends without Done, the list
+// shows the song's track again. Any load of the list in tap mode shows these.
+function _tapShowLines(focus = -1) {
+  const media = window.mediaBeingPlayed
+  if (!_tap || !_localCaptionPanel || !media || media.link !== _tap.link || !['link', 'local'].includes(media.source)) return
+  const songEnd = _songLinkMedia(_tap.link).duration()
+  _localCaptionPanel.showLines(tapViewLines(_tap.baseLines, _tap.session.lines(), songEnd), getLangFromUrl().code, focus)
+  _tap.shown = true
+}
+function _tapStop({ restore = true } = {}) {
+  const tap = _tap
   _tap = null
+  if (restore && tap && tap.shown && window.mediaBeingPlayed && window.mediaBeingPlayed.link === tap.link) {
+    _refreshMediaSubtitleLanguage().catch(error => console.warn('chord lines: tap lines not cleared', error))
+  }
   $('#tapPanel').hide()
   $('#tapChordsBtn, #importChordsBtn, #exportChordsBtn').show()
   _refreshChordEditRow()
@@ -22926,7 +22944,8 @@ async function startTapAlong() {
   if (_isReadOnlyLink(link)) return _tapMessage("This song is from the other user's library and is read-only.")
   let chords
   try { chords = await _songChordText(link) } catch (error) { return _chordLoadError(error) }
-  _tap = { link, base: chords, busy: false, session: createTapEditSession(chordLinesOf(chords)) }
+  const baseLines = chordLinesOf(chords)
+  _tap = { link, base: chords, baseLines, busy: false, shown: false, session: createTapEditSession(baseLines) }
   _tapMessage('')
   $('#tapChordsBtn, #importChordsBtn, #exportChordsBtn').hide()
   _tapRenderRecent()
@@ -22973,6 +22992,7 @@ function tapChordNow() {
   if (!result.ok) { _tapMessage(result.reason); return false }
   _tapMessage('')
   _renderTapPosition()
+  _tapShowLines(_tap.session.target(getCurrentTime() || 0))
   localStorage.setItem(_TAP_RECENT_KEY, JSON.stringify(recentChords(_tapRecent(), chord)))
   _tapRenderRecent()
   return true
@@ -22985,6 +23005,7 @@ function _tapMoveTo(startOf) {
   const result = _tap.session.move(now, startOf(line, now))
   _tapMessage(result.ok ? '' : result.reason)
   _renderTapPosition()
+  if (result.ok) _tapShowLines(_tap.session.target(now))
 }
 function nudgeTapStart(delta) { _tapMoveTo(line => line.start + delta) }
 window.nudgeTapStart = nudgeTapStart
@@ -22995,6 +23016,7 @@ function undoLastTap() {
   const result = _tap.session.undo()
   _tapMessage(result.ok ? '' : result.reason)
   _renderTapPosition()
+  if (result.ok) _tapShowLines()
 }
 window.undoLastTap = undoLastTap
 async function finishTapAlong() {
@@ -23014,11 +23036,15 @@ async function finishTapAlong() {
     const text = chordSrtText(done.lines)
     $('#songSaveMsg').text('')
     _songChanges.editChords(link, text, session.changes(), entry)
-    _tapStop() // the taps are kept now; Done must not store them twice
+    _tapStop({ restore: false }) // the taps are kept now; Done must not store them twice, and shows them next
     await _showSongChords(link, text)
     _renderSongChanges()
     _tapMessage('Done. Press Save changes to save your chords.')
-  } catch (error) { _chordSaveError(error) } finally { tap.busy = false; $('#tapDoneBtn').prop('disabled', false) }
+  } catch (error) {
+    _chordSaveError(error)
+    // Tap mode may have ended; the list must not stay on the tap view then.
+    if (tap.shown && !_tap) _refreshMediaSubtitleLanguage().catch(e => console.warn('chord lines: not reloaded', e))
+  } finally { tap.busy = false; $('#tapDoneBtn').prop('disabled', false) }
 }
 window.finishTapAlong = finishTapAlong
 function cancelTapAlong() { _tapStop(); _tapMessage('') }
