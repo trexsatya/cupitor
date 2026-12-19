@@ -985,11 +985,15 @@ mark.cup-page-find-current {
     -webkit-overflow-scrolling: touch;
 }
 
-/* Select2 attaches its open dropdown to <body>, so it must outrank
-   .ui-dialog above — otherwise dropdowns opened from inside a dialog
-   (e.g. "Reference word" in #addToVocabularyDialog) render behind it. */
+/* Select2 attaches its open dropdown to <body>, so it must outrank every
+   dialog — otherwise a list opened from inside a dialog renders behind it.
+   Dialogs over the song player and study views sit at the top layer; the
+   list is added to the page after them, so at the same height it shows above. */
 .select2-container--open {
     z-index: 100001 !important;
+}
+body > .select2-container--open {
+    z-index: 2147483647 !important;
 }
 /* An open list is never wider than the window. */
 .select2-container--open .select2-dropdown {

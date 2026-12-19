@@ -69,6 +69,14 @@ async function makeClips(page) {
   await panel.locator('[data-act=send]').click()
   const dialog = page.locator('.ui-dialog', { hasText: 'Make a clip' })
   await dialog.waitFor({ state: 'visible' })
+  // The playlist list opens above the dialog, and an option can be picked with a real click.
+  await dialog.locator('.select2-selection').click()
+  const option = page.locator('.select2-container--open .select2-results__option').first()
+  await option.waitFor({ state: 'visible' })
+  assert.equal(await option.evaluate(o => { const b = o.getBoundingClientRect(); return o.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)) }), true,
+    'the playlist list is not hidden behind the dialog')
+  await option.click()
+  assert.equal(await page.locator('.select2-container--open').count(), 0, 'picking closes the list')
   await dialog.getByRole('button', { name: 'Add card' }).click()
   await dialog.waitFor({ state: 'hidden' })
   const clip = await lastCard(page)
@@ -131,7 +139,34 @@ async function desktop(browser, shots) {
   await page.waitForFunction(() => window._recPlayIndex === 1, null, { timeout: 8000 })
   const latest = await page.evaluate(() => Math.max(...window.__clipTimes))
   assert(latest >= 2.8 && latest <= 3.35, 'the clip stops at 3 s: ' + latest)
-  await page.locator('#recPlayingCloseBtn').click()
+  // While the player shows, Copy card's playlist list opens above its dialog too.
+  await page.evaluate(() => { window._recordings['Other list'] = { items: {} }; window.openRecordingReviewDialog() })
+  await page.locator('#recordingReviewDialog .rec-copy-to').first().click()
+  const copy = page.locator('.ui-dialog', { hasText: 'Copy card' })
+  await copy.waitFor({ state: 'visible' })
+  await copy.locator('.select2-selection').click()
+  const pick = page.locator('.select2-container--open .select2-results__option').first()
+  await pick.waitFor({ state: 'visible' })
+  assert.equal(await pick.evaluate(o => { const b = o.getBoundingClientRect(); return o.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)) }), true,
+    'the Copy card playlist list is not hidden behind its dialog')
+  await page.keyboard.press('Escape')
+  await copy.getByRole('button', { name: 'Cancel' }).click()
+  await copy.waitFor({ state: 'hidden', timeout: 2000 })   // one click closes it
+  await page.evaluate(() => { $('#recordingReviewDialog').dialog('close'); delete window._recordings['Other list'] })
+  // Two dialogs over the player: one click on a button of the older one counts.
+  await page.evaluate(() => {
+    window.__liftClicks = 0
+    ;[['A', 10], ['B', 420]].forEach(([n, x]) => {
+      $(`<div id="liftTest${n}">${n}</div>`).dialog({ title: 'Lift ' + n, width: 300, buttons: [{ text: 'Count ' + n, click() { window.__liftClicks++ } }] })
+      $(`#liftTest${n}`).closest('.ui-dialog').css({ left: x + 'px', top: '80px' })
+    })
+  })
+  const at = await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent === 'Count A').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })
+  await page.mouse.click(at[0], at[1])
+  assert.equal(await page.evaluate(() => window.__liftClicks), 1, 'one click on the older dialog counts')
+  await page.evaluate(() => { $('#liftTestA, #liftTestB').dialog('destroy').remove() })
+  // The clips may have played to the end meanwhile.
+  if (await page.locator('#recPlayingCloseBtn').isVisible()) await page.locator('#recPlayingCloseBtn').click()
   await page.waitForFunction(() => !window._playingRecording)
 
   // Score controls of the Player panel act on the local element for a local card.

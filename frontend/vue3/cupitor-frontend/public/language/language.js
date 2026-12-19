@@ -1044,8 +1044,17 @@ function _liftDialogAboveOverlay($wrap) {
   if (!$wrap || !$wrap.length) return
   // Last in <body> as well as highest: inside a nested stacking context a
   // z-index cannot outrank that context's own siblings, however large it is.
-  // Being last also settles the order between two lifted dialogs.
-  $wrap.appendTo('body').removeClass('behind-study-view').addClass('above-practice-mode')
+  // The order between two lifted dialogs (both at the top z-index) is their
+  // order in <body>. The dialog itself does not move: a move between a press
+  // and its release loses the click (Cancel would not close), and moving it
+  // would cover its own open searchable list. The lifted dialogs after it move
+  // before it instead.
+  if ($wrap[0].parentNode !== document.body) {
+    if (!$wrap.find('.select2-container--open').length) $wrap.appendTo('body')
+  } else {
+    $wrap.nextAll('.ui-dialog.above-practice-mode:visible').insertBefore($wrap)
+  }
+  $wrap.removeClass('behind-study-view').addClass('above-practice-mode')
   const el = $wrap[0]
   // Inline and important too, in case the stylesheet has not arrived yet.
   if (el) el.style.setProperty('z-index', String(DIALOG_ABOVE_OVERLAY_Z), 'important')
