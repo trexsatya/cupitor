@@ -10,6 +10,8 @@ const at = (page, t) => audio(page).evaluate((a, x) => { a.pause(); a.currentTim
 // Each line of the list: [start, text, greyed].
 const rows = page => page.$$eval('#localCaptionPanel .cup-sub-cue', els => els.map(r =>
   [Number(r.dataset.start), r.querySelector('.cup-sub-text').textContent.trim(), r.classList.contains('cup-sub-pending')]))
+// The text of the highlighted line(s).
+const active = page => page.$$eval('#localCaptionPanel .cup-sub-cue.cup-active .cup-sub-text', els => els.map(e => e.textContent.trim()))
 const tap = async (page, t, chord) => {
   await at(page, t)
   await page.locator('#tapChord').fill(chord)
@@ -57,9 +59,23 @@ async function main() {
     await page.locator('#tapChordsBtn').click()
     await tap(page, 2, 'F')
     assert.deepEqual(await rows(page), [[1, 'C', false], [2, 'F', true]])
-    // +0.05 s moves the tapped chord; it stays greyed at its new start.
+    // Paused at 2 s, the line under the player stays highlighted as the list changes.
+    assert.deepEqual(await active(page), ['F'])
+    // +0.05 s moves the tapped chord; it stays greyed at its new start, and
+    // C is the chord under the player now.
     await page.locator('#tapLaterBtn').click()
     assert.deepEqual(await rows(page), [[1, 'C', false], [2.05, 'F', true]])
+    assert.deepEqual(await active(page), ['C'])
+    await page.locator('#tapEarlierBtn').click()
+    assert.deepEqual(await active(page), ['F'])
+    await page.getByRole('button', { name: 'Cancel' }).click()
+
+    // The edit row: nudging the chord playing now keeps it highlighted.
+    await at(page, 1.5)
+    await page.waitForFunction(() => document.querySelector('#localCaptionPanel .cup-sub-cue.cup-active'))
+    await page.locator('#chordLaterBtn').click()
+    await page.waitForFunction(() => document.querySelector('#localCaptionPanel .cup-sub-cue').dataset.start === '1.05')
+    assert.deepEqual(await active(page), ['C'])
     assert.deepEqual(errors, [])
     console.log('Tapped chords show greyed in the line list until Done')
   } finally { await browser.close() }

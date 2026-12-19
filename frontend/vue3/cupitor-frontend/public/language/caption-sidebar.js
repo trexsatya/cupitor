@@ -694,7 +694,13 @@
 
     // Replace a complete downloaded track in one pass. Unlike the streaming
     // addCue path, no repeated insertion/duplicate scan is needed per line.
+    // With options.keepView (the same track shown again after an edit) the
+    // list keeps its scroll and the line under the playhead stays highlighted,
+    // also while the media is paused. It only marks the row: replay and chunk
+    // progression are left to the next timeupdate as for any load.
     function replaceCues(cues, language, options) {
+      const keepView = !!(options && options.keepView) && !!state.listEl;
+      const top = keepView ? state.listEl.scrollTop : 0;
       clearCues(options);
       buildSidebar();
       if (language) state.translationSource = language;
@@ -702,6 +708,12 @@
       updateSaveSrt();
       if (state.listEl) {
         for (let i = 0; i < state.cues.length; i++) renderCue(state.cues[i], i);
+      }
+      if (keepView && state.listEl) {
+        state.listEl.scrollTop = top;
+        const idx = cueIndexAtPlayhead();
+        const row = idx >= 0 && state.listEl.children[idx];
+        if (row) { row.classList.add('cup-active'); state.activeIdx = idx; }
       }
       if (state.translationEnabled) {
         for (let i = 0; i < state.cues.length; i++) requestTranslation(i);
@@ -1295,6 +1307,24 @@
       };
     }
 
+    // The index of the cue under the playhead, or -1. A cue runs from its start
+    // up to its end, so where one cue ends and the next starts the next one
+    // wins; a seek that lands a hair early still counts as the line it went to.
+    function cueIndexAtPlayhead() {
+      const v = state.currentVideo;
+      if (!v || !Number.isFinite(v.currentTime)) return -1;
+      const t = v.currentTime + 0.01;
+      let lo = 0, hi = state.cues.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const c = state.cues[mid];
+        if (t < c.start) hi = mid - 1;
+        else if (t >= c.end) lo = mid + 1;
+        else return mid;
+      }
+      return -1;
+    }
+
     function syncHighlight() {
       if (!state.currentVideo) return;
       if (!Number.isFinite(state.currentVideo.currentTime)) {
@@ -1310,18 +1340,7 @@
       // Find the cue under the playhead (binary search on sorted cues). This
       // drives BOTH chunk progression (onPlayheadCue) and the row highlight,
       // so it runs even when there's no list element.
-      // A cue runs from its start up to its end, so where one cue ends and the
-      // next starts the next one wins; a seek that lands a hair early still
-      // counts as the line it went to.
-      const t = state.currentVideo.currentTime + 0.01;
-      let lo = 0, hi = state.cues.length - 1, idx = -1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        const c = state.cues[mid];
-        if (t < c.start) hi = mid - 1;
-        else if (t >= c.end) lo = mid + 1;
-        else { idx = mid; break; }
-      }
+      const idx = cueIndexAtPlayhead();
       if (idx === state.activeIdx) return;
       // Active cue changed → advance chunk progression for the new cue.
       onPlayheadCue(idx);

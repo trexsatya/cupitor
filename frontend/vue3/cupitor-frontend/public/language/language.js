@@ -7314,14 +7314,16 @@ function _getLocalCaptionPanel() {
   return _localCaptionPanel
 }
 
-async function _refreshMediaSubtitleLanguage() {
+// keepView: the same song's lines are shown again (after a chord edit), so the
+// list keeps its scroll and highlighted line.
+async function _refreshMediaSubtitleLanguage({ keepView = false } = {}) {
   const media = window.mediaBeingPlayed
   if (!_localCaptionPanel || !['link', 'local'].includes(media?.source)) return
   const [pair, preferred] = await Promise.all([
     getSubtitlesForLink(media.link, media.source), _loadPreferredSubtitleTrack(media.link),
   ])
   if (window.mediaBeingPlayed === media) {
-    _localCaptionPanel.load(pair?.sv, pair?.en, getLangFromUrl().code, preferred)
+    _localCaptionPanel.load(pair?.sv, pair?.en, getLangFromUrl().code, preferred, { keepView })
     _tapShowLines() // tap mode keeps showing its own lines
   }
 }
@@ -22708,7 +22710,7 @@ async function _showSongChords(link, text, { cache = false } = {}) {
   // The YouTube view lists its lines from the caption panel, which loads on
   // its own, so it is told about the new chords too.
   if (window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) {
-    try { await _refreshMediaSubtitleLanguage() } catch (error) { console.warn('chord lines: caption panel not reloaded', error) }
+    try { await _refreshMediaSubtitleLanguage({ keepView: true }) } catch (error) { console.warn('chord lines: caption panel not reloaded', error) }
   }
   if (window.mediaBeingPlayed && window.mediaBeingPlayed.link === link) _showSongNotationPanel()
 }
@@ -22931,7 +22933,7 @@ function _tapStop({ restore = true } = {}) {
   const tap = _tap
   _tap = null
   if (restore && tap && tap.shown && window.mediaBeingPlayed && window.mediaBeingPlayed.link === tap.link) {
-    _refreshMediaSubtitleLanguage().catch(error => console.warn('chord lines: tap lines not cleared', error))
+    _refreshMediaSubtitleLanguage({ keepView: true }).catch(error => console.warn('chord lines: tap lines not cleared', error))
   }
   $('#tapPanel').hide()
   $('#tapChordsBtn, #importChordsBtn, #exportChordsBtn').show()
@@ -23043,7 +23045,7 @@ async function finishTapAlong() {
   } catch (error) {
     _chordSaveError(error)
     // Tap mode may have ended; the list must not stay on the tap view then.
-    if (tap.shown && !_tap) _refreshMediaSubtitleLanguage().catch(e => console.warn('chord lines: not reloaded', e))
+    if (tap.shown && !_tap) _refreshMediaSubtitleLanguage({ keepView: true }).catch(e => console.warn('chord lines: not reloaded', e))
   } finally { tap.busy = false; $('#tapDoneBtn').prop('disabled', false) }
 }
 window.finishTapAlong = finishTapAlong

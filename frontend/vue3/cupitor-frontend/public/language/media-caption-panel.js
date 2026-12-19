@@ -41,7 +41,9 @@ export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onWord, o
     const bar = document.getElementById('localSpeakOverBar');
     if (bar) { bar.style.display = youtube ? 'none' : bar.style.display; ui.element.insertBefore(bar, ui.element.querySelector('.cup-sub-list')); }
   }
-  function load(sv, en, language, preferred) {
+  // keepView: the same song's lines again (after an edit) keep the list's
+  // scroll and the highlighted line.
+  function load(sv, en, language, preferred, {keepView = false} = {}) {
     const translate = createSubtitleTranslationLookup({
       preferred: preferred?.cues, language: preferred?.language,
       english: en === sv ? [] : srtToJson(en),
@@ -54,7 +56,7 @@ export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onWord, o
         showTranslationLanguage: preferred?.language !== undefined,
       };
     });
-    ui.replaceCues(cues, language);
+    ui.replaceCues(cues, language, {keepView});
     ui.showNotice(cues.length ? '' : (ui.element.id === 'youtubeCaptionPanel'
       ? 'No subtitles available for this video.'
       : music ? 'This song has no chord lines yet.'
@@ -62,12 +64,10 @@ export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onWord, o
     return cues.length;
   }
   // Lines {start, end, text, pending} in seconds, shown as they are. A pending
-  // line is greyed: tapped and not kept yet. The list keeps its scroll, and the
-  // line at index `focus` is scrolled into view.
+  // line is greyed: tapped and not kept yet. The line at index `focus` is
+  // scrolled into view.
   function showLines(lines, language, focus = -1) {
-    const list = ui.element && ui.element.querySelector('.cup-sub-list');
-    const top = list ? list.scrollTop : 0;
-    ui.replaceCues(lines.map(l => ({ start: l.start, end: l.end, text: String(l.text).trim() })), language);
+    ui.replaceCues(lines.map(l => ({ start: l.start, end: l.end, text: String(l.text).trim() })), language, {keepView: true});
     const rows = ui.element.querySelectorAll('.cup-sub-cue');
     lines.forEach((l, i) => {
       if (!rows[i] || !l.pending) return;
@@ -75,7 +75,6 @@ export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onWord, o
       rows[i].title = 'Tapped, not kept yet: press Done';
     });
     ui.showNotice(lines.length ? '' : 'This song has no chord lines yet.');
-    if (list) list.scrollTop = top;
     if (rows[focus] && rows[focus].scrollIntoView) rows[focus].scrollIntoView({ block: 'nearest' });
   }
   function close() { ui.setSplit(false); ui.setVideoElement(null); }

@@ -142,3 +142,22 @@ test('a music song shows line times with milliseconds; other media keep m:ss', (
   expect(times(true)).toEqual(['00:24.833', '01:03.005', '00:01.500']);
   expect(times(false)).toEqual(['0:24', '1:03', '0:01']);
 });
+
+test('showing the same lines again keeps the line under the player highlighted, also while paused; a new load leaves it to playback', () => {
+  document.body.innerHTML = '<audio></audio>';
+  const audio = document.querySelector('audio');
+  Object.defineProperty(audio, 'currentTime', { value: 4, writable: true });
+  const panel = createMediaCaptionPanel({});
+  panel.open(audio, false, { music: true });
+  const active = () => [...document.querySelectorAll('#localCaptionPanel .cup-sub-cue')]
+    .filter(r => r.classList.contains('cup-active')).map(r => r.querySelector('.cup-sub-text').textContent.trim());
+  panel.load(srt, '', 'sv');
+  expect(active()).toEqual([]);
+  panel.load(srt, '', 'sv', undefined, { keepView: true });
+  expect(active()).toEqual(['Sista meningen']);
+  panel.showLines([{ start: 0, end: 3.5, text: 'C' }, { start: 3.5, end: 6, text: 'G', pending: true }], 'sv');
+  expect(active()).toEqual(['G']);
+  audio.currentTime = 9;
+  panel.showLines([{ start: 0, end: 3.5, text: 'C' }], 'sv');
+  expect(active()).toEqual([]);
+});
