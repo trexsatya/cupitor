@@ -161,3 +161,31 @@ test('showing the same lines again keeps the line under the player highlighted, 
   panel.showLines([{ start: 0, end: 3.5, text: 'C' }], 'sv');
   expect(active()).toEqual([]);
 });
+
+test('in select mode, Shift picks every line from the line picked last to this one, and unpicks the same way', () => {
+  document.body.innerHTML = '<audio></audio>';
+  const panel = createMediaCaptionPanel({ onCapture: () => {} });
+  panel.open(document.querySelector('audio'), false, { music: true });
+  panel.showLines([0, 1, 2, 3, 4, 5].map(i => ({ start: i * 2, end: i * 2 + 2, text: 'L' + i })), 'sv');
+  const root = document.getElementById('localCaptionPanel');
+  root.querySelector('[data-act=pick]').click();
+  const rows = () => [...root.querySelectorAll('.cup-sub-cue')];
+  const picked = () => rows().map(r => r.querySelector('.cup-sub-pick').checked ? 1 : 0).join('');
+  const click = (i, shiftKey = false, on = 'row') => {
+    const target = on === 'box' ? rows()[i].querySelector('.cup-sub-pick') : rows()[i].querySelector('.cup-sub-time');
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey }));
+  };
+  click(1);
+  click(4, true);
+  expect(picked()).toBe('011110');
+  click(2, false, 'box');               // unpick one with its checkbox
+  expect(picked()).toBe('010110');
+  click(5, true, 'box');                // Shift on line 5's checkbox picks lines 2..5, as line 5 is now picked
+  expect(picked()).toBe('011111');
+  click(0, true);                       // line 0 was not picked, so Shift picks lines 0..5
+  expect(picked()).toBe('111111');
+  click(3);                             // unpick line 3, then Shift to line 5 unpicks 3..5
+  click(5, true);
+  expect(picked()).toBe('111000');
+  expect(root.querySelector('[data-r="status"]').textContent).toBe('3 selected');
+});

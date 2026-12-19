@@ -264,8 +264,9 @@ find where the track ends. If it cannot load it, it says so and stops.
 
 A clip is a card in a playlist with a start and end time on the song's video.
 To make one, press **Select lines** in the player's line list, tick the chord
-lines and press **Send**. The clip runs from the start of the first to the end
-of the last picked line.
+lines and press **Send**. Shift-click a line to tick or untick every line from
+the one clicked last up to it. The clip runs from the start of the first to the
+end of the last picked line.
 
 You then pick the playlist and position. Clips work for YouTube songs and for
 songs from files on your device.

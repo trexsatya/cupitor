@@ -587,7 +587,7 @@
           // Words swallow the click, so without this a tap on any word would
           // look the word up instead of selecting — leaving the checkbox as
           // the only target that worked.
-          if (state.picking) { e.stopPropagation(); togglePickRow(el.closest('.cup-sub-cue')); return; }
+          if (state.picking) { e.stopPropagation(); togglePickRow(el.closest('.cup-sub-cue'), e.shiftKey); return; }
           // A page whose subject has nothing to look up (body.music-subject)
           // lets the click reach the row, which seeks to the line.
           if (document.body.classList.contains('music-subject')) return;
@@ -735,7 +735,7 @@
       state.picking = !!on;
       // Leaving select mode drops the selection; re-entering starts clean
       // rather than resurrecting ticks the user can no longer see.
-      if (!state.picking) state.selected = new Set();
+      if (!state.picking) { state.selected = new Set(); state.pickAnchor = null; }
       syncPickUi();
     }
 
@@ -792,12 +792,23 @@
 
     // Flip one line's selection. syncPickUi repaints the checkbox and the
     // count, so callers don't touch either.
-    function togglePickRow(row) {
+    function togglePickRow(row, range = false) {
       if (!row) return;
       const id = Number(row.dataset.cueId);
       if (!Number.isFinite(id)) return;
-      if (state.selected.has(id)) state.selected.delete(id);
-      else state.selected.add(id);
+      setPick(id, !state.selected.has(id), range);
+    }
+
+    // Picks or unpicks one line. With `range` (Shift held), every line from
+    // the line picked or unpicked last up to this one gets the same state.
+    function setPick(id, on, range = false) {
+      const at = state.cues.findIndex(c => c.id === id);
+      const from = range && state.pickAnchor != null ? state.cues.findIndex(c => c.id === state.pickAnchor) : -1;
+      const ids = from >= 0 && at >= 0
+        ? state.cues.slice(Math.min(from, at), Math.max(from, at) + 1).map(c => c.id)
+        : [id];
+      for (const x of ids) { if (on) state.selected.add(x); else state.selected.delete(x); }
+      state.pickAnchor = id;
       syncPickUi();
     }
 
@@ -845,14 +856,14 @@
       // checkbox alone is too small a target to be the only way in.
       pick.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (pick.checked) state.selected.add(cue.id);
-        else state.selected.delete(cue.id);
-        syncPickUi();
+        setPick(cue.id, pick.checked, e.shiftKey);
       });
+      // Shift picks a range of lines; it must not also select the text between.
+      row.addEventListener('mousedown', (e) => { if (state.picking && e.shiftKey) e.preventDefault(); });
       row.addEventListener('click', (e) => {
         // The checkbox has already handled itself.
         if (e.target === pick) return;
-        if (state.picking) { togglePickRow(row); return; }
+        if (state.picking) { togglePickRow(row, e.shiftKey); return; }
         // Don't seek when the tap was a word lookup. The host wraps every
         // word on the page in .clickable-word and that inner span is what a
         // tap actually lands on, so checking for .cup-w alone misses — and
@@ -1043,6 +1054,7 @@
       state.cues = [];
       updateSaveSrt(); state.activeIdx = -1;
       state.selected = new Set();
+      state.pickAnchor = null;
       state.pendingTr = Object.create(null);
       // A replay in progress may have slowed the video down, or paused it to
       // wait for translations or between passes. The chunk it belonged to is
