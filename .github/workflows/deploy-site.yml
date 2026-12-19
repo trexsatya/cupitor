@@ -151,6 +151,7 @@ jobs:
           node tests/browser/music-player-chords.cjs
           node tests/browser/music-notation-clicks.cjs
           node tests/browser/music-help-guide.cjs
+          node tests/browser/music-play-delays.cjs
 
       - name: Save beat count screenshots
         if: always()

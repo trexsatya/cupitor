@@ -458,7 +458,9 @@ export function soundfontSampleMap(instrument, { baseUrl = SOUNDFONT_BASE, forma
 // `beatsBetween`, `onBeat` and `secondsPerBeat` (all optional): the cursor also steps on beats between
 // the notes (see beatSteps), and `onBeat(beat)` moves it there. `secondsPerBeat()` is the tempo the
 // schedules are built at.
-export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsBetween, onBeat, secondsPerBeat } = {}) {
+// `loopGap()` gives the seconds of quiet between repeats while looping. `onPass()` runs as each repeat
+// of the schedule starts (not the first play-through).
+export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsBetween, onBeat, secondsPerBeat, loopGap, onPass } = {}) {
   const T = Tone || (typeof globalThis !== 'undefined' ? globalThis.Tone : undefined);
   if (!T) throw new Error('Tone.js is not available');
   // Fallback timbres (no samples) — used offline or if the soundfont can't load. All are
@@ -509,6 +511,22 @@ export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsB
   let cursorStartStep = 0;   // distinct onsets to skip so the cursor homes to the window's start
   let stopping = false;   // true from the moment a stop begins until the next play; suppresses the
                           // stray note the Part re-fires when Transport.stop() resets position to 0
+  // A play() with a start delay that is not playing yet: { cancelled, timer, done }. It counts from
+  // the press, while the instrument loads.
+  let pendingStart = null;
+  let passes = 0;   // play-throughs of the schedule since the last play()
+  function cancelStart() {
+    if (!pendingStart) return;
+    const p = pendingStart;
+    pendingStart = null;
+    p.cancelled = true;
+    clearTimeout(p.timer);
+    p.done();
+  }
+  function gapSeconds() {
+    const g = loopGap ? Number(loopGap()) : 0;
+    return Number.isFinite(g) && g > 0 ? g : 0;
+  }
 
   // The OSMD cursor's current onset in quarter-beats (absolute from piece start), or null when the
   // iterator/timestamp isn't reachable. RealValue is in whole notes → ×4 for quarter beats.
@@ -606,6 +624,7 @@ export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsB
       // `stopping` guards the note the Part re-fires at position 0 when the boundary stop resets the
       // Transport — otherwise the first note sounds again just as playback ends.
       if (!ev.muted && !stopping) synth.triggerAttackRelease(T.Frequency(ev.midi, 'midi').toNote(), ev.duration, time);
+      if (ev._first && ev._step && onPass && passes++ > 0) T.Draw.schedule(() => { if (!stopping) { try { onPass(); } catch (_) {} } }, time);
       if (cursor && ev._step) T.Draw.schedule(() => {
         try {
           if (ev._first) homeCursor(cursor);
@@ -623,12 +642,13 @@ export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsB
   }
 
   // Configure the Transport's loop window to the segment, or disable it. Looping the Transport
-  // re-fires the Part's events on every pass (Part.loop alone proved unreliable in-browser).
+  // re-fires the Part's events on every pass (Part.loop alone proved unreliable in-browser). The
+  // window runs past the last note by the gap, so each repeat starts after that much quiet.
   function applyLoop() {
     const end = scheduleEnd(schedule);
     if (loop && end > 0) {
       T.Transport.loopStart = 0;
-      T.Transport.loopEnd = end;
+      T.Transport.loopEnd = end + gapSeconds();
       T.Transport.loop = true;
     } else {
       T.Transport.loop = false;
@@ -640,6 +660,7 @@ export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsB
   // timing (and doesn't warn about scheduling with a stale "now"). Bare calls (user actions) stop
   // immediately.
   function stop(atTime) {
+    cancelStart();
     clearStopTimer();
     T.Transport.loop = false;   // clear the loop window so a later non-loop play isn't left looping
     stopping = true;            // silence the position-0 re-fire until the next play()
@@ -672,22 +693,47 @@ export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsB
       if (loop) {
         clearStopTimer();   // a pending one-shot boundary stop would kill the loop
       } else if (T.Transport.state === 'started') {
-        // turned off mid-playback: still end at the segment boundary
+        // turned off mid-playback: still end at the segment boundary, or now when it is already past
+        // it, in the quiet before a repeat
         const end = scheduleEnd(schedule);
-        if (end > 0) { clearStopTimer(); stopId = T.Transport.scheduleOnce((time) => stop(time), end); }
+        if (end > 0 && T.Transport.seconds >= end) stop(T.now());
+        else if (end > 0) { clearStopTimer(); stopId = T.Transport.scheduleOnce((time) => stop(time), end); }
       }
     },
+    // True while a play() waits out its start delay.
+    isStarting() { return !!pendingStart; },
     setInstrument(category) {
       const next = makeVoice(category);
       if (synth && synth.dispose) synth.dispose();
       synth = next;   // the Part callback closes over `synth`, so the new voice is used immediately
     },
-    async play() {
+    // Starts `delay` seconds after the call, or when the instrument has loaded if that takes longer.
+    // Resolves true once playing, or false when a stop, a pause or another play() cancelled it first.
+    async play({ delay = 0 } = {}) {
+      cancelStart();
+      let mine = null;
+      if (delay > 0) {
+        mine = { cancelled: false };
+        mine.waited = new Promise((resolve) => { mine.done = resolve; mine.timer = setTimeout(resolve, delay * 1000); });
+        pendingStart = mine;
+        // Quiet whatever still plays for the delay. Not a natural end: no onEnd, and no boundary stop
+        // left to fire during the wait and cancel this start.
+        clearStopTimer();
+        stopping = true;
+        T.Transport.stop();
+        if (part) { try { part.stop(0); } catch (_) {} }
+      }
       await T.start();
       // Wait for sampled-instrument buffers (resolves even if a load errored → synth fallback).
       try { if (T.loaded) await T.loaded(); } catch (_) {}
+      if (mine) {
+        await mine.waited;
+        if (mine.cancelled) return false;
+        pendingStart = null;
+      }
       if (!part) buildPart();
       stopping = false;   // re-arm audio for this playthrough
+      passes = 0;
       clearStopTimer();
       T.Transport.stop();   // reset position to 0 so part.start(0)'s events are in the future
       applyLoop();
@@ -697,8 +743,9 @@ export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsB
         const end = scheduleEnd(schedule);
         if (end > 0) stopId = T.Transport.scheduleOnce((time) => stop(time), end);
       }
+      return true;
     },
-    pause() { T.Transport.pause(); },
+    pause() { cancelStart(); T.Transport.pause(); },
     resume() { stopping = false; T.Transport.start(); },   // continue from the paused position (no reset to 0)
     // Sound a short sequence immediately, independent of the Transport and OSMD cursor — used by the
     // fretboard "play step" button. `events` is [{midi, time, duration}] in seconds relative to now;

@@ -749,6 +749,8 @@
     <button id="pauseBtn" class="btn" title="Pause / Resume"><span class="ic">⏸</span><span class="txt">⏸ Pause</span></button>
     <button class="btn toggle" data-for="loopChk" title="Loop the segment" aria-pressed="false"><span class="ic">🔁</span><span class="txt">🔁 Loop segment</span></button>
     <input type="checkbox" id="loopChk" hidden>   <!-- loop state; toggled by the button above -->
+    <label class="play-delay" title="Seconds of quiet after you press Play, before it starts">Start delay <input id="startDelaySec" type="number" min="0" max="60" step="0.5" value="0" style="width:3.2em"> s</label>
+    <label class="play-delay" title="Seconds of quiet between repeats while Loop is on">Gap between repeats <input id="loopGapSec" type="number" min="0" max="60" step="0.5" value="0" style="width:3.2em"> s</label>
     <button class="btn toggle" data-for="followChk" title="Follow the play cursor: scroll the score so the bars being played stay in view" aria-pressed="true"><span class="ic">👁</span><span class="txt">👁 Follow</span></button>
     <input type="checkbox" id="followChk" checked hidden>   <!-- scroll-to-cursor; on by default -->
     <button class="btn toggle" data-for="metroChk" title="Metronome: a steady click at the tempo now — accents the downbeat from the time signature. Independent of playback." aria-pressed="false"><span class="ic">🎵</span><span class="txt">🎵 Metronome</span></button>
@@ -1734,8 +1736,28 @@ Can you hear it?       &gt; ask()"></textarea>
       // The cursor also steps on every counted beat between the notes.
       beatsBetween: (a, b, ownBar) => (renderer && renderer.countedBeatsBetween ? renderer.countedBeatsBetween(a, b, ownBar) : []),
       onBeat: (beat) => { if (renderer && renderer.stepCursorBetween) renderer.stepCursorBetween(beat); },
-      secondsPerBeat: () => 60 / currentTempo() });
+      secondsPerBeat: () => 60 / currentTempo(),
+      loopGap: loopGapValue,
+      // After a gap the "on play" click would be off the beat; line it up again as each repeat starts.
+      onPass: () => { if (loopGapValue() > 0 && midiPlaying) updateMetro(true); } });
     return player;
+  }
+  // Start delay and the gap between repeats, in seconds. Both are kept for the next visit.
+  const PLAY_DELAY_KEYS = { startDelaySec: 'cupitor:music:startDelaySec', loopGapSec: 'cupitor:music:loopGapSec' };
+  function delaySeconds(id) {
+    const v = parseFloat(document.getElementById(id).value);
+    return Number.isFinite(v) && v > 0 ? Math.min(v, 60) : 0;
+  }
+  const startDelayValue = () => delaySeconds('startDelaySec');
+  const loopGapValue = () => delaySeconds('loopGapSec');
+  for (const [id, key] of Object.entries(PLAY_DELAY_KEYS)) {
+    const input = document.getElementById(id);
+    try { const saved = localStorage.getItem(key); if (saved != null) input.value = saved; } catch (_) {}
+    input.addEventListener('change', () => {
+      try { localStorage.setItem(key, String(delaySeconds(id))); } catch (_) {}
+      // A new gap applies to the loop that is already running.
+      if (id === 'loopGapSec' && player && document.getElementById('loopChk').checked) player.setLoop(true);
+    });
   }
   function segmentRange() {
     // Fields hold PRINTED numbers; convert to the sequential numbers used internally / by OSMD.
@@ -1772,7 +1794,8 @@ Can you hear it?       &gt; ask()"></textarea>
   // `barRange` ([fromPrinted, toPrinted]) plays exactly those bars WITHOUT touching the view or the
   // segment fields — how a script's playBars() works. Omitted, the range comes from the page as before
   // (chord window, click-selected start, or the segment).
-  function playMidi(barRange = null) {
+  // `delay` is the start delay in seconds; only the main Play passes one.
+  function playMidi(barRange = null, { delay = 0 } = {}) {
     stopVarPlayback();   // never overlap the variation preview on the shared Tone.Transport
     if (!currentDetail) return;
     // MusicXML pieces get a time-accurate, polyphonic schedule from the source; note-text
@@ -1823,20 +1846,35 @@ Can you hear it?       &gt; ask()"></textarea>
     const startAbsBeat = schedule.length ? (schedule[0].beat || 0) : 0;
     const anacrusis = (renderer && renderer.anacrusisBeats) ? renderer.anacrusisBeats() : N;
     ({ phase: metroPhase, beatOffset: metroBeatOffset } = downbeatAlignment(startAbsBeat, anacrusis, N));
-    midiPlaying = true;   // for the "on play" metronome (aligned once audio actually starts, below)
+    // For the "on play" metronome (aligned once audio actually starts, below). During a start delay
+    // nothing plays, so the click waits too.
+    midiPlaying = !delay;
+    if (delay) updateMetro(false);
     startPending = true;  // the transport starts only once the instrument has loaded — see startFabSync
-    p.play()
-      .then(() => {
+    const run = ++midiRun;
+    if (delay) setTransportMsg(`Starting in ${delay} s…`);
+    p.play({ delay })
+      .then((started) => {
+        if (run !== midiRun) return;   // a later Play took over while this one waited
+        if (started === false) {       // stopped or paused during the start delay
+          setTransportMsg('Start cancelled.');
+          midiPlaying = false; updateMetro(false);
+          startPending = false; updateFab();
+          return;
+        }
+        midiPlaying = true;
         setTransportMsg(`Playing ${schedule.length} notes${span}`, 'ok');
         updateMetro(true);   // start/re-phase the click to playback's first beat
         startPending = false; updateFab();
       })
       .catch(() => {
+        if (run !== midiRun) return;
         setTransportMsg('Playback error.', 'err');
         midiPlaying = false; updateMetro(false);
         startPending = false; updateFab();   // nothing is playing — don't leave the FAB showing ⏸
       });
   }
+  let midiRun = 0;   // counts main-sheet Plays, so a cancelled one can tell it was replaced
   // Beats of silence inserted between the runs of a skip-playback (tags / phrases / rhythm).
   function breathBeatsValue() {
     const breath = parseFloat(document.getElementById('breathBeats').value);
@@ -1923,14 +1961,39 @@ Can you hear it?       &gt; ask()"></textarea>
     ytMonitor = setInterval(() => {
       if (!yt || !yt.isReady()) return;
       if (yt.getCurrentTime() >= endSec) {
-        if (document.getElementById('loopChk').checked) yt.seekTo(startSec);
+        const gap = loopGapValue();
+        if (document.getElementById('loopChk').checked && !gap) yt.seekTo(startSec);
+        else if (document.getElementById('loopChk').checked) {
+          // Quiet between repeats: stop at the end, then start the segment again after the gap.
+          yt.pause(); clearYtMonitor();
+          const restart = () => { ytGap = null; yt.seekTo(startSec); yt.play(); startYtMonitor(startSec, endSec); };
+          ytGap = { restart, timer: setTimeout(restart, gap * 1000) };
+        }
         // Reaching the segment's end stops playback without any button being pressed, so clear the
         // flag the FAB reads — otherwise it stays on ⏸ with nothing playing.
         else { yt.pause(); clearYtMonitor(); ytPlaying = false; updateFab(); }
       }
     }, 200);
   }
+  // A YouTube repeat waiting out its gap ({ restart, timer }), and a YouTube Play waiting out its
+  // start delay.
+  let ytGap = null, ytStartTimer = null;
+  function clearYtWaits() {
+    if (ytGap) { clearTimeout(ytGap.timer); ytGap = null; }
+    if (ytStartTimer) { clearTimeout(ytStartTimer); ytStartTimer = null; }
+  }
+  // Cancels a Play still waiting out its start delay. True when there was one.
+  function cancelPendingStart() {
+    if (player && player.isStarting()) { player.stop(); return true; }   // playMidi's then() resets the state
+    if (ytStartTimer) {
+      clearTimeout(ytStartTimer); ytStartTimer = null;
+      ytPlaying = false; setTransportMsg('Start cancelled.'); updateFab();
+      return true;
+    }
+    return false;
+  }
   function playYouTube() {
+    clearYtWaits();
     const url = currentDetail && currentDetail.meta && currentDetail.meta.youtube;
     const id = parseYouTubeId(url);
     if (!id) { setTransportMsg('No linked YouTube video.', 'err'); return; }
@@ -1952,9 +2015,19 @@ Can you hear it?       &gt; ask()"></textarea>
       document.getElementById('guessEndSec').value = g.toFixed(1);
       return g;
     };
-    const begin = () => {
+    const playing = 'Playing YouTube' + (hasSeg ? ' (segment)' : '');
+    const delay = startDelayValue();
+    const play = () => {
       const s = startFor(); yt.seekTo(s); yt.play();
       if (hasSeg) startYtMonitor(s, endFor()); else clearYtMonitor();
+      setTransportMsg(playing, 'ok');
+    };
+    // With a start delay the video waits, paused, for that long first.
+    const begin = () => {
+      if (!delay) { play(); return; }
+      yt.pause(); clearYtMonitor();
+      setTransportMsg(`Starting in ${delay} s…`);
+      ytStartTimer = setTimeout(() => { ytStartTimer = null; play(); }, delay * 1000);
     };
     try {
       if (!yt) {
@@ -1972,7 +2045,6 @@ Can you hear it?       &gt; ask()"></textarea>
         // reloading mid-play raced with the immediate seek and restarted from 0).
         begin();
       }
-      setTransportMsg('Playing YouTube' + (hasSeg ? ' (segment)' : ''), 'ok');
     } catch (e) { setTransportMsg('YouTube error: ' + e.message, 'err'); }
   }
   document.getElementById('instrSel').onchange = () => { if (player) player.setInstrument(document.getElementById('instrSel').value); };
@@ -2000,7 +2072,15 @@ Can you hear it?       &gt; ask()"></textarea>
     };
   });
   // Loop's effect lives on its checkbox so the generic toggle drives it (and applies live).
-  document.getElementById('loopChk').onchange = () => { if (player) player.setLoop(document.getElementById('loopChk').checked); };
+  document.getElementById('loopChk').onchange = () => {
+    const on = document.getElementById('loopChk').checked;
+    if (player) player.setLoop(on);
+    // Loop off in a YouTube gap: the segment has ended, so no repeat follows.
+    if (!on && ytGap) {
+      clearTimeout(ytGap.timer); ytGap = null;
+      ytPlaying = false; paused = false; updatePauseLabel();
+    }
+  };
 
   // Metronome — a steady click at the current tempo, accenting the downbeat from the piece's time
   // signature. TWO independent controls share one click engine (its own clock, so no double-clicks):
@@ -2438,22 +2518,26 @@ Can you hear it?       &gt; ask()"></textarea>
   document.getElementById('playBtn').onclick = () => {
     paused = false; seekPending = false; updatePauseLabel();   // a fresh Play consumes any pending seek
     setLastPlay(null);   // the main transport takes the floating button back from whatever panel had it
+    clearYtWaits();   // a YouTube start or repeat still waiting must not start over this Play
     const isYt = document.getElementById('srcSel').value === 'youtube';
     ytPlaying = isYt;   // started fresh; only meaningful for the YouTube source
-    (isYt ? playYouTube() : playMidi());
+    (isYt ? playYouTube() : playMidi(null, { delay: startDelayValue() }));
     document.getElementById('fabIcon').textContent = '⏸';   // we just started — reflect it immediately
   };
   // Mobile floating play/pause button drives the same transport toggle as the spacebar.
   document.getElementById('fabPlay').addEventListener('click', transportToggle);
   document.getElementById('pauseBtn').onclick = () => {
     const isYt = document.getElementById('srcSel').value === 'youtube';
+    // Pause while the start delay counts down cancels the start; nothing is playing yet to resume.
+    if (!paused && cancelPendingStart()) return;
     if (!paused) {
+      if (isYt && ytGap) { clearTimeout(ytGap.timer); ytGap.timer = null; }   // Resume starts the repeat
       if (isYt) { if (yt) yt.pause(); } else if (player) player.pause();
       paused = true;
       if (!isYt) { midiPlaying = false; updateMetro(false); }   // pause the "on play" click with the piece
     } else {
       // Resume: if the cursor was moved (clicked) while paused, start fresh from it; else continue.
-      if (isYt) { if (yt) yt.play(); ytPlaying = true; }
+      if (isYt) { if (ytGap) ytGap.restart(); else if (yt) yt.play(); ytPlaying = true; }
       // The click-to-play-from cursor belongs to the main sheet. While a panel's ▶ holds the transport
       // its schedule has nothing to seek within, so honour the pending seek only when the sheet is what
       // is playing — otherwise Resume would jump out of the phrase and restart the whole piece.
@@ -2467,6 +2551,7 @@ Can you hear it?       &gt; ask()"></textarea>
   // while typing in a field). Resume if paused; pause if playing; otherwise start from the top.
   function transportToggle() {
     if (paused) { document.getElementById('pauseBtn').click(); return; }   // resume
+    if (cancelPendingStart()) return;   // a second press during the start delay cancels it
     const isYt = document.getElementById('srcSel').value === 'youtube';
     const playing = isYt
       ? ytPlaying
@@ -2926,6 +3011,7 @@ Can you hear it?       &gt; ask()"></textarea>
     document.getElementById('tempoInput').value = (detail.meta && detail.meta.tempo) || 90;
     if (player) player.stop();
     setLastPlay(null);   // a fresh piece has no "last played" yet — the floating button means the sheet
+    clearYtWaits();
     renderer.clearMeasureHighlight();   // a plain piece preview carries no captured-range shading
     renderer.applyResponsiveZoom(document.getElementById('osmdPreview').clientWidth || window.innerWidth);
     renderer.showFull();
@@ -6564,7 +6650,7 @@ Can you hear it?       &gt; ask()"></textarea>
     document.getElementById('metroChk').checked = false;
     document.getElementById('metroPlayChk').checked = false;
     syncToggles(); if (metro) metro.stop();   // reset both metronome toggles
-    clearYtMonitor(); if (yt) yt.pause();
+    clearYtMonitor(); clearYtWaits(); if (yt) yt.pause();
     paused = false; ytPlaying = false; updatePauseLabel();
     document.getElementById('musicPreview').style.display = 'none';
     document.getElementById('suppressPanel').style.display = 'none';
