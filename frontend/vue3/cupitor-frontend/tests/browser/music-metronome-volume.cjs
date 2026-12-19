@@ -16,6 +16,7 @@ async function main() {
     await page.route('**/*', serveMusicApp(eighths))
     await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
     await page.locator('#osmdPreview svg').first().waitFor()
+    await page.click('[data-for="metroChk"]')   // the slider shows only while a metronome is on
     assert.equal(await page.locator('#metroVol').inputValue(), '70')
     await page.locator('#metroVol').fill('30')
     assert.equal(await page.evaluate(() => localStorage.getItem('musicMetronomeVolume')), '30')

@@ -2102,6 +2102,22 @@ Can you hear it?       &gt; ask()"></textarea>
     const on = !!(chk && chk.checked);
     btn.classList.toggle('active', on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    syncDependentControls();
+  }
+  // Controls that mean something only while another is set stay hidden until then: the loop gap
+  // with Loop, the click volume with either metronome, the MIDI/YouTube picker with a linked video,
+  // and Show segment with both bars filled in. Called wherever any of those change.
+  function syncDependentControls() {
+    const $ = (id) => document.getElementById(id);
+    // While a piece loads (no currentDetail yet) the picker keeps its value and visibility.
+    if (currentDetail) {
+      const hasVideo = !!parseYouTubeId(currentDetail.meta && currentDetail.meta.youtube);
+      if (!hasVideo) $('srcSel').value = 'midi';
+      $('srcSel').hidden = !hasVideo;
+    }
+    $('loopGapSec').closest('label').hidden = !$('loopChk').checked;
+    document.querySelector('.metro-vol').hidden = !($('metroChk').checked || $('metroPlayChk').checked);
+    $('previewSegBtn').hidden = !($('segFrom').value && $('segTo').value);
   }
   function syncToggles() { document.querySelectorAll('.btn.toggle').forEach(syncToggle); }
   document.querySelectorAll('.btn.toggle').forEach((btn) => {
@@ -2654,6 +2670,7 @@ Can you hear it?       &gt; ask()"></textarea>
     if (res.error) { setMediaMsg(res.error, 'err'); return; }
     index = res.index;
     if (currentDetail && currentDetail.meta) currentDetail.meta.youtube = url;
+    syncDependentControls();
     unpushedIds.add(currentPreviewId);
     render(); updatePushBtn();
     setMediaMsg('Linked locally — click "Push changes" to publish.', 'ok');
@@ -3046,6 +3063,7 @@ Can you hear it?       &gt; ask()"></textarea>
     document.getElementById('instrSel').value = instrumentVoiceKey(detail.meta && detail.meta.instrument);
     if (player) player.setInstrument(document.getElementById('instrSel').value);
     document.getElementById('ytUrl').value = (detail.meta && detail.meta.youtube) || '';
+    syncDependentControls();
     document.getElementById('guessSec').value = '';
     document.getElementById('guessEndSec').value = '';
     document.getElementById('vocabNote').value = '';
@@ -3055,6 +3073,8 @@ Can you hear it?       &gt; ask()"></textarea>
     if (player) player.stop();
     setLastPlay(null);   // a fresh piece has no "last played" yet — the floating button means the sheet
     clearYtWaits();
+    clearYtMonitor(); if (yt) yt.pause();   // the last piece's video stops too, as on Close
+    paused = false; ytPlaying = false; updatePauseLabel();
     renderer.clearMeasureHighlight();   // a plain piece preview carries no captured-range shading
     renderer.applyResponsiveZoom(document.getElementById('osmdPreview').clientWidth || window.innerWidth);
     renderer.showFull();
@@ -5942,6 +5962,7 @@ Can you hear it?       &gt; ask()"></textarea>
   // Everything that depends on WHICH notes are drawn: the rhythm list, and the colour legend (a segment
   // can hold fewer voices than the whole piece).
   function onDrawnRangeChanged() {
+    syncDependentControls();
     resetChordWhatIf();
     refreshRhythmIfOpen();
     // A group's "what these bars hold" line reads the DRAWN notes, so it changes with the view too.
@@ -6244,6 +6265,7 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!windowState.measureRange) { setMediaMsg('No notes in the window', 'err'); return; }
     document.getElementById('segFrom').value = toPrintedMeasure(windowState.measureRange[0]);
     document.getElementById('segTo').value = toPrintedMeasure(windowState.measureRange[1]);
+    syncDependentControls();
     if (renderer) renderer.setSelectedChords([...windowPicks]);
     document.getElementById('addVocabBtn').click();   // reuse Add/update-to-vocab (times, note, confirm)
   };
@@ -6353,6 +6375,8 @@ Can you hear it?       &gt; ask()"></textarea>
       warn.textContent = '';
     }
   }
+  document.getElementById('segFrom').addEventListener('input', syncDependentControls);
+  document.getElementById('segTo').addEventListener('input', syncDependentControls);
   document.getElementById('segFrom').addEventListener('input', refreshVariationsGuardrail);
   document.getElementById('segTo').addEventListener('input', refreshVariationsGuardrail);
   document.getElementById('variationsSection').addEventListener('toggle', (e) => { if (e.target.open) refreshVariationsGuardrail(); });
@@ -6851,6 +6875,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const from = entry.measureStart, to = entry.measureEnd;   // sequential (stored)
     document.getElementById('segFrom').value = toPrintedMeasure(from);
     document.getElementById('segTo').value = toPrintedMeasure(to);
+    syncDependentControls();
     // Freeze variation state to this saved item (no generated set — the controls act on currentVarXml).
     variations = [];
     varGenRange = [from, to];

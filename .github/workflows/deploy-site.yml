@@ -227,6 +227,7 @@ jobs:
               node tests/browser/music-notation-clicks.cjs
               node tests/browser/music-help-guide.cjs
               node tests/browser/music-play-delays.cjs
+              node tests/browser/music-dependent-controls.cjs
               node tests/browser/user-data-storage.cjs
               node tests/browser/subtitle-worker.cjs
               node tests/browser/subtitle-busy-host.cjs
