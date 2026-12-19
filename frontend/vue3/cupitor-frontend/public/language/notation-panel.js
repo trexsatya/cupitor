@@ -19,8 +19,6 @@ const SEEK_SLACK = 0.02
 // Height of the beat counts under a line of music, in px.
 const COUNTS_PX = 30
 const NARROW_PX = 640
-const MORE_TEXT = 'More…'
-const LESS_TEXT = 'Less'
 const MAX_CACHED = 3
 const MIN_BPM = 20
 const MAX_BPM = 300
@@ -174,11 +172,17 @@ export function createNotationPanel(el, {
   const fillNote = doc.createElement('span'); fillNote.className = 'notation-fill-note'; fillNote.hidden = true
   const openScore = doc.createElement('a'); openScore.className = 'notation-open-score'; openScore.textContent = 'Open in score'
   openScore.target = '_blank'; openScore.rel = 'noopener'; openScore.hidden = true
-  // A narrow panel hides these behind the More button; `hidden` still wins.
-  const moreBtn = button(doc, 'notation-more', MORE_TEXT)
-  moreBtn.setAttribute('aria-expanded', 'false')
-  for (const node of [syncBox, nudgeBox, noteSyncLabel, clear, tempoLabel, muteLabel, namesLabel, metroVolLabel, change, remove, fillBtn, openScore]) node.classList.add('notation-extra')
-  controls.append(bar1, tap, undo, syncBox, nudgeBox, noteSyncLabel, clear, tempoLabel, playBtn, muteLabel, namesLabel, metroLabel, metroVolLabel, moreBtn, change, remove, fillBtn, fillNote, openScore, syncNote)
+  // The row under the score: what is used while practising. Score management is in the menu.
+  const row = doc.createElement('div'); row.className = 'notation-row'
+  metroVolLabel.hidden = true
+  const menu = doc.createElement('details'); menu.className = 'notation-menu'
+  const menuBtn = doc.createElement('summary'); menuBtn.className = 'notation-menu-btn'
+  menuBtn.textContent = '⋯'; menuBtn.setAttribute('aria-label', 'Score menu')
+  const menuList = doc.createElement('div'); menuList.className = 'notation-menu-list'
+  menuList.append(change, fillBtn, openScore, remove)
+  menu.append(menuBtn, menuList)
+  row.append(bar1, tap, undo, syncBox, nudgeBox, noteSyncLabel, clear, tempoLabel, playBtn, metroLabel, metroVolLabel, muteLabel, namesLabel, menu)
+  controls.append(row, fillNote, syncNote)
   const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
   const changeControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
   changeBox.append(changeControls.el)
@@ -345,6 +349,7 @@ export function createNotationPanel(el, {
   let metroSeq = 0
   async function metroChanged() {
     const mine = ++metroSeq
+    metroVolLabel.hidden = !metroBox.checked
     if (!metroBox.checked) { stopMetro(); return }
     // Inside the tick, so iOS lets the audio context start.
     try { const r = resumeAudio(); if (r && r.catch) r.catch(() => {}) } catch (_) {}
@@ -354,11 +359,11 @@ export function createNotationPanel(el, {
         if (destroyed || mine !== metroSeq || !metroBox.checked) return
         metro = makeMetronome({ Tone: (doc.defaultView || window).Tone })
         metro.setVolume(Number(metroVol.value))
-      } catch (_) { if (mine === metroSeq) { metro = null; metroBox.checked = false; setMsg(TONE_MSG) } return }
+      } catch (_) { if (mine === metroSeq) { metro = null; metroBox.checked = false; metroVolLabel.hidden = true; setMsg(TONE_MSG) } return }
     }
     if (playing) startSteady(); else startMetroTimer()
   }
-  function metroOff() { metroSeq++; metroBox.checked = false; stopMetro() }
+  function metroOff() { metroSeq++; metroBox.checked = false; metroVolLabel.hidden = true; stopMetro() }
 
   function finishPlayback() {
     starting++
@@ -559,11 +564,9 @@ export function createNotationPanel(el, {
     show(c)
   }
 
-  function setMoreOpen(open) {
-    el.classList.toggle('notation-more-open', open)
-    moreBtn.textContent = open ? LESS_TEXT : MORE_TEXT
-    moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false')
-  }
+  const closeMenu = () => { menu.open = false }
+  // The menu is shown only when it has an item to show.
+  const updateMenu = () => { menu.hidden = [change, fillBtn, openScore, remove].every((n) => n.hidden) }
   // A width of 0 (panel hidden) keeps the current state.
   function syncNarrow() {
     const w = score.clientWidth || score.getBoundingClientRect().width
@@ -573,7 +576,7 @@ export function createNotationPanel(el, {
   function show(next) {
     // Practice may pass a fresh copy of the same card; its notation is shared.
     const sameCard = next === card || (!!next && !!card && !!next.notation && next.notation === card.notation)
-    if (!sameCard) { endTake(); resetSync(); stopPlayback(); closeFill(); fillNote.hidden = true; metroOff(); setMoreOpen(false) }
+    if (!sameCard) { endTake(); resetSync(); stopPlayback(); closeFill(); fillNote.hidden = true; metroOff(); closeMenu() }
     card = next || null
     el.hidden = false
     syncNarrow()
@@ -585,6 +588,7 @@ export function createNotationPanel(el, {
     for (const node of [bar1, syncBox, nudgeBox, noteSyncLabel, tap, undo, clear, tempoLabel, change, remove, sources]) node.hidden = !editable
     if (!editable) noteSyncBox.checked = false
     fillBtn.hidden = !(getChordFloor && saveChordLines && editable)
+    updateMenu()
     if (!editable) { changeBox.hidden = true; syncNote.hidden = true }
     const n = card && card.notation
     openScore.hidden = true
@@ -599,6 +603,7 @@ export function createNotationPanel(el, {
     const href = openInScoreUrl(n.source)
     openScore.hidden = !href
     if (href) openScore.href = href
+    updateMenu()
     const base = n.timing || {}
     if (base !== own || n.xml !== xml) endTake()
     const scoreBpm = readTempo(n.xml)
@@ -919,7 +924,10 @@ export function createNotationPanel(el, {
   fillBtn.addEventListener('click', openFill)
   fillSave.addEventListener('click', doFillSave)
   fillCancel.addEventListener('click', () => { if (!saving) closeFill() })
-  moreBtn.addEventListener('click', () => setMoreOpen(!el.classList.contains('notation-more-open')))
+  const outside = (e) => { if (menu.open && !menu.contains(e.target)) closeMenu() }
+  doc.addEventListener('click', outside)
+  menu.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu.open) { closeMenu(); menuBtn.focus() } })
+  menuList.addEventListener('click', closeMenu)
   change.addEventListener('click', () => { changeBox.hidden = !changeBox.hidden })
   remove.addEventListener('click', removeNotation)
   retry.addEventListener('click', () => { if (xml) render() })
@@ -930,6 +938,7 @@ export function createNotationPanel(el, {
 
   function destroy() {
     destroyed = true; token++; fillSeq++
+    doc.removeEventListener('click', outside)
     stopPlayback(); metroOff()
     if (metro) { try { metro.dispose() } catch (_) {} }
     if (ro) ro.disconnect()

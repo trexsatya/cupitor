@@ -1122,27 +1122,15 @@ describe('metronome', () => {
   })
 })
 
-// "More" button: a narrow score box hides the rarely used controls.
 function scoreWidth(s, w) {
   const score = s.el.querySelector('.notation-score')
   Object.defineProperty(score, 'clientWidth', { configurable: true, get: () => w.v })
 }
-test('a narrow score box shows a More button that opens and closes the extra controls', async () => {
+test('the panel is marked narrow below 640 px of score and keeps the mark while hidden', async () => {
   const s = widthSetup(); s.w = 500
   const w = { v: 500 }; scoreWidth(s, w)
   s.panel.show(cardOf(xml)); await flush()
-  const more = s.el.querySelector('.notation-more')
   expect(s.el.classList.contains('notation-narrow')).toBe(true)
-  expect(more.textContent).toBe('More…')
-  expect(more.getAttribute('aria-expanded')).toBe('false')
-  more.click()
-  expect(s.el.classList.contains('notation-more-open')).toBe(true)
-  expect(more.textContent).toBe('Less')
-  expect(more.getAttribute('aria-expanded')).toBe('true')
-  more.click()
-  expect(s.el.classList.contains('notation-more-open')).toBe(false)
-  expect(more.textContent).toBe('More…')
-  expect(more.getAttribute('aria-expanded')).toBe('false')
   w.v = 900; s.fire()
   expect(s.el.classList.contains('notation-narrow')).toBe(false)
   w.v = 500; s.fire()
@@ -1151,21 +1139,49 @@ test('a narrow score box shows a More button that opens and closes the extra con
   expect(s.el.classList.contains('notation-narrow')).toBe(true)
 })
 
-test('More starts closed for a new card and the extras are marked', async () => {
-  const s = widthSetup(); s.w = 500
-  scoreWidth(s, { v: 500 })
-  s.panel.show(cardOf(xml)); await flush()
-  s.el.querySelector('.notation-more').click()
-  expect(s.el.classList.contains('notation-more-open')).toBe(true)
-  s.panel.show(cardOf(other)); await flush()
-  expect(s.el.classList.contains('notation-more-open')).toBe(false)
-  for (const c of ['notation-tempo-label', 'notation-metro-vol-label', 'notation-nudge', 'notation-sync', 'notation-clear',
-    'notation-mute-label', 'notation-names-label', 'notation-change', 'notation-remove', 'notation-fill', 'notation-open-score']) {
-    expect(s.el.querySelector('.' + c).classList.contains('notation-extra')).toBe(true)
-  }
-  for (const c of ['notation-bar1', 'notation-tap', 'notation-play', 'notation-metro-label']) {
-    expect(s.el.querySelector('.' + c).classList.contains('notation-extra')).toBe(false)
-  }
+describe('score menu and default row', () => {
+  const q = (s, c) => s.el.querySelector(c)
+  async function open(opts) { const s = setup(opts); s.panel.show(s.card); await flush(); return s }
+  test('the default row holds Play, Metronome, Mute video and Note names; there is no More button', async () => {
+    const s = await open()
+    expect(q(s, '.notation-more')).toBeNull()
+    const row = q(s, '.notation-row')
+    for (const c of ['.notation-play', '.notation-metro', '.notation-mute', '.notation-names']) expect(row.querySelector(c)).not.toBeNull()
+  })
+  test('click volume shows only while the metronome is on', async () => {
+    const s = await open()
+    const vol = q(s, '.notation-metro-vol-label'), box = q(s, '.notation-metro')
+    expect(vol.hidden).toBe(true)
+    box.checked = true; box.dispatchEvent(new Event('change'))
+    expect(vol.hidden).toBe(false)
+    box.checked = false; box.dispatchEvent(new Event('change'))
+    expect(vol.hidden).toBe(true)
+  })
+  test('the score menu holds Change, Fill chords, Open in score and Remove', async () => {
+    const s = await open()
+    expect([...q(s, '.notation-menu-list').children].map((c) => c.className)).toEqual(['notation-change', 'notation-fill', 'notation-open-score', 'notation-remove'])
+    expect(q(s, '.notation-menu-btn').getAttribute('aria-label')).toBe('Score menu')
+    expect(q(s, '.notation-menu-btn').textContent).toBe('⋯')
+  })
+  test('the score menu closes on outside click, Escape and after an item', async () => {
+    const s = await open()
+    const menu = q(s, '.notation-menu'), box = q(s, '.notation-change-box')
+    menu.open = true; document.body.click()
+    expect(menu.open).toBe(false)
+    menu.open = true; menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(menu.open).toBe(false)
+    menu.open = true; click(s.el, '.notation-change')
+    expect(menu.open).toBe(false)
+    expect(box.hidden).toBe(false)
+  })
+  test("a panel that can't edit has no Change, Fill or Remove in the menu", async () => {
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+    createNotationPanel(el, { getVideoTime: () => 0, canEdit: () => false, getChordFloor: () => 0, saveChordLines: () => true, loadLibrary: () => Promise.resolve(), loadTone: () => Promise.resolve(), makeRenderer: () => r }).show(cardOf(xml))
+    await flush()
+    for (const c of ['.notation-change', '.notation-fill', '.notation-remove']) expect(el.querySelector(c).hidden).toBe(true)
+    expect(el.querySelector('.notation-menu').hidden).toBe(true)
+  })
 })
 
 test('Remove notation asks, then takes the score off the card and offers the sources again', async () => {

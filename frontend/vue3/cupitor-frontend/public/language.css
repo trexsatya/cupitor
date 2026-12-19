@@ -7415,6 +7415,17 @@ body.music-subject :is(
 .notation-panel button.notation-mark.notation-mark-on, .notation-panel button.notation-mark.notation-mark-on:hover:not(:disabled) { background: #ffcc00; opacity: 1; }
 .notation-panel button.notation-mark:disabled { cursor: default; opacity: .85; }
 .notation-panel .notation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.notation-panel .notation-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+.notation-panel .notation-menu { position: relative; margin-left: auto; }
+.notation-panel .notation-menu[hidden] { display: none; }
+.notation-panel .notation-menu-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 40px; min-height: 32px; padding: 4px 11px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 8px; color: #eee; background: rgba(255, 255, 255, .07); font-size: 16px; line-height: 1; cursor: pointer; list-style: none; user-select: none; }
+.notation-panel .notation-menu-btn::-webkit-details-marker { display: none; }
+.notation-panel .notation-menu-btn:hover, .notation-panel .notation-menu[open] .notation-menu-btn { background: rgba(255, 255, 255, .16); }
+.notation-panel .notation-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column; gap: 2px; min-width: 200px; padding: 6px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 10px; background: #222; box-shadow: 0 6px 20px rgba(0, 0, 0, .5); }
+.notation-panel .notation-menu-list > * { display: block; box-sizing: border-box; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #eee; font-size: 13px; text-align: left; text-decoration: none; }
+.notation-panel .notation-menu-list > *[hidden] { display: none; }
+.notation-panel .notation-menu-list > button:hover:not(:disabled), .notation-panel .notation-menu-list > a:hover { background: rgba(255, 255, 255, .12); }
+.notation-panel .notation-menu-list > .notation-open-score::after { content: ' ↗'; }
 .notation-panel .notation-controls[hidden], .notation-panel .notation-msg[hidden], .notation-panel .notation-empty[hidden] { display: none; }
 .notation-panel button { min-height: 32px; padding: 4px 11px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 8px; color: #eee; background: rgba(255, 255, 255, .07); font-size: 13px; cursor: pointer; }
 .notation-panel button:hover:not(:disabled) { background: rgba(255, 255, 255, .16); }
@@ -7425,7 +7436,7 @@ body.music-subject :is(
 .notation-panel button.notation-remove { color: #ff9c9c; border-color: rgba(240, 120, 120, .4); background: transparent; }
 .notation-panel .notation-controls { font-size: 13px; }
 .notation-panel .notation-controls label { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
-.notation-panel .notation-controls label[hidden], .notation-panel.notation-narrow:not(.notation-more-open) .notation-controls label.notation-extra { display: none; }
+.notation-panel .notation-controls label[hidden] { display: none; }
 .notation-panel :is(.notation-sync, .notation-nudge) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .notation-panel :is(.notation-sync, .notation-nudge)[hidden], .notation-panel .notation-sync-note[hidden] { display: none; }
 /* A narrow panel keeps the nudge buttons, the point and Remove on one line; a long point name is cut short. */
@@ -7439,8 +7450,6 @@ body.music-subject :is(
 .notation-panel .notation-sync-note { padding: 4px 10px; border-radius: 8px; color: #a9e8c3; background: #16382a; }
 /* A small screen with every control open: the controls scroll, the score keeps its
    room, and the answer to a press stays in view. */
-:is(#songNotationPanel, #practiceMode .practice-notation).notation-narrow.notation-more-open .notation-controls { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-:is(#songNotationPanel, #practiceMode .practice-notation).notation-narrow.notation-more-open .notation-score { flex: 1 1 60px; }
 .notation-panel .notation-sync-note { position: sticky; bottom: 0; }
 .notation-panel .notation-sync-note.notation-refused { color: #ffb4ae; background: #45201e; }
 @keyframes notation-flash { from { box-shadow: 0 0 0 3px currentColor; } to { box-shadow: 0 0 0 3px transparent; } }
@@ -7449,9 +7458,6 @@ body.music-subject :is(
 .notation-panel :is(.notation-sync-bar, .notation-sync-beat, .notation-sync-pass, .notation-tempo) { box-sizing: border-box; width: 4.5em; min-height: 32px; padding: 2px 6px; border: 1px solid rgba(255, 255, 255, .25); color: #eee; background: #111; border-radius: 8px; }
 .notation-panel .notation-sync-pass { width: 7em; }
 .notation-panel .notation-metro-vol { width: 80px; }
-.notation-panel .notation-more { display: none; }
-.notation-panel.notation-narrow .notation-more { display: inline-block; }
-.notation-panel.notation-narrow:not(.notation-more-open) .notation-extra { display: none; }
 .notation-panel .notation-fill-box[hidden], .notation-panel .notation-fill-note[hidden], .notation-panel .notation-fill-error[hidden] { display: none; }
 .notation-panel button:disabled { opacity: .5; cursor: not-allowed; }
 .notation-panel .notation-fill-box { margin-top: 6px; padding: 6px; border: 1px solid #444; border-radius: 8px; }
