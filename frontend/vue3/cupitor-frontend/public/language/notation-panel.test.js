@@ -59,6 +59,7 @@ test('nudges, tap bar and clear marks report timing', async () => {
   expect(s.onTimingChange.mock.calls[0][0].anchor).toBeCloseTo(10.05)
   click(s.el, '.notation-nudge-back')
   expect(s.onTimingChange.mock.calls[1][0].anchor).toBeCloseTo(10)
+  click(s.el, '.notation-sync-toggle')
   s.time.t = 18.2; s.panel.tapBar()
   const withMark = s.onTimingChange.mock.calls[2][0]
   expect(withMark.marks.length).toBe(1)
@@ -72,7 +73,7 @@ describe('Sync here', () => {
   const type = (input, v) => { input.value = v; input.dispatchEvent(new Event('input')) }
   const key = (input, k) => input.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
   const last = (s) => s.onTimingChange.mock.calls.at(-1)[0]
-  async function open(opts) { const s = setup(opts); s.panel.show(s.card); await flush(); return { ...s, bar: q(s, '.notation-sync-bar'), beat: q(s, '.notation-sync-beat'), note: q(s, '.notation-sync-note') } }
+  async function open(opts) { const s = setup(opts); s.panel.show(s.card); await flush(); click(s.el, '.notation-sync-toggle'); return { ...s, bar: q(s, '.notation-sync-bar'), beat: q(s, '.notation-sync-beat'), note: q(s, '.notation-sync-note') } }
 
   test('the boxes follow the song and are empty outside the score', async () => {
     const s = await open()
@@ -345,6 +346,7 @@ test('controls and tick do nothing, without throwing, when video time is unavail
     loadLibrary: () => Promise.resolve(), makeRenderer: () => r,
   })
   panel.show(cardOf(xml)); await flush()
+  el.querySelector('.notation-sync-toggle').click()
   expect(() => {
     el.querySelector('.notation-bar1').click()
     el.querySelector('.notation-tap').click()
@@ -1211,11 +1213,122 @@ test('a score that cannot be edited has no Remove notation', async () => {
   expect(el.querySelector('.notation-remove').hidden).toBe(true)
 })
 
+describe('sync bar', () => {
+  const q = (s, c) => s.el.querySelector(c)
+  const last = (s) => s.onTimingChange.mock.calls.at(-1)[0]
+  async function open(opts) { const s = setup(opts); s.panel.show(s.card); await flush(); return s }
+  test('Sync score opens the sync bar with Start, Mark bars and Fix; Done closes it', async () => {
+    const s = await open()
+    const bar = q(s, '.notation-syncbar'), toggle = q(s, '.notation-sync-toggle')
+    expect(bar.hidden).toBe(true)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    toggle.click()
+    expect(bar.hidden).toBe(false)
+    expect([...bar.querySelectorAll('.notation-step-label')].map((n) => n.textContent)).toEqual(['Start', 'Mark bars', 'Fix'])
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(s.panel.isSyncOpen()).toBe(true)
+    click(s.el, '.notation-sync-done')
+    expect(bar.hidden).toBe(true)
+    expect(s.panel.isSyncOpen()).toBe(false)
+  })
+  test('the toggle says not synced until Bar 1 is set', async () => {
+    const s = await open({ card: { notation: { xml, source: 'import', timing: { anchor: NaN, bpm: 120, marks: [] } } } })
+    const toggle = q(s, '.notation-sync-toggle')
+    expect(toggle.textContent).toBe('Sync score: not synced')
+    expect(toggle.classList.contains('notation-unsynced')).toBe(true)
+    toggle.click(); s.time.t = 9; click(s.el, '.notation-bar1')
+    expect(toggle.textContent).toBe('Sync score')
+    expect(toggle.classList.contains('notation-unsynced')).toBe(false)
+  })
+  test('the player readouts show the time the here buttons use', async () => {
+    const s = await open()
+    click(s.el, '.notation-sync-toggle')
+    s.time.t = 32.44; s.panel.tick()
+    const nows = [...s.el.querySelectorAll('.notation-now')]
+    expect(nows.map((n) => n.textContent)).toEqual(['player at 0:32.44', 'player at 0:32.44'])
+    s.time.t = NaN; s.panel.tick()
+    expect(nows.map((n) => n.textContent)).toEqual(['player at —', 'player at —'])
+  })
+  test('the readouts sit with Bar 1 starts here and with Sync here', async () => {
+    const s = await open()
+    const [a, b] = s.el.querySelectorAll('.notation-now')
+    expect(a.previousElementSibling.className).toBe('notation-bar1')
+    expect(b.previousElementSibling.className).toBe('notation-sync-here')
+  })
+  test('a new card closes the sync bar', async () => {
+    const s = await open(); s.time.playing = true
+    click(s.el, '.notation-sync-toggle')
+    s.time.t = 11; click(s.el, '.notation-tap')
+    expect(q(s, '.notation-sync-note').hidden).toBe(false)
+    s.panel.show(cardOf(other)); await flush()
+    expect(q(s, '.notation-syncbar').hidden).toBe(true)
+    expect(s.panel.isSyncOpen()).toBe(false)
+    expect(q(s, '.notation-sync-note').hidden).toBe(true)
+    expect(q(s, '.notation-undo-tap').disabled).toBe(true)
+  })
+  test('the same card shown again keeps the sync bar open', async () => {
+    const s = await open()
+    click(s.el, '.notation-sync-toggle')
+    s.panel.show(s.card); await flush()
+    expect(s.panel.isSyncOpen()).toBe(true)
+  })
+  test('keys only tap while the sync bar is open', async () => {
+    const s = await open(); s.time.playing = true; s.time.t = 12
+    expect(s.panel.tapBar()).toBe(false)
+    expect(s.onTimingChange).not.toHaveBeenCalled()
+    click(s.el, '.notation-sync-toggle')
+    expect(s.panel.tapBar()).toBe(true)
+    expect(s.onTimingChange).toHaveBeenCalledTimes(1)
+    click(s.el, '.notation-sync-done')
+    expect(s.panel.undoTap()).toBe(false)
+    expect(s.onTimingChange).toHaveBeenCalledTimes(1)
+  })
+  test('clicking a marker opens the sync bar with that point chosen', async () => {
+    const r = {
+      loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(),
+      measureRects: () => [0, 1, 2, 3].map((i) => ({ index: i, left: i * 100, right: i * 100 + 90, top: 0 })),
+    }
+    const s = await open({ renderer: r, card: { notation: { xml, source: 'import', timing: { anchor: 10, bpm: 120, marks: [{ bar: 1, t: 12.5 }] } } } })
+    await new Promise((res) => setTimeout(res, 30))
+    const marks = s.el.querySelectorAll('.notation-mark')
+    expect(marks.length).toBe(2)
+    expect(s.panel.isSyncOpen()).toBe(false)
+    marks[1].click()
+    expect(s.panel.isSyncOpen()).toBe(true)
+    expect(q(s, '.notation-point').textContent).toBe('Bar 2 at 0:12.50')
+  })
+  test('Sync on note click works only while the sync bar is open', async () => {
+    const s = await open()
+    const { onNoteClick } = s.makeRenderer.mock.calls[0][1]
+    click(s.el, '.notation-sync-toggle')
+    q(s, '.notation-note-sync').checked = true
+    click(s.el, '.notation-sync-done')
+    s.time.t = 13
+    expect(onNoteClick({ measure: 1, beats: 5 })).toBe(false)
+    expect(s.onTimingChange).not.toHaveBeenCalled()
+    click(s.el, '.notation-sync-toggle')
+    expect(onNoteClick({ measure: 1, beats: 5 })).toBe(true)
+    expect(s.onTimingChange).toHaveBeenCalledTimes(1)
+  })
+  test('read-only panel shows no sync controls', async () => {
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
+    const panel = createNotationPanel(el, { getVideoTime: () => 0, canEdit: () => false, loadLibrary: () => Promise.resolve(), loadTone: () => Promise.resolve(), makeRenderer: () => r })
+    panel.show({ notation: { xml, source: 'import', timing: { anchor: NaN, bpm: 120, marks: [] } } }); await flush()
+    const toggle = el.querySelector('.notation-sync-toggle')
+    expect(toggle.hidden).toBe(true)
+    expect(el.querySelector('.notation-syncbar').hidden).toBe(true)
+    toggle.click()
+    expect(panel.isSyncOpen()).toBe(false)
+    expect(el.querySelector('.notation-syncbar').hidden).toBe(true)
+  })
+})
+
 describe('takes, note clicks and points', () => {
   // simple-4-4: four bars of four beats. Bar 1 at 10 s, 120 bpm: bars every 2 s.
   const q = (s, c) => s.el.querySelector(c)
   const last = (s) => s.onTimingChange.mock.calls.at(-1)[0]
-  async function open(opts) { const s = setup(opts); s.panel.show(s.card); await flush(); return { ...s, note: q(s, '.notation-sync-note') } }
+  async function open(opts) { const s = setup(opts); s.panel.show(s.card); await flush(); click(s.el, '.notation-sync-toggle'); return { ...s, note: q(s, '.notation-sync-note') } }
   const tapAt = (s, t) => { s.time.t = t; return s.panel.tapBar() }
 
   test('while the song plays each tap is the next bar, and Backspace takes taps back', async () => {
