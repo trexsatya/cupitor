@@ -180,6 +180,9 @@ box, the position setter shows `starts <m:ss.cc>` with **-0.05 s**, **+0.05 s**
 and **Start here**. It acts on the chord just tapped. Before the first tap it
 acts on the saved chord playing now. Seeking updates it.
 
+In the song's line list, YouTube or local, each line shows its start as
+`mm:ss.mmm`, with milliseconds.
+
 While tap mode is on, the song's line list shows the chords as they are being
 tapped. A chord this tap session added, moved or retyped shows greyed, in
 italics, with "Tapped, not kept yet: press Done" on hover. The list keeps its

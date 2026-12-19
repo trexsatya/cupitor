@@ -128,3 +128,17 @@ test('showLines lists the lines given and greys the pending ones', () => {
   expect(document.querySelectorAll('#localCaptionPanel .cup-sub-cue')).toHaveLength(0);
   expect(document.body.textContent).toContain('This song has no chord lines yet.');
 });
+
+test('a music song shows line times with milliseconds; other media keep m:ss', () => {
+  const times = music => {
+    document.body.innerHTML = '<audio></audio>';
+    const panel = createMediaCaptionPanel({});
+    panel.open(document.querySelector('audio'), false, { music });
+    panel.load('1\n00:00:24,833 --> 00:00:27,050\nG\n\n2\n00:01:03,005 --> 00:01:05,000\nAm\n', '', 'sv');
+    const first = [...document.querySelectorAll('#localCaptionPanel .cup-sub-time')].map(e => e.textContent);
+    panel.showLines([{ start: 1.5, end: 2, text: 'C' }], 'sv');
+    return [...first, document.querySelector('#localCaptionPanel .cup-sub-time').textContent];
+  };
+  expect(times(true)).toEqual(['00:24.833', '01:03.005', '00:01.500']);
+  expect(times(false)).toEqual(['0:24', '1:03', '0:01']);
+});

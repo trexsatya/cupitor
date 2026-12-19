@@ -854,7 +854,7 @@
       const textBlock = node('div', {class: 'cup-sub-text'});
       renderCueText(textBlock, cue);
       row.append(node('input', {type: 'checkbox', class: 'cup-sub-pick'}),
-        node('span', {class: 'cup-sub-time cup-nolookup'}, [fmtTime(cue.start)]), textBlock);
+        node('span', {class: 'cup-sub-time cup-nolookup'}, [(typeof opts.timeLabel === 'function' && opts.timeLabel(cue.start)) || fmtTime(cue.start)]), textBlock);
       const pick = row.querySelector('.cup-sub-pick');
       pick.checked = state.selected.has(cue.id);
       // Outside select mode a row tap seeks and a word tap looks the word up.

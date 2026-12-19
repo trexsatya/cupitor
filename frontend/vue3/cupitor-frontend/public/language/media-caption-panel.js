@@ -4,16 +4,24 @@ import './caption-sidebar.js';
 import { srtToJson } from './srt-parser.js';
 import { createSubtitleTranslationLookup } from './subtitle-translation.js';
 
+// A chord line's start with milliseconds: mm:ss.mmm.
+const fineTime = sec => {
+  const ms = Math.max(0, Math.round((sec || 0) * 1000));
+  return `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms % 60000 / 1000)).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
+};
+
 export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onWord, onCapture, translateText, onSplitChange, familiarLanguage}) {
+  let music = false;
   const ui = window.__cupShared.createSubtitleUI({
+    timeLabel: start => (music ? fineTime(start) : null),
     bodyClass: 'cup-local-sub-split',
     shrinkSelectors: [],
     canStayPaused: true,
     onOpenSubtitles, onClearCues, onWord, onCapture, translateText, onSplitChange, familiarLanguage,
   });
   // A music song's lines are its chord track: no SRT is opened for it, and its
-  // player keeps room for the chord row and the score even for an audio file.
-  let music = false;
+  // player keeps room for the chord row and the score even for an audio file,
+  // and its line times show milliseconds.
   function open(media, youtube = false, options = {}) {
     music = !!options.music;
     ui.buildSidebar();

@@ -7366,7 +7366,7 @@ function _youtubeMediaLayout(on) {
   if (on) {
     $('#mediaControlPanel').stop(true, true).hide()
     _youtubeCaptionMedia.start()
-    _getLocalCaptionPanel().open(_youtubeCaptionMedia, true)
+    _getLocalCaptionPanel().open(_youtubeCaptionMedia, true, { music: isMusicSubject(getLangFromUrl().definition) })
   } else {
     _youtubeCaptionMedia.stop()
     if (!document.body.classList.contains('local-media-mode')) _localCaptionPanel?.close()
