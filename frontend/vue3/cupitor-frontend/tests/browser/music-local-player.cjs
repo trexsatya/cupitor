@@ -103,6 +103,15 @@ async function desktop(browser, shots) {
   assert.equal(await page.locator('#songScoreBtn').getAttribute('aria-pressed'), 'true')
   await shots(page, '1280-score')
 
+  // Playing a song again while the sync bar is open: the next sync bar makes room again.
+  await openSyncBar(page, panel)
+  assert.equal(await vidH(), '70vh')
+  await pick(page, [wav('Blue Bossa.wav', 20)], 'local:Blue Bossa')
+  await panel.locator('.notation-sync-toggle').waitFor({ state: 'visible' })
+  await openSyncBar(page, panel)
+  assert.equal(await vidH(), '70vh', 'the sync bar makes room again after the song was played again')
+  await page.locator('#songNotationPanel .notation-sync-done').click()
+
   // Bar 1 at 2 s reads the local element's time, not the YouTube player's.
   await page.evaluate(() => { window.__yt.time = 33 })
   await at(page, 2)

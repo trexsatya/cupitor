@@ -3284,10 +3284,11 @@ document.addEventListener('notation-names-fit', () => _studyDivider.refresh())
 let _syncVidH = null
 document.addEventListener('notation-sync-toggle', (e) => {
   const t = e.target
-  if (!t || !t.closest || !t.closest('#songNotationPanel') || !document.body.classList.contains('local-media-mode')) return
+  if (!t || !t.closest || !t.closest('#songNotationPanel')) return
   const st = document.body.style, name = '--cup-vid-h'
+  // Closing the player ends local mode before the sync bar closes, so only opening needs it.
   if (e.detail && e.detail.open) {
-    if (_syncVidH) return
+    if (_syncVidH || !document.body.classList.contains('local-media-mode')) return
     const raw = getComputedStyle(document.body).getPropertyValue(name).trim(), n = parseFloat(raw)
     const vh = /px$/.test(raw) ? (n / window.innerHeight) * 100 : n
     if (vh >= 70) return
