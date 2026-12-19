@@ -7470,11 +7470,12 @@ body.music-subject :is(
 /* While syncing: the row stays, the sync bar scrolls in the room left, the score keeps 60 px. */
 :is(#songNotationPanel, #practiceMode .practice-notation).notation-syncing .notation-controls:not([hidden]) { display: contents; }
 :is(#songNotationPanel, #practiceMode .practice-notation).notation-syncing .notation-row { flex: none; }
-:is(#songNotationPanel, #practiceMode .practice-notation).notation-syncing .notation-syncbar { flex: 0 1 auto; min-height: 64px; overflow-y: auto; }
+:is(#songNotationPanel, #practiceMode .practice-notation).notation-syncing .notation-syncbar { flex: 0 1 auto; min-height: 104px; margin-top: 6px; }
 :is(#songNotationPanel, #practiceMode .practice-notation).notation-syncing .notation-score { flex: 1 1 60px; }
-/* Done and the status line stay in view while the steps scroll. */
-.notation-panel .notation-syncbar-foot { position: sticky; bottom: 0; background: #0f1a24; }
-body.song-score-open #songNotationPanel.notation-syncing { max-height: 60%; }
+/* The steps are the only scroller; Done and the status line sit below them. */
+.notation-panel .notation-steps { display: flex; flex-direction: column; gap: 8px; flex: 0 1 auto; min-height: 44px; overflow-y: auto; scroll-snap-type: y proximity; }
+.notation-panel .notation-step { scroll-snap-align: start; flex: none; }
+@media (min-width: 1000px) { body.song-score-open:not(.local-media-mode) #songNotationPanel.notation-syncing { max-height: 60%; } }
 .notation-panel .notation-sync-note.notation-refused { color: #ffb4ae; background: #45201e; }
 @keyframes notation-flash { from { box-shadow: 0 0 0 3px currentColor; } to { box-shadow: 0 0 0 3px transparent; } }
 .notation-panel .notation-flash { animation: notation-flash .7s ease-out; }

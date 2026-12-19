@@ -3279,6 +3279,29 @@ function _musicNotationLowerMin() {
 }
 // A change in the labels' room above the score changes the region the divider keeps open.
 document.addEventListener('notation-names-fit', () => _studyDivider.refresh())
+// The local song's top pane gives the open sync bar room: at least 70vh while it is open, then back
+// to what it was (unless the divider was dragged meanwhile). Never saved.
+let _syncVidH = null
+document.addEventListener('notation-sync-toggle', (e) => {
+  const t = e.target
+  if (!t || !t.closest || !t.closest('#songNotationPanel') || !document.body.classList.contains('local-media-mode')) return
+  const st = document.body.style, name = '--cup-vid-h'
+  if (e.detail && e.detail.open) {
+    if (_syncVidH) return
+    const raw = getComputedStyle(document.body).getPropertyValue(name).trim(), n = parseFloat(raw)
+    const vh = /px$/.test(raw) ? (n / window.innerHeight) * 100 : n
+    if (vh >= 70) return
+    _syncVidH = { prev: st.getPropertyValue(name), set: '70vh' }
+    st.setProperty(name, _syncVidH.set)
+  } else {
+    if (!_syncVidH) return
+    const { prev, set } = _syncVidH
+    _syncVidH = null
+    if (st.getPropertyValue(name) !== set) return
+    if (prev) st.setProperty(name, prev); else st.removeProperty(name)
+  }
+  window.dispatchEvent(new Event('resize'))
+})
 const _studyChrome = installStudyChrome()
 
 function _studyControlIcon(kind, label) {

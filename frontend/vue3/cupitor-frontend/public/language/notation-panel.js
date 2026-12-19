@@ -203,7 +203,9 @@ export function createNotationPanel(el, {
   const syncDone = button(doc, 'notation-sync-done', 'Done')
   const syncFoot = doc.createElement('div'); syncFoot.className = 'notation-syncbar-foot'
   syncFoot.append(syncNote, syncDone)
-  syncbar.append(step('Start', bar1, bar1Now), step('Mark bars', tap, undo, syncBox, noteSyncLabel), step('Fix', nudgeBox, tempoLabel, clear), syncFoot)
+  const steps = doc.createElement('div'); steps.className = 'notation-steps'
+  steps.append(step('Start', bar1, bar1Now), step('Mark bars', tap, undo, syncBox, noteSyncLabel), step('Fix', nudgeBox, tempoLabel, clear))
+  syncbar.append(steps, syncFoot)
   controls.append(row, syncbar, fillNote)
   const changeBox = doc.createElement('div'); changeBox.className = 'notation-change-box'; changeBox.hidden = true
   const changeControls = createSourceControls(doc, { accept: (n) => accept(n), loadIndex, fetchJson })
@@ -264,9 +266,11 @@ export function createNotationPanel(el, {
   function setSyncOpen(open) {
     open = open && isEditable()
     if (!open && syncOpen) endTake()
+    const changed = open !== syncOpen
     syncOpen = open
     syncbar.hidden = !open
     el.classList.toggle('notation-syncing', open)
+    if (changed) el.dispatchEvent(new CustomEvent('notation-sync-toggle', { bubbles: true, detail: { open } }))
     syncToggle.setAttribute('aria-expanded', open ? 'true' : 'false')
     syncToggle.classList.toggle('notation-sync-on', open)
   }
@@ -663,7 +667,7 @@ export function createNotationPanel(el, {
     render()
   }
 
-  function hide() { el.hidden = true; endTake(); closeFill(); stopPlayback(); stopMetro(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
+  function hide() { el.hidden = true; setSyncOpen(false); endTake(); closeFill(); stopPlayback(); stopMetro(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
 
   function followScroll() {
     const host = cache.get(xml) && cache.get(xml).host
@@ -981,6 +985,7 @@ export function createNotationPanel(el, {
 
   function destroy() {
     destroyed = true; token++; fillSeq++
+    setSyncOpen(false)
     doc.removeEventListener('click', outside)
     stopPlayback(); metroOff()
     if (metro) { try { metro.dispose() } catch (_) {} }

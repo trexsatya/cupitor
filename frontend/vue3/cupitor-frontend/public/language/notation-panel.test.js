@@ -1283,6 +1283,14 @@ describe('sync bar', () => {
     expect(q(s, '.notation-sync-note').hidden).toBe(true)
     expect(q(s, '.notation-undo-tap').disabled).toBe(true)
   })
+  test('opening and closing the sync bar tells the page once each, and hide closes it', async () => {
+    const s = await open()
+    const seen = []; document.addEventListener('notation-sync-toggle', (e) => seen.push(e.detail.open))
+    click(s.el, '.notation-sync-toggle'); click(s.el, '.notation-sync-toggle'); click(s.el, '.notation-sync-toggle')
+    s.panel.hide()
+    expect(seen).toEqual([true, false, true, false])
+    expect(s.el.querySelectorAll('.notation-steps > .notation-step').length).toBe(3)
+  })
   test('the same card shown again keeps the sync bar open', async () => {
     const s = await open()
     click(s.el, '.notation-sync-toggle')
