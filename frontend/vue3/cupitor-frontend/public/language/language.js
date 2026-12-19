@@ -7728,6 +7728,7 @@ async function playNewMedia(link, source, mediaFile, autoPlay = true) {
         hidePlayer(window.audioPlayer)
       }
       window.mediaBeingPlayed = {link, source}
+      _renderChordEditBar()
       _localMediaLayout(true)
       _getLocalCaptionPanel().load(null, null, getLangFromUrl().code)
       if (window.playingAudio) showAudioPlayer()
@@ -22970,6 +22971,7 @@ function _tapStop({ restore = true } = {}) {
   }
   $('#tapPanel').hide()
   _refreshChordEditRow()
+  if (_chordEditOpenFor && tap) $('#tapChordsBtn').trigger('focus')
 }
 async function startTapAlong() {
   const link = window.mediaBeingPlayed && window.mediaBeingPlayed.link
@@ -23115,23 +23117,35 @@ function _chordStartHereIndex(lines, now) {
 let _chordEditOpenFor = null
 function _chordEditable() {
   const link = _songNotationHere() ? _songLink() : null
-  return link && _dsHasSelf() && !_isReadOnlyLink(link) ? link : null
+  return link && !_isReadOnlyLink(link) ? link : null
 }
+// Writes only what changed: page-find watches `hidden` changes, and this runs on every tick.
+let _chordEditBarKey = null, _chordBarFocused = false
+document.addEventListener('focusin', e => { _chordBarFocused = !!(e.target.closest && e.target.closest('#chordEditBar')) })
 function _renderChordEditBar() {
   const link = _chordEditable()
   if (_chordEditOpenFor && _chordEditOpenFor !== link) _chordEditOpenFor = null
+  const key = `${!!link}|${!!_chordEditOpenFor}|${!!_tap}`
+  if (key === _chordEditBarKey) return
+  _chordEditBarKey = key
+  const bar = $('#chordEditBar')
+  const hideBar = !_chordEditOpenFor || !!_tap
+  // Focus inside a bar that closes because the song changed goes to Edit chords.
+  const lost = hideBar && !_tap && _chordBarFocused
   $('#chordEditToggle').prop('hidden', !link).prop('disabled', !!_tap).attr('aria-expanded', _chordEditOpenFor ? 'true' : 'false')
-  $('#chordEditBar').prop('hidden', !_chordEditOpenFor || !!_tap)
+  bar.prop('hidden', hideBar)
+  if (lost) $('#chordEditToggle').trigger('focus')
 }
 function _setChordEditOpen(open) {
-  _chordEditOpenFor = open ? _chordEditable() : null
+  // Without an own repo nothing can be saved: Edit chords shows the setup prompt instead of opening.
+  _chordEditOpenFor = open && _requireSelf() ? _chordEditable() : null
   _renderChordEditBar()
 }
 $(document).on('click', '#chordEditToggle', () => _setChordEditOpen(!_chordEditOpenFor))
 $(document).on('click', '#chordEditDone', () => { _setChordEditOpen(false); $('#chordEditToggle').trigger('focus') })
 document.addEventListener('click', e => { const menu = document.getElementById('chordMenu'); if (menu && menu.open && !menu.contains(e.target)) menu.open = false })
-$(document).on('click', '#chordMenu .chord-menu-list', () => { document.getElementById('chordMenu').open = false })
-$(document).on('keydown', '#chordMenu', e => { if (e.key === 'Escape' && e.currentTarget.open) { e.preventDefault(); e.currentTarget.open = false; $('#chordMenu summary').trigger('focus') } })
+$(document).on('click', '#chordMenu .chord-menu-list', () => { document.getElementById('chordMenu').open = false; $('#chordMenu summary').trigger('focus') })
+$(document).on('keydown', '#chordMenu', e => { if (e.key === 'Escape' && e.currentTarget.open) { e.preventDefault(); e.stopPropagation(); e.currentTarget.open = false; $('#chordMenu summary').trigger('focus') } })
 function _refreshChordEditRow() {
   _renderChordEditBar()
   const at = _chordEditLines()

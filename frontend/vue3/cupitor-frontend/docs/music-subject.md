@@ -210,7 +210,8 @@ bordered box under the song's row, like the score's sync bar. It has:
   bar and puts the focus back on **Edit chords**.
 
 The bar closes when another song is shown. **Edit chords** is not offered when
-you are signed out or the song is from the other user's library. In tap mode the
+the song is from the other user's library. Without an own repo it is offered, and
+pressing it shows "Set up your repo to save changes." and does not open the bar. In tap mode the
 tap panel takes the bar's place until its **Done** or **Cancel**, then the bar
 shows again. **Save changes** and the status line show in both modes.
 
