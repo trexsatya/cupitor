@@ -1,7 +1,7 @@
 # Automatic frontend deployment
 
 `.github/workflows/deploy-site.yml` builds and tests the Vue frontend when its
-files change on `music-study-app`, then publishes the build to
+files change on `master`, then publishes the build to
 `trexsatya/trexsatya.github.io`, branch `gh-pages`. Pull requests to that branch
 run the same validation and build without publishing or reading deploy secrets.
 
@@ -11,8 +11,7 @@ Application fixes belong in this frontend's public/ source. Matching files in
 trexsatya.github.io/gh-pages are generated and overwritten on the next deploy.
 The db/ tree, including db/js/, remains site-owned. See the
 [source/deployment audit](source-deployment-audit.md) for recovered fixes and
-pending site-only work. The active deployment branch is music-study-app;
-master is not the branch this workflow builds.
+pending site-only work.
 
 ## One-time credential setup
 
@@ -24,7 +23,7 @@ master is not the branch this workflow builds.
 3. Keep the target site's GitHub Pages publishing source set to **Deploy from
    a branch → gh-pages → /(root)**. The workflow adds `.nojekyll` to publish the
    built static files directly.
-4. Merge the workflow into `music-study-app`. Subsequent matching pushes
+4. Merge the workflow into `master`. Subsequent matching pushes
    automatically test, build and publish. A missing or expired secret makes
    the job fail visibly; it does not publish an unauthenticated fallback.
 
@@ -38,7 +37,13 @@ The deploy token is used only after tests/build, in publishing-only steps.
 - Node 24 builds the existing Vue CLI/webpack project with
   `--openssl-legacy-provider`. Dependencies are installed with `npm ci` using
   the checked-in lockfile; browser binary downloads are disabled.
-- Language/GitHub utility tests and publishing tests must pass before building.
+- The jobs run side by side: `checks` (syntax, unit tests, native page-script
+  checks), `build` (one production build, kept as the `dist` artifact),
+  `browser-source` (browser tests against the source files) and
+  `browser-built` (browser tests against that build). Each browser job is split
+  into shards. `publish` runs only after all of them pass, and publishes the
+  same `dist` the tests used. `macos-search` runs alone and does not hold up
+  publishing.
 - `scripts/deploy-site.cjs` overlays generated files in a disposable checkout.
   `db/`, `CNAME`, `.github/` and unrelated existing site files are preserved.
   No data files are copied from the build. Test scripts are not published.
@@ -54,7 +59,7 @@ The deploy token is used only after tests/build, in publishing-only steps.
 
 Manual dispatch is also declared; GitHub requires the workflow to exist on
 the repository's default branch before its manual Run workflow UI is available.
-Automatic pushes to `music-study-app` do not depend on that UI.
+Automatic pushes to `master` do not depend on that UI.
 
 ## Local verification
 
