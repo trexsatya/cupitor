@@ -3435,6 +3435,18 @@ export function createMusicRenderer(container, opts = {}) {
       clearPlayStart();   // changing the view resets playback to the view's own start
       redraw();
     },
+    // Draw the written bars `first` to `last` (0 = the first bar), by place. showSegment's numbers are turned into
+    // places by OSMD, which for a score that opens with a pickup reads them from 0 and cannot start on its
+    // second bar; the places are set directly here. The window is kept as 1-based like showSegment's.
+    showBars(first, last) {
+      const rules = osmd.rules;
+      if (!rules) { this.showSegment([first + 1, last + 1]); return; }
+      rules.MinMeasureToDrawIndex = first; rules.MinMeasureToDrawNumber = 0;
+      rules.MaxMeasureToDrawIndex = last; rules.MaxMeasureToDrawNumber = 0;
+      shownFrom = first + 1; shownTo = last + 1;
+      clearPlayStart();
+      redraw();
+    },
     // The currently drawn measure window (1-based). from===1 && to>=totalMeasures means the whole piece.
     getShownRange() { return { from: shownFrom, to: shownTo, total: totalMeasures }; },
     setZoom,

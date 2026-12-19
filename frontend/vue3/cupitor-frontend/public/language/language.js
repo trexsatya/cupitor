@@ -26891,6 +26891,7 @@ function _syncPlayerNotation() {
     if (mine !== _notationPlayerSeq || !el.isConnected) return
     if (!_notationPlayer) {
       _notationPlayer = createNotationPanel(el, {
+        clipBars: true,
         getVideoTime: () => _cardSongMedia(_notationPlayerCard).time(),
         isVideoPlaying: () => _cardSongMedia(_notationPlayerCard).playing(),
         getPlaybackRate: () => _cardSongMedia(_notationPlayerCard).rate(),
@@ -26925,6 +26926,7 @@ function _syncPracticeNotation(it) {
     if (mine !== _notationPracticeSeq || !el.isConnected) return
     if (!_notationPractice) {
       _notationPractice = createNotationPanel(el, {
+        clipBars: true,
         getVideoTime: () => _cardSongMedia(_notationPracticeCard).time(),
         isVideoPlaying: () => _cardSongMedia(_notationPracticeCard).playing(),
         getPlaybackRate: () => _cardSongMedia(_notationPracticeCard).rate(),

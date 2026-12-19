@@ -5,7 +5,7 @@ import { createMusicRenderer } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import {
-  playedBars, positionAt, beatClicks, clipLinesToDuration, takeTap, syncAtBeat, syncPoints, removeSyncPoint, addSyncPoint, syncAtTempo, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, beatStep, countedBeats, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync,
+  playedBars, positionAt, beatClicks, clipLinesToDuration, takeTap, syncAtBeat, syncPoints, removeSyncPoint, addSyncPoint, syncAtTempo, moveSyncPoint, syncPointTime, setBarOne, nearestBeat, nearestPass, passesOf, paceUpTo, ordinal, placeText, readTempo, noteOnsets, landingBeat, beatStep, countedBeats, barStartTimes, chordLinesFromScore, DEFAULT_BPM, cardFitsSync, clipBarRange,
 } from './clip-notation.js'
 import { createMetronome, downbeatAlignment, loadMetronomeVolume, saveMetronomeVolume } from '../music-metronome.js'
 import { formatChordStart } from './chord-track.js'
@@ -36,6 +36,9 @@ const SYNC_SIZE_MSG = 'This score makes the card too big to sync. Use a smaller 
 const METRO_TIMER_MS = 25
 const METRO_AHEAD = 0.15
 const NOTE_NAMES_KEY = 'cupitor:notationNoteNames'
+const CLIP_BARS_KEY = 'cupitor:notationClipBars'
+// Play notation stops just before the next bar's first note.
+const BAR_END_SLACK = 1e-3
 // Note names are sized per staff line to fit between the notes, in screen px.
 const NOTE_NAME_FIT = { maxPx: 11.5, minPx: 8 }
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -95,6 +98,7 @@ export function createNotationPanel(el, {
   setTimer = (fn, ms) => setInterval(fn, ms), clearTimer = (id) => clearInterval(id),
   audioCheckMs = 1500, syncLimitBytes = RECORDINGS_PART_BYTES,
   ResizeObserver: RO = el.ownerDocument.defaultView && el.ownerDocument.defaultView.ResizeObserver,
+  clipBars = false, // offer "Clip bars only": the score shows just the bars the card's clip plays
 } = {}) {
   const doc = el.ownerDocument
   el.classList.add('notation-panel')
@@ -159,6 +163,10 @@ export function createNotationPanel(el, {
   const namesLabel = doc.createElement('label'); namesLabel.className = 'notation-names-label'
   const namesBox = doc.createElement('input'); namesBox.type = 'checkbox'; namesBox.className = 'notation-names'
   namesLabel.append(namesBox, ' Note names')
+  const clipLabel = doc.createElement('label'); clipLabel.className = 'notation-clip-bars-label'; clipLabel.hidden = true
+  const clipBox = doc.createElement('input'); clipBox.type = 'checkbox'; clipBox.className = 'notation-clip-bars'
+  clipLabel.title = 'Show only the bars this clip plays'
+  clipLabel.append(clipBox, ' Clip bars only')
   const noteSyncLabel = doc.createElement('label'); noteSyncLabel.className = 'notation-note-sync-label'
   const noteSyncBox = doc.createElement('input'); noteSyncBox.type = 'checkbox'; noteSyncBox.className = 'notation-note-sync'
   noteSyncLabel.title = 'Click a note in the score: that note is heard now'
@@ -188,7 +196,7 @@ export function createNotationPanel(el, {
   menu.append(menuBtn, menuList)
   const syncToggle = button(doc, 'notation-sync-toggle', 'Sync score', 'Set when the bars of the score are heard')
   syncToggle.setAttribute('aria-expanded', 'false')
-  row.append(playBtn, metroLabel, metroVolLabel, muteLabel, namesLabel, syncToggle, menu)
+  row.append(playBtn, metroLabel, metroVolLabel, muteLabel, namesLabel, clipLabel, syncToggle, menu)
   // The sync bar: the steps of syncing in the order they are done.
   const syncbar = doc.createElement('div'); syncbar.className = 'notation-syncbar'; syncbar.hidden = true
   syncbar.id = `notation-syncbar-${++_panelSeq}`; syncToggle.setAttribute('aria-controls', syncbar.id)
@@ -231,6 +239,35 @@ export function createNotationPanel(el, {
   const readNames = () => { const st = store(); try { return !!st && st.getItem(NOTE_NAMES_KEY) === '1' } catch (_) { return false } }
   let noteNames = readNames()
   namesBox.checked = noteNames
+  // Clip bars only is on until the learner turns it off; one choice for the device.
+  const readClipBars = () => { const st = store(); try { return !st || st.getItem(CLIP_BARS_KEY) !== '0' } catch (_) { return true } }
+  clipBox.checked = readClipBars()
+  // The bars the card's clip plays, when the panel offers it and the score is synced; else null (the whole score).
+  const clipTime = (v) => (v === undefined || v === null || v === '' ? NaN : Number(v))
+  const clipRange = () => (clipBars && card && timing && bars.length ? clipBarRange(timing, bars, clipTime(card.startTimestamp), clipTime(card.endTimestamp)) : null)
+  // The range the score on screen is drawn with (null: all of it).
+  let shown = null
+  // Draws the score with the bars wanted now. Every cached renderer keeps the range it was last drawn with.
+  function applyView() {
+    const want = clipRange()
+    clipLabel.hidden = !want
+    const range = want && clipBox.checked ? want : null
+    const e = cache.get(xml)
+    if (!ready || !renderer || !e || e.state !== 'ready') { shown = null; return }
+    const key = range ? `${range.first}-${range.last}` : 'full'
+    if ((e.view || 'full') !== key) {
+      try {
+        if (range && typeof e.r.showBars === 'function') e.r.showBars(range.first, range.last)
+        else if (!range && typeof e.r.showFull === 'function') e.r.showFull()
+        else return
+        e.view = key; lastKey = null
+        relayout(e)
+        refreshNames(e)
+        scheduleMarks()
+      } catch (_) { return }
+    }
+    shown = range && e.view === key ? range : null
+  }
   // The room above the score for its labels decides how much the Practice
   // divider must leave open, so the page re-checks it when that changes.
   const namesFitChanged = () => { el.dispatchEvent(new CustomEvent('notation-names-fit', { bubbles: true })); scheduleMarks() }
@@ -431,7 +468,8 @@ export function createNotationPanel(el, {
     try { await loadTone() } catch (_) { if (mine === starting) { pending = false; setMsg(TONE_MSG) } return }
     if (mine !== starting || destroyed || xml !== myXml) return
     let schedule
-    try { schedule = buildSchedule(myXml, { tempo: timing.bpm }) } catch (_) { schedule = [] }
+    const part = shown ? { fromBeat: shown.fromBeat, toBeat: shown.toBeat - BAR_END_SLACK } : {}
+    try { schedule = buildSchedule(myXml, { tempo: timing.bpm, ...part }) } catch (_) { schedule = [] }
     if (!schedule || !schedule.length) { pending = false; setMsg(EMPTY_MSG); return }
     try {
       if (!player) {
@@ -471,6 +509,7 @@ export function createNotationPanel(el, {
 
   const commit = (next) => {
     timing = next; own = next; lastKey = null
+    applyView()
     if (card && card.notation) card.notation.timing = next
     if (onTimingChange) onTimingChange(next)
     closeFill()
@@ -561,6 +600,7 @@ export function createNotationPanel(el, {
       relayout(entry)
       renderer = entry.r; ready = true; lastKey = null
       applyNames(entry)
+      applyView()
       try { renderer.hideCursor() } catch (_) {}
       scheduleMarks()
     } catch (_) {
@@ -621,6 +661,7 @@ export function createNotationPanel(el, {
     syncNarrow()
     startMetroTimer()
     syncNames()
+    clipBox.checked = readClipBars()
     // A score the learner may not change (another user's song) keeps only the
     // controls that read: the score, Play notation and Mute.
     const editable = isEditable()
@@ -657,8 +698,9 @@ export function createNotationPanel(el, {
     tempo.value = String(timing.bpm)
     checkSynced()
     showPoint()
+    clipLabel.hidden = !clipRange()
     if (n.xml !== xml) { resetSync(); stopPlayback(); closeFill(); fillNote.hidden = true }
-    if (n.xml === xml && (ready || loading || msg.hidden === false)) { relayout(cache.get(xml)); applyNames(cache.get(xml)); refreshFill(); scheduleMarks(); return }
+    if (n.xml === xml && (ready || loading || msg.hidden === false)) { relayout(cache.get(xml)); applyNames(cache.get(xml)); applyView(); refreshFill(); scheduleMarks(); return }
     xml = n.xml
     try { bars = playedBars(xml) } catch (_) { bars = [] }
     try { onsets = noteOnsets(xml) } catch (_) { onsets = [] }
@@ -690,7 +732,9 @@ export function createNotationPanel(el, {
   function tick() {
     if (!ready || !renderer || el.hidden || !timing || playing) return
     const t = time()
-    const pos = Number.isFinite(t) ? positionAt(timing, bars, t + SEEK_SLACK) : null
+    let pos = Number.isFinite(t) ? positionAt(timing, bars, t + SEEK_SLACK) : null
+    // A bar that is not drawn has no place for the cursor.
+    if (pos && shown && !(bars[pos.played].written >= shown.first && bars[pos.played].written <= shown.last)) pos = null
     showSyncPlace(t)
     const here = `player at ${Number.isFinite(t) ? formatChordStart(t) : '—'}`
     for (const n of [bar1Now, syncNow]) if (n.textContent !== here) n.textContent = here
@@ -898,6 +942,7 @@ export function createNotationPanel(el, {
     for (const q of syncPoints(timing, bars)) {
       const end = q.bar >= bars.length
       const p = end ? bars.length - 1 : q.bar, b = bars[p]
+      if (shown && !(b.written >= shown.first && b.written <= shown.last)) continue
       const r = rects.find((x) => x.index === b.written)
       if (!r || !(r.right > r.left)) continue
       r.width = r.right - r.left
@@ -965,6 +1010,12 @@ export function createNotationPanel(el, {
     const st = store(); try { if (st) st.setItem(NOTE_NAMES_KEY, noteNames ? '1' : '0') } catch (_) {}
     applyNames(cache.get(xml))
     scheduleMarks()
+  })
+  clipBox.addEventListener('change', () => {
+    const st = store(); try { if (st) st.setItem(CLIP_BARS_KEY, clipBox.checked ? '1' : '0') } catch (_) {}
+    stopPlayback()
+    applyView()
+    tick()
   })
   metroBox.addEventListener('change', metroChanged)
   metroVol.addEventListener('input', () => { const v = saveMetronomeVolume(metroVol.value); if (metro) { try { metro.setVolume(v) } catch (_) {} } })

@@ -7428,7 +7428,7 @@ body.music-subject :is(
 .notation-panel .notation-score-inner [id^="cursorImg"] { filter: saturate(1.6) brightness(.6); }
 .notation-panel .notation-score { max-height: 38vh; overflow: auto; position: relative; }
 /* Sync point markers sit over the top of their bar, at their beat. */
-.notation-panel .notation-score-inner { padding-top: 16px; } /* room for the markers above the first line */
+.notation-panel .notation-score-inner { padding-top: 16px; padding-bottom: 26px; } /* room for the markers above the first line and the beat counts under the last */
 .notation-panel .notation-marks { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
 /* Above the printed bar number, so both stay readable. */
 .notation-panel button.notation-mark { position: absolute; transform: translate(-50%, -100%); margin-top: -15px; min-width: 12px; min-height: 0; height: 14px; padding: 0 3px; border: 0; border-radius: 4px 4px 0 0; font: 600 10px/14px system-ui, sans-serif; color: #0d1b24; background: #6cc3ff; opacity: .85; cursor: pointer; }

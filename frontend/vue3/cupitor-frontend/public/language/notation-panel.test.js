@@ -1435,3 +1435,112 @@ describe('takes, note clicks and points', () => {
     expect(remove.disabled).toBe(true)
   })
 })
+
+describe('Clip bars only', () => {
+  const KEY = 'cupitor:notationClipBars'
+  // Four whole-note bars from 10 s at 120 a minute: bars start at 10, 12, 14, 16. The clip plays 12.5 to 15 s: bars 2 and 3.
+  const fakeRenderer = () => ({
+    loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(),
+    showBars: jest.fn(), showFull: jest.fn(),
+    measureRects: () => [0, 1, 2, 3].map((i) => ({ index: i, left: i * 100, right: i * 100 + 90, top: 0 })),
+  })
+  const clipCard = (over = {}, timing = { anchor: 10, bpm: 120, marks: [] }) => ({ startTimestamp: 12.5, endTimestamp: 15, notation: { xml, source: 'import', timing }, ...over })
+  const make = async ({ clipBars = true, renderer = fakeRenderer(), card = clipCard(), extra = {} } = {}) => {
+    const el = document.createElement('div'); document.body.appendChild(el)
+    const time = { t: 0 }
+    const panel = createNotationPanel(el, { getVideoTime: () => time.t, seekVideo: jest.fn(), onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(), loadTone: () => Promise.resolve(), makeRenderer: () => renderer, clipBars, ...extra })
+    panel.show(card); await flush(); await new Promise((r) => setTimeout(r, 30))
+    return { el, r: renderer, panel, card, time }
+  }
+  beforeEach(() => localStorage.removeItem(KEY))
+  const box = (s) => s.el.querySelector('.notation-clip-bars')
+  const label = (s) => s.el.querySelector('.notation-clip-bars-label')
+
+  test('on by default, next to Note names, and shows only the clip bars', async () => {
+    const s = await make()
+    expect(label(s).hidden).toBe(false)
+    expect(label(s).textContent.trim()).toBe('Clip bars only')
+    expect(box(s).checked).toBe(true)
+    expect(s.el.querySelector('.notation-names-label').nextElementSibling).toBe(label(s))
+    expect(s.r.showBars).toHaveBeenCalledTimes(1)
+    expect(s.r.showBars).toHaveBeenCalledWith(1, 2)
+  })
+  test('unticking shows the whole score and is remembered; ticking again shows the bars', async () => {
+    const s = await make()
+    box(s).click()
+    expect(s.r.showFull).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(KEY)).toBe('0')
+    box(s).click()
+    expect(s.r.showBars).toHaveBeenLastCalledWith(1, 2)
+    expect(localStorage.getItem(KEY)).toBe('1')
+    const t = await make()
+    expect(box(t).checked).toBe(true)
+    localStorage.setItem(KEY, '0')
+    const u = await make()
+    expect(box(u).checked).toBe(false)
+    expect(u.r.showBars).not.toHaveBeenCalled()
+  })
+  test('a panel without the option (the song view) never offers it', async () => {
+    const s = await make({ clipBars: false })
+    expect(label(s).hidden).toBe(true)
+    expect(s.r.showBars).not.toHaveBeenCalled()
+  })
+  test('hidden, and the whole score shown, when the score is not synced or the card has no clip time', async () => {
+    const a = await make({ card: clipCard({}, { anchor: null, bpm: 120, marks: [] }) })
+    expect(label(a).hidden).toBe(true)
+    expect(a.r.showBars).not.toHaveBeenCalled()
+    const b = await make({ card: clipCard({ endTimestamp: undefined }) })
+    expect(label(b).hidden).toBe(true)
+    expect(b.r.showBars).not.toHaveBeenCalled()
+  })
+  test('the cursor is hidden while the song is on a bar that is not shown', async () => {
+    const s = await make()
+    s.time.t = 11; s.panel.tick()
+    expect(s.r.showCursorBetween).not.toHaveBeenCalled()
+    expect(s.r.hideCursor).toHaveBeenCalled()
+    s.time.t = 13; s.panel.tick()
+    expect(s.r.showCursorBetween).toHaveBeenCalled()
+  })
+  test('markers over bars that are not shown are not drawn', async () => {
+    const card = clipCard({}, { anchor: 10, bpm: 120, marks: [{ bar: 1, t: 12.5 }, { bar: 3, t: 16.5 }] })
+    const s = await make({ card })
+    expect(Array.from(s.el.querySelectorAll('.notation-mark'), (m) => m.title)).toEqual([expect.stringContaining('Bar 2')])
+    box(s).click(); await new Promise((r) => setTimeout(r, 30))
+    expect(s.el.querySelectorAll('.notation-mark').length).toBe(3)
+  })
+  test('a reused renderer is given the range of the card now shown', async () => {
+    const s = await make()
+    s.panel.show(clipCard({ startTimestamp: 10, endTimestamp: 11 })); await flush()
+    expect(s.r.showBars).toHaveBeenLastCalledWith(0, 0)
+    s.panel.show(clipCard({ startTimestamp: undefined })); await flush()
+    expect(s.r.showFull).toHaveBeenCalledTimes(1)
+    expect(label(s).hidden).toBe(true)
+    s.panel.show(clipCard()); await flush()
+    expect(s.r.showBars).toHaveBeenLastCalledWith(1, 2)
+  })
+  test('a range that has not changed does not redraw', async () => {
+    const s = await make()
+    s.panel.show(clipCard()); await flush()
+    expect(s.r.showBars).toHaveBeenCalledTimes(1)
+  })
+  test('the shown range follows bar 1 when it moves', async () => {
+    const s = await make()
+    s.panel.show(s.card); await flush()
+    s.el.querySelector('.notation-sync-toggle').click()
+    s.time.t = 8; s.el.querySelector('.notation-bar1').click() // bar 1 at 8 s: the clip is bars 3 and 4 (12.5 to 15 s is 9 to 14 s into the score)
+    expect(s.r.showBars).toHaveBeenLastCalledWith(2, 3)
+  })
+  test('Play notation plays only the shown bars', async () => {
+    const buildSchedule = jest.fn(() => [{ midi: 60, time: 0, duration: 1, beat: 4 }])
+    const fake = { setSchedule: jest.fn(), play: jest.fn().mockResolvedValue(), stop: jest.fn() }
+    const s = await make({ extra: { buildSchedule, makePlayer: () => fake, pauseVideo: jest.fn(), now: () => 0 } })
+    s.el.querySelector('.notation-play').click(); await flush()
+    const opts = buildSchedule.mock.calls.at(-1)[1]
+    expect(opts.fromBeat).toBe(4)
+    expect(opts.toBeat).toBeGreaterThan(11.99); expect(opts.toBeat).toBeLessThan(12)
+    s.el.querySelector('.notation-play').click()
+    box(s).click()
+    s.el.querySelector('.notation-play').click(); await flush()
+    expect(buildSchedule.mock.calls.at(-1)[1].fromBeat).toBeUndefined()
+  })
+})

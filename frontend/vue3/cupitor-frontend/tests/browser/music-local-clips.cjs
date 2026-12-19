@@ -7,7 +7,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, stubYoutube, openSyncBar, openScoreMenu } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, stubYoutube, openSyncBar, openScoreMenu, openMusicClipPractice } = require('./music-page.cjs')
 
 const STEM = 'Moon River - practice'
 const LINK = 'local:' + STEM
@@ -404,6 +404,50 @@ async function promptOwner(browser) {
   await page.close()
 }
 
+// Under a clip the score shows only the bars the clip plays (bars 1 and 2 of 24 here), until Clip bars only is
+// unticked. The choice is kept across a reload. A score that is not synced shows whole and has no such checkbox.
+async function clipBarsOnly(browser, shots) {
+  const P = '#practiceMode .practice-notation'
+  const { page, errors } = await openMusicPage(browser, { width: 1280, height: 720 })
+  const bars = () => page.locator(`${P} .notation-score-inner:not([hidden]) .vf-measure`).count()
+  const settled = async want => { await page.waitForFunction(([sel, want]) => { const n = document.querySelectorAll(sel).length; return want === 'few' ? n > 0 && n <= 4 : n >= 24 }, [`${P} .notation-score-inner:not([hidden]) .vf-measure`, want]) }
+  const toggle = page.locator(`${P} .notation-clip-bars`)
+  await page.evaluate(() => localStorage.removeItem('cupitor:notationClipBars'))
+  await openMusicClipPractice(page)
+  await toggle.waitFor({ state: 'visible' })
+  assert.equal(await toggle.isChecked(), true, 'Clip bars only is on by default')
+  assert.match(await page.locator(`${P} .notation-clip-bars-label`).innerText(), /Clip bars only/)
+  await settled('few')
+  assert.equal(await bars(), 2, 'only the two bars of the clip are drawn')
+  await page.waitForTimeout(400)
+  await shots(page, 'clip-bars-on')
+  await toggle.uncheck()
+  await settled('all')
+  await page.waitForTimeout(400)
+  await shots(page, 'clip-bars-off')
+  assert.equal(await page.evaluate(() => localStorage.getItem('cupitor:notationClipBars')), '0')
+  // Remembered: after a reload the box is still off and the whole score shows.
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
+  await stubYoutube(page)
+  await openMusicClipPractice(page)
+  await toggle.waitFor({ state: 'visible' })
+  assert.equal(await toggle.isChecked(), false, 'the choice is remembered after a reload')
+  await settled('all')
+  await toggle.check()
+  await settled('few')
+  // Not synced: no checkbox, the whole score.
+  await page.evaluate(() => { window.closePracticeMode && window.closePracticeMode() })
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
+  await stubYoutube(page)
+  await openMusicClipPractice(page, undefined, { anchor: null, bpm: 60, marks: [] })
+  await settled('all')
+  assert.equal(await page.locator(`${P} .notation-clip-bars-label`).isVisible(), false, 'no checkbox before bar 1 is set')
+  assert.deepEqual(errors, [])
+  await page.close()
+}
+
 async function main() {
   const dir = process.env.CUPITOR_SHOTS
   const shots = async (page, name) => { if (dir) await page.screenshot({ path: require('node:path').join(dir, name + '.png') }) }
@@ -411,6 +455,7 @@ async function main() {
   try {
     await promptOwner(browser)
     await desktop(browser, shots)
+    await clipBarsOnly(browser, shots)
     await phone(browser, shots)
     await videoFile(browser)
     await staleAndCorrupt(browser)

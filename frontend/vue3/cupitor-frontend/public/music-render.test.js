@@ -327,6 +327,30 @@ describe('createMusicRenderer', () => {
     expect(osmd.calls.some(c => c[0] === 'render')).toBe(true);
   });
 
+  // OSMD turns the draw numbers into places itself, and for a score that opens with a pickup it reads them as
+  // places from 0 and ignores a first bar of 1. showBars sets the places directly: written bars, 0 = first.
+  test('showBars draws the written bars first to last by place, whatever the bar numbers', () => {
+    const osmd = fakeOsmd();
+    osmd.rules = { MinMeasureToDrawIndex: 0, MinMeasureToDrawNumber: 5, MaxMeasureToDrawIndex: 99, MaxMeasureToDrawNumber: 7 };
+    const r = createMusicRenderer({}, { osmdFactory: () => osmd });
+    r.showBars(1, 2);
+    expect(osmd.rules).toEqual({ MinMeasureToDrawIndex: 1, MinMeasureToDrawNumber: 0, MaxMeasureToDrawIndex: 2, MaxMeasureToDrawNumber: 0 });
+    expect(osmd.calls.some(c => c[0] === 'render')).toBe(true);
+    expect(r.getShownRange()).toMatchObject({ from: 2, to: 3 });
+  });
+
+  test('showFull after showBars draws the whole score again', async () => {
+    const osmd = fakeOsmd();
+    osmd.rules = {};
+    const r = createMusicRenderer({}, { osmdFactory: () => osmd });
+    await r.loadDetail({ format: 'musicxml', source: '<xml/>' });
+    r.showBars(2, 3);
+    r.showFull();
+    const opt = osmd.calls.filter(c => c[0] === 'setOptions').pop()[1];
+    expect([opt.drawFromMeasureNumber, opt.drawUpToMeasureNumber]).toEqual([1, 4]);
+    expect(r.getShownRange()).toMatchObject({ from: 1, to: 4 });
+  });
+
   test('showFull resets the measure window from measure 1', async () => {
     const osmd = fakeOsmd();
     const r = createMusicRenderer({}, { osmdFactory: () => osmd });

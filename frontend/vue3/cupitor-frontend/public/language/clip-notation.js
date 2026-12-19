@@ -263,6 +263,25 @@ export function barStartTimes(timing, bars) {
   return starts.map((pos) => timeOfBeat(timing, pts, pos))
 }
 
+// The written bars a clip plays: from the played bar holding `start` to the one holding `end` (an end on a bar line
+// belongs to the bar before). A clip over a repeat gives the written bars from the first to the last it plays.
+// { first, last } are their places in the written score (0 = first bar); { fromBeat, toBeat } the stretch in the
+// renderer's absolute quarter beats. Null without bar 1, without a clip range or when the clip is outside the score.
+export function clipBarRange(timing, bars, start, end) {
+  if (!timing || !bars.length || !Number.isFinite(start) || !Number.isFinite(end) || !(start < end)) return null
+  const times = barStartTimes(timing, bars)
+  if (!times.length || end <= times[0] || start >= times[bars.length]) return null
+  let from = 0
+  while (from < bars.length - 1 && start >= times[from + 1]) from++
+  let to = bars.length - 1
+  while (to > 0 && times[to] >= end) to--
+  if (to < from) return null
+  const played = bars.slice(from, to + 1)
+  const first = Math.min(...played.map((b) => b.written)), last = Math.max(...played.map((b) => b.written))
+  const at = (w) => bars.find((b) => b.written === w)
+  return { first, last, fromBeat: at(first).startBeat, toBeat: at(last).startBeat + at(last).beats }
+}
+
 // The beat clicks with from <= time < to, sorted: every beat of every played bar, accent on the first. Beats sit evenly
 // between the points set by hand (Bar 1, tapped bars, synced beats). Empty before Bar 1 is set or outside the score.
 export function beatClicks(timing, bars, from, to) {

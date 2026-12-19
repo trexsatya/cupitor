@@ -75,10 +75,16 @@ function check(m, at) {
   }
 }
 
+// These checks need the whole score on screen, not just the bars of the clip.
+async function wholeScorePractice(page, xml) {
+  await page.evaluate(() => localStorage.setItem('cupitor:notationClipBars', '0'))
+  await openMusicClipPractice(page, xml)
+}
+
 async function practiceAt(browser, width, xml, { height } = {}) {
   const mobile = width < 600
   const { page, errors } = await openMusicPage(browser, { width, height: height || (mobile ? 844 : 720), mobile })
-  await openMusicClipPractice(page, xml)
+  await wholeScorePractice(page, xml)
   const click = s => mobile ? page.locator(s).tap() : page.locator(s).click()
   // Note names is in the default row at every width.
   assert.equal(await page.locator(`${PRACTICE} .notation-names`).isVisible(), true, 'Note names is shown')
@@ -212,7 +218,7 @@ async function main() {
     })
     await step('20 drags of the Practice divider on the long score each take under 30 ms', async () => {
       const { page, errors } = await openMusicPage(timedPage(browser), { width: 1280, height: 720 })
-      await openMusicClipPractice(page, long)
+      await wholeScorePractice(page, long)
       await page.locator(`${PRACTICE} .notation-names`).click()
       await page.locator(`${PRACTICE} .note-name-layer foreignObject`).first().waitFor({ state: 'attached' })
       await page.waitForTimeout(800)

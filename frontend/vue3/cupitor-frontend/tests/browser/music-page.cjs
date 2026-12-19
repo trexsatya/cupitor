@@ -54,16 +54,16 @@ async function stubYoutube(page) {
 }
 
 // A playlist with one music clip that carries a score, opened in Practice.
-async function openMusicClipPractice(page, xmlOverride) {
-  await page.evaluate(xml => {
+async function openMusicClipPractice(page, xmlOverride, timing = { anchor: 1, bpm: 60, marks: [] }) {
+  await page.evaluate(([xml, timing]) => {
     const rec = { items: { Manual: { Card: [{ manual: true, id: 'mc-music-1', source: 'C G Am F', target: '', enabled: true,
       mediaUrl: 'https://www.youtube.com/watch?v=musicSong01', mediaKind: 'youtube', mediaVideoId: 'musicSong01',
       startTimestamp: 1, endTimestamp: 9,
-      notation: { xml, source: { kind: 'file', name: 'study.musicxml' }, timing: { anchor: 1, bpm: 60, marks: [] } } }] } } }
+      notation: { xml, source: { kind: 'file', name: 'study.musicxml' }, timing } }] } } }
     window._recordings['Songs'] = rec
     const queue = rec.items.Manual.Card.map((it, i) => ({ ...it, _recName: 'Songs', _st: 'Manual', _w: 'Card', _idx: i }))
     window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
-  }, xmlOverride || scoreXml)
+  }, [xmlOverride || scoreXml, timing])
   await page.locator('#practiceMode .practice-notation .notation-sync-toggle').waitFor()
 }
 

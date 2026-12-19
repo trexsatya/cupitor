@@ -2,7 +2,7 @@ import fs from 'fs'
 import { measureBeatCounters } from '../music-beats.js'
 import path from 'path'
 import {
-  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, syncAtTempo, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, takeTap, syncAtBeat, removeSyncPoint, syncPoints, landingBeat, beatStep, countedBeats, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration,
+  MAX_NOTATION_BYTES, cardFitsSync, checkMusicXml, readTempo, playedBars, barStartTimes, beatClicks, positionAt, addMark, addSyncPoint, syncAtTempo, moveSyncPoint, setBarOne, nearestPass, paceUpTo, placeText, ordinal, nearestBeat, noteOnsets, takeTap, syncAtBeat, removeSyncPoint, syncPoints, landingBeat, beatStep, countedBeats, chordsByWrittenBar, chordLinesFromScore, clipLinesToDuration, clipBarRange,
 } from './clip-notation.js'
 
 const fx = (n) => fs.readFileSync(path.join(__dirname, 'fixtures/notation', n), 'utf8')
@@ -630,5 +630,47 @@ describe('syncAtTempo (Keep tempo up to here)', () => {
     expect(syncAtTempo(t0, four, 1, 1)).toEqual({ ok: false, reason: 'The first bar is set with Bar 1 starts here.' })
     expect(syncAtTempo(t0, four, NaN, 1)).toEqual({ ok: false, reason: 'Type a bar number.' })
     expect(syncAtTempo(t0, four, 2, 9)).toEqual(addSyncPoint(t0, four, 2, 9, 12))
+  })
+})
+
+describe('clipBarRange', () => {
+  // Four whole-note bars from 10 s at 120 a minute: bars start at 10, 12, 14, 16 and end at 18.
+  const timing = { anchor: 10, bpm: 120, marks: [] }
+  test('is the played bars holding the start and the end, as places in the written score', () => {
+    expect(clipBarRange(timing, four, 12.5, 15)).toMatchObject({ first: 1, last: 2 })
+    expect(clipBarRange(timing, four, 10, 18)).toMatchObject({ first: 0, last: 3 })
+  })
+  test('an end on a bar line stops at the bar before', () => {
+    expect(clipBarRange(timing, four, 12, 14)).toMatchObject({ first: 1, last: 1 })
+  })
+  test('clamps to the score and is null when the clip is outside it', () => {
+    expect(clipBarRange(timing, four, 5, 13)).toMatchObject({ first: 0, last: 1 })
+    expect(clipBarRange(timing, four, 17, 40)).toMatchObject({ first: 3, last: 3 })
+    expect(clipBarRange(timing, four, 1, 9)).toBeNull()
+    expect(clipBarRange(timing, four, 18, 25)).toBeNull()
+  })
+  test('is null without bar 1 or without a clip range', () => {
+    expect(clipBarRange({ ...timing, anchor: null }, four, 12, 14)).toBeNull()
+    expect(clipBarRange(timing, four, undefined, 14)).toBeNull()
+    expect(clipBarRange(timing, four, 14, 14)).toBeNull()
+    expect(clipBarRange(timing, four, 15, 14)).toBeNull()
+  })
+  test('gives the beats of the bars, in the renderer scale', () => {
+    expect(clipBarRange(timing, four, 12.5, 15)).toMatchObject({ fromBeat: 4, toBeat: 12 })
+  })
+  test('a clip over a repeat shows the written bars from the first to the last it plays', () => {
+    const bars = playedBars(fx('repeat.musicxml')) // written 0 1 0 1 2
+    expect(bars.map((b) => b.written)).toEqual([0, 1, 0, 1, 2])
+    const t = { anchor: 0, bpm: 240, marks: [] } // one bar a second
+    expect(clipBarRange(t, bars, 1.5, 2.5)).toMatchObject({ first: 0, last: 1 })
+    expect(clipBarRange(t, bars, 3.5, 5)).toMatchObject({ first: 1, last: 2 })
+    expect(clipBarRange(t, bars, 1.5, 5)).toMatchObject({ first: 0, last: 2 })
+  })
+  test('a pickup bar is the first written bar', () => {
+    const bars = playedBars(fx('pickup.musicxml'))
+    const t = { anchor: 0, bpm: 60, marks: [] }
+    const times = barStartTimes(t, bars)
+    expect(clipBarRange(t, bars, times[1] + 0.1, times[2] + 0.1)).toMatchObject({ first: 1, last: 2 })
+    expect(clipBarRange(t, bars, 0.2, 0.8)).toMatchObject({ first: 0, last: 0 })
   })
 })
