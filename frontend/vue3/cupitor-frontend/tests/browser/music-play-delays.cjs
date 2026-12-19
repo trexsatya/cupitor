@@ -26,6 +26,10 @@ async function main() {
     const transport = () => page.evaluate(() => ({ state: Tone.Transport.state, seconds: Tone.Transport.seconds, loopEnd: Tone.Transport.loopEnd }))
     const toasts = () => page.locator('#toastHost').innerText().catch(() => '')
     const setField = async (id, value) => { await page.locator(id).fill(value); await page.locator(id).dispatchEvent('change') }
+    // The countdown shown while Play waits: its number, or null when it is not shown.
+    const countdown = () => page.evaluate(() => { const el = document.getElementById('startCountdown'); return el && el.getBoundingClientRect().height > 0 ? el.querySelector('.start-countdown-num').textContent : null })
+    const cursorShown = () => page.evaluate(() => { const c = document.querySelector('#osmdPreview [id^="cursorImg"]'); return !!c && c.style.display !== 'none' })
+    const noCountdown = () => page.waitForFunction(() => { const el = document.getElementById('startCountdown'); return !el || el.getBoundingClientRect().height === 0 }, null, { timeout: 1000 })
     const started = (timeout = 5000) => page.waitForFunction(() => Tone.Transport.state === 'started', null, { timeout })
 
     // A one-bar segment at tempo 240: four quarter notes, one second.
@@ -61,12 +65,19 @@ async function main() {
     await page.waitForFunction(() => Tone.Transport.state === 'stopped', null, { timeout: 1000 })
 
     // The start delay: nothing plays for that second, then it plays.
-    await setField('#startDelaySec', '1')
+    // A countdown shows the seconds left, then goes away when it plays.
+    await setField('#startDelaySec', '2')
     await page.click('#playBtn')
-    assert.match(await toasts(), /Starting in 1 s…/)
-    await page.waitForTimeout(600)
+    assert.match(await toasts(), /Starting in 2 s…/)
+    assert.equal(await countdown(), '2', 'the countdown starts at the delay')
+    assert.equal(await cursorShown(), false, 'the cursor waits for playing to start')
+    await page.waitForTimeout(1300)
+    assert.equal(await countdown(), '1', 'and counts down')
     assert.equal((await transport()).state, 'stopped', 'nothing plays during the start delay')
     await started(8000)
+    await noCountdown()
+    await page.waitForFunction(() => { const c = document.querySelector('#osmdPreview [id^="cursorImg"]'); return c && c.style.display !== 'none' }, null, { timeout: 2000 })
+    await setField('#startDelaySec', '1')
 
     await page.waitForFunction(() => Tone.Transport.state === 'stopped', null, { timeout: 3000 })
 
@@ -89,7 +100,9 @@ async function main() {
     slowSamples = true
     await page.click('#playBtn')
     await page.waitForTimeout(1300)
+    assert.equal(await countdown(), '…', 'the delay is over and the instrument still loads')
     await page.click('#pauseBtn')
+    await noCountdown()   // at once, not when the instrument has loaded
     await page.waitForTimeout(1500)
     assert.equal((await transport()).state, 'stopped', 'Pause while loading cancels the start')
     assert.match(await page.locator('#pauseBtn').innerText(), /Pause/, 'nothing is left paused')
@@ -98,8 +111,10 @@ async function main() {
     // Pause during the delay cancels the start.
     await page.click('#playBtn')
     await page.waitForTimeout(200)
+    assert.equal(await countdown(), '1')
     await page.click('#pauseBtn')
     assert.match(await toasts(), /Start cancelled\./)
+    await noCountdown()
     await page.waitForTimeout(1500)
     assert.equal((await transport()).state, 'stopped', 'a cancelled start never plays')
     assert.match(await page.locator('#pauseBtn').innerText(), /Pause/, 'nothing is left paused')

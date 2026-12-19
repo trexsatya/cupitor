@@ -749,7 +749,7 @@
     <button id="pauseBtn" class="btn" title="Pause / Resume"><span class="ic">⏸</span><span class="txt">⏸ Pause</span></button>
     <button class="btn toggle" data-for="loopChk" title="Loop the segment" aria-pressed="false"><span class="ic">🔁</span><span class="txt">🔁 Loop segment</span></button>
     <input type="checkbox" id="loopChk" hidden>   <!-- loop state; toggled by the button above -->
-    <label class="play-delay" title="Seconds of quiet after you press Play, before it starts">Start delay <input id="startDelaySec" type="number" min="0" max="60" step="0.5" value="0" style="width:3.2em"> s</label>
+    <label class="play-delay" title="Seconds of quiet after you press Play, before it starts. A countdown shows the seconds left; Pause cancels the start.">Start delay <input id="startDelaySec" type="number" min="0" max="60" step="0.5" value="0" style="width:3.2em"> s</label>
     <label class="play-delay" title="Seconds of quiet between repeats while Loop is on">Gap between repeats <input id="loopGapSec" type="number" min="0" max="60" step="0.5" value="0" style="width:3.2em"> s</label>
     <button class="btn toggle" data-for="followChk" title="Follow the play cursor: scroll the score so the bars being played stay in view" aria-pressed="true"><span class="ic">👁</span><span class="txt">👁 Follow</span></button>
     <input type="checkbox" id="followChk" checked hidden>   <!-- scroll-to-cursor; on by default -->
@@ -1721,6 +1721,41 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!text) return;
     setMediaMsg(text, tone);
   }
+  // While Play waits out its start delay, a large countdown in the top right corner shows the
+  // whole seconds left. When the delay is over but the instrument is still loading it shows "…".
+  // `isPending` says whether that start still waits; once it does not, the countdown goes away.
+  let countdownTimer = null;
+  function showCountdown(seconds, isPending) {
+    hideCountdown();
+    let el = document.getElementById('startCountdown');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'startCountdown';
+      el.setAttribute('role', 'timer');
+      el.style.cssText = 'position:fixed;right:16px;top:16px;z-index:2000;pointer-events:none;'
+        + 'display:none;flex-direction:column;align-items:center;gap:2px;padding:14px 28px;border-radius:16px;'
+        + 'background:rgba(17,24,39,.82);color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.3);font-family:inherit';
+      el.innerHTML = '<span style="font-size:14px;opacity:.85">Starting in</span>'
+        + '<span class="start-countdown-num" style="font-size:64px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums"></span>';
+      document.body.appendChild(el);
+    }
+    const num = el.querySelector('.start-countdown-num');
+    const end = performance.now() + seconds * 1000;
+    const draw = () => {
+      if (!isPending()) { hideCountdown(); return; }
+      const left = Math.ceil((end - performance.now()) / 1000);
+      const text = left > 0 ? String(left) : '…';
+      if (num.textContent !== text) num.textContent = text;
+    };
+    el.style.display = 'flex';
+    countdownTimer = setInterval(draw, 100);
+    draw();
+  }
+  function hideCountdown() {
+    if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+    const el = document.getElementById('startCountdown');
+    if (el) el.style.display = 'none';
+  }
   function ensurePlayer() {
     if (!player) player = createMusicPlayer({ getCursor: () => (renderer && renderer.osmd ? renderer.osmd.cursor : null),
       // Follow the cursor while it plays, when the toggle is on. Read live so flipping the toggle
@@ -1853,9 +1888,12 @@ Can you hear it?       &gt; ask()"></textarea>
     startPending = true;  // the transport starts only once the instrument has loaded — see startFabSync
     const run = ++midiRun;
     if (delay) setTransportMsg(`Starting in ${delay} s…`);
-    p.play({ delay })
+    const starting = p.play({ delay });
+    if (delay) showCountdown(delay, () => p.isStarting());
+    starting
       .then((started) => {
         if (run !== midiRun) return;   // a later Play took over while this one waited
+        hideCountdown();
         if (started === false) {       // stopped or paused during the start delay
           setTransportMsg('Start cancelled.');
           midiPlaying = false; updateMetro(false);
@@ -1869,6 +1907,7 @@ Can you hear it?       &gt; ask()"></textarea>
       })
       .catch(() => {
         if (run !== midiRun) return;
+        hideCountdown();
         setTransportMsg('Playback error.', 'err');
         midiPlaying = false; updateMetro(false);
         startPending = false; updateFab();   // nothing is playing — don't leave the FAB showing ⏸
@@ -1980,13 +2019,13 @@ Can you hear it?       &gt; ask()"></textarea>
   let ytGap = null, ytStartTimer = null;
   function clearYtWaits() {
     if (ytGap) { clearTimeout(ytGap.timer); ytGap = null; }
-    if (ytStartTimer) { clearTimeout(ytStartTimer); ytStartTimer = null; }
+    if (ytStartTimer) { clearTimeout(ytStartTimer); ytStartTimer = null; hideCountdown(); }
   }
   // Cancels a Play still waiting out its start delay. True when there was one.
   function cancelPendingStart() {
-    if (player && player.isStarting()) { player.stop(); return true; }   // playMidi's then() resets the state
+    if (player && player.isStarting()) { player.stop(); hideCountdown(); return true; }   // playMidi's then() resets the state
     if (ytStartTimer) {
-      clearTimeout(ytStartTimer); ytStartTimer = null;
+      clearTimeout(ytStartTimer); ytStartTimer = null; hideCountdown();
       ytPlaying = false; setTransportMsg('Start cancelled.'); updateFab();
       return true;
     }
@@ -2027,7 +2066,9 @@ Can you hear it?       &gt; ask()"></textarea>
       if (!delay) { play(); return; }
       yt.pause(); clearYtMonitor();
       setTransportMsg(`Starting in ${delay} s…`);
-      ytStartTimer = setTimeout(() => { ytStartTimer = null; play(); }, delay * 1000);
+      if (ytStartTimer) clearTimeout(ytStartTimer);   // a Play pressed before the video was ready
+      ytStartTimer = setTimeout(() => { ytStartTimer = null; hideCountdown(); play(); }, delay * 1000);
+      showCountdown(delay, () => !!ytStartTimer);
     };
     try {
       if (!yt) {
@@ -2520,6 +2561,8 @@ Can you hear it?       &gt; ask()"></textarea>
     setLastPlay(null);   // the main transport takes the floating button back from whatever panel had it
     clearYtWaits();   // a YouTube start or repeat still waiting must not start over this Play
     const isYt = document.getElementById('srcSel').value === 'youtube';
+    // A MIDI start still waiting must not play over the video.
+    if (isYt && player && player.isStarting()) player.stop();
     ytPlaying = isYt;   // started fresh; only meaningful for the YouTube source
     (isYt ? playYouTube() : playMidi(null, { delay: startDelayValue() }));
     document.getElementById('fabIcon').textContent = '⏸';   // we just started — reflect it immediately

@@ -722,6 +722,9 @@ export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsB
         stopping = true;
         T.Transport.stop();
         if (part) { try { part.stop(0); } catch (_) {} }
+        // The cursor shows when playing starts: the first note puts it at the start.
+        const c = getCursor && getCursor();
+        if (c) { try { c.hide(); } catch (_) {} }
       }
       await T.start();
       // Wait for sampled-instrument buffers (resolves even if a load errored → synth fallback).
