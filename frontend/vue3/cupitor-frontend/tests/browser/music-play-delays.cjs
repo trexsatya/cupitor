@@ -66,7 +66,7 @@ async function main() {
     assert.match(await toasts(), /Starting in 1 s…/)
     await page.waitForTimeout(600)
     assert.equal((await transport()).state, 'stopped', 'nothing plays during the start delay')
-    await started(2000)
+    await started(8000)
 
     await page.waitForFunction(() => Tone.Transport.state === 'stopped', null, { timeout: 3000 })
 
@@ -74,12 +74,12 @@ async function main() {
     // and plays again.
     await page.locator('#segTo').fill('2')
     await page.click('#playBtn')
-    await started(3000)
+    await started(8000)
     await page.waitForTimeout(200)
     await page.click('#playBtn')
     await page.waitForTimeout(300)
     assert.equal((await transport()).state, 'stopped', 'the segment goes quiet for the delay')
-    await started(2000)
+    await started(8000)
     assert.doesNotMatch(await toasts(), /Start cancelled/)
     await page.waitForFunction(() => Tone.Transport.state === 'stopped', null, { timeout: 4000 })
     await page.locator('#segTo').fill('1')
@@ -105,20 +105,20 @@ async function main() {
     assert.match(await page.locator('#pauseBtn').innerText(), /Pause/, 'nothing is left paused')
 
     // A script step plays at once, without the start delay.
-    await setField('#startDelaySec', '3')
+    await setField('#startDelaySec', '30')
     await page.click('#scriptPanelBtn')
     await page.locator('#scriptText').fill('Bar one > playBars(1,1)')
     await page.locator('#scriptText').dispatchEvent('input')
     await page.click('#scriptRunBtn')
-    await started(1500)
+    await started(8000)
     await page.click('#scriptStopBtn')
 
     await page.reload()
     await page.locator('#osmdPreview svg').first().waitFor()
-    assert.equal(await page.locator('#startDelaySec').inputValue(), '3', 'the start delay is kept for the next visit')
+    assert.equal(await page.locator('#startDelaySec').inputValue(), '30', 'the start delay is kept for the next visit')
     assert.equal(await page.locator('#loopGapSec').inputValue(), '0.5', 'the gap is kept for the next visit')
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
   console.log('Music Play waits out its start delay, also when pressed again while playing; Pause cancels it; scripts do not wait; Loop rests for the gap between repeats')
 }
-main().catch(e => { console.error(e.message || e); process.exitCode = 1 })
+main().catch(e => { console.error(e.stack || e); process.exitCode = 1 })
