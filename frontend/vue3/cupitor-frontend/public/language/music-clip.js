@@ -38,3 +38,41 @@ export function clipRangeOfTimedLines(lines) {
   if (!timed.length) return null
   return { start: Math.min(...timed.map(l => Number(l.start))), end: Math.max(...timed.map(l => Number(l.end))) }
 }
+
+// Picked caption lines ({ index, start, end }, index = position in the panel's
+// list): each run of lines next to each other in the list is one part. Null
+// when the lines make fewer than two parts.
+export function clipPartsOfTimedLines(lines) {
+  const timed = (lines || [])
+    .filter(l => l && Number.isInteger(l.index) && Number.isFinite(Number(l.start)) && Number.isFinite(Number(l.end)) && Number(l.end) > Number(l.start))
+    .sort((a, b) => a.index - b.index)
+  const parts = []
+  let last = null
+  for (const l of timed) {
+    if (last && l.index === last.index + 1) parts[parts.length - 1].end = Math.max(parts[parts.length - 1].end, Number(l.end))
+    else parts.push({ start: Number(l.start), end: Number(l.end) })
+    last = l
+  }
+  return parts.length >= 2 ? parts : null
+}
+
+// Where to seek when time `t` is in a gap between two parts: the next part's
+// start. Null inside a part, before the first part, at or after the last end,
+// or when there are fewer than two parts.
+export function clipPartJump(parts, t) {
+  if (!Array.isArray(parts) || parts.length < 2 || !Number.isFinite(t)) return null
+  if (t < parts[0].start || t >= parts[parts.length - 1].end) return null
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (t >= parts[i].end && t < parts[i + 1].start) return parts[i + 1].start
+  }
+  return null
+}
+
+// Parts cut to [start, end]; empties dropped. Null when fewer than two remain.
+export function trimClipParts(parts, start, end) {
+  if (!Array.isArray(parts)) return null
+  const cut = parts
+    .map(p => ({ start: Math.max(p.start, start), end: Math.min(p.end, end) }))
+    .filter(p => p.end > p.start)
+  return cut.length >= 2 ? cut : null
+}
