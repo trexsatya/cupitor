@@ -1465,6 +1465,18 @@ describe('Clip bars only', () => {
     expect(s.r.showBars).toHaveBeenCalledTimes(1)
     expect(s.r.showBars).toHaveBeenCalledWith(1, 2)
   })
+  test('while the sync bar is open the whole score shows; Done shows the clip bars again', async () => {
+    const s = await make()
+    s.el.querySelector('.notation-sync-toggle').click()
+    expect(s.r.showFull).toHaveBeenCalledTimes(1)
+    expect(box(s).disabled).toBe(true)
+    // A new point changes nothing on screen while syncing.
+    s.time.t = 12.2; s.el.querySelector('.notation-tap').click()
+    expect(s.r.showBars).toHaveBeenCalledTimes(1)
+    s.el.querySelector('.notation-sync-done').click()
+    expect(box(s).disabled).toBe(false)
+    expect(s.r.showBars).toHaveBeenCalledTimes(2)
+  })
   test('unticking shows the whole score and is remembered; ticking again shows the bars', async () => {
     const s = await make()
     box(s).click()
@@ -1523,11 +1535,12 @@ describe('Clip bars only', () => {
     s.panel.show(clipCard()); await flush()
     expect(s.r.showBars).toHaveBeenCalledTimes(1)
   })
-  test('the shown range follows bar 1 when it moves', async () => {
+  test('after Done the shown range follows where bar 1 moved', async () => {
     const s = await make()
     s.panel.show(s.card); await flush()
     s.el.querySelector('.notation-sync-toggle').click()
     s.time.t = 8; s.el.querySelector('.notation-bar1').click() // bar 1 at 8 s: the clip is bars 3 and 4 (12.5 to 15 s is 9 to 14 s into the score)
+    s.el.querySelector('.notation-sync-done').click()
     expect(s.r.showBars).toHaveBeenLastCalledWith(2, 3)
   })
   test('Play notation plays only the shown bars', async () => {
@@ -1542,5 +1555,30 @@ describe('Clip bars only', () => {
     box(s).click()
     s.el.querySelector('.notation-play').click(); await flush()
     expect(buildSchedule.mock.calls.at(-1)[1].fromBeat).toBeUndefined()
+  })
+  test('opening or closing the sync bar stops Play notation, as the bars drawn change', async () => {
+    const fake = { setSchedule: jest.fn(), play: jest.fn().mockResolvedValue(), stop: jest.fn() }
+    const s = await make({ extra: { buildSchedule: () => [{ midi: 60, time: 0, duration: 1, beat: 4 }], makePlayer: () => fake, pauseVideo: jest.fn(), now: () => 0 } })
+    const play = s.el.querySelector('.notation-play')
+    play.click(); await flush()
+    expect(play.textContent).toBe('Stop')
+    s.el.querySelector('.notation-sync-toggle').click()
+    expect(play.textContent).toBe('Play notation')
+    play.click(); await flush()
+    expect(play.textContent).toBe('Stop')
+    s.el.querySelector('.notation-sync-done').click()
+    expect(play.textContent).toBe('Play notation')
+  })
+  test('hiding the panel or switching cards while syncing draws the score once, for what is shown next', async () => {
+    const s = await make()
+    s.el.querySelector('.notation-sync-toggle').click()
+    expect(s.r.showFull).toHaveBeenCalledTimes(1)
+    s.panel.hide()
+    expect(s.r.showBars).toHaveBeenCalledTimes(1)
+    s.panel.show(s.card); await flush()
+    expect(s.r.showBars).toHaveBeenCalledTimes(2)
+    s.el.querySelector('.notation-sync-toggle').click()
+    s.panel.show(clipCard({ startTimestamp: 10, endTimestamp: 11 })); await flush()
+    expect(s.r.showBars.mock.calls.slice(2)).toEqual([[0, 0]])
   })
 })

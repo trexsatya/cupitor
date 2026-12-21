@@ -248,10 +248,12 @@ export function createNotationPanel(el, {
   // The range the score on screen is drawn with (null: all of it).
   let shown = null
   // Draws the score with the bars wanted now. Every cached renderer keeps the range it was last drawn with.
+  // While the sync bar is open the whole score shows: the points that say which bars the clip plays are being set.
   function applyView() {
     const want = clipRange()
     clipLabel.hidden = !want
-    const range = want && clipBox.checked ? want : null
+    clipBox.disabled = syncOpen
+    const range = want && clipBox.checked && !syncOpen ? want : null
     const e = cache.get(xml)
     if (!ready || !renderer || !e || e.state !== 'ready') { shown = null; return }
     const key = range ? `${range.first}-${range.last}` : 'full'
@@ -300,7 +302,10 @@ export function createNotationPanel(el, {
   // keys and note clicks sync only while it is open.
   let syncOpen = false
   const isEditable = () => !canEdit || !!canEdit()
-  function setSyncOpen(open) {
+  // Opening or closing the bar redraws a clip view, so playback stops first: its schedule and
+  // cursor belong to the bars drawn when it started. `redraw: false` is for callers that hide
+  // the panel or change the card; they draw the score themselves afterwards.
+  function setSyncOpen(open, { redraw = true } = {}) {
     open = open && isEditable()
     if (!open && syncOpen) endTake()
     const changed = open !== syncOpen
@@ -310,6 +315,11 @@ export function createNotationPanel(el, {
     if (changed) el.dispatchEvent(new CustomEvent('notation-sync-toggle', { bubbles: true, detail: { open } }))
     syncToggle.setAttribute('aria-expanded', open ? 'true' : 'false')
     syncToggle.classList.toggle('notation-sync-on', open)
+    if (changed && redraw) {
+      if (clipRange() && clipBox.checked) stopPlayback()
+      applyView()
+      tick()
+    }
   }
 
   const time = () => {
@@ -655,7 +665,7 @@ export function createNotationPanel(el, {
   function show(next) {
     // Practice may pass a fresh copy of the same card; its notation is shared.
     const sameCard = next === card || (!!next && !!card && !!next.notation && next.notation === card.notation)
-    if (!sameCard) { endTake(); resetSync(); setSyncOpen(false); stopPlayback(); closeFill(); fillNote.hidden = true; metroOff(); closeMenu() }
+    if (!sameCard) { endTake(); resetSync(); setSyncOpen(false, { redraw: false }); stopPlayback(); closeFill(); fillNote.hidden = true; metroOff(); closeMenu() }
     card = next || null
     el.hidden = false
     syncNarrow()
@@ -674,7 +684,7 @@ export function createNotationPanel(el, {
     const n = card && card.notation
     openScore.hidden = true
     if (!n || typeof n.xml !== 'string' || !n.xml) {
-      setSyncOpen(false); stopPlayback(); token++; deactivate(); xml = ''; bars = []; onsets = []; grid = []; timing = null
+      setSyncOpen(false, { redraw: false }); stopPlayback(); token++; deactivate(); xml = ''; bars = []; onsets = []; grid = []; timing = null
       setMsg(''); empty.hidden = false; controls.hidden = true; changeBox.hidden = true; closeFill()
       return
     }
@@ -709,7 +719,7 @@ export function createNotationPanel(el, {
     render()
   }
 
-  function hide() { el.hidden = true; setSyncOpen(false); endTake(); closeFill(); stopPlayback(); stopMetro(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
+  function hide() { el.hidden = true; setSyncOpen(false, { redraw: false }); endTake(); closeFill(); stopPlayback(); stopMetro(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
 
   function followScroll() {
     const host = cache.get(xml) && cache.get(xml).host
@@ -1036,7 +1046,7 @@ export function createNotationPanel(el, {
 
   function destroy() {
     destroyed = true; token++; fillSeq++
-    setSyncOpen(false)
+    setSyncOpen(false, { redraw: false })
     doc.removeEventListener('click', outside)
     stopPlayback(); metroOff()
     if (metro) { try { metro.dispose() } catch (_) {} }
