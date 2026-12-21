@@ -815,9 +815,11 @@
     function sendSelected() {
       if (!state.selected.size || !canSend()) return;
       const lines = state.cues
-        .filter(c => state.selected.has(c.id))
-        .map(c => {
-          const line = { start: c.start, end: c.end, text: c.text };
+        .map((c, index) => ({ c, index }))
+        .filter(({ c }) => state.selected.has(c.id))
+        .map(({ c, index }) => {
+          // `index` is the line's place in the list, so the receiver can tell lines next to each other from lines apart.
+          const line = { start: c.start, end: c.end, text: c.text, index };
           if (c.translation) line.translation = c.translation;
           return line;
         });

@@ -22,7 +22,7 @@ import { createTapEditSession, formatChordStart, recentChords, importChordLines,
 import { chordLinesFrom, chordDisplayModel, chordsHtml } from './chord-display.js';
 import { songScoreToText } from './song-score.js';
 import { createSongChangesStore, SONG_CHANGED } from './song-changes.js';
-import { clipLabel, clipRangeOfTimedLines } from './music-clip.js';
+import { clipLabel, clipRangeOfTimedLines, clipPartsOfTimedLines, clipPartJump, clipPartsText } from './music-clip.js';
 import { createSongMedia } from './song-media.js';
 import { isLocalSongLink, songFromLocalLink, localSongLink, localSongKey, localSongStemKey, findLocalSong, findLocalSongByLink, createLocalFileList, LOCAL_SONG_TAG } from './local-song.js';
 import {folderPath, folderPaths, folderChange, mergeFolderCatalog, playlistFolderKeys} from './playlist-folders.js';
@@ -7343,7 +7343,7 @@ function _getLocalCaptionPanel() {
     onCapture: payload => {
       // A music song, YouTube or local, makes a clip of the picked lines' time range.
       if (isMusicSubject(getLangFromUrl().definition)) {
-        _makeMusicClip(clipRangeOfTimedLines(payload.lines), 'The picked lines have no time range.')
+        _makeMusicClip(clipRangeOfTimedLines(payload.lines), 'The picked lines have no time range.', clipPartsOfTimedLines(payload.lines))
         return
       }
       if (document.body.classList.contains('youtube-media-mode')) {
@@ -15822,16 +15822,24 @@ function addManualEntry(playlistName, opts) {
 }
 // A music clip: a card that links a stretch of a song's video, or of a local
 // song's file. Its title is the chords in that stretch unless the caller names it.
-function _addMusicClip(playlistName, { videoId, start, end, label, lines, insertIndex } = {}) {
+function _addMusicClip(playlistName, { videoId, start, end, label, lines, insertIndex, parts } = {}) {
   const round = n => Math.round(Number(n) * 100) / 100
   const from = round(start), to = round(end)
   if (!videoId || !Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return null
-  const title = String(label || '').trim() || clipLabel(lines || chordLinesFrom(window.subtitles), from, to)
+  // Parts are rounded like the range and kept only when they sit inside it.
+  const clipParts = (Array.isArray(parts) ? parts : [])
+    .map(p => ({ start: round(p.start), end: round(p.end) }))
+    .filter(p => p.end > p.start && p.start >= from && p.end <= to)
+  const several = clipParts.length >= 2
+  const chordLines = lines || chordLinesFrom(window.subtitles)
+  const title = String(label || '').trim() ||
+    (several ? clipParts.map(p => clipLabel(chordLines, p.start, p.end)).join(' | ') : clipLabel(chordLines, from, to))
   const mediaUrl = _isLocalSongHere(videoId) ? videoId : 'https://www.youtube.com/watch?v=' + videoId
   const card = addManualEntry(playlistName, { source: title, mediaUrl, insertIndex })
   if (!card) return null
   card.startTimestamp = from
   card.endTimestamp = to
+  if (several) card.clipParts = clipParts
   const rec = window._recordings && window._recordings[playlistName]
   if (rec) rec.updatedAt = Date.now()
   _saveRecording()
@@ -17900,7 +17908,7 @@ async function _playPlaylistLinkedVideo(it, queue, index) {
     attempt.releaseMute()
     if (!window._recPlayPaused) window.ytPlayer?.playVideo()
     await attempt.wait(_waitYTUntilEnd(clip.timeStart, clip.timeEnd,
-      () => _updatePlayingProgress(clip.timeStart, clip.timeEnd, clip.id), clip.id, attempt))
+      () => _updatePlayingProgress(clip.timeStart, clip.timeEnd, clip.id), clip.id, attempt, undefined, it.clipParts))
   } finally {
     attempt.dispose()
     if (window._recVideoAttempt === attempt) window._recVideoAttempt = null
@@ -18012,6 +18020,9 @@ async function _playLocalClip(card, { element, isCurrent = () => true, isPaused 
       }
       const t = el.currentTime
       try { onProgress && onProgress(t, start, end) } catch (e) { console.warn('[localClip] onProgress failed', e) }
+      // A clip of several parts skips what lies between them.
+      const jump = clipPartJump(card.clipParts, t)
+      if (jump != null) { el.currentTime = jump; return }
       if ((Number.isFinite(end) && end > start && t >= end) || el.ended) {
         if (loop) { el.currentTime = start; if (el.paused && !nowPaused) el.play().catch(() => {}); return }
         try { onEnd && onEnd() } catch (e) { console.warn('[localClip] onEnd failed', e) }
@@ -18592,6 +18603,7 @@ function _openManualEntryEditor(playlistName, existing, { showPlaylistAfterSave 
       <div class="mee-row"><div class="mee-lbl">Target recording</div>${audioBar('meeTgtAudio')}</div>` : ''}
     <div class="mee-row"><label class="mee-lbl">Media URL <span class="mee-lbl-hint">(optional — YouTube link or any web link)</span></label>
       <input id="meeMedia" class="mee-input" type="url" placeholder="https://…"></div>
+    ${isEdit && Array.isArray(existing.clipParts) && existing.clipParts.length > 1 ? `<div class="mee-hint mee-clip-parts" style="font-size:12px;color:#666;">Parts: ${_.escape(clipPartsText(existing.clipParts))}</div>` : ''}
     ${showMusic ? `
     <div class="mee-row"><label class="mee-lbl" for="meeMusic">Background music <span class="mee-lbl-hint">(optional — while this card plays)</span></label>
       <select id="meeMusic" class="mee-input">${_musicChoiceOptions(existing && existing.musicTrackId, '(whatever the playlist plays)')}</select></div>` : ''}
@@ -20797,7 +20809,7 @@ window.copySpotifyPlaybackLog = async () => {
   }
 }
 
-function _waitYTUntilEnd(timeStart, timeEnd, onTick, expectedVideoId, attempt, recover) {
+function _waitYTUntilEnd(timeStart, timeEnd, onTick, expectedVideoId, attempt, recover, parts) {
   const itemToken = window._recPlayItemToken
   const start = Number(timeStart)
   let end = Number(timeEnd)
@@ -20817,7 +20829,7 @@ function _waitYTUntilEnd(timeStart, timeEnd, onTick, expectedVideoId, attempt, r
   }
   return new Promise((resolve, reject) => {
     let observedBelowEnd = false, wasAd = false
-    let lastPosition = start, lastProgress = _playerLifecycle.now(), retried = false
+    let lastPosition = start, lastProgress = _playerLifecycle.now(), retried = false, jumpedAt = 0
     const tick = () => {
       if (!current()) return resolve()
       // A host-paused iframe is not a headset pause or a stalled clip while
@@ -20875,6 +20887,13 @@ function _waitYTUntilEnd(timeStart, timeEnd, onTick, expectedVideoId, attempt, r
           try { player.seekTo(end, true) } catch (_) {}
           hardPause()
           return resolve()
+        }
+        // A clip of several parts skips what lies between them. The player's
+        // time lags a seek, so the same jump is not repeated at once.
+        const jump = inWindow ? clipPartJump(parts, ct) : null
+        if (jump != null && _playerLifecycle.now() - jumpedAt > 500) {
+          jumpedAt = _playerLifecycle.now()
+          try { player.seekTo(jump, true) } catch (_) {}
         }
         if (inWindow && playerState === 1 && ct > lastPosition + 0.05) {
           lastPosition = ct
@@ -23232,7 +23251,7 @@ function clearChords() {
 }
 window.clearChords = clearChords
 // Make a clip of the song that is playing and add it to a playlist.
-async function _makeMusicClip(range, emptyMessage) {
+async function _makeMusicClip(range, emptyMessage, parts) {
   const videoId = window.mediaBeingPlayed && window.mediaBeingPlayed.link
   if (!videoId) return _tapMessage('Play a song first.')
   const localSong = window.mediaBeingPlayed.source === 'local' && _isLocalSongHere(videoId)
@@ -23245,7 +23264,7 @@ async function _makeMusicClip(range, emptyMessage) {
   try { songScore = (await _songChanges.open(videoId)).notation } catch (_) {}
   const names = _captionDestinations()
   _openCardDestinationDialog('Make a clip', _preferredCardPlaylist(names, ''), at => {
-    const card = _addMusicClip(at.name, { videoId, start: range.start, end: range.end, insertIndex: at.index })
+    const card = _addMusicClip(at.name, { videoId, start: range.start, end: range.end, insertIndex: at.index, parts })
     if (!card) return false
     if (songScore) { card.notation = JSON.parse(JSON.stringify(songScore)); _saveRecording() }
     selectRecording(at.name)
@@ -27136,9 +27155,9 @@ $(document).on('keydown', function (e) {
 // with syncSubtitle=false, so the global ontimeupdate interval-stopper is
 // inactive — this is the practice-specific equivalent. Cancelled when a newer
 // clip starts, the card changes, or practice closes (via the token).
-function _watchPracticeClipEnd(stop, token, { videoId, start, recover } = {}) {
+function _watchPracticeClipEnd(stop, token, { videoId, start, recover, parts } = {}) {
   clearInterval(window._practiceClipTimer)
-  let lastPosition = start, lastProgress = _playerLifecycle.now(), wasAd = false, adBegan = null
+  let lastPosition = start, lastProgress = _playerLifecycle.now(), wasAd = false, adBegan = null, jumpedAt = 0
   const clear = () => {
     clearInterval(timer)
     if (window._practiceClipTimer === timer) window._practiceClipTimer = null
@@ -27172,6 +27191,12 @@ function _watchPracticeClipEnd(stop, token, { videoId, start, recover } = {}) {
         player.pauseVideo()
         clear()
         return
+      }
+      // A clip of several parts skips what lies between them.
+      const jump = clipPartJump(parts, time)
+      if (jump != null && _playerLifecycle.now() - jumpedAt > 500) {
+        jumpedAt = _playerLifecycle.now()
+        player.seekTo(jump, true)
       }
       if (!recover) return
       const state = player.getPlayerState()
@@ -28459,7 +28484,7 @@ async function _playPracticeManualVideo(it) {
     try { window.ytPlayer?.setPlaybackRate(_practiceVideoRate()) } catch (_) {}
     _practiceVideoCues.beginPlayback(request)
     window._practicePlaybackCard = it
-    _watchPracticeClipEnd(clipEnd, clipToken, { videoId: video.id, start })
+    _watchPracticeClipEnd(clipEnd, clipToken, { videoId: video.id, start, parts: it.clipParts })
   } catch (e) {
     if (ownsRequest()) {
       try { window.ytPlayer.pauseVideo() } catch (_) {}

@@ -282,6 +282,19 @@ lines and press **Send**. Shift-click a line to tick or untick every line from
 the one clicked last up to it. The clip runs from the start of the first to the
 end of the last picked line.
 
+If the ticked lines are not all next to each other in the list, the clip has
+several parts. Each run of lines that sit together is one part. The card plays
+the parts in song order and skips what lies between them, in the Playlist
+player and in Practice, for songs from YouTube and from files. The card's
+start is the first part's start and its end is the last part's end, so the
+score panel shows the bars of that whole range. Loop goes back to the first
+part. Speed applies to every part. Practice padding applies only before the
+first part and after the last. A seek into a gap moves on to the next part.
+The default title lists the chords of each part, parts separated by ` | `.
+The card editor shows the parts as read-only text, such as
+`Parts: 01:12.08–01:14.19, 01:20.73–01:23.59`. **Play notation** plays the drawn
+bars and does not skip the gaps.
+
 You then pick the playlist and position. Clips work for YouTube songs and for
 songs from files on your device.
 

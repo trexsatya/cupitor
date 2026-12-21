@@ -76,3 +76,14 @@ export function trimClipParts(parts, start, end) {
     .filter(p => p.end > p.start)
   return cut.length >= 2 ? cut : null
 }
+
+// The parts as text for a card editor: `01:12.08–01:14.19, 01:20.73–01:23.59`.
+export function clipPartsText(parts) {
+  const at = t => {
+    const s = Math.max(0, Number(t) || 0)
+    const cs = Math.round(s * 100)
+    const m = Math.floor(cs / 6000), rest = cs % 6000
+    return String(m).padStart(2, '0') + ':' + String(Math.floor(rest / 100)).padStart(2, '0') + '.' + String(rest % 100).padStart(2, '0')
+  }
+  return (parts || []).map(p => at(p.start) + '–' + at(p.end)).join(', ')
+}

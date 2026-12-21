@@ -1,4 +1,4 @@
-import { clipLabel, clipRangeOfLines, clipRangeOfTimedLines, formatClipTime, CLIP_LABEL_MAX, clipPartsOfTimedLines, clipPartJump, trimClipParts } from './music-clip.js'
+import { clipLabel, clipRangeOfLines, clipRangeOfTimedLines, formatClipTime, CLIP_LABEL_MAX, clipPartsOfTimedLines, clipPartJump, trimClipParts, clipPartsText } from './music-clip.js'
 
 const lines = [
   { ts: 0, te: 2, text: 'C\n' },
@@ -101,4 +101,8 @@ describe('clip parts', () => {
     expect(trimClipParts(parts, 0, 5)).toBeNull()
     expect(trimClipParts(null, 0, 5)).toBeNull()
   })
+})
+
+test('the parts read as mm:ss.cc ranges', () => {
+  expect(clipPartsText([{ start: 72.08, end: 74.19 }, { start: 80.73, end: 83.59 }])).toBe('01:12.08–01:14.19, 01:20.73–01:23.59')
 })
