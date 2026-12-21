@@ -13,6 +13,7 @@ import { attributeSubtitleMatches } from './subtitle-search-engine.js';
 import { createSubtitleSearchClient, observeSubtitleCorpus } from './subtitle-search-client.js';
 import { userDataReady } from './user-data.js';
 import { capturePracticeLogSession } from './practice-log-session.js';
+import { overviewModel, fromLanguageLog, languageWeekAt, renderOverview } from '../practice-overview.js';
 const _userData = await userDataReady();
 import { LANGUAGES, languageDefinition, languageFromLocation, requireStudyLanguage, speechLocale, unsupportedStudyLanguageMessage } from './language-config.js';
 import { subjectCan, disabledFeatures, isMusicSubject } from './subject-features.js';
@@ -3671,7 +3672,7 @@ function _practiceLogIsCurrent() {
     if (editor?.open) editor.close()
     const $dialog = $('#practiceLogDialog')
     if ($dialog.hasClass('ui-dialog-content')) $dialog.dialog('close')
-    $('#practiceLogItems, #practiceLogWeekLabel, #practiceLogHistoryList, #practiceLogEditor, #practiceReminderSettings').empty()
+    $('#practiceLogItems, #practiceLogWeekLabel, #practiceLogHistoryList, #practiceLogOverview, #practiceLogEditor, #practiceReminderSettings').empty()
     $('#practiceLogStatus').text('The account changed. Reload to open your practice log.')
     return false
   }
@@ -3801,6 +3802,24 @@ function _renderPracticeLogHistory() {
   renderPracticeLogHistory(vm, $('#practiceLogHistoryList')[0])
 }
 
+function _renderPracticeLogOverview() {
+  if (!_practiceLogIsCurrent()) return
+  const data = window._practiceLog
+  if (!data) return
+  const rows = fromLanguageLog(data)
+  const weeks = Math.min(12, Math.max(1, parseInt(data.historyRetainWeeks, 10) || PRACTICE_LOG_DEFAULT_RETAIN))
+  renderOverview($('#practiceLogOverview')[0], group =>
+    overviewModel(rows, { now: new Date(), weeks, weekAt: languageWeekAt, group, showNext: true }))
+}
+
+// Redraws whichever Practice Log view is showing after the log changed underneath it.
+function _refreshPracticeLogView() {
+  const tab = window._practiceLogActiveTab
+  if (tab === 'history') _renderPracticeLogHistory()
+  else if (tab === 'overview') _renderPracticeLogOverview()
+  else _renderPracticeLogPlan()
+}
+
 function _setPracticeLogTab(tab) {
   window._practiceLogActiveTab = tab
   $('#practiceLogDialog .practice-log-tab').removeAttr('aria-current')
@@ -3809,11 +3828,15 @@ function _setPracticeLogTab(tab) {
   _practiceReminders?.dispose()
   _practiceReminders = undefined
   if (tab === 'history') {
-    $('#practiceLogPlanView').hide()
+    $('#practiceLogPlanView, #practiceLogOverviewView').hide()
     $('#practiceLogHistoryView').show()
     _renderPracticeLogHistory()
+  } else if (tab === 'overview') {
+    $('#practiceLogPlanView, #practiceLogHistoryView').hide()
+    $('#practiceLogOverviewView').show()
+    _renderPracticeLogOverview()
   } else {
-    $('#practiceLogHistoryView').hide()
+    $('#practiceLogHistoryView, #practiceLogOverviewView').hide()
     $('#practiceLogPlanView').show()
     _renderPracticeLogPlan()
   }
@@ -3868,7 +3891,7 @@ async function openPracticeLogDialog(forceCurrent = false) {
     })
     $dlg.on('click', '.practice-log-tab', function () { _setPracticeLogTab($(this).data('tab')) })
     $('#practiceLogReminders').on('click', () => {
-      $('#practiceLogPlanView, #practiceLogHistoryView').hide()
+      $('#practiceLogPlanView, #practiceLogHistoryView, #practiceLogOverviewView').hide()
       $('#practiceReminderSettings').prop('hidden', false)
       _practiceReminders?.dispose()
       _practiceReminders = mountPracticeReminders({
@@ -3912,8 +3935,7 @@ async function openPracticeLogDialog(forceCurrent = false) {
     const merged = _mergePracticeLog(remote, local)
     Object.assign(local, merged)
     _savePracticeLogLocal(local)
-    if (window._practiceLogActiveTab === 'history') _renderPracticeLogHistory()
-    else _renderPracticeLogPlan()
+    _refreshPracticeLogView()
     $status.empty()
   } else {
     $status.text(_practiceLogSession.remote ? 'Offline' : '')
@@ -3969,8 +3991,7 @@ async function _commitPracticeLogToGithub() {
     _savePracticeLogLocal(data)
     window._practiceLogPending = changed
     _refreshPracticeLogPendingHint()
-    if (window._practiceLogActiveTab === 'history') _renderPracticeLogHistory()
-    else _renderPracticeLogPlan()
+    _refreshPracticeLogView()
     $status.text('Synced ' + new Date().toLocaleTimeString())
     await _userData.flush()
   } catch (e) {
@@ -6220,8 +6241,7 @@ async function _syncPracticeLog() {
   window._practiceLogPending = changed
   _refreshPracticeLogPendingHint()
   if (live) {
-    if (window._practiceLogActiveTab === 'history') _renderPracticeLogHistory()
-    else _renderPracticeLogPlan()
+    _refreshPracticeLogView()
   }
   await _userData.flush()
 }
@@ -6239,8 +6259,7 @@ async function _discardPracticeLog() {
   window._practiceLogPending = false
   _refreshPracticeLogPendingHint()
   if (live) {
-    if (window._practiceLogActiveTab === 'history') _renderPracticeLogHistory()
-    else _renderPracticeLogPlan()
+    _refreshPracticeLogView()
   }
   await _userData.flush()
 }
@@ -6353,8 +6372,7 @@ const _SYNC_KINDS = {
       const merged = _mergePracticeLog(remote, live || _loadPracticeLogLocal())
       if (live) {
         Object.assign(live, merged)
-        if (window._practiceLogActiveTab === 'history') _renderPracticeLogHistory()
-        else _renderPracticeLogPlan()
+        _refreshPracticeLogView()
       }
       _savePracticeLogLocal(live || merged)
       await _userData.flush()

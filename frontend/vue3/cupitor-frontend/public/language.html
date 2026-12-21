@@ -57,6 +57,7 @@
     <script type="module" src="/language/countdown-timer.js"></script>
     <script type="module" src="/language/word-maps-entry.js"></script>
     <link href="/language.css" rel="stylesheet"/>
+    <link href="/practice-overview.css" rel="stylesheet"/>
     <link href="/language/mobile-search.css" rel="stylesheet"/>
     <link rel="stylesheet" href="/vendor/fontawesome-all.css">
     <style>
@@ -793,6 +794,7 @@
                 <button type="button" class="practice-log-tab" data-tab="current" aria-current="page">This week</button>
                 <button type="button" class="practice-log-tab" data-tab="next">Next week</button>
                 <button type="button" class="practice-log-tab" data-tab="history">History</button>
+                <button type="button" class="practice-log-tab" data-tab="overview">Overview</button>
             </nav>
             <section id="practiceReminderSettings" hidden></section>
             <section id="practiceLogPlanView" aria-label="Weekly goals">
@@ -810,6 +812,9 @@
                     </label>
                 </details>
                 <div id="practiceLogHistoryList"></div>
+            </section>
+            <section id="practiceLogOverviewView" aria-label="Overview" style="display:none;">
+                <div id="practiceLogOverview"></div>
             </section>
             <div class="practice-log-actions">
                 <div class="practice-log-save-state" role="status">

@@ -1,0 +1,133 @@
+/* Practice overview (practice-overview.js). Colours are variables: blue / orange / grey with a glyph in
+   every status cell, so status never depends on colour alone. The music page's dark theme overrides them. */
+.po-root {
+  --po-ink: #1f2933; --po-muted: #5b6673; --po-card: #f4f6f9; --po-line: #d5dbe3; --po-bg: #fff;
+  --po-done: #0b63a8; --po-done-ink: #fff;
+  --po-progress: #e69f00; --po-progress-ink: #1f1500;
+  --po-planned: #dde2ea; --po-planned-ink: #2b3440;
+  --po-skipped: #aab1bc; --po-skipped-ink: #2b3440;
+  --po-focus: #0b63a8;
+  --po-s1: #0b63a8;
+  color: var(--po-ink);
+  font-size: 14px; line-height: 1.35; box-sizing: border-box; max-width: 100%;
+}
+:root[data-theme="dark"] .po-root, .po-root.po-dark {
+  --po-ink: #e4e6ea; --po-muted: #aab2bd; --po-card: #242932; --po-line: #3a414d; --po-bg: #1d2127;
+  --po-done: #5db0ee; --po-done-ink: #08151f;
+  --po-progress: #f0b429; --po-progress-ink: #1f1500;
+  --po-planned: #3a414d; --po-planned-ink: #e4e6ea;
+  --po-skipped: #6b7380; --po-skipped-ink: #f1f3f6;
+  --po-focus: #7ab3ff;
+  --po-s1: #5db0ee;
+}
+.po-root *, .po-root *::before, .po-root *::after { box-sizing: border-box; }
+.po-root :is(button, select, [tabindex]):focus-visible, .po-root .po-point:focus-visible { outline: 2px solid var(--po-focus); outline-offset: 2px; }
+.po-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.po-empty, .po-muted { color: var(--po-muted); margin: 8px 0; }
+.po-section { margin: 18px 0 0; }
+.po-section > h3 { margin: 0 0 8px; font-size: 1rem; font-weight: 650; color: var(--po-ink); }
+
+/* Tiles: 2 x 2 on phones, 4 in a row when wide */
+.po-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 640px) { .po-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.po-tile { background: var(--po-card); border: 1px solid var(--po-line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.po-tile-value { font-size: 1.5rem; font-weight: 700; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.po-tile-label { font-size: .8rem; font-weight: 600; color: var(--po-ink); margin-top: 2px; }
+.po-tile-note { font-size: .75rem; color: var(--po-muted); }
+
+/* Status colours, shared by bar segments, cells, swatches and field summaries */
+.po-done { background: var(--po-done); color: var(--po-done-ink); }
+.po-progress { background: var(--po-progress); color: var(--po-progress-ink); }
+.po-planned { background: var(--po-planned); color: var(--po-planned-ink); }
+.po-skipped {
+  background: repeating-linear-gradient(135deg, var(--po-skipped) 0 4px, transparent 4px 8px);
+  color: var(--po-ink); box-shadow: inset 0 0 0 1px var(--po-skipped);
+}
+
+/* Weekly bars */
+.po-weeks { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.po-week { display: grid; grid-template-columns: 3.4em minmax(0, 1fr); align-items: center; gap: 8px; }
+.po-week-label { font-size: .8rem; font-weight: 600; color: var(--po-muted); white-space: nowrap; }
+.po-bar { display: flex; height: 24px; min-width: 24px; border-radius: 6px; overflow: hidden; border: 1px solid var(--po-line); }
+.po-gap { font-size: .78rem; color: var(--po-muted); font-style: italic; }
+.po-seg { display: flex; align-items: center; justify-content: center; font-size: .78rem; font-weight: 700; min-width: 18px; }
+.po-legend { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .78rem; color: var(--po-muted); }
+.po-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.po-swatch { display: inline-flex; width: 18px; height: 18px; border-radius: 4px; align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; }
+
+/* Item x week grids */
+.po-scroll { overflow-x: auto; border: 1px solid var(--po-line); border-radius: 10px; background: var(--po-bg); -webkit-overflow-scrolling: touch; }
+.po-grid { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+.po-grid th, .po-grid td { padding: 0; }
+.po-grid thead th { font-size: .68rem; font-weight: 600; color: var(--po-muted); padding: 5px 0 4px; min-width: 31px; text-align: center; }
+.po-wk > span { display: block; line-height: 1.15; white-space: nowrap; }
+.po-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.po-name { overflow-wrap: break-word; }
+.po-badge { display: inline-block; margin-left: 4px; padding: 0 4px; font-size: .58rem; font-weight: 700; line-height: 1.5; letter-spacing: .02em; text-transform: uppercase; vertical-align: 1px; color: var(--po-ink); background: var(--po-card); border: 1px solid var(--po-muted); border-radius: 4px; }
+.po-now-dot { font-size: .58rem !important; font-weight: 700; color: var(--po-focus); text-transform: uppercase; }
+.po-grid th.po-now, .po-grid td.po-now.po-none { background: var(--po-card); }
+.po-now-tag { display: block; font-size: .58rem; font-weight: 700; text-transform: uppercase; color: var(--po-focus); line-height: 1; }
+.po-week.po-now .po-bar { border-color: var(--po-focus); }
+.po-cellbtn { display: block; width: 100%; height: 100%; min-height: 32px; padding: 0; margin: 0; font: inherit; font-weight: 700; color: inherit; background: transparent; border: 0; cursor: pointer; }
+.po-cellbtn:focus-visible { outline-offset: -3px; }
+.po-cell.po-next { outline: 2px dashed var(--po-muted); outline-offset: -2px; }
+.po-grid th.po-next { background: var(--po-card); font-style: italic; }
+.po-week.po-next .po-bar { border-style: dashed; border-color: var(--po-muted); }
+.po-tbtn { display: flex; flex-direction: column; align-items: stretch; width: 100%; padding: 0; font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
+.po-cell.po-now { box-shadow: inset 0 0 0 2px var(--po-focus); }
+.po-chips { display: flex; gap: 6px; margin: 0 0 10px; }
+.po-chip { min-height: 36px; padding: 4px 14px; font: inherit; font-size: .85rem; font-weight: 600; color: var(--po-ink); background: var(--po-bg); border: 1px solid var(--po-line); border-radius: 999px; cursor: pointer; }
+.po-chip[aria-pressed="true"] { background: var(--po-done); color: var(--po-done-ink); border-color: var(--po-done); }
+.po-hint { font-size: .78rem; margin: 0 0 8px; }
+.po-targets { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.po-target { background: var(--po-card); border: 1px solid var(--po-line); border-radius: 10px; padding: 8px 10px 6px; }
+.po-target-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; margin-bottom: 6px; }
+.po-target-name { font-size: .85rem; font-weight: 650; min-width: 0; }
+.po-target-latest { font-size: .78rem; color: var(--po-muted); font-weight: 600; }
+.po-tbars { list-style: none; margin: 0; padding: 0; display: flex; gap: 2px; }
+.po-tcol { flex: 1 1 0; min-width: 0; max-width: 64px; border-radius: 4px; }
+.po-tcol.po-now { background: var(--po-line); }
+.po-ttrack { position: relative; height: 36px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--po-muted); margin: 0 2px; border-top: 1px dashed var(--po-muted); }
+.po-tfill { display: block; width: 100%; border-radius: 3px 3px 0 0; }
+.po-tfill.po-planned { box-shadow: inset 0 0 0 1px var(--po-skipped); }
+.po-tlabel { font-size: .58rem; color: var(--po-muted); text-align: center; white-space: nowrap; overflow: hidden; margin-top: 2px; }
+.po-vlabel { fill: var(--po-ink); font-size: 9px; font-weight: 600; }
+.po-grid .po-item-col {
+  position: sticky; left: 0; z-index: 1; background: var(--po-bg); text-align: left;
+  width: 86px; min-width: 86px; max-width: 86px; padding: 2px 5px; font-size: .72rem; font-weight: 600; line-height: 1.15;
+  overflow: hidden; border-right: 1px solid var(--po-line); hyphens: none; word-break: normal; overflow-wrap: normal;
+}
+.po-grid tbody tr + tr > * { border-top: 1px solid var(--po-line); }
+.po-cell { height: 32px; text-align: center; font-size: .85rem; font-weight: 700; border-left: 1px solid var(--po-bg); position: relative; }
+.po-cell.po-none { background: transparent; }
+.po-cell.po-shaded {
+  background: linear-gradient(to top, var(--po-progress) var(--p), var(--po-planned) var(--p));
+}
+.po-cell.po-text { min-width: 64px; max-width: 76px; font-size: .68rem; font-weight: 600; padding: 0 3px; }
+.po-cell.po-text span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 640px) {
+  .po-grid .po-item-col { width: 120px; min-width: 120px; max-width: 120px; font-size: .85rem; }
+  .po-grid thead th { min-width: 40px; font-size: .72rem; }
+  .po-cell.po-text { max-width: 90px; font-size: .75rem; }
+}
+
+/* Custom fields */
+.po-field-pick { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: .85rem; font-weight: 600; }
+.po-field-select {
+  flex: 1 1 auto; min-width: 0; max-width: 20em; min-height: 36px; padding: 4px 8px; font: inherit;
+  color: var(--po-ink); background: var(--po-bg); border: 1px solid var(--po-line); border-radius: 8px;
+}
+.po-field-status { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.po-field-status li { font-size: .75rem; font-weight: 650; padding: 2px 9px; border-radius: 999px; }
+.po-chart-wrap { background: var(--po-bg); border: 1px solid var(--po-line); border-radius: 10px; padding: 8px; }
+.po-chart { display: block; width: 100%; height: auto; max-height: 300px; }
+.po-axis { stroke: var(--po-line); stroke-width: 1; }
+.po-tick { fill: var(--po-muted); font-size: 9px; }
+.po-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.po-point { stroke-width: 1.8; cursor: pointer; }
+.po-readout { margin: 8px 0 0; min-height: 1.35em; font-size: .82rem; color: var(--po-ink); }
+.po-unit { margin: 2px 0 0; font-size: .75rem; color: var(--po-muted); }
+.po-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.po-section-head > h3 { margin: 0; }
+.po-toggle { min-height: 36px; padding: 4px 12px; font: inherit; font-size: .82rem; font-weight: 600; color: var(--po-ink); background: var(--po-card); border: 1px solid var(--po-line); border-radius: 8px; cursor: pointer; }
+.po-targets-body[hidden] { display: none; }

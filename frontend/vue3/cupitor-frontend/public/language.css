@@ -5648,7 +5648,7 @@ body.rec-playing #scrollButton, body.practice-mode #scrollButton { display: none
 .practice-log-window [role="status"] span:empty { display: none; }
 .practice-log-tabs {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
     padding: 4px;
     background: #eaf0eb;
@@ -5665,6 +5665,12 @@ body.rec-playing #scrollButton, body.practice-mode #scrollButton { display: none
     cursor: pointer;
 }
 .practice-log-window .practice-log-tab { font-weight: 650; font-size: .88rem; }
+@media (max-width: 380px) {
+    .practice-log-window button.practice-log-tab { font-size: .85rem; padding: 4px 1px; }
+}
+@media (max-width: 340px) {
+    .practice-log-window button.practice-log-tab { font-size: .75rem; }
+}
 .practice-log-tab[aria-current] { background: var(--log-accent); color: #fff; }
 .practice-log-date {
     display: flex;

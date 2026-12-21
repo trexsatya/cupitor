@@ -229,6 +229,7 @@ jobs:
               node tests/browser/music-play-delays.cjs
               node tests/browser/music-dependent-controls.cjs
               node tests/browser/music-theme.cjs
+              node tests/browser/music-practice-overview.cjs
               node tests/browser/user-data-storage.cjs
               node tests/browser/subtitle-worker.cjs
               node tests/browser/subtitle-busy-host.cjs
@@ -250,6 +251,7 @@ jobs:
               node tests/browser/spotify-practice.cjs
               node tests/browser/notification-practice.cjs
               node tests/browser/practice-log.cjs
+              node tests/browser/practice-overview-language.cjs
               node tests/browser/practice-show-both.cjs
               node tests/browser/study-calls.cjs
               node tests/browser/language-dialogs.cjs
@@ -402,6 +404,7 @@ jobs:
               node tests/browser/music-add-song.cjs
               node tests/browser/music-player-lines.cjs
               node tests/browser/music-practice-layout.cjs
+              node tests/browser/music-practice-overview.cjs
               node tests/browser/music-player-chords.cjs
               node tests/browser/music-notation-clicks.cjs
               node tests/browser/language-routing.cjs
@@ -454,6 +457,7 @@ jobs:
               node tests/browser/spotify-practice.cjs
               node tests/browser/notification-practice.cjs
               node tests/browser/practice-log.cjs
+              node tests/browser/practice-overview-language.cjs
           - id: built-3
             assets: dist
             tests: |

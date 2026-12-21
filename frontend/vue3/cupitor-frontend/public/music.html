@@ -18,6 +18,7 @@
       })();
     </script>
     <link rel="stylesheet" href="/music.css">
+<link rel="stylesheet" href="/practice-overview.css">
     <script src="https://www.youtube.com/iframe_api"></script>
     <style>
         body {
@@ -434,6 +435,10 @@
         /* Practice log */
         #practiceSection{margin:.5rem 0;border:1px solid var(--bd-e3dcff);border-radius:8px;padding:.35rem .6rem;background:var(--bg-faf8ff)}
         #practiceSection > summary{cursor:pointer;font-weight:600}
+        .pl-switch{display:flex;gap:6px;margin:.5rem 0}
+        .pl-switch .btn{min-height:36px;padding:4px 14px}
+        .pl-switch .btn[aria-pressed="true"]{background:#1565c0;color:#fff;border-color:var(--bd-1565c0)}
+        #plOverview{margin:.5rem 0}
         .pl-form{margin:.5rem 0;display:flex;flex-direction:column;gap:8px}
         .pl-form .pl-row{display:flex;gap:12px;flex-wrap:wrap}
         .pl-form label{display:flex;flex-direction:column;font-size:12px;color:var(--fg-555);gap:2px}
@@ -652,6 +657,12 @@
 </details>
 <details id="practiceSection">
   <summary>🗓️ Practice Log</summary>
+  <div class="pl-switch" role="group" aria-label="Practice Log view">
+    <button type="button" id="plViewEntries" class="btn" aria-pressed="true">Entries</button>
+    <button type="button" id="plViewOverview" class="btn" aria-pressed="false">Overview</button>
+  </div>
+  <div id="plOverview" hidden></div>
+  <div id="plEntries">
   <div class="pl-form">
     <div class="pl-row">
       <label>Week <input type="date" id="plWeek"></label>
@@ -680,6 +691,7 @@
     </div>
   </div>
   <div id="practiceList"></div>
+  </div>
 </details>
 <div id="appLayout">
   <div id="searchView">
@@ -1283,6 +1295,7 @@ Can you hear it?       &gt; ask()"></textarea>
   import { buildChordQuery, buildMelodyQuery, matchSummary } from './music-search-ui.js';
   import { createMusicStore } from './music-local-store.js';
   import { PRACTICE_STATUSES, statusMeta, weekStart, weekLabel, makeEntry, upsertEntry, removeEntry, sortEntries, mergeFieldName } from './music-practice.js';
+  import { overviewModel, fromMusicEntries, musicWeekAt, renderOverview } from './practice-overview.js';
   import { buildSchedule, buildScheduleFromMusicXml, concatSchedules, createMusicPlayer, createYouTubeController, parseYouTubeId, instrumentVoiceKey } from './music-player.js';
   import { createMetronome, downbeatAlignment, loadMetronomeVolume, saveMetronomeVolume } from './music-metronome.js';
   import { guessSegmentStart, linkYouTubeLocal } from './music-media.js';
@@ -7158,7 +7171,28 @@ Can you hear it?       &gt; ask()"></textarea>
     });
     document.getElementById('practiceList').innerHTML = rows.join('') || '<em style="color:var(--fg-888);font-size:13px">No practice entries yet.</em>';
   }
-  function renderPractice() { refreshPracticeInputs(); renderPracticeDraft(); renderPracticeList(); }
+  // Entries / Overview switch. The overview is drawn only while it is showing.
+  let practiceView = 'entries';
+  function renderPracticeOverview() {
+    const rows = fromMusicEntries(practiceEntries);
+    renderOverview(document.getElementById('plOverview'), group => overviewModel(rows, { now: new Date(), weeks: 12, weekAt: musicWeekAt, group }));
+  }
+  function setPracticeView(view) {
+    practiceView = view;
+    document.getElementById('plEntries').hidden = view !== 'entries';
+    document.getElementById('plOverview').hidden = view !== 'overview';
+    document.getElementById('plViewEntries').setAttribute('aria-pressed', String(view === 'entries'));
+    document.getElementById('plViewOverview').setAttribute('aria-pressed', String(view === 'overview'));
+    if (view === 'overview') renderPracticeOverview();
+  }
+  document.getElementById('plViewEntries').addEventListener('click', () => setPracticeView('entries'));
+  document.getElementById('plViewOverview').addEventListener('click', () => setPracticeView('overview'));
+  // Every change to practiceEntries ends here: the list is redrawn, and so is the overview if it is showing.
+  function practiceChanged() {
+    renderPracticeList();
+    if (practiceView === 'overview') renderPracticeOverview();
+  }
+  function renderPractice() { refreshPracticeInputs(); renderPracticeDraft(); practiceChanged(); }
   function resetPracticeForm() {
     practiceEditId = null; practiceDraft = [];
     document.getElementById('plWeek').value = weekStart(new Date());
@@ -7201,7 +7235,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const entry = makeEntry({ id: practiceEditId || newEntryId(), week, pieceId, pieceTitle, goal, status, notes,
       custom: practiceDraft, updatedAt: new Date().toISOString() });
     practiceEntries = upsertEntry(practiceEntries, entry);
-    savePractice(); resetPracticeForm(); renderPracticeList();
+    savePractice(); resetPracticeForm(); practiceChanged();
     document.getElementById('plFormMsg').textContent = 'Saved.';
   });
   document.getElementById('plClear').addEventListener('click', resetPracticeForm);
@@ -7231,7 +7265,7 @@ Can you hear it?       &gt; ask()"></textarea>
       if (!window.confirm('Delete this practice entry?')) return;
       practiceEntries = removeEntry(practiceEntries, del.dataset.id);
       if (practiceEditId === del.dataset.id) resetPracticeForm();
-      savePractice(); renderPracticeList();
+      savePractice(); practiceChanged();
     }
   });
   // Keep the piece dropdown current when the panel is opened.
