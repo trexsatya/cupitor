@@ -17,3 +17,17 @@ test('given a speech subject, a local: link is stored as a plain link', () => {
   editManualCard(it, { mediaUrl: 'local:lesson.wav' }, { localSongs: false })
   expect(it.mediaKind).toBe('link')
 })
+
+test('given a patch with gapAfter, the card stores, clears or keeps it', () => {
+  const it = { manual: true, source: 'A' }
+  editManualCard(it, { gapAfter: 7 })
+  expect(it.gapAfter).toBe(7)
+  editManualCard(it, { gapAfter: 900 })
+  expect(it.gapAfter).toBe(600)
+  editManualCard(it, { gapAfter: 0 })
+  expect(it.gapAfter).toBe(0)
+  editManualCard(it, { source: 'B' })
+  expect(it.gapAfter).toBe(0)
+  editManualCard(it, { gapAfter: null })
+  expect('gapAfter' in it).toBe(false)
+})
