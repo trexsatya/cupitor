@@ -39,8 +39,9 @@ async function openMusicPage(browser, { width = 1641, height = 941, query = '', 
 async function stubYoutube(page) {
   await page.evaluate(() => {
     const s = window.__yt = { id: '', time: 0, state: 2, muted: false }
-    // A playing YouTube clock moves forward (here at 1/20 speed, so clips do not reach their end); requirePlaying confirmation relies on that.
-    const playingClock = (read, state) => { let key, at; return () => { const t = read(), k = t + ':' + state(); if (k !== key) { key = k; at = Date.now() } return t + (state() === 1 ? (Date.now() - at) / 20000 : 0) } }
+    // A playing YouTube clock moves forward (here at 1/20 speed, so clips do not reach their end); requirePlaying confirmation relies on that. A test that needs an exact
+    // reading at a known moment sets __yt.hold.
+    const playingClock = (read, state) => { let key, at; return () => { const t = read(), k = t + ':' + state(); if (k !== key) { key = k; at = Date.now() } return t + (state() === 1 && !s.hold ? (Date.now() - at) / 20000 : 0) } }
     window.ytPlayer = {
       mute: () => { s.muted = true }, unMute: () => { s.muted = false }, isMuted: () => s.muted,
       pauseVideo: () => { s.state = 2 }, playVideo: () => { s.state = 1 },

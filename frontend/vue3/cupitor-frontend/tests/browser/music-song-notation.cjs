@@ -42,10 +42,10 @@ async function main() {
     await page.waitForFunction(() => !document.querySelector('#songNotationPanel .note-name-layer'))
 
     // Real clicks work at once (no wake-tap trap). Score changes write nothing until Save changes.
-    await page.evaluate(() => { window.__yt.time = 4 })
+    await page.evaluate(() => { window.__yt.time = 4; window.__yt.hold = true })
     await openSyncBar(page, panel)
     await panel.locator('.notation-bar1').click()
-    await page.evaluate(() => { window.__yt.time = 4.5 })
+    await page.evaluate(() => { window.__yt.time = 4.5; window.__yt.hold = true })
     await panel.locator('.notation-fwd, .notation-nudge-fwd').click()
     await page.waitForTimeout(7000)
     assert.equal(await page.evaluate(() => window.__commits.length), 0, 'nothing is written, not even after 7 s')
@@ -79,7 +79,7 @@ async function main() {
     assert.equal(await page.evaluate(() => JSON.parse(window.__repo.files[Object.keys(window.__repo.files).find(k => /\.notation\.json$/.test(k))]).timing.anchor), 77, 'the newer file is untouched')
 
     // Fill chords works with bar 1 set after the chord track (which ends at 9 s); the chords wait for Save changes.
-    await page.evaluate(() => { window.__yt.time = 10 })
+    await page.evaluate(() => { window.__yt.time = 10; window.__yt.hold = true })
     await openSyncBar(page, panel)
     await panel.locator('.notation-bar1').click()
     await openScoreMenu(page, panel)

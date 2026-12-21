@@ -32,7 +32,7 @@ async function openSong(page, name, link) {
   await openSyncBar(page, '#songNotationPanel')
 }
 async function tapBar1(page, time) {
-  await page.evaluate(t => { window.__yt.time = t }, time)
+  await page.evaluate(t => { window.__yt.time = t; window.__yt.hold = true }, time)
   await page.locator('#songNotationPanel .notation-bar1').click()
 }
 
