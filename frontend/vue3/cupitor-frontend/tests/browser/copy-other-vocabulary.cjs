@@ -47,6 +47,7 @@ async function check(browser, mobile) {
       return serveFixtures(route)
     })
     await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
     await page.waitForFunction(() => window._vocabularyReadOnly?.size === 2)
 

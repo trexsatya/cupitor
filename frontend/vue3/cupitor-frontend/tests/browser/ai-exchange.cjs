@@ -39,6 +39,7 @@ async function verify(browser,width){
  const fenced=text=>'Here is the playlist with your changes.\n\n```json\n'+JSON.stringify(text,null,2)+'\n```\n\nLet me know if you want more.'
  try{
   await page.goto('http://127.0.0.1:3000/language.html',{waitUntil:'networkidle'})
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async()=>{
    await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])
    const card=(id,source,target)=>({manual:true,id,source,target,enabled:true})

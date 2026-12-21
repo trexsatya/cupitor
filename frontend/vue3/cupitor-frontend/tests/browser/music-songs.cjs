@@ -62,6 +62,7 @@ async function main() {
     const sv = await browser.newPage({ viewport: { width: 1280, height: 720 } })
     await sv.route('**/*', serveFixtures)
     await sv.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+    await sv.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await sv.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
     await sv.locator('#searchText').fill('hagla')
     await sv.locator('#searchText').press('Enter')

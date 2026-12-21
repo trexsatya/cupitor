@@ -27,6 +27,7 @@ async function verify(browser, mobile) {
   })
   try {
     await page.goto('http://127.0.0.1:3000/language.html?lang=swedish', { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => { await Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]) })
     await page.evaluate(clips => {
       window.ytPlayer = { isMuted: () => true, mute(){}, unMute(){}, pauseVideo(){}, playVideo(){}, loadVideoById(){}, cueVideoById(){}, seekTo(){},

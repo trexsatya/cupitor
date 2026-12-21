@@ -27,6 +27,7 @@ async function open(browser, { width, height = 900, mobile, signedIn = false, us
     if (signedIn) localStorage.setItem('cupitor:account', JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null }))
   }, signedIn)
   await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   return { page, errors }
 }

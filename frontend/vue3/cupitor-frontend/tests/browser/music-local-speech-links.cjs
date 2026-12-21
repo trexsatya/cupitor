@@ -13,6 +13,7 @@ async function speechLinks(browser) {
   await page.route('**/*', serveFixtures)
   await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
   await page.goto('http://127.0.0.1:3000/language.html?lang=sv', { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   const link = 'local:lesson.wav'
   await page.evaluate(l => { window.__opened = []; window.open = u => { window.__opened.push(String(u)) }; window.__link = l }, link)

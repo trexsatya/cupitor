@@ -17,6 +17,7 @@ async function check(browser, mobile) {
     await page.waitForFunction(() => Boolean(
       window._appSettings && window._vocabularyReadyPromise && window._subtitlesReadyPromise
     ))
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(() => Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise]))
   }
   try {

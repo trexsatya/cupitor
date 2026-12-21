@@ -38,6 +38,7 @@ async function checkVocabularyStopWords(browser, mobile) {
     await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
     try {
       await page.goto('http://127.0.0.1:3000/language.html?lang=' + sample.study, { waitUntil: 'networkidle' })
+      await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
       await page.evaluate(async lookup => {
         await Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise])
         window._appSettings.includeSrtsInSearch = false

@@ -63,6 +63,7 @@ async function checkPages(browser, mobile, width = mobile ? 430 : 1280) {
   await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
   try {
     await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async fixture => {
       await Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise])
       window._recordings = fixture.playlists

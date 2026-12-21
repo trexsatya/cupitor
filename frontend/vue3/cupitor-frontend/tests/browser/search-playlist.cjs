@@ -63,6 +63,7 @@ async function checkSearchPlaylist(browser, mobile) {
   }
   try {
     await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
     await page.evaluate(() => {
       Object.assign(window._appSettings, { autoPrefixSearch: false, contextLinesBefore: 1, contextLinesAfter: 1,

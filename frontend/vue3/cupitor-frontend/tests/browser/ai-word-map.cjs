@@ -64,6 +64,7 @@ async function verify(browser,width){
  const groups=()=>dlg.locator('section[data-group] summary').allInnerTexts()
  try{
   await page.goto('http://127.0.0.1:3000/language.html?lang=swedish',{waitUntil:'networkidle'})
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
 
   // 1. A saved map with two words, one of them from Weather.
@@ -132,6 +133,7 @@ async function verify(browser,width){
   // 7. Save map keeps it across a reload.
   await save()
   await page.reload({waitUntil:'networkidle'})
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
   await page.evaluate(()=>window.openWordMaps())
   await maps.waitFor()

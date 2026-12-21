@@ -17,6 +17,7 @@ async function speechLocalLinkCard(browser) {
   await page.route('**/*', serveFixtures)
   await page.addInitScript(() => { window.dontConfirmOnRefresh = true; window.PlaylistBridge = { postMessage() {} } })
   await page.goto('http://127.0.0.1:3000/language.html?lang=sv', { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   await page.evaluate(() => {
     Object.assign(window._appSettings, { recPlayGapSeconds: 0, recPlaySrcTgtGapSeconds: 0, recPlayShuffle: false,

@@ -428,6 +428,7 @@ async function clipBarsOnly(browser, shots) {
   assert.equal(await page.evaluate(() => localStorage.getItem('cupitor:notationClipBars')), '0')
   // Remembered: after a reload the box is still off and the whole score shows.
   await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   await stubYoutube(page)
   await openMusicClipPractice(page)
@@ -439,6 +440,7 @@ async function clipBarsOnly(browser, shots) {
   // Not synced: no checkbox, the whole score.
   await page.evaluate(() => { window.closePracticeMode && window.closePracticeMode() })
   await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   await stubYoutube(page)
   await openMusicClipPractice(page, undefined, { anchor: null, bpm: 60, marks: [] })

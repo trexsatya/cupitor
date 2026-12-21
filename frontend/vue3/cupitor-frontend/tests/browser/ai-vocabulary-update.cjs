@@ -86,6 +86,7 @@ async function verify(browser,width){
  const sleep=()=>page.evaluate(()=>[...window.vocabulary.Sleep])
  try{
   await page.goto('http://127.0.0.1:3000/language.html?lang=swedish',{waitUntil:'networkidle'})
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
   await selectKnownLanguage(page,'th')
   await shot('before')
@@ -169,6 +170,7 @@ async function verify(browser,width){
 
   // 7. After a reload the lines and the checked hints are still there.
   await page.reload({waitUntil:'networkidle'})
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
   assert.deepEqual(await sleep(),['(sleep)|sova|sover|sov|sovit|','(wake up)|vakna|vaknar|vaknade|','(kind)|snäll|','(type)|sort|','(doze)|slumra|','(night time)|natt|natten|nätter|'])
   await selectKnownLanguage(page,'th')

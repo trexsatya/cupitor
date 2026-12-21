@@ -251,6 +251,7 @@ async function check(browser, mobile) {
   const ready = async () => {
     await page.waitForFunction(() => !!(window.__cupitorSearchReady && window._vocabularyReadyPromise &&
       window._subtitlesReadyPromise), null, { timeout: 30000 })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(() => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   }
   const search = async query => {
@@ -268,6 +269,7 @@ async function check(browser, mobile) {
   try {
     await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'domcontentloaded' })
     await ready()
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => {
       await Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise])
       window._recordings.Fixture = { items: { Manual: { Card: [

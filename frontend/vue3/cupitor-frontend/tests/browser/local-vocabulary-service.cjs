@@ -52,6 +52,7 @@ async function checkCase(browser, sample, mobile) {
     localRequestsAt: local.map(at => ((at - started) / 1000).toFixed(1) + 's'), remoteRequests: remote })
   try {
     await page.goto('http://localhost:3000/language.html?lang=swedish', { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => {
       await Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise])
       window._appSettings.includeSrtsInSearch = false

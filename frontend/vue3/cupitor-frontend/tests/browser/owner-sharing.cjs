@@ -77,6 +77,7 @@ const ownerAccount = { login: 'bob', repo: 'bob-data', branch: 'main', other: nu
 
 async function open(page, query = '') {
   await page.goto('http://127.0.0.1:3000/language.html' + query, { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(() => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   await page.evaluate(() => import('/language/owners-sync.js').then(m => m.ownersReady()))
 }

@@ -19,6 +19,7 @@ async function open(browser, width, height, cards) {
   await page.route('**/*', serveFixtures)
   await page.addInitScript(() => { window.dontConfirmOnRefresh = true; window.PlaylistBridge = { postMessage() {} } })
   await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(() => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   await page.evaluate(n => {
     window._recordings = { Deck: { items: { Manual: { Card: Array.from({ length: n }, (_, i) =>

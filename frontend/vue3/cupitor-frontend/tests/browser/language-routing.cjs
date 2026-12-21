@@ -476,6 +476,7 @@ if (require.main === module) (async () => {
         localStorage.setItem('cupitor:wordMaps:swedish@~guest', '[]')
       })
       await page.goto('http://127.0.0.1:3000/language.html?lang=' + name, {waitUntil:'networkidle'})
+      await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
       await page.evaluate(() => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
       assert.equal(await page.locator('meta[name="cupitor-target-lang"]').getAttribute('content'), code)
       assert.equal(await page.locator('meta[name="cupitor-target-lang-name"]').getAttribute('content'), name.toLowerCase())

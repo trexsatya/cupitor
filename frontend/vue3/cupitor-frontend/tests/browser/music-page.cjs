@@ -30,6 +30,7 @@ async function openMusicPage(browser, { width = 1641, height = 941, query = '', 
   if (init) await page.addInitScript(init[0], init[1])
   if (signedIn) await page.addInitScript(() => localStorage.setItem('cupitor:account', JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null })))
   await page.goto('http://127.0.0.1:3000/language.html?lang=music' + query, { waitUntil: 'networkidle' })
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   await stubYoutube(page)
   return { page, errors }

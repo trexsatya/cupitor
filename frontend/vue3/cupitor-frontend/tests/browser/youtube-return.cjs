@@ -12,6 +12,7 @@ async function checkYoutubeReturn(browser) {
     await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
     try {
       await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+      await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
       await page.evaluate(async () => {
         await Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise])
         const s = window.__returnVideo = { state: 2, time: 1, id: 'testVideo01', plays: 0, loads: 0, seeks: 0, rate: 1 }

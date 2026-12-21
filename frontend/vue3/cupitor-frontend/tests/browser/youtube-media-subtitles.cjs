@@ -46,6 +46,7 @@ async function verify(browser, width) {
   })
   try {
     await page.goto('http://127.0.0.1:3000/language.html',{waitUntil:'networkidle'})
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(() => Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise]))
     assert.equal(await page.locator('iframe#youtubePlayer').count(), 0, 'Search does not eagerly create the player')
     await selectKnownLanguage(page, 'hi')

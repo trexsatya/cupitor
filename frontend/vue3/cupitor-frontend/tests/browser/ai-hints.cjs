@@ -68,6 +68,7 @@ async function verify(browser,width){
  }
  try{
   await page.goto('http://127.0.0.1:3000/language.html?lang=swedish',{waitUntil:'networkidle'})
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
 
   // 1. The wand in Add to Vocabulary opens the window.
@@ -164,6 +165,7 @@ async function verify(browser,width){
 
   // 8. After a reload the window opens on Weather with its part done.
   await page.reload({waitUntil:'networkidle'})
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
   await open()
   assert.equal(await dlg.locator('select.ai-hints-category').inputValue(),'Weather')
@@ -206,6 +208,7 @@ async function verify(browser,width){
   const confirmText=page.waitForEvent('dialog').then(d=>d.message())
   await Promise.all([page.waitForEvent('load'),row.getByRole('button',{name:'Discard…',exact:true}).click()])
   assert.equal(await confirmText,"Discard the vocabulary changes on this device? Your vocabulary and hint changes are lost, and the page reloads to show the saved version from GitHub. This can't be undone.")
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(async()=>{await Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise])})
   assert.equal(await page.evaluate(()=>!!window._vocabHasPendingChanges),false)
   assert.deepEqual(errors,[])

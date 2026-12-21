@@ -54,6 +54,7 @@ async function check(browser, width) {
   const press = async cls => { await btn(cls).evaluate(el => el.click()); await page.waitForTimeout(300) }
   try {
     await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
 
     // Given a match on the first line of the file

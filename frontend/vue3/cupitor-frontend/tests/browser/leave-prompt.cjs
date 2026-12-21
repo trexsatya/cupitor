@@ -17,6 +17,7 @@ const { serveFixtures } = require('./language-dialogs.cjs')
     await page.addInitScript(() => localStorage.setItem('cupitor:account', JSON.stringify({ login: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages', other: null })))
     await page.route('**/*', serveFixtures)
     await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
     // A browser asks only after the learner has used the page.
     await page.locator('#searchText').tap()
@@ -28,6 +29,7 @@ const { serveFixtures } = require('./language-dialogs.cjs')
     console.log('Reload with everything kept on the device: no "leave this page?" prompt')
 
     // Words typed in Add to Vocabulary but not added live only in the window.
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
     await page.evaluate(() => window.openAddToVocabDialog())
     await page.locator('#vocabularySegmentTextarea').tap()

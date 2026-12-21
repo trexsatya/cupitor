@@ -20,6 +20,7 @@ async function check(browser, mobile) {
     })
     await page.route('**/*', serveFixtures)
     await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
     await page.evaluate(() => {
       window._recordings = window._recordings || {}

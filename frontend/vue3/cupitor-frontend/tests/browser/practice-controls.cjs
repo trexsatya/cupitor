@@ -18,6 +18,7 @@ async function checkPracticeControls(browser) {
     const state = () => page.evaluate(() => ({ ...window.__yt, events: window.__yt.events.slice() }))
     try {
       await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+      await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
       await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
       await page.evaluate(() => {
         const s = window.__yt = { id: 'boot-video', time: 0, state: 2, rate: 1, muted: false, events: [], holdSeek: false, holdId: false }

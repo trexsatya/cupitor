@@ -14,6 +14,7 @@ async function check(browser, mobile) {
   await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
   try {
     await page.goto('http://127.0.0.1:3000/language.html', { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
     // A paused clock moves only by runFor, so the 1 s ticker text is exact.
     await page.clock.install()

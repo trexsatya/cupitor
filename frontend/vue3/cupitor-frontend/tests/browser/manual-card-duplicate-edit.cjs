@@ -47,6 +47,7 @@ async function verify(browser,width){
  try{
   fs.mkdirSync(out,{recursive:true})
   await page.goto('http://127.0.0.1:3000/language.html',{waitUntil:'networkidle'})
+  await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
   await page.evaluate(()=>Promise.all([window._vocabularyReadyPromise,window._subtitlesReadyPromise]))
 
   // Given one card, when it is duplicated, then the copy has the same text.

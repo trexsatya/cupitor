@@ -27,6 +27,7 @@ async function checkLookup(browser, language, mobile = false) {
   })
   try {
     await page.goto(`http://127.0.0.1:3000/language.html?lang=${language}`, { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => window._vocabularyReadyPromise && window._subtitlesReadyPromise)
     await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
     const search = async query => {
       await page.locator('#searchText').fill(query)
