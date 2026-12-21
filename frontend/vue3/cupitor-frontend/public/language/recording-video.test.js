@@ -152,7 +152,7 @@ test.each([100, 300, 1250, 2000])('a clip landing on an earlier keyframe advance
   }
   const result = confirmRecordingSeek({ player, videoId: 'kD3FqenlrDA', start: 187,
     requirePlaying: true, isCurrent: () => true }).catch(e => e)
-  jest.advanceTimersByTime(3000)
+  jest.advanceTimersByTime(5000)
   expect(await result).toBe(true)
   expect(player.seekTo).toHaveBeenCalledTimes(1)
 })
@@ -162,7 +162,7 @@ test.each([1600, 4500])('a buffering seek gets %sms to settle without another se
   const player = {
     getVideoData: () => ({ video_id: 'wanted' }),
     getPlayerState: () => Date.now() >= readyAt ? 1 : 3,
-    getCurrentTime: () => Date.now() >= readyAt ? time : 0,
+    getCurrentTime: () => Date.now() >= readyAt ? time + (Date.now() - readyAt) / 1000 : 0,
     seekTo: jest.fn(target => { time = target; readyAt = Date.now() + bufferMs }),
   }
   const result = confirmRecordingSeek({ player, videoId: 'wanted', start: 120,
@@ -180,7 +180,7 @@ test('an unstarted iframe can finish asynchronous preparation without being rest
   const player = {
     getVideoData: () => ({ video_id: 'zyTgocvh4cA' }),
     getPlayerState: () => Date.now() >= readyAt ? 1 : -1,
-    getCurrentTime: () => Date.now() >= readyAt ? target : 0,
+    getCurrentTime: () => Date.now() >= readyAt ? target + (Date.now() - readyAt) / 1000 : 0,
     seekTo: jest.fn(value => { target = value; readyAt = Date.now() + 4500 }),
     playVideo: jest.fn(),
   }
@@ -193,12 +193,12 @@ test('an unstarted iframe can finish asynchronous preparation without being rest
 
 test('a pending video identity must settle before a seek can move the previous video', async () => {
   const began = Date.now()
-  let time = 0
+  let time = 0, seekAt = 0
   const player = {
     getVideoData: () => ({ video_id: Date.now() - began < 4500 ? 'previous' : 'zyTgocvh4cA' }),
     getPlayerState: () => Date.now() - began < 4500 ? -1 : 1,
-    getCurrentTime: () => time,
-    seekTo: jest.fn(value => { time = value }),
+    getCurrentTime: () => time ? time + (Date.now() - seekAt) / 1000 : 0,
+    seekTo: jest.fn(value => { time = value; seekAt = Date.now() }),
   }
   const result = confirmRecordingSeek({ player, videoId: 'zyTgocvh4cA', start: 2831,
     requirePlaying: true, isCurrent: () => true }).catch(e => e)
@@ -214,7 +214,7 @@ test('delayed identity and a subsequent seek can both finish inside the shared r
   const player = {
     getVideoData: () => ({ video_id: Date.now() < 8000 ? 'previous' : 'zyTgocvh4cA' }),
     getPlayerState: () => Date.now() >= readyAt ? 1 : -1,
-    getCurrentTime: () => Date.now() >= readyAt ? target : 0,
+    getCurrentTime: () => Date.now() >= readyAt ? target + (Date.now() - readyAt) / 1000 : 0,
     seekTo: jest.fn(value => { target = value; readyAt = Date.now() + 8000 }),
     playVideo: jest.fn(),
   }
@@ -298,9 +298,10 @@ test('a superseded seek cancels without any further player commands', async () =
 })
 
 test.each([-1, 2, 5])('a new load in state %s is started during silent preparation before verifying its position', async playerState => {
-  const state = { time: 0, playerState }
-  const player = { getVideoData: () => ({ video_id: 'wanted' }), getCurrentTime: () => state.time,
-    getPlayerState: () => state.playerState, seekTo: t => { state.time = t },
+  const state = { time: 0, playerState, at: 0 }
+  const player = { getVideoData: () => ({ video_id: 'wanted' }),
+    getCurrentTime: () => state.time ? state.time + (Date.now() - state.at) / 1000 : 0,
+    getPlayerState: () => state.playerState, seekTo: t => { state.time = t; state.at = Date.now() },
     playVideo: jest.fn(() => { state.playerState = 1 }) }
   const result = confirmRecordingSeek({ player, videoId: 'wanted', start: 120,
     requirePlaying: true, isCurrent: () => true })
@@ -438,4 +439,166 @@ test('ad detection uses the current iframe and tolerates hosts without the bridg
   window.CupitorYouTubeAds = { isPlaying: jest.fn(value => value === frame) }
   try { expect(isYoutubeAdPlaying(player)).toBe(true) }
   finally { delete window.CupitorYouTubeAds }
+})
+
+// YouTube lands after the target and keeps playing. `report` shapes what the
+// iframe exposes (fine clock, coarse clock, stale values).
+function landingPlayer({ id = 'wanted', target, landLead = 0.4, landDelay = 0, loadMs = 0, startsAt = 0,
+  previous = 0, rate = 1, report = t => t, seekAccepted = true, positionedByLoad = false } = {}) {
+  const s = { seeks: [], playCalls: 0 }
+  let from = null, at = 0
+  if (positionedByLoad) { from = target + landLead; at = loadMs }
+  const pos = () => from == null ? previous : from + (Date.now() - at) / 1000 * rate
+  const loading = () => Date.now() < loadMs
+  s.player = {
+    getVideoData: () => ({ video_id: id }),
+    getPlayerState: () => loading() ? 3 : 1,
+    getCurrentTime: () => loading() ? 0 : report(pos(), Date.now()),
+    getPlaybackRate: () => rate,
+    seekTo: jest.fn(t => {
+      s.seeks.push({ t, at: Date.now(), state: s.player.getPlayerState() })
+      if (seekAccepted) { from = t + landLead; at = Date.now() + landDelay }
+    }),
+    playVideo: jest.fn(),
+  }
+  if (!positionedByLoad && startsAt) { from = startsAt; at = loadMs }
+  return s
+}
+
+test('a load that positioned the clip is not seeked while loading and lands without any seek', async () => {
+  const s = landingPlayer({ target: 120, landLead: 0.3, loadMs: 1500, positionedByLoad: true })
+  const result = confirmRecordingSeek({ player: s.player, videoId: 'wanted', start: 120, requirePlaying: true,
+    positionedByLoad: true, isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(1400)
+  expect(s.player.seekTo).not.toHaveBeenCalled()
+  jest.advanceTimersByTime(1000)
+  expect(await result).toBe(true)
+  expect(s.player.seekTo).not.toHaveBeenCalled()
+})
+
+test('a load that played from zero is seeked exactly once after loading ends, then lands', async () => {
+  const s = landingPlayer({ target: 120, loadMs: 1500, startsAt: 0.2 })
+  const result = confirmRecordingSeek({ player: s.player, videoId: 'wanted', start: 120, requirePlaying: true,
+    positionedByLoad: true, isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(1400)
+  expect(s.player.seekTo).not.toHaveBeenCalled()
+  jest.advanceTimersByTime(2500)
+  expect(await result).toBe(true)
+  expect(s.seeks.length).toBe(1)
+  expect(s.seeks[0].at).toBeGreaterThanOrEqual(1500)
+})
+
+test('a paused load is started without repositioning it', async () => {
+  const state = { time: 120.2, playerState: 5 }
+  const player = { getVideoData: () => ({ video_id: 'wanted' }), getCurrentTime: () => state.time,
+    getPlayerState: () => state.playerState, seekTo: jest.fn(),
+    playVideo: jest.fn(() => { state.playerState = 1 }) }
+  const result = confirmRecordingSeek({ player, videoId: 'wanted', start: 120, requirePlaying: true,
+    positionedByLoad: true, isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(100)
+  const timer = setInterval(() => { state.time += 0.1 }, 100)
+  jest.advanceTimersByTime(600)
+  clearInterval(timer)
+  expect(await result).toBe(true)
+  expect(player.playVideo).toHaveBeenCalledTimes(1)
+  expect(player.seekTo).not.toHaveBeenCalled()
+})
+
+test('landing 0.45s after the target confirms when ticks are delayed by 300-700ms', async () => {
+  const s = landingPlayer({ target: 120, landLead: 0.45 })
+  let n = 0
+  const setTimer = fn => setTimeout(fn, 300 + (n++ * 137) % 401)
+  const result = confirmRecordingSeek({ player: s.player, videoId: 'wanted', start: 120, requirePlaying: true,
+    isCurrent: () => true, setTimer }).catch(e => e)
+  jest.advanceTimersByTime(4000)
+  expect(await result).toBe(true)
+  expect(s.seeks.length).toBe(1)
+})
+
+test.each([300, 700])('a coarse clock refreshed every 1000ms confirms a +0.4s landing inside timeoutMs (tick %sms)', async tickMs => {
+  const s = landingPlayer({ target: 120, landLead: 0.4, report: (t, at) => {
+    // the clock publishes its value once a second, offset from the seek
+    const grid = Math.floor((at - 500) / 1000) * 1000 + 500
+    return s.seeks.length && grid >= s.seeks[0].at ? 120 + 0.4 + (grid - s.seeks[0].at) / 1000 : 0
+  } })
+  const result = confirmRecordingSeek({ player: s.player, videoId: 'wanted', start: 120, requirePlaying: true,
+    isCurrent: () => true, setTimer: fn => setTimeout(fn, tickMs) }).catch(e => e)
+  jest.advanceTimersByTime(3000)
+  expect(await result).toBe(true)
+  expect(s.seeks.length).toBe(1)
+})
+
+test('an ignored seek that leaves the previous far position still fails', async () => {
+  const s = landingPlayer({ target: 120, previous: 40, seekAccepted: false, startsAt: 40 })
+  const result = confirmRecordingSeek({ player: s.player, videoId: 'wanted', start: 120, requirePlaying: true,
+    isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(4000)
+  expect((await result).kind).toBe('seek-failed')
+  expect(s.seeks.length).toBeGreaterThan(1)
+})
+
+test('a previous clip playing a few seconds after the target in the same video is not a landing', async () => {
+  const s = landingPlayer({ target: 120, previous: 125, seekAccepted: false, startsAt: 125 })
+  const result = confirmRecordingSeek({ player: s.player, videoId: 'wanted', start: 120, requirePlaying: true,
+    isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(4000)
+  expect((await result).kind).toBe('seek-failed')
+})
+
+test('the wrong video never confirms even at the right position', async () => {
+  const s = landingPlayer({ id: 'other', target: 120 })
+  const result = confirmRecordingSeek({ player: s.player, videoId: 'wanted', start: 120, requirePlaying: true,
+    positionedByLoad: true, isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(VIDEO_SEEK_BUFFER_MS)
+  expect((await result).kind).toBe('seek-failed')
+  expect(s.player.seekTo).not.toHaveBeenCalled()
+})
+
+test('a frozen clock at the target never confirms playback', async () => {
+  const state = { time: 120 }
+  const player = { getVideoData: () => ({ video_id: 'wanted' }), getCurrentTime: () => state.time,
+    getPlayerState: () => 1, seekTo: jest.fn() }
+  const result = confirmRecordingSeek({ player, videoId: 'wanted', start: 120, requirePlaying: true,
+    isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(6000)
+  expect((await result).kind).toBe('seek-failed')
+})
+
+test('an ignored seek that buffers and then plays on from just after the target is not a landing', async () => {
+  // Same video paused at 121.2; YouTube ignores seekTo, buffers 1.2s after playVideo, then plays on from 121.2.
+  const state = { playerState: 2, from: 121.2, playingAt: null }
+  const player = { getVideoData: () => ({ video_id: 'wanted' }), getPlaybackRate: () => 1,
+    getPlayerState: () => state.playerState,
+    getCurrentTime: () => state.playingAt == null ? state.from : state.from + (Date.now() - state.playingAt) / 1000,
+    seekTo: jest.fn(),
+    playVideo: jest.fn(() => {
+      if (state.playerState !== 2) return
+      state.playerState = 3
+      setTimeout(() => { state.playerState = 1; state.playingAt = Date.now() }, 1200)
+    }) }
+  let confirmedAt = null
+  const result = confirmRecordingSeek({ player, videoId: 'wanted', start: 120, requirePlaying: true,
+    isCurrent: () => true }).then(v => { confirmedAt = player.getCurrentTime(); return v }, e => e)
+  jest.advanceTimersByTime(6000)
+  const outcome = await result
+  // Either it keeps failing, or it confirms only once the clock is back near 120 (never on 121.2+).
+  if (outcome === true) expect(confirmedAt).toBeLessThanOrEqual(120.5)
+  else expect(outcome.kind).toBe('seek-failed')
+})
+
+test('a load left UNSTARTED at the clip start is asked to play, without a seek, and lands', async () => {
+  const state = { playerState: -1, time: 120, playingAt: null }
+  const player = { getVideoData: () => ({ video_id: 'wanted' }), getPlaybackRate: () => 1,
+    getPlayerState: () => state.playerState,
+    getCurrentTime: () => state.playingAt == null ? state.time : state.time + (Date.now() - state.playingAt) / 1000,
+    seekTo: jest.fn(),
+    playVideo: jest.fn(() => { state.playerState = 1; state.playingAt = Date.now() }) }
+  const result = confirmRecordingSeek({ player, videoId: 'wanted', start: 120, requirePlaying: true,
+    positionedByLoad: true, isCurrent: () => true }).catch(e => e)
+  jest.advanceTimersByTime(1800)
+  expect(player.playVideo).not.toHaveBeenCalled()
+  jest.advanceTimersByTime(1500)
+  expect(await result).toBe(true)
+  expect(player.playVideo).toHaveBeenCalledTimes(1)
+  expect(player.seekTo).not.toHaveBeenCalled()
 })

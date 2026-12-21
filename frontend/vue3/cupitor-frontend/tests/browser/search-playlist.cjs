@@ -70,9 +70,11 @@ async function checkSearchPlaylist(browser, mobile) {
       window.saveAppSettings()
       $('#numberOfFindingsToShow').val('1')
       const s = window.__yt = { id: 'cold', time: 0, state: 2, loads: [], plays: 0 }
+      // A playing YouTube clock moves forward (here at 1/20 speed, so clips do not reach their end); requirePlaying confirmation relies on that.
+      const playingClock = (read, state) => { let key, at; return () => { const t = read(), k = t + ':' + state(); if (k !== key) { key = k; at = Date.now() } return t + (state() === 1 ? (Date.now() - at) / 20000 : 0) } }
       window.ytPlayer = {
         getVideoData: () => ({ video_id: s.id }), getVideoUrl: () => 'https://youtube.com/watch?v=' + s.id,
-        getIframe: () => document.getElementById('youtubePlayer'), getCurrentTime: () => s.time,
+        getIframe: () => document.getElementById('youtubePlayer'), getCurrentTime: playingClock(() => s.time, () => s.state),
         getPlayerState: () => s.state, getDuration: () => 2000, getPlaybackRate: () => 1,
         setPlaybackRate: () => {}, getAvailablePlaybackRates: () => [1], addEventListener: () => {},
         pauseVideo: () => { s.state = 2 }, playVideo: () => { s.state = 1; s.plays++ }, seekTo: time => { s.time = time },

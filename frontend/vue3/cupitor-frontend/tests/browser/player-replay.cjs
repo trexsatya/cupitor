@@ -62,7 +62,7 @@ async function checkPlayerReplay(browser) {
     await page.addInitScript(() => { window.dontConfirmOnRefresh = true })
     const replay = () => mobile ? page.getByRole('button', { name: 'Replay current item' }).tap()
       : page.getByRole('button', { name: 'Replay current item' }).click()
-    const seekCount = () => page.evaluate(() => window.__yt.events.filter(e => e.action === 'seek' && e.time === 1).length)
+    const seekCount = () => page.evaluate(() => window.__yt.events.filter(e => (e.action === 'seek' || e.action === 'load') && e.time === 1).length)
     const finishAudio = async () => {
       await page.waitForFunction(() => Number.isFinite(window._recPlayManualAudio?.duration))
       return page.evaluate(() => {
@@ -84,11 +84,13 @@ async function checkPlayerReplay(browser) {
       await page.evaluate(wav => {
         const s = window.__yt = { id: 'testVideo01', time: 0, state: 2, events: [] }
         const log = action => s.events.push({ action, time: s.time, id: s.id })
+        // A playing YouTube clock moves forward (here at 1/20 speed, so clips do not reach their end); requirePlaying confirmation relies on that.
+        const playingClock = (read, state) => { let key, at; return () => { const t = read(), k = t + ':' + state(); if (k !== key) { key = k; at = Date.now() } return t + (state() === 1 ? (Date.now() - at) / 20000 : 0) } }
         window.ytPlayer = {
           pauseVideo: () => { s.state = 2; log('pause') }, playVideo: () => { s.state = 1; log('play') },
           loadVideoById: value => { s.id = typeof value === 'string' ? value : value.videoId; s.time = value.startSeconds || 0; s.state = 1; log('load') },
           cueVideoById: value => { s.id = value.videoId; s.time = value.startSeconds || 0; s.state = 5 },
-          seekTo: time => { s.time = time; log('seek') }, getCurrentTime: () => s.time,
+          seekTo: time => { s.time = time; log('seek') }, getCurrentTime: playingClock(() => s.time, () => s.state),
           getPlayerState: () => s.state, getVideoData: () => ({ video_id: s.id }), getDuration: () => 1000,
           getVideoUrl: () => 'https://youtube.com/watch?v=' + s.id, getIframe: () => document.getElementById('youtubePlayer'),
           setPlaybackRate: () => {}, getPlaybackRate: () => 1, addEventListener: () => {}
@@ -120,7 +122,7 @@ async function checkPlayerReplay(browser) {
         if (paused) await page.locator('#recPlayingPauseBtn').click()
         const before = await seekCount()
         await replay()
-        await page.waitForFunction(before => window.__yt.events.filter(e => e.action === 'seek' && e.time === 1).length > before && window.__yt.state === 1, before)
+        await page.waitForFunction(before => window.__yt.events.filter(e => (e.action === 'seek' || e.action === 'load') && e.time === 1).length > before && window.__yt.state === 1, before)
         await page.waitForTimeout(120) // catches the old clip's delayed pause
         assert.equal(await page.evaluate(() => window.__yt.state), 1)
         assert.equal(await page.evaluate(() => window._recPlayIndex), 0)
@@ -129,7 +131,7 @@ async function checkPlayerReplay(browser) {
       await page.waitForFunction(() => window._recPlayGapActive)
       const beforeGapReplay = await seekCount()
       await replay()
-      await page.waitForFunction(before => window.__yt.events.filter(e => e.action === 'seek' && e.time === 1).length > before && window.__yt.state === 1, beforeGapReplay)
+      await page.waitForFunction(before => window.__yt.events.filter(e => (e.action === 'seek' || e.action === 'load') && e.time === 1).length > before && window.__yt.state === 1, beforeGapReplay)
       assert.equal(await page.evaluate(() => window._recPlayIndex), 0, 'gap replay cannot briefly start the next item')
       assert.equal(await page.evaluate(() => window.__yt.events.some(e => e.id === 'testVideo02')), false)
       const bounds = await page.getByRole('button', { name: 'Replay current item' }).boundingBox()

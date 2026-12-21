@@ -56,9 +56,11 @@ async function checkCardPlayback(browser, mobile) {
       window.__savedCards = JSON.stringify(window.__cards)
       const s = window.__yt = { id: 'boot', time: 0, state: 2, events: [], muted: false }
       const log = action => s.events.push({ action, time: s.time })
+      // A playing YouTube clock moves forward (here at 1/20 speed, so clips do not reach their end); requirePlaying confirmation relies on that.
+      const playingClock = (read, state) => { let key, at; return () => { const t = read(), k = t + ':' + state(); if (k !== key) { key = k; at = Date.now() } return t + (state() === 1 ? (Date.now() - at) / 20000 : 0) } }
       window.ytPlayer = {
         getIframe: () => document.getElementById('youtubePlayer'), getVideoData: () => ({ video_id: s.id }),
-        getVideoUrl: () => 'https://youtube.com/watch?v=' + s.id, getPlayerState: () => s.state, getCurrentTime: () => s.time,
+        getVideoUrl: () => 'https://youtube.com/watch?v=' + s.id, getPlayerState: () => s.state, getCurrentTime: playingClock(() => s.time, () => s.state),
         getDuration: () => 2000, getPlaybackRate: () => 1, setPlaybackRate: () => {}, getAvailablePlaybackRates: () => [1], addEventListener: () => {},
         mute: () => { s.muted = true }, unMute: () => { s.muted = false }, isMuted: () => s.muted,
         loadVideoById: v => { s.id = v.videoId; s.time = v.startSeconds || 0; s.state = 1; log('load') },

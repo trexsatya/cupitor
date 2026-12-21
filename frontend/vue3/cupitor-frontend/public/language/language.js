@@ -5939,7 +5939,7 @@ const renderSubtitles = () => {
   lastSub = currentSub
 }
 
-async function seekToYoutubeTime(t, { isCurrent = () => true, confirmVideoId, requirePlaying = false, now, isForeground } = {}) {
+async function seekToYoutubeTime(t, { isCurrent = () => true, confirmVideoId, requirePlaying = false, positionedByLoad = false, now, isForeground } = {}) {
   if (!isCurrent()) return
   if (!window.ytPlayer || typeof window.ytPlayer.seekTo !== 'function') return
   const target = Number(t) || 0
@@ -5954,7 +5954,7 @@ async function seekToYoutubeTime(t, { isCurrent = () => true, confirmVideoId, re
     // as Player and Practice. Keep their wider tolerance and best-effort return.
     const landed = await confirmRecordingSeek({ player: window.ytPlayer,
       videoId: confirmVideoId || getYoutubeVideoId(window.ytPlayer),
-      start: confirmVideoId ? t : target, requirePlaying, now, isForeground,
+      start: confirmVideoId ? t : target, requirePlaying, positionedByLoad, now, isForeground,
       tolerance: confirmVideoId ? 0.5 : 1.5,
       isCurrent: () => isCurrent() && request === window._youtubeSeekToken })
     if (landed) window.proxyYoutubeCurrentTime = target
@@ -13700,7 +13700,7 @@ async function playMediaSlice(url, start, end, source, { isCurrent = () => true,
       try {
         if (preparePlayer) preparePlayer(window.ytPlayer)
         const landed = await seekToYoutubeTime(start, { isCurrent, confirmVideoId: confirmSeek ? url : undefined,
-          requirePlaying: requirePlaying || needsLoad, now, isForeground })
+          requirePlaying: requirePlaying || needsLoad, now, isForeground, positionedByLoad: needsLoad })
         if (confirmSeek && !landed) throw Object.assign(new Error('Seek cancelled'), { kind: 'cancelled' })
         return
       } catch (e) {

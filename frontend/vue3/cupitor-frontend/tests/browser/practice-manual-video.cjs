@@ -32,10 +32,12 @@ async function checkManualVideo(browser, mobile) {
       Object.assign(window._appSettings, { recPlayShuffle: false, recPlayLoop: 'off', practiceRevealMode: 'both' })
       const s = window.__manualYT = { id: 'boot', time: 0, start: 0, state: 2, muted: false, events: [], delay: 40 }
       const log = action => s.events.push({ action, id: s.id, time: s.time, start: s.start, muted: s.muted })
+      // A playing YouTube clock moves forward (here at 1/20 speed, so clips do not reach their end); requirePlaying confirmation relies on that.
+      const playingClock = (read, state) => { let key, at; return () => { const t = read(), k = t + ':' + state(); if (k !== key) { key = k; at = Date.now() } return t + (state() === 1 ? (Date.now() - at) / 20000 : 0) } }
       window.ytPlayer = {
         isMuted: () => s.muted, mute: () => { s.muted = true }, unMute: () => { s.muted = false; log('unmute') },
         getVideoData: () => ({ video_id: s.id }), getVideoUrl: () => 'https://youtube.com/watch?v=' + s.id,
-        getCurrentTime: () => s.time, getPlayerState: () => s.state, getDuration: () => 10000,
+        getCurrentTime: playingClock(() => s.time, () => s.state), getPlayerState: () => s.state, getDuration: () => 10000,
         getIframe: () => document.getElementById('youtubePlayer'), addEventListener: () => {},
         getAvailablePlaybackRates: () => [0.5, 0.75, 1], getPlaybackRate: () => 1, setPlaybackRate: () => {},
         pauseVideo: () => { if (s.state !== 5) s.state = 2; log('pause') },

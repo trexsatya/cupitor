@@ -43,10 +43,13 @@ async function checkPlayerSeek(browser) {
           s.id = id; s.time = target; s.positionedAt = Date.now(); s.state = 1; log('prepared')
         }, options.startupMs || 4500)
       }
+      // A playing YouTube clock moves forward (here by at most 0.4s); requirePlaying confirmation relies on that.
+      const playing = (() => { let key, n = 0; return () => { const k = s.time + ':' + s.state; if (k !== key) { key = k; n = 0 } return s.time + (s.state === 1 ? Math.min(0.4, 0.02 * ++n) : 0) } })()
       window.ytPlayer = {
         getVideoData: () => s.mode === 'url-only' ? {} : ({ video_id: s.ad ? 'advertisement' : s.id }),
         getVideoUrl: () => 'https://youtube.com/watch?v=' + s.id,
-        getIframe: () => document.getElementById('youtubePlayer'), getCurrentTime: currentTime,
+        getIframe: () => document.getElementById('youtubePlayer'),
+        getCurrentTime: () => keyframe() || s.mode === 'slow-unstarted' ? currentTime() : playing(),
         getPlayerState: () => s.state, getDuration: () => 1000,
         getPlaybackRate: () => s.rate, setPlaybackRate: rate => { s.rate = rate },
         isMuted: () => s.muted, mute: () => { s.muted = true; log('mute') }, unMute: () => { s.muted = false; log('unmute') },
@@ -91,7 +94,10 @@ async function checkPlayerSeek(browser) {
           const first = s.id === 'testVideo02' && s.loads.filter(v => v.videoId === s.id).length === 1
           s.time = s.id === 'testVideo02' && (s.mode === 'never' || s.mode === 'retry' || (s.mode === 'reload' && first)) ? 0 : value.startSeconds || 0
           if (keyframe()) { s.time -= 2; s.positionedAt = Date.now() }
-          if (s.mode === 'slow-buffer') { s.time = 0; s.state = 3 }
+          if (s.mode === 'slow-buffer') {
+            s.time = 0; s.state = 3
+            s.bufferTimer = setTimeout(() => { s.time = value.startSeconds || 0; s.state = 1; log('buffered') }, 4500)
+          }
           if (s.mode === 'buffering' && s.id === 'testVideo02') s.state = 3
           if (s.mode === 'paused-load') s.state = 2
           log('load')
@@ -108,8 +114,8 @@ async function checkPlayerSeek(browser) {
     }, { mode, options })
     const loaded = () => page.waitForFunction(() => window.__seek.loads.length > 0)
     const ready = (index = 0) => page.waitForFunction(index => window._recPlayIndex === index && !window.seekRequestProcessing &&
-      window.__seek.time === (index ? 180 : 120) && window.__seek.state === 1 &&
-      window.__seek.events.some(e => e.action === 'play' && e.time === (index ? 180 : 120)), index)
+      Math.abs(window.__seek.time - (index ? 180 : 120)) < 0.5 && window.__seek.state === 1 &&
+      window.__seek.events.some(e => e.action === 'play' && Math.abs(e.time - (index ? 180 : 120)) < 0.5), index)
     const stop = async () => {
       await page.evaluate(() => window.stopPlayingRecording())
       await page.clock.runFor(400)
@@ -184,7 +190,7 @@ async function checkPlayerSeek(browser) {
       await page.clock.runFor(4800)
       await ready()
       assert.equal(await page.evaluate(() => window.__seek.loads.length), 1)
-      assert.equal(await page.evaluate(() => window.__seek.seeks[120]), 1)
+      assert.equal(await page.evaluate(() => window.__seek.seeks[120]), undefined, 'a load that positions the clip is not seeked while it buffers')
       assert.deepEqual(await page.evaluate(() => window.__seek.audible.filter(e => e.time < 119.5)), [])
       await stop()
       // Regular media seeks use the same wait, without the strict-video option.
@@ -218,7 +224,8 @@ async function checkPlayerSeek(browser) {
           const state = await page.evaluate(() => ({loads: window.__seek.loads.length,
             audible: window.__seek.audible, seeks: window.__seek.seeks}))
           assert.equal(state.loads, 1, 'pending startup must not cause reloads, including same-video cards')
-          assert.equal(state.seeks[start], 1, 'one seek is allowed to finish before retrying')
+          // The first card is positioned by its load; later same-video cards need one seek.
+          assert.equal(state.seeks[start], index ? 1 : undefined, 'at most one seek, allowed to finish before retrying')
           assert(state.audible.some(e => e.time >= start - 0.5 && e.time < start + 1.5),
             'saved card starts audibly at its own timestamp')
           assert(!state.audible.some(e => e.time < start - 0.5), 'preparation stays silent')

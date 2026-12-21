@@ -61,11 +61,13 @@ async function checkStudyControls(browser) {
       await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
       await page.evaluate(wav => {
         const s = window.__yt = { id: 'testVideo01', time: 0, state: 2, rate: 1.25, muted: false }
+        // A playing YouTube clock moves forward (here at 1/20 speed, so clips do not reach their end); requirePlaying confirmation relies on that.
+        const playingClock = (read, state) => { let key, at; return () => { const t = read(), k = t + ':' + state(); if (k !== key) { key = k; at = Date.now() } return t + (state() === 1 ? (Date.now() - at) / 20000 : 0) } }
         window.ytPlayer = {
           pauseVideo: () => { s.state = 2 }, playVideo: () => { s.state = 1 },
           loadVideoById: value => { s.id = typeof value === 'string' ? value : value.videoId; s.time = value.startSeconds || 0; s.rate = 1; s.state = 1 },
           cueVideoById: value => { s.id = value.videoId; s.time = value.startSeconds || 0; s.state = 5 },
-          seekTo: time => { s.time = time }, getCurrentTime: () => s.time,
+          seekTo: time => { s.time = time }, getCurrentTime: playingClock(() => s.time, () => s.state),
           getPlayerState: () => s.state, getVideoData: () => ({ video_id: s.id }), getDuration: () => 1000,
           getVideoUrl: () => 'https://youtube.com/watch?v=' + s.id, getIframe: () => document.getElementById('youtubePlayer'),
           setPlaybackRate: rate => { s.rate = rate }, getPlaybackRate: () => s.rate,
