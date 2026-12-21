@@ -4,12 +4,11 @@
 import { spotifyClipSegments } from './spotify-clips.js'
 import { parseMediaUrl } from './recordings-merge.js'
 import { captionFieldOf } from './caption-capture.js'
-import { itemGapSeconds } from './item-gap.js'
 
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
 
-// `patch` holds only the fields to change: source, target, mediaUrl, gapAfter
-// and captionField. Text is trimmed. `localSongs` says whether the subject has
+// `patch` holds only the fields to change: source, target, mediaUrl and
+// captionField. Text is trimmed. `localSongs` says whether the subject has
 // local songs; only then does a `local:` link make the card a local clip.
 export function editManualCard(it, patch, { localSongs = false } = {}) {
   // Keep linked playback independent of caption-to-text row attribution.
@@ -44,12 +43,6 @@ export function editManualCard(it, patch, { localSongs = false } = {}) {
     const ranges = media?.kind === 'spotify' ? spotifyBefore.filter(segment => segment.id === media.id) : []
     if (ranges.length) it.spotifyClipRanges = ranges.map(({url, start, end}) => ({url, start, end}))
     else delete it.spotifyClipRanges
-  }
-  // The card's own gap after it: null removes it, a number stores it.
-  if (has(patch, 'gapAfter')) {
-    const gap = patch.gapAfter == null ? null : itemGapSeconds({ gapAfter: patch.gapAfter })
-    if (gap == null) delete it.gapAfter
-    else it.gapAfter = gap
   }
   // Which face the caption rows live in. Only a swap sends this, and it is
   // applied after the text edits above so their drop-detection still reads
