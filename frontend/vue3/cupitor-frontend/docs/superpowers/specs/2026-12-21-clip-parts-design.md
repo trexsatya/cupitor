@@ -63,7 +63,6 @@ are apart also plays every line between them.
   the start or end be changed, parts are cut to the new range; parts
   left empty are dropped; fewer than two parts left removes
   `clipParts`.
-- **Gap after** (per card) still applies after the whole card.
 
 ## Left to the builder
 
