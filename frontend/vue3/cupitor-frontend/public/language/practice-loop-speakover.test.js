@@ -58,7 +58,7 @@ function fixture({ pauseOnRecordStart = false } = {}) {
     },
     _musicRecording:()=>false, _musicHeadphonesHint:()=>null, _musicHeadphonesHintShown(){},
     ensureMicPermissionViaBridge:async()=>'unknown',
-    spotifyClips:()=>[],
+    spotifyClips:()=>[], clipPartJump: require('./music-clip.js').clipPartJump,
     spotifyPlayer:{},
     clearTimeout:()=>{},
     setTimeout:()=>1,

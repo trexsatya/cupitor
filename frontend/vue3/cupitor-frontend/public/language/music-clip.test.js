@@ -1,4 +1,4 @@
-import { clipLabel, clipRangeOfLines, clipRangeOfTimedLines, formatClipTime, CLIP_LABEL_MAX, clipPartsOfTimedLines, clipPartJump, trimClipParts, clipPartsText } from './music-clip.js'
+import { clipLabel, clipRangeOfLines, clipRangeOfTimedLines, formatClipTime, CLIP_LABEL_MAX, clipPartsOfTimedLines, clipPartJump, clipPartsText } from './music-clip.js'
 
 const lines = [
   { ts: 0, te: 2, text: 'C\n' },
@@ -92,14 +92,12 @@ describe('clip parts', () => {
     expect(clipPartJump([{ start: 1, end: 2 }], 5)).toBeNull()
   })
 
-  test('trimming cuts parts to the range and drops the empty ones', () => {
-    expect(trimClipParts(parts, 11, 30.5)).toEqual([{ start: 11, end: 12 }, { start: 20, end: 22 }, { start: 30, end: 30.5 }])
-    expect(trimClipParts(parts, 10, 22)).toEqual([{ start: 10, end: 12 }, { start: 20, end: 22 }])
+  test('parts come out in time order when the list order differs', () => {
+    expect(clipPartsOfTimedLines([L(1, 20, 22), L(5, 1, 3)])).toEqual([{ start: 1, end: 3 }, { start: 20, end: 22 }])
   })
-  test('fewer than two parts left: null', () => {
-    expect(trimClipParts(parts, 13, 25)).toBeNull()
-    expect(trimClipParts(parts, 0, 5)).toBeNull()
-    expect(trimClipParts(null, 0, 5)).toBeNull()
+  test('parts that overlap or touch in time are one part', () => {
+    expect(clipPartsOfTimedLines([L(1, 1, 4), L(5, 3, 6), L(9, 10, 12)])).toEqual([{ start: 1, end: 6 }, { start: 10, end: 12 }])
+    expect(clipPartsOfTimedLines([L(1, 1, 3), L(5, 3, 6)])).toBeNull()
   })
 })
 

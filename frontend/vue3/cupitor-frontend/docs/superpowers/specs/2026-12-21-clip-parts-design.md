@@ -49,7 +49,8 @@ are apart also plays every line between them.
   groups the ticked lines into runs by their position in the line list.
   One run makes a clip as now. Two or more runs make one clip with
   `clipParts`. The default title lists the chords of each part, parts
-  separated by ` | `.
+  separated by ` | `. Parts are kept in time order; parts that overlap
+  or touch in time are one part.
 - **Playing:** when the media time is at or past a part's end and before
   the next part's start, the player seeks to the next part's start. Past
   the last part's end the clip ends (or loops to the first part's start)
@@ -59,10 +60,8 @@ are apart also plays every line between them.
   last.
 - **Progress / time readouts** keep showing song time.
 - **Card editor:** shows the parts as read-only text, for example
-  `Parts: 01:12.08–01:14.19, 01:20.73–01:23.59`. Where the editor lets
-  the start or end be changed, parts are cut to the new range; parts
-  left empty are dropped; fewer than two parts left removes
-  `clipParts`.
+  `Parts: 01:12.08–01:14.19, 01:20.73–01:23.59`. The editor has no
+  start or end fields, so the parts are set only when the clip is made.
 
 ## Left to the builder
 

@@ -40,18 +40,27 @@ export function clipRangeOfTimedLines(lines) {
 }
 
 // Picked caption lines ({ index, start, end }, index = position in the panel's
-// list): each run of lines next to each other in the list is one part. Null
-// when the lines make fewer than two parts.
+// list): each run of lines next to each other in the list is one part. The
+// parts come out in time order, and parts that overlap or touch are one part.
+// Null when the lines make fewer than two parts.
 export function clipPartsOfTimedLines(lines) {
   const timed = (lines || [])
     .filter(l => l && Number.isInteger(l.index) && Number.isFinite(Number(l.start)) && Number.isFinite(Number(l.end)) && Number(l.end) > Number(l.start))
     .sort((a, b) => a.index - b.index)
-  const parts = []
+  const runs = []
   let last = null
   for (const l of timed) {
-    if (last && l.index === last.index + 1) parts[parts.length - 1].end = Math.max(parts[parts.length - 1].end, Number(l.end))
-    else parts.push({ start: Number(l.start), end: Number(l.end) })
+    const start = Number(l.start), end = Number(l.end)
+    const run = last && l.index === last.index + 1 ? runs[runs.length - 1] : null
+    if (run) { run.start = Math.min(run.start, start); run.end = Math.max(run.end, end) }
+    else runs.push({ start, end })
     last = l
+  }
+  const parts = []
+  for (const r of runs.sort((a, b) => a.start - b.start)) {
+    const prev = parts[parts.length - 1]
+    if (prev && r.start <= prev.end) prev.end = Math.max(prev.end, r.end)
+    else parts.push({ ...r })
   }
   return parts.length >= 2 ? parts : null
 }
@@ -66,15 +75,6 @@ export function clipPartJump(parts, t) {
     if (t >= parts[i].end && t < parts[i + 1].start) return parts[i + 1].start
   }
   return null
-}
-
-// Parts cut to [start, end]; empties dropped. Null when fewer than two remain.
-export function trimClipParts(parts, start, end) {
-  if (!Array.isArray(parts)) return null
-  const cut = parts
-    .map(p => ({ start: Math.max(p.start, start), end: Math.min(p.end, end) }))
-    .filter(p => p.end > p.start)
-  return cut.length >= 2 ? cut : null
 }
 
 // The parts as text for a card editor: `01:12.08–01:14.19, 01:20.73–01:23.59`.

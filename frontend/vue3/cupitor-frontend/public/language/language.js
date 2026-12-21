@@ -28076,6 +28076,20 @@ function _pracRecWatch() {
     // The loop and the takes take the playhead from the clip's own watcher,
     // so a music clip's chords and score follow it from here.
     if (st.videoId && (_pracRecLocal(st) || getYoutubeVideoId(window.ytPlayer) === st.videoId)) { _updatePracticeChords(ct, st.videoId); _notationTick() }
+    // A clip of several parts skips what lies between them here too. The pass
+    // goes on from just before the next part's start, so marks in the gap are
+    // not crossed and a mark right at that start still is.
+    const ownMedia = _pracRecLocal(st) || (!!st.videoId && getYoutubeVideoId(window.ytPlayer) === st.videoId)
+    const jump = st.loopSeeking || !ownMedia ? null : clipPartJump(st.item && st.item.clipParts, ct)
+    if (jump != null) {
+      if (!(Date.now() - (st.partJumpAt || 0) < 500)) {
+        st.partJumpAt = Date.now()
+        if (_pracRecLocal(st)) _pracRecSeekLocal(st, jump)
+        else { try { window.ytPlayer?.seekTo(jump, true) } catch (_) {} }
+      }
+      st.watchPos = jump - 0.001
+      return
+    }
     const prev = st.watchPos
     // Tracked even while the video is held, so resuming compares against
     // where it actually is rather than against where it was long ago.

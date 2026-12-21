@@ -82,7 +82,7 @@ describe('Speakover: continue after the last take', () => {
       _practiceSessionTimeout: { ensure() {} },
       _pracRecTakeOverPlayhead: () => calls.push(['takeover']),
       _pracRecRefreshClip: async () => {},
-      spotifyClips: () => [], spotifyPlayer: {},
+      spotifyClips: () => [], spotifyPlayer: {}, clipPartJump: require('./music-clip.js').clipPartJump,
       seekToYoutubeTime: async t => { calls.push(['seek', t]); position = t - 0.05 },
       _pracRecNow: () => position,
       _pracRecPlayVideo: () => calls.push(['play']),

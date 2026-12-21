@@ -150,11 +150,14 @@ async function localPlayback(browser) {
   await page.locator('#practiceMode .practice-play').click()
   await page.waitForFunction(() => {
     const t = window.__times, hi = t.findIndex(x => x >= 5.5)
-    return hi >= 0 && t.slice(hi).some(x => x < 1.6)
-  }, null, { timeout: 15000 })
+    const back = hi >= 0 ? t.slice(hi).findIndex(x => x < 1.6) : -1
+    return back >= 0 && t.slice(hi + back).some(x => x >= 5.5)
+  }, null, { timeout: 20000 })
   const looped = await page.evaluate(() => window.__times)
   const back = looped.findIndex((t, i) => i && looped[i - 1] >= 5.5 && t < 1.6)
   assert(back > 0 && looped[back] >= 0.95, 'loop: goes back to the first part start')
+  // Loop is watched by the takes' watcher; it skips the gap on every pass too.
+  assertSkips(looped, 2, 5, 6, 'practice loop')
   await page.locator('#practiceMode .practice-rec-bar .prec-loop-toggle').click()
   assert.deepEqual(errors, [])
   await page.close()
