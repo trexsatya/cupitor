@@ -104,22 +104,27 @@ describe('sounding together', () => {
 
 describe('within a beat', () => {
   // 4/4, eighths (divisions 2): beat 4 is bar 1's last, bar 2 starts at 8 divisions.
-  test('a broken chord from the last beat of a bar to the next downbeat', () => {
-    const xml = piece([r(6) + n('C', 1) + n('E', 1), n('G', 1) + r(7)], { divisions: 2 });
-    expect(find(xml, ['C', 'E', 'G'])).toBeNull();
+  test('a broken chord with its first note held, from the last beat of a bar over the bar line', () => {
+    const xml = piece([r(6) + n('C', 2, { tie: 'start' }), n('C', 2, { tie: 'stop' }) + back(2) + n('E', 1, { voice: 2 }) + n('G', 1, { voice: 2 }) + r(6)], { divisions: 2 });
     const m = find(xml, ['C', 'E', 'G'], { together: 'beat' });
     expect(m.count).toBe(1);
     expect([m.first.measureStart, m.first.measureEnd]).toEqual([1, 2]);
+    expect(find(xml, ['C', 'E', 'G'])).toBeNull();   // E and G never sound together with C as one moment
   });
-  test('notes more than a beat apart do not match', () => {
+  test('stacking: a one-beat arpeggio C D F# with no overlap is not a match; with C held it is', () => {
+    const line = piece([n('C', 1) + n('D', 1) + n('F#', 1) + r(1)], { divisions: 4 });
+    expect(find(line, ['C', 'D', 'F#'], { together: 'beat' })).toBeNull();
+    const held = piece([n('C', 3) + back(3) + r(1) + n('D', 1, { voice: 2 }) + n('F#', 1, { voice: 2 }) + r(1)], { divisions: 4 });
+    expect(find(held, ['C', 'D', 'F#'], { together: 'beat' }).count).toBe(1);
+  });
+  test('notes more than a beat apart, or only one after another, do not match', () => {
     const xml = piece([r(1) + n('C', 1) + n('E', 2) + n('G', 1) + r(3)], { divisions: 1, time: [4, 4] });
     expect(find(xml, ['C', 'G'], { together: 'beat' })).toBeNull();
-    expect(find(xml, ['C', 'E'], { together: 'beat' }).count).toBe(1);
+    expect(find(xml, ['C', 'E'], { together: 'beat' })).toBeNull();   // neighbours, but never sounding together
   });
-  test('note-text: one step is a beat, so neighbours match and distant steps do not', () => {
+  test('note-text: a line of steps never stacks, so it never matches', () => {
     const tl = parseNoteTimeline(noteTimelineOf(encodeNoteText('C4 D4 F#4', { id: 'nt' })));
-    expect(matchNoteGroup(parseQuery(buildNotesQuery(['C', 'D'], { together: 'beat' })), tl).count).toBe(1);
-    expect(matchNoteGroup(parseQuery(buildNotesQuery(['C', 'F#'], { together: 'beat' })), tl)).toBeNull();
+    expect(matchNoteGroup(parseQuery(buildNotesQuery(['C', 'D'], { together: 'beat' })), tl)).toBeNull();   // a line: nothing stacked
     expect(matchNoteGroup(parseQuery(buildNotesQuery(['C', 'D'])), tl)).toBeNull();
   });
 });

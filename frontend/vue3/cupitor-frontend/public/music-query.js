@@ -283,7 +283,8 @@ const TIME_EPS = 1e-6;
 
 // Sweep the timeline (parseNoteTimeline output, sorted by start) for moments where every query note
 // name sounds. "sounding": the moment a note starts, notes still ringing count. "beat": a one-beat
-// window ending just after a note starts; a note counts if it starts or sounds anywhere in the window.
+// window ending just after a note starts; a note counts if it starts or sounds anywhere in the window,
+// and two of the query notes must overlap in time (a bare line is not a match).
 // Consecutive matching moments are one match. Returns { count, first } or null; `first` describes the
 // first match: bars, and the matched notes (indexes into the timeline plus {measure, pc, inBar} where
 // inBar is the start's offset in beats from the bar line, for the sheet highlight).
@@ -320,7 +321,15 @@ export function matchNoteGroup(query, timeline) {
     live = live.filter(i => timeline[i].end > w);
     let present = 0;
     live.forEach(i => { present |= 1 << timeline[i].pc; });
-    const hit = targets.find(tg => (query.exact ? present === tg : (present & tg) === tg));
+    // A window also needs two different query notes stacked: overlapping in time (held notes count).
+    // "Sounding" moments hold every query note at once, so they are stacked already.
+    const stacked = (tg) => {
+      if (!beat) return true;
+      const g = live.filter(i => (tg >> timeline[i].pc) & 1);
+      return g.some((x, a) => g.some((y, b) => b > a && timeline[x].pc !== timeline[y].pc
+        && Math.max(timeline[x].start, timeline[y].start) < Math.min(timeline[x].end, timeline[y].end) - TIME_EPS));
+    };
+    const hit = targets.find(tg => (query.exact ? present === tg : (present & tg) === tg) && stacked(tg));
     if (hit === undefined) { inRun = false; firstOpen = false; continue; }
     if (!inRun) { count++; inRun = true; if (!first) firstOpen = true; }
     if (firstOpen) {
@@ -374,7 +383,7 @@ function runNotes(query, search) {
   if (!m) return null;
   const f = m.first;
   return { kind: 'notes', count: m.count, measureStart: f.measureStart, measureEnd: f.measureEnd,
-    noteIndexes: f.noteIndexes, notes: f.notes, score: 1.0 };
+    noteIndexes: f.noteIndexes, notes: f.notes, qpb: timeline.qpb || 1, score: 1.0 };
 }
 
 export function runQuery(input, entries) {

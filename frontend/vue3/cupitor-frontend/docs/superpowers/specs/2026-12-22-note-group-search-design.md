@@ -18,8 +18,11 @@ bar line.
   query note is sounding in any voice. A note still ringing (held or
   tied, also over a bar line) counts with notes struck later.
 - **Within a beat:** a match is a one-beat window, sliding along the
-  piece's timeline, in which every query note starts or sounds. It finds
-  broken chords, also across bar lines.
+  piece's timeline, in which every query note starts or sounds and at
+  least two of the query notes sound together at some moment of the
+  window (a held note counts while another query note starts). A pure
+  line, where the notes follow one another with no overlap, is not a
+  match. It finds broken chords, also across bar lines.
 - **Exact:** the moment or window has no other note names. Off by
   default (extra notes allowed).
 - **Any key:** the same set of intervals in any transposition.

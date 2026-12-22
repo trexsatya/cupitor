@@ -565,3 +565,34 @@ asks you to use headphones so the song does not leak into the take. It shows
 once.
 
 In the native app, recording goes through the app's own recorder.
+
+## Searching the music library
+
+The music app (`music.html`) has three search modes: **Chord**, **Melody**
+and **Notes**.
+
+**Notes** finds any group of note names, with or without a chord name. Type
+the names (`C D F#`, flats and sharps allowed) or tap the note buttons.
+Octave does not matter, enharmonic names are the same note and a name
+typed twice counts once. Pick at least two notes.
+
+- By default a match is a moment where every note sounds at once, in any
+  voice. A note that is still held or tied, also over a bar line, counts
+  with notes struck later.
+- **within a beat** finds a one-beat window, sliding along the piece, in
+  which every note starts or sounds, and at least two of the notes sound
+  together at some moment (a held note counts while another one starts).
+  Notes that only follow one another, with no overlap, are not a match. This
+  finds broken chords, also across a bar line. The beat is the time signature's beat (a dotted quarter in 6/8,
+  9/8 and 12/8; a quarter if the piece has no time signature). A piece
+  given as plain note text has no rhythm, so each note is one beat.
+- **exact** allows no other note names in that moment or beat.
+- **any key** also finds the same notes moved up or down by any interval.
+
+Each result shows the bars where the first match starts and ends
+(`bars 12–13`) and how many matches the piece has. Opening a result shows
+those bars and colours the matched notes.
+
+Notes search reads the `noteTimeline` field of the library index, which
+**Rebuild** writes for a piece. A piece without it is left out. The search
+message says how many pieces were left out and to press **Rebuild**.

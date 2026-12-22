@@ -273,6 +273,7 @@ export function resolveTagIndices(noteIds, ordered) {
 export function resolveMatchMeasures(detail, match) {
   if (!detail || !match) return null;
   if (match.kind === 'chord') return measureRangeFromChordMatch(detail, match.range);
+  if (match.kind === 'notes') return [match.measureStart, match.measureEnd];
   return measureRangeFromNoteRange(detail, match.range);
 }
 
@@ -3954,6 +3955,28 @@ export function createMusicRenderer(container, opts = {}) {
       const notes = chordToneNotesInMeasures(renderedNotesByMeasure(), chord.notes, range, measureOffset);
       highlightChord(notes);
       return notes;
+    },
+    // Recolor the notes of a Notes-search match, replacing any prior highlight. `notes` are
+    // [{ measure, pc, inBar }]: sequential bar, pitch class, and the start's offset in beats from the bar
+    // line (`beatQuarters` = quarters per beat). Each is the rendered notehead of that pitch class in that
+    // bar whose position in the bar is nearest. Returns the notes lit.
+    highlightNoteGroup(notes, range, beatQuarters = 1) {
+      clearHighlight();
+      const byM = renderedNotesByMeasure();
+      const lit = [], claimed = new Set();
+      (notes || []).forEach((m) => {
+        const cands = (byM[m.measure - measureOffset] || []).filter((n) => n.midi != null && ((n.midi % 12) + 12) % 12 === m.pc && !claimed.has(n));
+        if (!cands.length) return;
+        const barStart = measureStartBeat(m.measure);
+        let best = cands[0], gap = Infinity;
+        cands.forEach((n) => {
+          const g = n.onsetBeats == null ? 0 : Math.abs((n.onsetBeats - barStart) - m.inBar * beatQuarters);
+          if (g < gap) { gap = g; best = n; }
+        });
+        claimed.add(best); lit.push(best);
+      });
+      highlightNotes(lit, CHORD_HL_COLOR);
+      return lit;
     },
     // Shade a captured measure range [from,to] behind the notes; persists across re-renders
     // (zoom / segment changes) until cleared. Used to mark a vocab item's original measures.

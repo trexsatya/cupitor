@@ -1,0 +1,92 @@
+// The Notes search on the music page: a group of note names, found where they sound together or
+// (within a beat) as a broken chord that crosses a bar line. Opening a result lights the matched notes.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { serveFixtures } = require('./language-dialogs.cjs');
+
+const note = (name, dur, tie = '', voice = 1) => `<note><pitch><step>${name[0]}</step>${name[1] === '#' ? '<alter>1</alter>' : ''}<octave>4</octave></pitch><duration>${dur}</duration>${tie ? `<tie type="${tie}"/>` : ''}<voice>${voice}</voice><type>eighth</type></note>`;
+const rest = (dur, voice = 1) => `<note><rest/><duration>${dur}</duration><voice>${voice}</voice></note>`;
+const xml = bars => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1">${bars.map((b, i) => `<measure number="${i + 1}">${i === 0 ? '<attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>' : ''}${b}</measure>`).join('')}</part></score-partwise>`;
+// C starts on the last beat of bar 1 and rings over the bar line; D and F# follow on the next downbeat.
+const back = d => `<backup><duration>${d}</duration></backup>`;
+const across = xml([rest(6) + note('C', 2, 'start'), note('C', 4, 'stop') + back(4) + note('D', 1, '', 2) + note('F#', 1, '', 2) + rest(2, 2)]);
+const without = xml([note('D', 4) + back(4) + note('E', 2, '', 2) + rest(2, 2) + rest(4, 2), rest(8)]);
+const sources = { across, without };
+const detailOf = id => ({ format: 'musicxml', source: sources[id], voices: [], meta: { id, title: id, key: 'C' } });
+
+let indexJson = [];
+async function serve(route) {
+  const url = new URL(route.request().url());
+  if (url.hostname === 'code.jquery.com') return route.fulfill({ body: fs.readFileSync(require.resolve('jquery/dist/jquery.min.js')), contentType: 'application/javascript' });
+  if (url.pathname.includes('/db/music/')) {
+    if (url.pathname.endsWith('/index.json')) return route.fulfill({ json: indexJson });
+    if (url.pathname.includes('/details/')) return route.fulfill({ json: detailOf(url.pathname.split('/').pop().replace('.json', '')) });
+    return route.fulfill({ json: [] });
+  }
+  return serveFixtures(route);
+}
+
+async function main() {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    page.setDefaultTimeout(20000);
+    await page.route('**/*', serve);
+    // Index the pieces the way Rebuild does; one more entry is from before the timeline field existed.
+    await page.goto('http://127.0.0.1:3000/music.html');
+    indexJson = await page.evaluate(async (pieces) => {
+      const { computeChanges } = await import('./music-index.js');
+      const { index } = computeChanges({ system: 'western', pieces: pieces.map(p => ({ id: p.id, title: p.id, format: 'musicxml', source: p.source, key: 'C' })), currentIndex: [] });
+      const old = JSON.parse(JSON.stringify(index[0])); old.id = 'old-entry'; old.title = 'old-entry'; delete old.search.noteTimeline;
+      return [...index, old];
+    }, Object.keys(sources).map(id => ({ id, source: sources[id] })));
+    await page.reload();
+    await page.locator('input[name="searchMode"][value="notes"]').check();
+    await page.locator('#notesMode').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#chordMode').isVisible(), false);
+    const search = async (text, toggles = []) => {
+      await page.locator('#notesTokens').fill(text);
+      for (const id of ['notesBeat', 'notesExact', 'notesAnyKey']) {
+        const on = toggles.includes(id);
+        if ((await page.locator('#' + id).isChecked()) !== on) await page.locator(`.btn.toggle[data-for="${id}"]`).click();
+      }
+      await page.locator('#searchBtn').click();
+    };
+
+    // One note is refused.
+    await search('C');
+    assert((await page.locator('#searchMsg').textContent()).includes('Pick two or more notes'));
+
+    // Sounding together: the broken chord is not one moment, so nothing matches; the old entry is reported.
+    await search('C D F#');
+    assert((await page.locator('#searchMsg').textContent()).includes('0 matches'));
+    assert((await page.locator('#searchMsg').textContent()).includes('1 piece not searched'), 'says how many pieces need Rebuild');
+    assert((await page.locator('#searchMsg').textContent()).includes('Rebuild'));
+
+    // Within a beat: found across the bar line.
+    await search('C D F#', ['notesBeat']);
+    const rows = page.locator('#results .resultRow');
+    assert.equal(await rows.count(), 1);
+    const text = await rows.first().textContent();
+    assert(text.includes('across') && text.includes('bars 1–2') && text.includes('1 match'), text);
+
+    // Opening it lights the three matched notes.
+    await rows.first().click();
+    await page.waitForFunction(() => document.querySelectorAll('#osmdPreview path[data-chord-orig]').length > 0);
+    const lit = await page.evaluate(() => new Set([...document.querySelectorAll('#osmdPreview path[data-chord-orig]')].map(p => p.closest('.vf-notehead') || p.parentElement)).size);
+    assert.equal(lit, 3, 'the three matched notes are highlighted');
+    assert((await page.locator('#previewMsg').textContent()).includes('measures 1–2'));
+
+    // Any key: E F# has the same shape (two semitones apart, stacked) as C D and D E.
+    await search('E F#', ['notesBeat']);
+    assert.equal(await page.locator('#results .resultRow').count(), 0);
+    await search('E F#', ['notesBeat', 'notesAnyKey']);
+    assert.equal(await page.locator('#results .resultRow').count(), 2);
+
+    assert.deepEqual(errors, []);
+    console.log('Notes search: one-note refusal, rebuild message, within a beat across a bar line, the sheet highlight and any key passed');
+  } finally { await browser.close(); }
+}
+main().catch(e => { console.error(e); process.exitCode = 1; });

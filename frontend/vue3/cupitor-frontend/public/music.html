@@ -699,6 +699,7 @@
       <div>
         <label><input type="radio" name="searchMode" value="chord" checked> Chord</label>
         <label><input type="radio" name="searchMode" value="melody"> Melody</label>
+        <label><input type="radio" name="searchMode" value="notes"> Notes</label>
       </div>
       <div id="chordMode">
         <div id="chips"></div>
@@ -717,6 +718,18 @@
         <div>
           <label><input type="checkbox" id="byInterval"> by interval</label>
           <label>tolerance <input id="pitchTol" type="number" min="0" value="0" style="width:3em"></label>
+        </div>
+      </div>
+      <div id="notesMode" style="display:none">
+        <div id="notesNoteButtons"></div>
+        <input id="notesTokens" type="text" placeholder="C D F#" aria-label="Note names" style="width:16em">
+        <div>
+          <button class="btn toggle" data-for="notesBeat" title="Notes may be spread over one beat (broken chords), also across a bar line. Off: all the notes must sound at the same moment."><span class="ic">🎼</span><span class="txt">within a beat</span></button>
+          <button class="btn toggle" data-for="notesExact" title="No other note names in that moment or beat"><span class="ic">🎯</span><span class="txt">exact</span></button>
+          <button class="btn toggle" data-for="notesAnyKey" title="Match the same intervals in any key"><span class="ic">🔀</span><span class="txt">any key</span></button>
+          <input type="checkbox" id="notesBeat" hidden>
+          <input type="checkbox" id="notesExact" hidden>
+          <input type="checkbox" id="notesAnyKey" hidden>
         </div>
       </div>
       <div>
@@ -1292,7 +1305,7 @@ Can you hear it?       &gt; ask()"></textarea>
   import { safeHtml } from './music-richtext.js';
   import { keyExplanation, keyLabelOf, keyNameOf, normalizeKeyOverride, keyOverrideDetail, keyForTransposedView } from './music-key.js';
   import { savePieceKeyOverride } from './music-piece-key.js';
-  import { buildChordQuery, buildMelodyQuery, matchSummary } from './music-search-ui.js';
+  import { buildChordQuery, buildMelodyQuery, buildNotesQuery, matchSummary } from './music-search-ui.js';
   import { createMusicStore } from './music-local-store.js';
   import { PRACTICE_STATUSES, statusMeta, weekStart, weekLabel, makeEntry, upsertEntry, removeEntry, sortEntries, mergeFieldName } from './music-practice.js';
   import { overviewModel, fromMusicEntries, musicWeekAt, renderOverview } from './practice-overview.js';
@@ -6824,16 +6837,17 @@ Can you hear it?       &gt; ask()"></textarea>
       };
     });
   }
-  function buildNoteButtons() {
-    const box = document.getElementById('noteButtons');
-    const append = (tok) => { const t = document.getElementById('melodyTokens'); t.value = (t.value ? t.value + ' ' : '') + tok; };
-    [...NOTE_NAMES, '.'].forEach(tok => {
+  // Note buttons that type into a text box: the melody box also gets '.' (any note); the Notes box does not.
+  function buildNoteButtons(boxId = 'noteButtons', inputId = 'melodyTokens', withRest = true) {
+    const box = document.getElementById(boxId);
+    const append = (tok) => { const t = document.getElementById(inputId); t.value = (t.value ? t.value + ' ' : '') + tok; };
+    [...NOTE_NAMES, ...(withRest ? ['.'] : [])].forEach(tok => {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = tok; b.onclick = () => append(tok);
       box.appendChild(b);
     });
     const clr = document.createElement('button');
-    clr.type = 'button'; clr.textContent = 'clear'; clr.onclick = () => { document.getElementById('melodyTokens').value = ''; };
+    clr.type = 'button'; clr.textContent = 'clear'; clr.onclick = () => { document.getElementById(inputId).value = ''; };
     box.appendChild(clr);
   }
   function currentMode() {
@@ -6849,6 +6863,14 @@ Can you hear it?       &gt; ask()"></textarea>
         strict_extensions: document.getElementById('strictExt').checked,
         max_gap: parseInt(document.getElementById('maxGap').value, 10) || 0,
         transpose_invariant: document.getElementById('transposeInv').checked,
+        max_results: maxResultsVal(),
+      });
+    }
+    if (currentMode() === 'notes') {
+      return buildNotesQuery(document.getElementById('notesTokens').value.trim().split(/[\s,]+/).filter(Boolean), {
+        together: document.getElementById('notesBeat').checked ? 'beat' : 'sounding',
+        exact: document.getElementById('notesExact').checked,
+        any_key: document.getElementById('notesAnyKey').checked,
         max_results: maxResultsVal(),
       });
     }
@@ -6886,6 +6908,10 @@ Can you hear it?       &gt; ask()"></textarea>
       // the notes that formed that chord at its own measure(s), letting the user verify the match.
       const m = result.match;
       if (m.kind === 'chord' && (m.symbols || []).length) renderMatchedChords(m, mr);
+      if (m.kind === 'notes') {
+        document.getElementById('previewMsg').textContent = `Matched notes · measures ${toPrintedMeasure(mr[0])}–${toPrintedMeasure(mr[1])}`;
+        if (renderer) renderer.highlightNoteGroup(m.notes, mr, m.qpb);
+      }
     }
   }
   // Render "Matched: [chip] [chip] … · measures X–Y" into previewMsg. Each chip highlights the notes
@@ -7100,6 +7126,7 @@ Can you hear it?       &gt; ask()"></textarea>
     radio.onchange = () => {
       document.getElementById('chordMode').style.display = currentMode() === 'chord' ? '' : 'none';
       document.getElementById('melodyMode').style.display = currentMode() === 'melody' ? '' : 'none';
+      document.getElementById('notesMode').style.display = currentMode() === 'notes' ? '' : 'none';
     };
   });
   document.getElementById('addChipBtn').onclick = addChip;
@@ -7110,11 +7137,14 @@ Can you hear it?       &gt; ask()"></textarea>
     try { results = runQuery(query, filterByTags(index, tagFilter)); }
     catch (e) { document.getElementById('searchMsg').textContent = 'Invalid query: ' + e.message; return; }
     const tagNote = tagFilter.size ? ` (tags: ${[...tagFilter].join(', ')})` : '';
-    document.getElementById('searchMsg').textContent = `${results.length} match${results.length === 1 ? '' : 'es'}${tagNote}`;
+    // Pieces indexed before the note timeline existed cannot be searched by notes until they are rebuilt.
+    const skipNote = results.skipped ? ` · ${results.skipped} piece${results.skipped === 1 ? '' : 's'} not searched: press Rebuild in Manage library to add them` : '';
+    document.getElementById('searchMsg').textContent = `${results.length} match${results.length === 1 ? '' : 'es'}${tagNote}${skipNote}`;
     renderResults(results);
   };
   addChip();            // start with one chord chip
   buildNoteButtons();   // populate the melody note-picker
+  buildNoteButtons('notesNoteButtons', 'notesTokens', false);   // …and the Notes one
 
   // ===== Weekly practice log (local-only) =====
   function savePractice() {
