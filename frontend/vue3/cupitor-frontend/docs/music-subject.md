@@ -595,10 +595,11 @@ none of its notes sound together and it is left out.
 
 A piece has one match for each time the group is played. The same chord
 ringing on, or with an octave added, is one match. A note of the group struck
-again after the one before it ended starts the next match, if it comes at
-least one beat after the match began. With **any key** a change to another
-transposition starts the next match. For **within a beat**, the notes shown
-for the first match are those of its first window.
+again starts the next match, also on a very short note. With **any key** a
+change to another transposition starts the next match. With **within a
+beat**, a note struck again starts the next match only if it comes at least
+one beat after the match began, so a window gives at most one match per beat,
+and the notes shown for the first match are those of its first window.
 
 Each result shows the printed bar numbers where the first match starts and
 ends (`bars 12–13`, or `bar 12`) and how many matches the piece has. The

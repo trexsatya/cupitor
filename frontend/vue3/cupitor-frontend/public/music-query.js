@@ -282,104 +282,95 @@ export function matchMelodyIntervals(notes, contour, opts = {}) {
 
 // ---------- notes: any group of note names, on the piece-wide timeline ----------
 
-const TIME_EPS = 1e-6;
+const TICKS_PER_BEAT = 48;   // the timeline's own resolution: every time here is a whole number of ticks
 
-// Sweep the timeline (parseNoteTimeline output, sorted by start) for moments where every query note
-// name sounds. "sounding": the moment a note starts, notes still ringing count. "beat": a one-beat
-// window ending just after a note starts; a note counts if it starts or sounds anywhere in the window,
-// and two of the query notes must overlap in time (a bare line is not a match).
-// Consecutive matching moments are one match. Returns { count, first } or null; `first` describes the
-// first match: bars, and the matched notes (indexes into the timeline plus {measure, pc, inBar} where
-// inBar is the start's offset in beats from the bar line, for the sheet highlight).
+// Find where a group of note names sounds. All times are whole ticks (no tolerances), and only note
+// ONSETS (the distinct start ticks) are looked at: a match can only begin, or be struck again, there.
+//
+// "sounding": at an onset t every query name is in S(t), the notes with start <= t < end.
+//   The occurrence goes on at t when the previous onset matched with the same transposition, the group
+//   never broke in between (B(t), the notes with start < t and end >= t, still covers it) and nothing was
+//   struck again (a query name whose every note in S(t) starts at t). Otherwise a match at t is a new one.
+// "beat": at t the window is the notes with start < t+beat and end > t; it matches when it covers every
+//   query name and two notes of different query names overlap in time. A match at t is a new occurrence
+//   when there is none yet, the previous onset did not match, the transposition changed, or a query name
+//   is struck again (an earlier note of that name in the occurrence has ended) at least one beat after
+//   the occurrence began.
+// Returns { count, first } or null. `first` describes the first occurrence: its bars and its notes (one
+// per query name, the earliest to start; indexes into the timeline plus {measure, pc, inBar}, where inBar
+// is the start's offset in beats from the bar line, for the sheet highlight).
 export function matchNoteGroup(query, timeline) {
   if (!timeline || !timeline.length || !query.pcs || !query.pcs.length) return null;
+  const W = TICKS_PER_BEAT;
   const mask = pcs => pcs.reduce((m, pc) => m | (1 << pc), 0);
   const rot = (m, t) => (((m << t) | (m >> (12 - t))) & 0xfff);
   const base = mask(query.pcs);
   const targets = [];
   for (let t = 0; t < (query.any_key ? 12 : 1); t++) targets.push(rot(base, t));
   const beat = query.together === 'beat';
-  const starts = timeline.measureStarts || [];
-  const measureAt = (time) => {
+  const st = timeline.map(n => Math.round(n.start * W));
+  const en = timeline.map(n => Math.round(n.end * W));
+  const barTicks = (timeline.measureStarts || []).map(b => Math.round(b * W));
+  const barAt = (tick) => {
     let m = 0;
-    while (m + 1 < starts.length && starts[m + 1] <= time + TIME_EPS) m++;
+    while (m + 1 < barTicks.length && barTicks[m + 1] <= tick) m++;
     return m + 1;
   };
-  // Moments where the set of sounding notes can change: every start and every end. For a window the
-  // set changes when the window's far edge reaches a start (w = start - 1) or its near edge passes an
-  // end (w = end).
-  const span = beat ? 1 : 0;
-  const cands = [];
-  timeline.forEach(nt => { cands.push((beat ? nt.start - 1 : nt.start) + TIME_EPS, nt.end + TIME_EPS); });
-  cands.sort((x, y) => x - y);
-  let live = [];        // indexes of notes that may still be active, in start order
-  let next = 0;
-  let count = 0;
-  let first = null;
-  let occ = null;                          // the current occurrence: { start, collecting }
-  let prevHit = null, prevPicked = null;   // the previous matching moment: its transposition and its notes
-  const overlaps = (i, j) => timeline[i].start < timeline[j].end - TIME_EPS && timeline[j].start < timeline[i].end - TIME_EPS;
-  let prevW = -Infinity;
-  for (const w of cands) {
-    if (w - prevW < TIME_EPS / 2) continue;
-    prevW = w;
-    while (next < timeline.length && timeline[next].start <= w + span) live.push(next++);
-    live = live.filter(i => timeline[i].end > w);
-    let present = 0;
-    live.forEach(i => { present |= 1 << timeline[i].pc; });
-    // A window also needs two different query notes stacked: overlapping in time (held notes count).
-    // "Sounding" moments hold every query note at once, so they are stacked already.
-    const stacked = (tg) => {
-      if (!beat) return true;
-      const g = live.filter(i => (tg >> timeline[i].pc) & 1);
-      return g.some((x, a) => g.some((y, b) => b > a && timeline[x].pc !== timeline[y].pc
-        && Math.max(timeline[x].start, timeline[y].start) < Math.min(timeline[x].end, timeline[y].end) - TIME_EPS));
+  const maskOf = (idx) => idx.reduce((m, i) => m | (1 << timeline[i].pc), 0);
+  const covers = (tg, m) => (query.exact ? m === tg : (m & tg) === tg);
+  const all = timeline.map((_, i) => i);
+  const onsets = [...new Set(st)].sort((x, y) => x - y);
+
+  let count = 0, first = null, firstOpen = false;
+  let prevMatched = false, prevChosen = null;
+  let occStart = 0, occNotes = null;
+  for (const t of onsets) {
+    // The notes in view at this onset, and the transpositions they satisfy.
+    const view = beat ? all.filter(i => st[i] < t + W && en[i] > t) : all.filter(i => st[i] <= t && t < en[i]);
+    const present = maskOf(view);
+    const overlapped = (tg) => {
+      const g = view.filter(i => (tg >> timeline[i].pc) & 1);
+      return g.some((x, a) => g.some((y, b) => b > a && timeline[x].pc !== timeline[y].pc && Math.max(st[x], st[y]) < Math.min(en[x], en[y])));
     };
-    const valid = targets.filter(tg => (query.exact ? present === tg : (present & tg) === tg) && stacked(tg));
-    if (!valid.length) { prevHit = null; prevPicked = null; continue; }
-    const hit = valid.includes(prevHit) ? prevHit : valid[0];   // keep reading the same transposition while it fits
-    // One note per query pitch class: the one that already counted at the previous matching moment while
-    // it still sounds, else the earliest one sounding. Other notes of that name in view (the next chord
-    // at the edge of a window, an octave) are not part of this match.
-    const picked = [];
-    for (let pc = 0; pc < 12; pc++) {
-      if (!((hit >> pc) & 1)) continue;
-      const ofPc = live.filter(i => timeline[i].pc === pc);
-      picked.push((prevHit === hit && ofPc.find(i => prevPicked.has(i))) || ofPc[0]);
+    const valid = targets.filter(tg => covers(tg, present) && (!beat || overlapped(tg)));
+    if (!valid.length) { prevMatched = false; prevChosen = null; firstOpen = false; continue; }
+    const chosen = (prevMatched && valid.includes(prevChosen)) ? prevChosen : valid[0];
+    const mine = view.filter(i => (chosen >> timeline[i].pc) & 1);
+    const struck = mine.filter(i => st[i] === t);
+    let fresh;
+    if (!prevMatched || chosen !== prevChosen) fresh = true;
+    else if (beat) {
+      // struck again: a name starts now and an earlier note of that name in this occurrence has ended
+      const again = struck.some(i => [...occNotes].some(j => timeline[j].pc === timeline[i].pc && en[j] <= t));
+      fresh = again && t - occStart >= W;
+    } else {
+      const ringing = all.filter(i => st[i] < t && en[i] >= t);
+      const strikeAgain = [...Array(12).keys()].filter(pc => (chosen >> pc) & 1)
+        .some(pc => view.filter(i => timeline[i].pc === pc).every(i => st[i] === t));
+      fresh = !covers(chosen, maskOf(ringing)) || strikeAgain;
     }
-    // A new occurrence: another transposition, a gap, or a re-strike (a pitch class now carried by a
-    // note that does not overlap the one before). A re-strike less than one beat after the occurrence
-    // began is the same occurrence.
-    let restruck = [];
-    if (prevHit === hit) restruck = picked.filter(i => !prevPicked.has(i) && ![...prevPicked].some(j => timeline[j].pc === timeline[i].pc && overlaps(i, j)));
-    const at = i => Math.max(timeline[i].start, w);
-    let fresh = prevHit !== hit;
-    if (!fresh && restruck.length) {
-      const t = Math.min(...restruck.map(i => timeline[i].start));
-      if (t - occ.start >= 1 - TIME_EPS) fresh = true; else occ.collecting = false;
+    if (fresh) { count++; occStart = t; occNotes = new Set(); firstOpen = count === 1; }
+    mine.forEach(i => occNotes.add(i));
+    prevMatched = true; prevChosen = chosen;
+    if (!firstOpen) continue;
+    if (!first) {
+      const picked = [];
+      for (let pc = 0; pc < 12; pc++) {
+        if (!((chosen >> pc) & 1)) continue;
+        const ofPc = view.filter(i => timeline[i].pc === pc);
+        picked.push(ofPc.reduce((best, i) => (st[i] < st[best] ? i : best), ofPc[0]));
+      }
+      first = {
+        start: t / W, end: Math.max(...picked.map(i => en[i])) / W,
+        measureStart: Math.min(...picked.map(i => timeline[i].measure)),
+        measureEnd: beat ? Math.max(...picked.map(i => timeline[i].measure)) : barAt(t),
+        noteIndexes: picked,
+        notes: picked.map(i => ({ measure: timeline[i].measure, pc: timeline[i].pc, inBar: timeline[i].start - (barTicks[timeline[i].measure - 1] || 0) / W })),
+      };
+    } else if (!beat) {
+      first.measureEnd = barAt(t);   // the first match still goes on at this onset
     }
-    prevHit = hit; prevPicked = new Set(picked);
-    if (fresh) {
-      count++;
-      occ = { start: restruck.length ? Math.min(...restruck.map(i => timeline[i].start)) : Math.min(...picked.map(at)), collecting: count === 1 };
-    }
-    if (count !== 1 || !occ.collecting) continue;
-    if (!first) first = { start: Infinity, end: 0, measureStart: Infinity, measureEnd: 0, noteIndexes: new Set(), notes: [] };
-    first.start = Math.min(first.start, ...picked.map(at));
-    first.end = Math.max(first.end, ...picked.map(i => timeline[i].end));
-    // The bars run from the earliest bar a matched note starts in (a note held from an earlier bar
-    // counts) to the last bar the match is still going on in.
-    first.measureStart = Math.min(first.measureStart, ...picked.map(i => timeline[i].measure));
-    first.measureEnd = Math.max(first.measureEnd, ...picked.map(i => measureAt(at(i))));
-    picked.forEach(i => {
-      if (first.noteIndexes.has(i)) return;
-      first.noteIndexes.add(i);
-      const nt = timeline[i];
-      first.notes.push({ measure: nt.measure, pc: nt.pc, inBar: nt.start - (starts[nt.measure - 1] || 0) });
-    });
-    if (beat) occ.collecting = false;   // a window match lists the notes of its first window only
   }
-  if (first) first.noteIndexes = [...first.noteIndexes];
   return count ? { count, first } : null;
 }
 

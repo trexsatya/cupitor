@@ -334,3 +334,59 @@ describe('Alberti bass over a held C', () => {
     expect(m.first.notes.every(x => x.measure === 1 && x.inBar <= 1)).toBe(true);
   });
 });
+
+// ---- occurrence table: [name, piece, query options, expected count] per mode ----
+describe('occurrence counts (integer ticks, onsets only)', () => {
+  const CEG = ['C', 'E', 'G'], FAC = ['F', 'A', 'C'];
+  const ch = (names, d) => chordOf(names, d);
+  const rep = (k, f) => Array.from({ length: k }, f).join('');
+  const sounding = [
+    ['halves, 2 bars', piece([rep(2, () => ch(CEG, 2)), rep(2, () => ch(CEG, 2))]), {}, 4],
+    ['quarters, 2 bars', piece([rep(4, () => ch(CEG, 1)), rep(4, () => ch(CEG, 1))]), {}, 8],
+    ['eighths, 2 bars', piece([rep(8, () => ch(CEG, 1)), rep(8, () => ch(CEG, 1))], { divisions: 2 }), {}, 16],
+    ['sixteenths, 1 bar', piece([rep(16, () => ch(CEG, 1))], { divisions: 4 }), {}, 16],
+    ['6/8 eighths', piece([rep(6, () => ch(CEG, 1))], { divisions: 2, time: [6, 8] }), {}, 6],
+    ['held C and G with E as eighths', piece([n('C', 8) + back(8) + n('G', 8, { voice: 2 }) + back(8) + rep(8, () => n('E', 1, { voice: 3 }))], { divisions: 2 }), {}, 8],
+    ['staccato sixteenths (chord + rest)', piece([rep(8, () => ch(CEG, 1) + r(1))], { divisions: 4 }), {}, 8],
+    ['chord, rest, chord, chord (quarters)', piece([ch(CEG, 1) + r(1) + ch(CEG, 1) + ch(CEG, 1)]), {}, 3],
+    ['C-E-G x2 then F-A-C x2, any key', piece([ch(CEG, 1) + ch(CEG, 1) + ch(FAC, 1) + ch(FAC, 1)]), { any_key: true }, 4],
+    ['chord16 rest16 chord16', piece([ch(CEG, 1) + r(1) + ch(CEG, 1)], { divisions: 4 }), {}, 2],
+    ['I-IV-V-I any key', piece([ch(CEG, 4), ch(FAC, 4), ch(['G', 'B', 'D'], 4), ch(CEG, 4)]), { any_key: true }, 4],
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map(off => [`quarter pair after ${off} beats of rest`, piece([(off ? r(off) : '') + ch(CEG, 1) + ch(CEG, 1)]), {}, 2]),
+  ];
+  test.each(sounding)('sounding: %s', (_n, xml, opts, expected) => {
+    expect(find(xml, CEG, opts).count).toBe(expected);
+  });
+  const pedal = piece([
+    n('C', 4, { tie: 'start' }) + back(4) + n('E', 4, { voice: 2 }) + n('G', 4, { chord: true, voice: 2 }),
+    n('C', 4, { tie: 'stop' }) + back(4) + n('E', 4, { voice: 2 }) + n('G', 4, { chord: true, voice: 2 }),
+  ]);
+  const octave = piece([ch(['C4', 'E4', 'G4'], 4) + back(4) + r(2) + n('C5', 2, { voice: 2 })]);
+  const beatCases = [
+    ['halves, 2 bars', piece([rep(2, () => ch(CEG, 2)), rep(2, () => ch(CEG, 2))]), {}, 4],
+    ['quarters, 2 bars', piece([rep(4, () => ch(CEG, 1)), rep(4, () => ch(CEG, 1))]), {}, 8],
+    ['eighths, 2 bars: one per beat', piece([rep(8, () => ch(CEG, 1)), rep(8, () => ch(CEG, 1))], { divisions: 2 }), {}, 8],
+    ['chord16 rest16 chord16', piece([ch(CEG, 1) + r(1) + ch(CEG, 1)], { divisions: 4 }), {}, 1],
+    ['I-IV-V-I any key', piece([ch(CEG, 4), ch(FAC, 4), ch(['G', 'B', 'D'], 4), ch(CEG, 4)]), { any_key: true }, 4],
+    ['a one-voice arpeggio with no overlap', piece([n('C', 1) + n('E', 1) + n('G', 1) + r(1)], { divisions: 4 }), {}, 0],
+  ];
+  test.each(beatCases)('within a beat: %s', (_n, xml, opts, expected) => {
+    const m = find(xml, CEG, { ...opts, together: 'beat' });
+    expect(m ? m.count : 0).toBe(expected);
+  });
+  test.each([['sounding', {}], ['within a beat', { together: 'beat' }]])('%s: pedal 2, octave 1, I-IV-V-I first match is bar 1 with 3 notes', (_n, mode) => {
+    expect(find(pedal, CEG, mode).count).toBe(2);
+    expect(find(octave, CEG, mode).count).toBe(1);
+    const m = find(piece([ch(CEG, 4), ch(FAC, 4), ch(['G', 'B', 'D'], 4), ch(CEG, 4)]), CEG, { ...mode, any_key: true });
+    expect([m.first.measureStart, m.first.measureEnd]).toEqual([1, 1]);
+    expect(m.first.notes.length).toBe(3);
+    expect(m.first.notes.every(x => x.measure === 1)).toBe(true);
+  });
+  test('Alberti bass over a held C, 2 bars: at most 4 per bar, the first match within bar 1', () => {
+    const alberti = ['C', 'G', 'E', 'G', 'C', 'G', 'E', 'G'].map(x => n(x, 1, { voice: 2 })).join('');
+    const bar = n('C3', 8) + back(8) + alberti;
+    const m = find(piece([bar, bar], { divisions: 2 }), CEG, { together: 'beat' });
+    expect(m.count).toBeLessThanOrEqual(8);
+    expect(m.first.measureEnd).toBe(1);
+  });
+});
