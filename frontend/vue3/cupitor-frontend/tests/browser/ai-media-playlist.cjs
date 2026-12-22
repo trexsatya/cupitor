@@ -312,7 +312,7 @@ async function verify(browser,width){
   await amp.locator('.amp-summary').waitFor()
   const spotify=await page.evaluate(()=>window._recordings['Podcast on sleep - 2 Concepts'].items.Manual.Card[0])
   assert.deepEqual({...spotify,id:'x',playlistOrder:0},{manual:true,id:'x',source:'What does deep sleep do?',target:'It clears waste from the brain.',enabled:true,
-   mediaUrl:SPOTIFY,mediaKind:'spotify',spotifyClipRanges:[{url:SPOTIFY,start:21,end:30}],playlistOrder:0,sourceTtsLocale:'en-US',targetTtsLocale:'en-US',clipLines:[{start:21,end:28,text:'Deep sleep clears waste from the brain.'},{start:29,end:36,text:'REM sleep builds long-term memory.'}],clipLinesLanguage:'sv-SE'})
+   mediaUrl:SPOTIFY,mediaKind:'spotify',spotifyClipRanges:[{url:SPOTIFY,start:21,end:30}],playlistOrder:0,sourceTtsLocale:'en-US',targetTtsLocale:'en-US',clipLines:[{start:21,end:28,text:'Deep sleep clears waste from the brain.'}],clipLinesLanguage:'sv-SE'})
   await amp.locator('button.amp-close').click()
   await amp.waitFor({state:'detached'})
 
@@ -540,7 +540,7 @@ async function verify(browser,width){
   await shot('lines-step4')
   // A card without lines gets the subtitle lines of its clip, with nothing to undo.
   const remCard=amp.locator('.amp-level[data-level="concepts"] .amp-card')
-  assert.equal(await remCard.locator('.amp-lines .clip-line').allInnerTexts().then(l=>l.join('|')),'REM sleep builds long-term memory.|Dreams are most vivid in REM sleep.')
+  assert.equal(await remCard.locator('.amp-lines .clip-line').allInnerTexts().then(l=>l.join('|')),'REM sleep builds long-term memory.')
   assert.equal(await remCard.locator('.amp-orig').count(),0)
   // Use the original subtitles: the correction goes, and comes back.
   await qaCard.locator('.amp-orig').check()
@@ -554,7 +554,7 @@ async function verify(browser,width){
   assert.deepEqual(await page.evaluate(()=>window._recordings['Lines - 1 Practical'].items.Manual.Card[0].clipLines),
    [{start:13,end:20,text:'Most adults need eight to nine hours.',original:'Most adults need seven to nine hours.'}])
   assert.equal(await page.evaluate(()=>window._recordings['Lines - 1 Practical'].items.Manual.Card[0].clipLinesLanguage),'sv-SE')
-  assert.deepEqual(await page.evaluate(()=>window._recordings['Lines - 2 Concepts'].items.Manual.Card[0].clipLines),[{start:29,end:36,text:'REM sleep builds long-term memory.'},{start:37,end:44,text:'Dreams are most vivid in REM sleep.'}])
+  assert.deepEqual(await page.evaluate(()=>window._recordings['Lines - 2 Concepts'].items.Manual.Card[0].clipLines),[{start:29,end:36,text:'REM sleep builds long-term memory.'}])
   assert.deepEqual(await page.evaluate(()=>window._recordings['Lines - 1 Practical'].aiMedia),{link:VIDEO,mediaLanguages:['swedish']})
   await amp.locator('button.amp-close').click()
   await amp.waitFor({state:'detached'})

@@ -8,7 +8,7 @@ import { isLocalSongLink } from './local-song.js'
 import { parseMediaUrl } from './recordings-merge.js'
 import { insertRecordingItem } from './recordings-order.js'
 import { spotifyEpisode } from './spotify-clips.js'
-import { diffWords, storedLines } from './clip-lines.js'
+import { changeSize, diffWords, storedLines } from './clip-lines.js'
 import { mediaFileType } from './media-file.js'
 import { parseSrtEntries, srtTimeToSeconds } from './srt-parser.js'
 
@@ -188,17 +188,26 @@ export function replyShape(language) {
   ]
 }
 
-// `part`: one of splitCues' parts when the subtitles are split.
-export function buildPrompt({ media, title, language, replyLanguage, part, durationSeconds }) {
+// `part`: one of splitCues' parts when the subtitles are split. `chosen`: the
+// card languages of the first part's reply ({cardLanguages, front, back}); the
+// later parts state them instead of asking again.
+export function buildPrompt({ media, title, language, replyLanguage, part, durationSeconds, chosen }) {
   const limits = sizeLimits(durationSeconds)
   const replyName = replyLanguage && replyLanguage.source !== 'none' ? replyLanguage.name : 'English'
   const mediaName = LANGUAGE_NAME(language)
   const range = (from, to) => `${timeLabel(from)}–${timeLabel(to)}`
   const split = part && part.total > 1
+  const later = split && part.index > 0
+  const chosenText = chosen && chosen.cardLanguages && chosen.cardLanguages.length
+    ? (chosen.cardLanguages.length > 1 ? `the front in ${capital(chosen.front)} and the back in ${capital(chosen.back)}` : `in ${capital(chosen.cardLanguages[0])}`)
+    : ''
+  const askLine = later
+    ? `I already chose the card languages for the first part${chosenText ? `: write the cards ${chosenText}` : ': use the same card languages as in your reply to the first part'}. Do not ask me again. Reply with the JSON block.`
+    : `Before you write any cards, ask me in one message which language or languages the cards should be in. Offer these choices: (1) ${replyName}, my reply language; (2) ${mediaName}, the media's language; (3) both: the front (the question or the title) in one language and the back (the answer or the point) in the other, for example the front in ${mediaName} and the back in ${replyName}. Wait for my answer. Only after I answer, reply with the JSON block.`
   const lines = [
     `I'm learning ${LANGUAGE_NAME(language)} with the Cupitor language app. Please turn the media below into study cards that point at the right moments.`,
     `Talk to me in ${replyName}.`,
-    `Before you write any cards, ask me in one message which language or languages the cards should be in. Offer these choices: (1) ${replyName}, my reply language; (2) ${mediaName}, the media's language; (3) both: the front (the question or the title) in one language and the back (the answer or the point) in the other, for example the front in ${mediaName} and the back in ${replyName}. Wait for my answer. Only after I answer, reply with the JSON block.`,
+    askLine,
     '',
     `Media: ${title ? `"${title}" ` : ''}${media.url}`,
     'Use only the subtitles at the end of this message. Do not use anything else you know or can find about the media, and do not invent facts: every card must be said in the subtitles.',
@@ -260,29 +269,53 @@ const numberOf = value => {
 
 // The subtitle lines of a clip. The reply's own lines are used when every one is
 // a line of the clip (times within a second of it, with text); otherwise, or
-// without any, the subtitles that cover the clip are used. A line that sits on a
-// subtitle line and differs from it in words keeps the subtitle's text as
-// `original`, so the correction can be seen and undone.
-const MAX_CARD_LINES = 60
+// without any, the subtitles that lie mostly (half or more) inside the clip are
+// used. A line of the reply that sits on a subtitle line and differs from it in a
+// few words keeps the subtitle's text as `original`, so the correction can be seen
+// and undone. A line that changes most of its subtitle line is a rewrite, and a
+// line that sits on no subtitle line is made up: both are replaced by the
+// subtitles. A card keeps at most MAX_CARD_LINES lines, those nearest the clip start.
+export const MAX_CARD_LINES = 60
+const MOSTLY_INSIDE = 0.5
+// A correction may change at most this share of a line's words (and more than one word).
+const MAX_CHANGE_SHARE = 0.4
+const cuesIn = (cues, from, to) => cues.filter(cue => {
+  const inside = Math.min(cue.end, to) - Math.max(cue.start, from)
+  return cue.end > cue.start && inside / (cue.end - cue.start) >= MOSTLY_INSIDE
+}).map(cue => ({ start: cue.start, end: cue.end, text: cue.text }))
+// { lines, shortened: some lines were left out, kept: lines replaced by the subtitles }
 function readLines(raw, clip, cues) {
-  const fill = () => cues.filter(cue => cue.start < clip.end && cue.end > clip.start).map(cue => ({ start: cue.start, end: cue.end, text: cue.text }))
+  const cap = lines => lines.length > MAX_CARD_LINES ? { lines: lines.slice(0, MAX_CARD_LINES), shortened: true } : { lines, shortened: false }
+  const fill = () => ({ ...cap(cuesIn(cues, clip.start, clip.end)), kept: 0 })
   if (!Array.isArray(raw) || !raw.length || raw.length > MAX_CARD_LINES) return fill()
   const lines = []
+  let kept = 0
   for (const item of raw) {
     if (!plainObject(item)) return fill()
     const text = tidy(item.text), start = numberOf(item.start), end = numberOf(item.end)
     if (!text || !Number.isFinite(start) || !Number.isFinite(end) || end <= start || start < clip.start - 1 || end > clip.end + 1) return fill()
-    const line = { start, end, text }
     const language = tidy(item.language)
-    if (language) line.language = language
     const source = cues.find(cue => Math.abs(cue.start - start) <= 0.6 && Math.abs(cue.end - end) <= 0.6)
-    if (source) {
-      if (diffWords(source.text, text).corrected) line.original = source.text
-      else line.text = source.text
+    if (!source) {
+      // Made up: the subtitles of that time stand in for it.
+      kept++
+      for (const cue of cuesIn(cues, start, end)) lines.push(language ? { ...cue, language } : cue)
+      continue
     }
+    const line = { start, end, text }
+    if (language) line.language = language
+    const { changed, share } = changeSize(source.text, text)
+    if (changed > 1 && share > MAX_CHANGE_SHARE) { kept++; line.text = source.text; line.start = source.start; line.end = source.end }
+    else if (diffWords(source.text, text).corrected) line.original = source.text
+    else line.text = source.text
     lines.push(line)
   }
-  return lines
+  const seen = new Set()
+  const unique = lines.filter(line => !seen.has(line.start + ':' + line.end + ':' + line.text) && seen.add(line.start + ':' + line.end + ':' + line.text))
+    .sort((a, b) => a.start - b.start)
+  // Nothing of the reply's lines is left: the subtitles of the clip stand in.
+  if (!unique.length) return { ...fill(), kept }
+  return { ...cap(unique), kept }
 }
 
 function readCard(raw, cues) {
@@ -304,8 +337,16 @@ function readCard(raw, cues) {
   if (end <= start) return { reason: REASONS.order }
   const clip = snapToCues(cues, start, Math.min(end, start + MAX_CLIP_SECONDS))
   if (!clip) return { reason: REASONS.outside }
-  return { card: { kind: isQuestion ? 'qa' : 'point', source, target, ...clip, lines: readLines(raw.lines, clip, cues) } }
+  const { lines, shortened, kept } = readLines(raw.lines, clip, cues)
+  return { card: { kind: isQuestion ? 'qa' : 'point', source, target, ...clip, lines }, lineNotes: { shortened: shortened ? 1 : 0, kept } }
 }
+
+// The card languages of a review: one language, or a front and a back.
+const sameCardLanguages = (a, b) => a.cardLanguages.length === b.cardLanguages.length && a.front === b.front && a.back === b.back
+  && a.cardLanguages.every(name => b.cardLanguages.includes(name))
+const describeCards = (review, short = false) => review.cardLanguages.length > 1
+  ? `${capital(review.front)} fronts and ${capital(review.back)} backs`
+  : `${capital(review.cardLanguages[0])}${short ? '' : ' cards'}`
 
 const emptyLevels = () => Object.fromEntries(LEVELS.map(level => [level.key, []]))
 
@@ -347,6 +388,7 @@ const languageNames = value => [...new Set((Array.isArray(value) ? value : []).m
 export function reviewMediaReply(text, { language, cues }) {
   const blocks = readExchanges(text, { type: EXCHANGE_TYPE, language })
   const levels = emptyLevels(), dropped = {}
+  const lineNotes = { shortened: 0, kept: 0 }
   let title = ''
   const languages = { mediaLanguages: [], cardLanguages: [], front: '', back: '' }
   for (const block of blocks) {
@@ -366,13 +408,17 @@ export function reviewMediaReply(text, { language, cues }) {
       if (list == null) continue
       if (!Array.isArray(list)) throw new ExchangeError(`"${level.key}" must be a list of cards.`)
       for (const raw of list) {
-        const { card, reason } = readCard(raw, cues)
-        if (card) levels[level.key].push(card)
+        const { card, reason, lineNotes: notes } = readCard(raw, cues)
+        if (card) {
+          levels[level.key].push(card)
+          lineNotes.shortened += notes.shortened
+          lineNotes.kept += notes.kept
+        }
         else dropped[reason] = (dropped[reason] || 0) + 1
       }
     }
   }
-  const review = finish(levels, dropped, title, languages)
+  const review = finish(levels, dropped, title, { ...languages, lineNotes })
   if (!countCards(review)) {
     const reasons = Object.keys(dropped).join('; ')
     throw new ExchangeError(`None of the cards can be used${reasons ? `: ${reasons}` : '.'}`)
@@ -387,24 +433,44 @@ export const countDropped = review => Object.values(review.dropped).reduce((sum,
 export const droppedProblems = review => Object.entries(review.dropped)
   .map(([reason, n]) => `${plural(n, 'card', 'cards')} skipped: ${reason}`)
 
+// What was done to the subtitle lines of the cards: lines cut to the first
+// MAX_CARD_LINES of a clip, and lines the AI changed too much, which were
+// replaced by the subtitles.
+export function lineProblems(review) {
+  const { shortened = 0, kept = 0 } = review.lineNotes || {}
+  return [
+    ...(shortened ? [`${plural(shortened, 'card', 'cards')}: lines shortened to the ${MAX_CARD_LINES} nearest the clip start`] : []),
+    ...(kept ? [`${plural(kept, 'line', 'lines')} changed too much — kept the subtitles`] : []),
+  ]
+}
+
+// A reply with no JSON whose first lines ask something: the AI's question about the card languages. Question marks of other scripts count (? ？ ; U+037E ؟).
+const isQuestion = text => String(text).split('\n').map(line => line.trim()).filter(Boolean).slice(0, 5).some(line => /[?？;\u037E\u061F]/.test(line))
+
 // The replies of all parts as one review. `replies[i]` is the pasted text of
 // part i. Each part is checked on its own: `parts[i]` says whether its reply
-// is usable (`ok`), why not (`error`), or that nothing is pasted yet.
+// is usable (`ok`), why not (`error`), or that nothing is pasted yet. All parts
+// must use the card languages of the first usable part.
 export function reviewParts(replies, { language, cues, total }) {
   const reviews = []
+  let first = null
   const parts = Array.from({ length: total }, (_, i) => {
     const text = replies[i]
     if (!text || !String(text).trim()) return { ok: false, empty: true }
     const who = total > 1 ? `Reply part ${i + 1}` : 'The reply'
     try {
       const review = reviewMediaReply(text, { language, cues })
+      if (first && !sameCardLanguages(first.review, review)) {
+        return { ok: false, error: `Part ${i + 1} used ${describeCards(review)}, part ${first.part + 1} used ${describeCards(first.review)} — paste it again or ask the AI to use ${describeCards(first.review, true)}.` }
+      }
+      if (!first) first = { review, part: i }
       reviews.push(review)
       return { ok: true, cards: countCards(review) }
     } catch (error) {
       if (!(error instanceof ExchangeError)) throw error
       const noBlock = /^No Cupitor block found/.test(error.message)
       // The AI first asks which languages the cards should be in; its question is not a reply.
-      if (noBlock && !String(text).includes('{') && String(text).includes('?')) {
+      if (noBlock && !String(text).includes('{') && isQuestion(text)) {
         return { ok: false, question: true, error: "That's the AI's question — answer it in the chat, then paste the reply with the cards." }
       }
       return { ok: false, error: noBlock ? `${who} isn't valid JSON — paste it again.` : `${who} can't be used: ${error.message} Paste it again.` }
@@ -420,8 +486,10 @@ export function mergeReviews(reviews) {
     for (const [reason, n] of Object.entries(review.dropped)) dropped[reason] = (dropped[reason] || 0) + n
   }
   const { cardLanguages, front, back } = reviews[0]
+  const sum = key => reviews.reduce((total, review) => total + ((review.lineNotes || {})[key] || 0), 0)
   return finish(levels, dropped, reviews.map(review => review.title).find(Boolean) || '',
-    { mediaLanguages: [...new Set(reviews.flatMap(review => review.mediaLanguages))], cardLanguages, front, back })
+    { mediaLanguages: [...new Set(reviews.flatMap(review => review.mediaLanguages))], cardLanguages, front, back,
+      lineNotes: { shortened: sum('shortened'), kept: sum('kept') } })
 }
 
 // ---- Languages ----------------------------------------------------------------

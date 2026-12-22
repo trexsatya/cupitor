@@ -38,6 +38,18 @@ export function diffWords(original, text) {
   return { tokens, corrected: new Set(tokens.filter(token => token.fix !== null).map(token => token.run)).size }
 }
 
+// How many words differ between a subtitle line and a corrected line, and their
+// share of the longer of the two. A correction of a misheard word is small; a
+// rewrite changes most of the line.
+export function changeSize(original, text) {
+  const before = wordsOf(original).length, after = wordsOf(text).length
+  const changedAfter = diffWords(original, text).tokens.filter(token => token.fix !== null).length
+  const common = after - changedAfter
+  const changed = Math.max(changedAfter, before - common)
+  const longest = Math.max(before, after)
+  return { changed, share: longest ? changed / longest : 0 }
+}
+
 // The line's text as HTML, each corrected run in a mark that carries the original.
 export function lineHtml(line) {
   if (!line.original) return escapeHtml(line.text)

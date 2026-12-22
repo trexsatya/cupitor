@@ -7890,6 +7890,9 @@ body.music-subject :is(
     min-height: 32px;
     padding: 2px 8px;
 }
+.amp .amp-lines .amp-more[hidden] {
+    display: none;
+}
 .amp .amp-fix-note {
     margin: 4px 0;
     font-size: 0.85rem;

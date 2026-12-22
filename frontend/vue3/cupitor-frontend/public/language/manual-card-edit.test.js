@@ -53,3 +53,20 @@ describe('a card that plays a media file on the web', () => {
     expect(it).not.toHaveProperty('mediaFileType')
   })
 })
+
+describe('the subtitle lines stored on a card', () => {
+  const lined = () => ({ manual: true, source: 'Q', mediaUrl: 'https://youtu.be/testVideo01', mediaKind: 'youtube', mediaVideoId: 'testVideo01',
+    clipLines: [{ start: 1, end: 2, text: 'Hej' }], clipLinesLanguage: 'sv-SE' })
+  test('given a new media link, when the card is saved, then its lines go', () => {
+    const it = lined()
+    editManualCard(it, { mediaUrl: 'https://youtu.be/otherVideo2' })
+    expect(it).not.toHaveProperty('clipLines')
+    expect(it).not.toHaveProperty('clipLinesLanguage')
+  })
+  test('given the same link or only text changes, then the lines stay', () => {
+    const it = lined()
+    editManualCard(it, { mediaUrl: 'https://youtu.be/testVideo01', source: 'New' })
+    editManualCard(it, { target: 'Answer' })
+    expect(it.clipLines).toEqual([{ start: 1, end: 2, text: 'Hej' }])
+  })
+})

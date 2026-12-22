@@ -1,6 +1,6 @@
 import {
   detectMedia, upgradeMedia, defaultTitle, parseCues, cuesFromLoaded, compactCues, parseCompact, sizeLimits, splitCues, buildPrompt, snapToCues,
-  reviewMediaReply, reviewParts, mergeReviews, countCards, countDropped, droppedProblems, folderNameFor, cardItem, buildPlan,
+  reviewMediaReply, reviewParts, mergeReviews, countCards, countDropped, droppedProblems, lineProblems, MAX_CARD_LINES, folderNameFor, cardItem, buildPlan,
   languageCheck, languageLocales, planConflicts, importPlan, summaryText, saveDraft, loadDraft, loadLastDraft, clearDraft, pruneLegacyDrafts, timeLabel, LEVELS, PART_CHARS, MAX_DRAFT_CHARS,
 } from './ai-media-playlist.js'
 import { MAX_EXCHANGE_CHARS } from './ai-exchange.js'
@@ -401,9 +401,43 @@ describe('subtitle lines on cards', () => {
     expect(fixed.lines).toEqual([{ start: 12, end: 20, text: 'Sömn är viktigt för minnet.', original: 'Sömn är viktig för minnet.' }])
     expect(cardOf(withLines([{ start: 12.2, end: 19.8, text: '<i>Sömn</i> är viktig för minnet.' }])).lines[0].original).toBeUndefined()
   })
-  test('a line off the subtitle lines is kept as the AI gave it, with its language and tags removed', () => {
-    const [line] = cardOf(withLines([{ start: 13, end: 15, text: 'Part of <b>it</b>', language: 'English' }])).lines
-    expect(line).toEqual({ start: 13, end: 15, text: 'Part of it', language: 'English' })
+  test('a line that sits on no subtitle line is made up: the subtitles of that time stand in, and the card is counted', () => {
+    const review = reviewMediaReply(withLines([{ start: 12, end: 20, text: 'Sömn är viktig för minnet.' }, { start: 13, end: 19, text: 'Invented sentence', language: 'swedish' }]), { language: 'swedish', cues })
+    expect(review.levels.practical[0].lines).toEqual([{ start: 12, end: 20, text: 'Sömn är viktig för minnet.' }])
+    expect(review.lineNotes).toEqual({ shortened: 0, kept: 1 })
+    expect(lineProblems(review)).toEqual(['1 line changed too much — kept the subtitles'])
+    // A made-up line alone leaves the subtitles of the clip.
+    expect(cardOf(withLines([{ start: 13, end: 15, text: 'Invented' }])).lines).toEqual([{ start: 12, end: 20, text: 'Sömn är viktig för minnet.' }])
+  })
+  test('a correction may change a few words; a rewrite keeps the subtitles', () => {
+    const rewrite = reviewMediaReply(withLines([{ start: 12, end: 20, text: 'Sleep is really important for memory' }]), { language: 'swedish', cues })
+    expect(rewrite.levels.practical[0].lines).toEqual([{ start: 12, end: 20, text: 'Sömn är viktig för minnet.' }])
+    expect(rewrite.lineNotes.kept).toBe(1)
+    // Two of five words differ: 40% is still a correction.
+    const fix = cardOf(withLines([{ start: 12, end: 20, text: 'Sömn är viktigt för minne.' }]))
+    expect(fix.lines[0]).toMatchObject({ text: 'Sömn är viktigt för minne.', original: 'Sömn är viktig för minnet.' })
+    // Three of five: a rewrite.
+    expect(cardOf(withLines([{ start: 12, end: 20, text: 'Sömn var viktigt för minne.' }])).lines[0].original).toBeUndefined()
+    // One changed word is a correction even in a two-word line.
+    const two = parseCues('1\n00:00:12,000 --> 00:00:20,000\nJon Smith\n')
+    const one = reviewMediaReply(withLines([{ start: 12, end: 20, text: 'John Smith' }]), { language: 'swedish', cues: two }).levels.practical[0].lines
+    expect(one[0].original).toBe('Jon Smith')
+  })
+  test('only subtitle lines mostly inside the clip are filled in', () => {
+    const edge = parseCues('1\n00:00:10,000 --> 00:00:14,000\nHalf in\n\n2\n00:00:12,000 --> 00:00:20,000\nInside\n\n3\n00:00:19,000 --> 00:00:30,000\nMostly out\n\n4\n00:00:19,500 --> 00:00:20,500\nJust in\n')
+    const review = reviewMediaReply(withLines(undefined), { language: 'swedish', cues: edge })
+    expect(review.levels.practical[0].lines.map(line => line.text)).toEqual(['Half in', 'Inside', 'Just in'])
+  })
+  test('a clip with more lines than the limit keeps the lines nearest its start, and says so', () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({ start: 100 + i, end: 100.9 + i, text: 'Rad ' + i }))
+    const text = fenced(block({ deep: [point('Long', 'A long stretch.', 100, 220)] }))
+    const review = reviewMediaReply(text, { language: 'swedish', cues: many })
+    const lines = review.levels.deep[0].lines
+    expect(lines).toHaveLength(MAX_CARD_LINES)
+    expect(lines[0].text).toBe('Rad 0')
+    expect(lines[MAX_CARD_LINES - 1].text).toBe('Rad ' + (MAX_CARD_LINES - 1))
+    expect(lineProblems(review)).toEqual([`1 card: lines shortened to the ${MAX_CARD_LINES} nearest the clip start`])
+    expect(lineProblems(mergeReviews([review, review]))).toEqual([`2 cards: lines shortened to the ${MAX_CARD_LINES} nearest the clip start`])
   })
   test('missing or invalid lines are filled from the subtitles that cover the clip', () => {
     const covering = [{ start: 12, end: 20, text: 'Sömn är viktig för minnet.' }]
@@ -494,6 +528,12 @@ describe('the languages the AI confirms', () => {
     expect(reviewParts(['no json and no question'], { language: 'swedish', cues, total: 1 }).parts[0].error).toBe("The reply isn't valid JSON — paste it again.")
     expect(reviewParts(['{ "broken": ? '], { language: 'swedish', cues, total: 1 }).parts[0].error).toBe("The reply isn't valid JSON — paste it again.")
   })
+  test('a question in other scripts, or in the first lines of a longer message, is the same hint', () => {
+    for (const text of ['Τι γλώσσα θέλετε για τις κάρτες;', 'カードは何語にしますか？', 'ما لغة البطاقات؟', 'Great, I can do that.\n\nWhich language should the cards be in? English, Swedish or both?\nThen I will start.']) {
+      expect(reviewParts([text], { language: 'swedish', cues, total: 1 }).parts[0].question).toBe(true)
+    }
+    expect(reviewParts(['I will do that now.\n\nOne\nTwo\nThree\nFour\nWhat? (too late)'], { language: 'swedish', cues, total: 1 }).parts[0].question).toBeUndefined()
+  })
 })
 
 describe('the prompt asks for the card languages first', () => {
@@ -505,5 +545,40 @@ describe('the prompt asks for the card languages first', () => {
     expect(prompt).toContain('"cardLanguages" lists the language or languages I chose for the cards (one or two)')
     expect(prompt).not.toContain("ask me first")
     expect(prompt.indexOf('Before you write any cards')).toBeLessThan(prompt.indexOf('Pick the useful information'))
+  })
+})
+
+describe('card languages across the parts of one media', () => {
+  const longCues = Array.from({ length: 4 }, (_, i) => ({ start: i * 10, end: i * 10 + 9, text: 'x'.repeat(30) + i }))
+  const replyOf = (start, extra = {}) => fenced({ ...block({ practical: [qa('Q' + start + '?', 'A.', start, start + 8)] }), ...extra })
+  const two = (a, b) => reviewParts([a, b], { language: 'swedish', cues: longCues, total: 2 })
+  test('parts that use the same languages are merged', () => {
+    const { parts, merged } = two(replyOf(0), replyOf(20))
+    expect(parts.map(part => part.ok)).toEqual([true, true])
+    expect(countCards(merged)).toBe(2)
+  })
+  test('a later part with other card languages is refused, and the first part stands', () => {
+    const { parts, merged } = two(replyOf(0), replyOf(20, { cardLanguages: ['swedish'] }))
+    expect(parts[1]).toEqual({ ok: false, error: 'Part 2 used Swedish cards, part 1 used English cards — paste it again or ask the AI to use English.' })
+    expect(countCards(merged)).toBe(1)
+  })
+  test('front and back count: the same two languages the other way round differ', () => {
+    const both = front => replyOf(0, { cardLanguages: ['swedish', 'english'], front, back: front === 'swedish' ? 'english' : 'swedish' })
+    expect(two(both('swedish'), both('swedish')).parts[1].ok).toBe(true)
+    expect(two(both('swedish'), both('english')).parts[1].error).toBe('Part 2 used English fronts and Swedish backs, part 1 used Swedish fronts and English backs — paste it again or ask the AI to use Swedish fronts and English backs.')
+  })
+  test('the first part asks for the languages; later parts state them and do not ask again', () => {
+    const parts = splitCues(Array.from({ length: 3000 }, (_, i) => ({ start: i * 5, end: i * 5 + 4, text: 'En lång rad med text nummer ' + i })))
+    expect(parts.length).toBeGreaterThan(1)
+    const make = (part, chosen) => buildPrompt({ media, title: 't', language: 'swedish', replyLanguage: reply, part, durationSeconds: 100, chosen })
+    expect(make(parts[0])).toContain('ask me in one message which language or languages the cards should be in')
+    const chosen = { cardLanguages: ['swedish', 'english'], front: 'swedish', back: 'english' }
+    for (const prompt of [make(parts[1], chosen), make(parts[1])]) {
+      expect(prompt).not.toContain('ask me in one message')
+      expect(prompt).toContain('Do not ask me again.')
+    }
+    expect(make(parts[1], chosen)).toContain('write the cards the front in Swedish and the back in English')
+    expect(make(parts[1], { cardLanguages: ['english'] })).toContain('write the cards in English')
+    expect(make(parts[1])).toContain('use the same card languages as in your reply to the first part')
   })
 })

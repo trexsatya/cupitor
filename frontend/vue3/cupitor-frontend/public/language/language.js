@@ -29520,6 +29520,8 @@ document.getElementById('vocabAiMenuHost')?.append(_aiMenu({ id: 'vocabAiMenu', 
 // the app already has them.
 function _mediaPlaylistApp() {
   const playlistApp = _playlistExchangeApp()
+  const replyCode = () => _resolveAiReplyCode({ setting: _vocabularyLookupLanguage(),
+    browserLanguages: [...(navigator.languages || []), navigator.language], nameOf: _vocabularyLanguageName })
   return {
     language: _dsLangFromLocation, replyLanguage: _aiReplyLanguage, localSongs: _localSongsHere,
     copyText: _copyForAi, saveFile: _fileSaver('text/plain'),
@@ -29527,9 +29529,15 @@ function _mediaPlaylistApp() {
     store: window.localStorage, draftKey: _scopedKey('cupitor:aiMediaPlaylist:store:' + _dsLangFromLocation()), legacyDraftStart: 'cupitor:aiMediaPlaylist:draft',
     // The language being learned, the reply language's code, and the read-aloud locale of a language the AI named (a name or a code); '' when unknown.
     learning: () => ({ name: _dsLangFromLocation(), code: getLangFromUrl().code }),
-    replyCode: () => _resolveAiReplyCode({ setting: _vocabularyLookupLanguage(),
-      browserLanguages: [...(navigator.languages || []), navigator.language], nameOf: _vocabularyLanguageName }),
-    localeOf: name => (name ? speechLocale(name, '') : ''),
+    replyCode,
+    // A language outside the built-in list that is the reply language gets the reply language's code ("it").
+    localeOf: name => {
+      if (!name) return ''
+      const locale = speechLocale(name, '')
+      if (locale) return locale
+      const reply = _aiReplyLanguage()
+      return reply && String(reply.name || '').toLowerCase() === String(name).trim().toLowerCase() ? replyCode() : ''
+    },
     playlists: playlistApp.playlists, newId: _newManualId, createPlaylist: playlistApp.createPlaylist, save: playlistApp.save,
     confirm: message => confirm(message),
     // A folder is saved with the playlists' folder list, as New folder does.
