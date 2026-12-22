@@ -39,7 +39,7 @@ import { createSubtitleTranslationLookup } from './subtitle-translation.js';
 import { createYoutubeMediaAdapter } from './youtube-media-adapter.js';
 import { playLocalMedia } from './local-playback.js';
 import { spotifyClipSegments as spotifyClips } from './spotify-clips.js';
-import { youtubeClipForItem, manualPlaybackPlan, clipFallbackSeconds, isLocalClip } from './card-playback.js';
+import { youtubeClipForItem, manualPlaybackPlan, clipFallbackSeconds, isLocalClip, fileClipType } from './card-playback.js';
 import { createSpotifyStudyPlayer } from './spotify-player.js';
 import { installDialogScrolling } from './dialog-scrolling.js';
 import { createFullSrtDialog } from './full-srt-dialog.js';
@@ -298,7 +298,11 @@ import { checkedHintRecord } from './ai-vocabulary-hint-check.js';
 import { readUpdateProgress, writeUpdateProgress } from './ai-vocabulary-parts.js';
 import { languageList } from './ai-vocabulary-review.js';
 import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH, ASK_AI_KINDS as _ASK_AI_KINDS } from './ask-ai.js';
-import { resolveAiReplyLanguage as _resolveAiReplyLanguage } from './ai-reply-language.js';
+import { resolveAiReplyLanguage as _resolveAiReplyLanguage, resolveAiReplyCode as _resolveAiReplyCode } from './ai-reply-language.js';
+import { aiMenu as _aiMenu } from './ai-menu.js';
+import { mediaFileType as _mediaFileType, probeMediaFile as _probeMediaFile } from './media-file.js';
+import { openMediaPlaylistDialog as _openMediaPlaylistDialog } from './ai-media-playlist-dialog.js';
+import { cardItem as _mediaCardItem, cuesFromLoaded as _mediaCuesFromLoaded, parseCues as _mediaParseCues } from './ai-media-playlist.js';
 import { renderAboutApp as _renderAboutApp, APP_GUIDE_PATH as _APP_GUIDE_PATH } from './about-app.js';
 import { readAiVocabulary as _readAiVocabulary } from './ai-vocabulary-import.js';
 import { playlistProvider as _aiPlaylistProvider } from './ai-exchange-playlist.js';
@@ -3075,7 +3079,7 @@ function _manualPlaybackPreference() {
   return ['linked', 'recordings', 'both'].includes(mode) ? mode : 'both'
 }
 
-function _playlistPlaybackPlan(it) { return manualPlaybackPlan(it, _manualPlaybackPreference(), { localClip: _isMusicLocalCard(it) }) }
+function _playlistPlaybackPlan(it) { return manualPlaybackPlan(it, _manualPlaybackPreference(), { localClip: _isClipCard(it) }) }
 
 function _runtimeYouTubeClip(it, queue, index) {
   if (!queue) {
@@ -7322,6 +7326,7 @@ function _localMediaElement(file) {
 
 function _getLocalCaptionPanel() {
   if (!_localCaptionPanel) _localCaptionPanel = createMediaCaptionPanel({
+    onMakePlaylist: _can('ai') ? srt => openMediaPlaylistFromPlaying({ srt }) : undefined,
     onOpenSubtitles: () => $('#localSubtitleFiles').trigger('click'),
     onSplitChange: on => { if (!on) _minimizeMainMedia() },
     onClearCues: () => {
@@ -16494,13 +16499,13 @@ function _pruneOrphanAudio(urls) {
   urls.forEach(u => { if (!stillUsed.has(u)) deleteManualAudio(u) })
 }
 
-function deleteRecording(name) {
+function deleteRecording(name, { confirmed = false } = {}) {
   if (!window._recordings[name]) return false
   if (_refuseReadOnlyPlaylist(name)) return false
   const isV = _isVirtual(name)
   const count = isV ? _recordingItemCountByName(name) : _recordingItemCountIn(window._recordings[name].items)
   const kind = isV ? 'virtual playlist' : 'playlist'
-  if (!confirm(`Delete ${kind} "${name}"${count ? ` (${count} item${count === 1 ? '' : 's'})` : ''}? This cannot be undone.`)) return false
+  if (!confirmed && !confirm(`Delete ${kind} "${name}"${count ? ` (${count} item${count === 1 ? '' : 's'})` : ''}? This cannot be undone.`)) return false
   // Voice recordings of the deleted playlist's manual cards (virtual playlists
   // only reference their members' items, so they own no audio to delete).
   const audioUrls = isV ? null : _collectAudioUrls(window._recordings[name].items)
@@ -17833,7 +17838,7 @@ function _canSpeakSilentCard(it) {
   const media = _parseMediaUrl(it && it.mediaUrl)
   return cardCanUseTts(it, {
     enabled: window._appSettings?.recPlayTtsFallback === true,
-    hasLinked: !!spotifyClips(it).length || _cardHasVideoLink(it) || _isMusicLocalCard(it) || media?.kind === 'audio',
+    hasLinked: !!spotifyClips(it).length || _cardHasVideoLink(it) || _isClipCard(it) || media?.kind === 'audio',
     canSpeak: _can('speech') && !!(window.speechSynthesis?.speak && typeof window.SpeechSynthesisUtterance === 'function'),
   })
 }
@@ -17858,7 +17863,7 @@ function _cardHasPlayableMedia(it) {
   if (_cardHasVideoLink(it)) return true
   // A local clip plays from the session's file. A missing file stops the
   // player on the card's pick prompt; the card is never skipped.
-  if (_isMusicLocalCard(it)) return true
+  if (_isClipCard(it)) return true
   const media = _parseMediaUrl(it && it.mediaUrl)
   return (!!media && media.kind === 'audio') || _canSpeakSilentCard(it)
 }
@@ -17925,8 +17930,32 @@ async function _playPlaylistLinkedVideo(it, queue, index) {
 // MP4. That element is what the player's Pause, the headset and the face
 // buttons already address, and it leaves the local view's song alone.
 function _localClipLink(card) {
+  if (_isFileClipCard(card)) {
+    _remoteClipTypes.set(card.mediaUrl, fileClipType(card))
+    return card.mediaUrl
+  }
   return _isMusicLocalCard(card) ? card.mediaVideoId || card.mediaUrl || null : null
 }
+// A card whose media is an audio or video file on the web plays as a clip in
+// the same native element a local song's clip does, from its link instead of a
+// picked file.
+function _isFileClipCard(it) {
+  return !!it && _isManualItem(it) && !!fileClipType(it)
+}
+// A clip that plays in a native media element: a local song's, or a web file's.
+// The label of a card that plays a media file on the web.
+function _fileBadge(it) { return fileClipType(it) === 'video' ? '🎞 video file' : '🔊 audio file' }
+function _isClipCard(it) { return _isMusicLocalCard(it) || _isFileClipCard(it) }
+const _remoteClipTypes = new Map()
+// What _playLocalClip needs of a file, for a link on the web.
+function _remoteClipFile(link) {
+  const type = _remoteClipTypes.get(link) || _mediaFileType(link) || 'audio'
+  let name = ''
+  try { name = decodeURIComponent(new URL(link).pathname.split('/').pop() || '') } catch (_) {}
+  return { name: name || 'media file', url: link, video: type === 'video', remote: true }
+}
+const _clipFile = link => /^https?:\/\//i.test(link || '') ? _remoteClipFile(link) : _localSongFiles.fileFor(link)
+const _clipIsVideo = file => file.video != null ? file.video : /\.mp4$/i.test(file.name)
 // The element a local clip has loaded its file into, and the card it is for;
 // the score panels steer it. A panel showing any other card gets no element,
 // so it reads no time and saves nothing: a card waiting on its pick prompt, or
@@ -17944,6 +17973,7 @@ function _localClipMediaFor(card) {
 // One object URL per picked file, so replaying a clip does not leak a new one.
 const _localClipUrls = new WeakMap()
 function _localFileUrl(file) {
+  if (file.remote) return file.url
   let url = _localClipUrls.get(file)
   if (!url) { url = URL.createObjectURL(file); _localClipUrls.set(file, url) }
   return url
@@ -17989,12 +18019,12 @@ async function _playLocalClip(card, { element, isCurrent = () => true, isPaused 
   loop = false, speed = 1, start: from, end: to, promptOwner = {}, onProgress, onEnd, onError } = {}) {
   _setLocalClipElement(null)
   const link = _localClipLink(card)
-  const file = link && _localSongFiles.fileFor(link)
+  const file = link && _clipFile(link)
   if (!file) { if (link) _promptForLocalClip(link, { owner: promptOwner }); return false }
   _closeLocalClipPrompt(promptOwner)
   const el = typeof element === 'function' ? element(file) : element
   if (!el || !isCurrent()) return true
-  const fail = () => { try { onError && onError(`Couldn't play ${file.name}.`) } catch (e) { console.warn('[localClip] onError failed', e) } return true }
+  const fail = () => { try { onError && onError(file.remote ? `Couldn't play ${file.name}. Check that its link still works.` : `Couldn't play ${file.name}.`) } catch (e) { console.warn('[localClip] onError failed', e) } return true }
   const stop = () => { try { pauseElement(el) } catch (_) {} }
   const start = Math.max(0, Number(from ?? card.startTimestamp) || 0)
   const end = Number(to ?? card.endTimestamp)
@@ -18053,7 +18083,7 @@ async function _playPlaylistLocalClip(it) {
   let used = null, speed = 1
   const element = file => {
     _silenceOtherAudio('deck')
-    used = _showManualAudioPlayer(true, '', { video: /\.mp4$/i.test(file.name) })
+    used = _showManualAudioPlayer(true, '', { video: _clipIsVideo(file) })
     used._recPlayItemToken = itemToken
     // Set here so the panel's speed memory knows it is not a hand change.
     _applyRecordingAudioRate(used, speed)
@@ -18084,7 +18114,7 @@ async function _playPlaylistLocalClip(it) {
         if (!this.paused) pauseElement(this)
         this.removeAttribute('src'); this.load()
       })
-      while (current() && !_localSongFiles.fileFor(link)) await new Promise(r => setTimeout(r, 200))
+      while (current() && !_clipFile(link)) await new Promise(r => setTimeout(r, 200))
     }
   } finally {
     if (!current()) _closeLocalClipPrompt(promptOwner)
@@ -20132,6 +20162,7 @@ function _mountPlaylistLibrary($dialog) {
     onNew:()=>{const name=prompt('Name for the new playlist:');if(name&&createRecording(name)){_collapsePlaylistBrowser();openRecordingReviewDialog()}},
     onCreate:parent=>_openPlaylistFolderEditor(null,parent),onEdit:from=>_openPlaylistFolderEditor(from),
     onAskAi:_can('ai') ? ()=>openAskAi('playlist') : undefined,
+    onAskMedia:_can('ai') ? ()=>openAskAi('media-playlist') : undefined,
     onRefine:_can('ai') ? ()=>openAiSubtitleRefine({playlist:window._recording.currentName}) : undefined,
     onDelete:from=>{
       try {
@@ -20363,7 +20394,7 @@ function openRecordingReviewDialog() {
               ? (_isAudio
                   // Legacy card: its single recording still lives in mediaUrl.
                   ? audioBadge(it.mediaUrl, '🎙', 'Play recorded audio')
-                  : ` <a class="rec-item-media" href="${_.escape(it.mediaUrl)}" target="_blank" rel="noopener" title="Open media (${_.escape(it.mediaKind || 'link')})">${it.mediaKind === 'youtube' ? '▶︎' : '🔗'}</a>`)
+                  : ` <a class="rec-item-media" href="${_.escape(it.mediaUrl)}" target="_blank" rel="noopener" title="Open media (${_.escape(it.mediaKind || 'link')})">${it.mediaKind === 'youtube' ? '▶︎' : fileClipType(it) ? (fileClipType(it) === 'video' ? '🎞' : '🔊') : '🔗'}</a>`)
               : ''
             // "Open in EPUB" for cards with book/chapter metadata (chapter_idx
             // may be 0, so test against null). Handled by a delegated click.
@@ -24097,7 +24128,7 @@ function _stopPracticeAudio() {
 function _practiceLocalClipEl(file) {
   _practiceAudioEl()
   const $w = $('#practiceAudio')
-  const video = /\.mp4$/i.test(file.name)
+  const video = _clipIsVideo(file)
   const cls = video ? 'rec-pa-video' : 'rec-pa-clip'
   let el = $w.find('.' + cls)[0]
   if (!el) {
@@ -24141,7 +24172,7 @@ function _practiceShows(it) { return !!it && !!window._practiceActive && (window
 // start, so the score panel and the takes have this card's media before Play.
 // Resolves the element, or null when the file is not in the session list.
 async function _cuePracticeLocalClip(it) {
-  const file = _localSongFiles.fileFor(_localClipLink(it))
+  const file = _clipFile(_localClipLink(it))
   if (!file || !_practiceShows(it)) return null
   const el = _practiceLocalClipEl(file)
   if (_localClipElementOf(it) === el) return el
@@ -24165,7 +24196,7 @@ function _whenPracticeLocalReady(it, then) {
   const link = _localClipLink(it)
   if (!link) return
   const ready = () => _cuePracticeLocalClip(it).then(el => { if (el) then(el) })
-  if (_localSongFiles.fileFor(link)) { ready(); return }
+  if (_clipFile(link)) { ready(); return }
   const owner = {}
   _practiceLocalPrompt = { owner, it }
   _promptForLocalClip(link, { owner, onFile: ready })
@@ -24218,7 +24249,7 @@ async function _playPracticeLocalClip(it) {
       if (played) return
       // Waiting on the pick prompt; Play again stops waiting.
       window._practicePlayPending = pending
-      while (current() && !_localSongFiles.fileFor(link)) await new Promise(r => setTimeout(r, 200))
+      while (current() && !_clipFile(link)) await new Promise(r => setTimeout(r, 200))
       if (window._practicePlayPending === pending) window._practicePlayPending = null
     }
   } finally {
@@ -24292,7 +24323,7 @@ async function _cuePracticeFace(it, face) {
 async function _showPracticeAudioPanel(it) {
   const clips = _isManualItem(it) ? _practiceClipsInOrder(it) : []
   // A local clip plays in this panel too: the audio bar, or a video.
-  const local = _isMusicLocalCard(it)
+  const local = _isClipCard(it)
   $('body').toggleClass('practice-manual', clips.length > 0 || local)
   // The video slot belongs to a card that has a video in it. A manual card
   // without a YouTube link has none — with or without recordings of its own —
@@ -24323,10 +24354,10 @@ async function _showPracticeAudioPanel(it) {
   const front = clips[0]
   if (local) {
     const link = _localClipLink(it)
-    const file = _localSongFiles.fileFor(link)
+    const file = _clipFile(link)
     // Before its file is picked the empty audio bar holds the place.
-    $w.toggleClass('pa-local-video', !!file && /\.mp4$/i.test(file.name)).toggleClass('pa-local-audio', !file || !/\.mp4$/i.test(file.name))
-    if (!front) $w.find('.rec-pa-face').text(`♪ ${LOCAL_SONG_TAG}: ${link.slice('local:'.length)}`)
+    $w.toggleClass('pa-local-video', !!file && _clipIsVideo(file)).toggleClass('pa-local-audio', !file || !_clipIsVideo(file))
+    if (!front) $w.find('.rec-pa-face').text(file && file.remote ? (file.video ? 'Video file' : 'Audio file') : `♪ ${LOCAL_SONG_TAG}: ${link.slice('local:'.length)}`)
   }
   if (front) $w.find('.rec-pa-face').text(front.label)
   const $row = $w.find('.rec-pa-faces').empty().toggle(clips.length > 1)
@@ -24820,7 +24851,7 @@ async function playRecording(opts) {
           }
         }
       }
-      if (playback.linked && _isMusicLocalCard(it)) {
+      if (playback.linked && _isClipCard(it)) {
         await _playPlaylistLocalClip(it)
         if (!sessionPlaying()) break
         if (window._recNavRequest || Number.isInteger(window._recNavGotoIndex)) continue
@@ -26235,7 +26266,7 @@ function _preferredPracticeSpeed() {
 function _practiceVideoRate() {
   const requested = Number(window._practicePlaybackRate) || _preferredPracticeSpeed()
   // A local clip plays at any speed.
-  if (_isMusicLocalCard((window._practiceCards || [])[window._practiceIdx])) return requested
+  if (_isClipCard((window._practiceCards || [])[window._practiceIdx])) return requested
   let available = []
   try { available = window.ytPlayer.getAvailablePlaybackRates() } catch (_) {}
   return supportedPracticeSpeed(requested, available)
@@ -26702,7 +26733,7 @@ function _updatePracticeInfo() {
   if (it.manual) {
     const video = _manualCardVideo(it)
     const linkLbl = video ? ` · ▶ YouTube · ${fromSeconds(video.timeStart)}`
-      : _isMusicLocalCard(it) ? ` · ♪ ${LOCAL_SONG_TAG} · ${fromSeconds(Number(it.startTimestamp) || 0)}` : it.mediaUrl ? ' · 🔗 link' : ''
+      : _isMusicLocalCard(it) ? ` · ♪ ${LOCAL_SONG_TAG} · ${fromSeconds(Number(it.startTimestamp) || 0)}` : it.mediaUrl ? (fileClipType(it) ? ` · ${_fileBadge(it)}` : ' · 🔗 link') : ''
     $head.text(`📝 ${where}`)
     $meta.text(`${_truncatePreview(_cardPlainText(it.source), INFO_MAX) || '(empty)'}  →  ${_truncatePreview(_cardPlainText(it.target), INFO_MAX) || '(empty)'}${linkLbl}`)
   } else {
@@ -26757,7 +26788,7 @@ async function _practiceClipRange(it, before, after) {
     const clip = _runtimeYouTubeClip(it)
     return { start: clip.timeStart, stop: clip.timeEnd }
   }
-  if (_isMusicLocalCard(it)) {
+  if (_isClipCard(it)) {
     const { start, stop } = _localClipRange(it)
     return { start, stop: stop ?? start + 4 }
   }
@@ -27248,7 +27279,7 @@ async function playPracticeClip(range = null, { retryStall = true, forceLoad = f
   // The visible Play button uses this entry point. Dispatch before creating
   // a YouTube request, which intentionally stops/hides the Spotify session.
   if (spotifyClips(it).length) return _togglePracticePlayback()
-  if (_isMusicLocalCard(it)) return _playPracticeLocalClip(it)
+  if (_isClipCard(it)) return _playPracticeLocalClip(it)
   if (_isMusicVideoCard(it)) return _playPracticeManualVideo(it)
   if (_canSpeakSilentCard(it)) return _togglePracticeTts(it)
   const videoRequest = _newPracticeVideoRequest()
@@ -27377,7 +27408,7 @@ function _pracRecBegin(it) {
     // The card's clip. Stored capture times until playPracticeClip has worked
     // out the lines the card shows; then those.
     clipStart: segments[0]?.start ?? (Number(_isMusicVideoCard(it) ? _manualCardVideo(it)?.timeStart
-      : _isMusicLocalCard(it) ? _localClipRange(it).start : it.timeStart) || 0),
+      : _isClipCard(it) ? _localClipRange(it).start : it.timeStart) || 0),
     // The song a music clip follows (a YouTube video id or a local song's
     // link), for its chords and score while it loops.
     videoId: _isMusicVideoCard(it) ? _manualCardVideo(it)?.id : _isMusicLocalCard(it) ? _localClipLink(it) : null,
@@ -27441,7 +27472,7 @@ function _pracRecTakeOverPlayhead() {
 
 // A local clip's speak-over drives Practice's element for that card. Null
 // until its file is loaded.
-function _pracRecLocal(st = _pracRec) { return !!st && _isMusicLocalCard(st.item) }
+function _pracRecLocal(st = _pracRec) { return !!st && _isClipCard(st.item) }
 function _pracRecLocalEl(st = _pracRec) { return _pracRecLocal(st) ? _localClipElementOf(st.item) : null }
 // Moves a local clip to `t`. False when its file is not loaded yet: then the
 // pick prompt shows (if the file is not in the session list) and `retry` runs
@@ -28525,10 +28556,11 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
   // Manual cards have no SRT source to swap → no replace option.
   $p.find('.practice-replace').hide()
   // The other user's cards cannot be changed (the handlers refuse too).
-  $p.find('.practice-edit, .practice-delete').toggle(!_isReadOnlyPlaylist(it._recName))
+  $p.find('.practice-edit, .practice-delete').toggle(!_isReadOnlyPlaylist(it._recName) && !it._temporary)
   const musicClip = _isMusicMediaCard(it)
   $p.toggleClass('practice-music-clip', musicClip)
-  if (musicClip) {
+  // A clip of a media file on the web plays from the same button; it keeps the card's own text layout.
+  if (musicClip || _isFileClipCard(it)) {
     $p.find('.practice-play').show()
       .attr('title', 'Play this clip').attr('aria-label', 'Play this clip').attr('aria-pressed', 'false')
     $p.find('.practice-speed').show()
@@ -28566,7 +28598,7 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
 
   // A local clip plays in Practice's own panel (above); its file is loaded now
   // so the score panel and the takes have it before Play.
-  if (_isMusicLocalCard(it)) _cuePracticeLocalClip(it)
+  if (_isClipCard(it)) _cuePracticeLocalClip(it)
   else if (it.mediaUrl) {
     const isYT    = _cardHasVideoLink(it)
     const isAudio = !isYT && (it.mediaKind === 'audio' || _isAudioMediaUrl(it.mediaUrl))
@@ -28863,7 +28895,7 @@ function _togglePracticePlayback() {
   }
   // A music clip toggles like a YouTube clip card: a loop goes back to its
   // start, playing pauses, a pause of this clip resumes, otherwise it plays.
-  if (_isMusicLocalCard(it)) {
+  if (_isClipCard(it)) {
     if (_pracRec?.loop && _pracRec.key === _pracRecKey(it)) { _pracRecLoopSeek(_pracRec); return }
     _togglePracticeLocalClip(it)
     return
@@ -29347,11 +29379,11 @@ function _fileSaver(defaultType) {
 }
 
 // The playlist side of AI exchange and of Ask AI's playlist import.
-function _playlistExchangeProvider() {
+function _playlistExchangeApp() {
   const redrawPlaylists = () => {
     try { if ($('#recordingReviewDialog').is(':visible')) openRecordingReviewDialog() } catch (_) {}
   }
-  return _aiPlaylistProvider({
+  return {
     language: _dsLangFromLocation,
     playlists: () => window._recordings || {},
     // A new playlist becomes the active one, so an open Playlists panel is
@@ -29377,8 +29409,9 @@ function _playlistExchangeProvider() {
     store: _userData,
     snapshotKey: _scopedKey('cupitor:aiExchange:snapshots'),
     replyLanguage: _aiReplyLanguage,
-  })
+  }
 }
+function _playlistExchangeProvider() { return _aiPlaylistProvider(_playlistExchangeApp()) }
 
 // Edit in Ask AI to create or edit a playlist: download (or copy) a playlist
 // for the AI, then review and apply its changes. Opens on Create, with the
@@ -29446,6 +29479,7 @@ function _importAiVocabulary(text) {
 // Word maps hand over their own import, which opens the map in Word maps.
 function openAskAi(kind, { importContent } = {}) {
   if (!_can('ai')) return
+  if (kind === 'media-playlist') return openMediaPlaylistAi()
   const imports = {
     playlist: (text, folder) => _playlistExchangeProvider().importNew(text, { folder }),
     vocabulary: _importAiVocabulary,
@@ -29468,6 +29502,98 @@ function openAskAi(kind, { importContent } = {}) {
   })
 }
 window.openAskAi = openAskAi;
+
+// Add to Vocabulary has two AI actions: one "✨ AI" button lists them.
+document.getElementById('vocabAiMenuHost')?.append(_aiMenu({ id: 'vocabAiMenu', items: [
+  { id: 'vocabAskAiBtn', label: 'Write vocabulary', description: 'Ask AI for new words and lines', onSelect: () => openAskAi('vocabulary') },
+  { id: 'hintsAskAiBtn', label: 'Write hints', description: 'Ask AI for hints that help searching', onSelect: () => openAiHints() },
+] }))
+
+// Make a playlist from media with AI: the link and subtitles of a media go
+// into a prompt for any AI chat, and the cards it returns become a folder of
+// three playlists. `initial` is the media on screen, with its subtitles when
+// the app already has them.
+function _mediaPlaylistApp() {
+  const playlistApp = _playlistExchangeApp()
+  return {
+    language: _dsLangFromLocation, replyLanguage: _aiReplyLanguage, localSongs: _localSongsHere,
+    copyText: _copyForAi, saveFile: _fileSaver('text/plain'),
+    // Drafts are this device's own, short-lived and not synced, so they stay out of the synced user data. One record per account and language.
+    store: window.localStorage, draftKey: _scopedKey('cupitor:aiMediaPlaylist:store:' + _dsLangFromLocation()), legacyDraftStart: 'cupitor:aiMediaPlaylist:draft',
+    // The cards are written in the reply language, so they are read aloud in it.
+    replyLocale: () => speechLocale(_resolveAiReplyCode({ setting: _vocabularyLookupLanguage(),
+      browserLanguages: [...(navigator.languages || []), navigator.language], nameOf: _vocabularyLanguageName }), ''),
+    playlists: playlistApp.playlists, newId: _newManualId, createPlaylist: playlistApp.createPlaylist, save: playlistApp.save,
+    confirm: message => confirm(message),
+    // A folder is saved with the playlists' folder list, as New folder does.
+    ensureFolder: path => {
+      if (folderPaths(window._recordings, _playlistFolderState().catalog).includes(path)) return
+      const result = folderChange(window._recordings, _playlistFolderState().catalog, { name: path })
+      window._recordings = result.playlists
+      _playlistFolderState().catalog = result.catalog
+      _persistPlaylistFolders(); _saveRecording()
+    },
+    probeMedia: _probeMediaFile,
+    removePlaylist: name => deleteRecording(name, { confirmed: true }),
+    renamePlaylist: renameRecording,
+    openFolder: path => {
+      const browser = playlistBrowserState(_playlistFolderKey())
+      browser.folder = folderPath(path)
+      browser.detailsOpen = true
+      openRecordingReviewDialog()
+    },
+    practise: name => {
+      if (!selectRecording(name)) return
+      try { $('#recordingReviewDialog').dialog('close') } catch (_) {}
+      openPracticeMode()
+    },
+    // A clip plays through the Player as a one-card temporary playlist. A web
+    // link has no player here: it opens in a tab.
+    playClip: (media, card) => {
+      if (media.kind === 'link') { window.open(media.url, '_blank', 'noopener'); return }
+      try { $('#recordingReviewDialog').dialog('close') } catch (_) {}
+      if (window._practiceActive) closePracticeMode()
+      if (window._playingRecording) stopPlayingRecording()
+      playRecording({ queue: [{ ..._mediaCardItem(media, card, 'ai-media-preview'), _temporary: true }], temporary: true, shuffle: false, gapSeconds: 0 })
+    },
+  }
+}
+function openMediaPlaylistAi(initial) {
+  if (!_can('ai')) return
+  return _openMediaPlaylistDialog({ app: _mediaPlaylistApp(), initial })
+}
+
+// The media on screen, opened from its subtitle panel: YouTube, or a file or
+// song on this device. Its subtitles are the panel's lines, else the ones the
+// app already holds for it, else the lines loaded in the player; with none the
+// dialog asks for an SRT.
+// Library names read "Channel || Title || id": the title is the middle part.
+function _mediaNameParts(link) {
+  const parts = String(_mediaTitle(link)).split('||').map(part => part.trim()).filter(Boolean)
+  return parts.length >= 3 ? parts[parts.length - 2] : parts[0] || ''
+}
+// `srt`: the lines the capture panel holds, which then stand in for the app's own subtitles.
+async function openMediaPlaylistFromPlaying({ srt } = {}) {
+  if (!_can('ai')) return
+  const playing = window.mediaBeingPlayed
+  if (!playing) return openMediaPlaylistAi()
+  const link = playing.link
+  const own = playing.source === 'link'
+  let cues = srt ? _mediaParseCues(srt) : []
+  const cuesLabel = cues.length ? 'captured' : 'loaded'
+  if (own && !cues.length) {
+    try { await getSubtitlesForLink(link) } catch (_) {}
+    const sv = window.allSubtitles[link] && window.allSubtitles[link].sv
+    if (typeof sv === 'string') cues = _mediaParseCues(sv)
+  }
+  if (!cues.length) cues = _mediaCuesFromLoaded(window.subtitles)
+  return openMediaPlaylistAi({
+    link: !own ? '' : _isLocalSongHere(link) ? link : 'https://www.youtube.com/watch?v=' + link,
+    title: own ? _mediaNameParts(link) : String(link || '').replace(/^local:/, '').split('||')[0].replace(/\.[a-z0-9]{2,4}$/i, '').trim(), cues,
+    // A local file has no link: its drafts are kept under its name.
+    localId: own ? undefined : 'file:' + link, cuesLabel,
+  })
+}
 
 // Ask AI to write study calls: the questions can be about one category of
 // the learner's vocabulary, whose lines then go into the prompt.

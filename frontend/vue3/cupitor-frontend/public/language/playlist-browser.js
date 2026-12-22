@@ -1,5 +1,5 @@
 import {folderPaths, folderPath, parentFolder, inFolder, playlistMatches} from './playlist-folders.js'
-import {askAiButton} from './ask-ai.js'
+import {aiMenu} from './ai-menu.js'
 import {isHiddenForReaders, isFolderHidden} from './shared-visibility.js'
 const states = new Map()
 const node = (tag, cls, text) => { const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el }
@@ -8,7 +8,7 @@ export function playlistBrowserState(scope) {
   return states.get(scope)
 }
 export function mountPlaylistBrowser(host, opts) {
-  const {playlists,catalog,currentName,count,onSelect,onNew,onCreate,onEdit,onDelete,onAskAi,onRefine,scope,showSharing=false} = opts
+  const {playlists,catalog,currentName,count,onSelect,onNew,onCreate,onEdit,onDelete,onAskAi,onAskMedia,onRefine,scope,showSharing=false} = opts
   const state=playlistBrowserState(scope), paths=folderPaths(playlists,catalog)
   if (state.folder && !paths.includes(state.folder)) state.folder=null
   host.className='playlist-browser';host.replaceChildren()
@@ -18,8 +18,13 @@ export function mountPlaylistBrowser(host, opts) {
   const actions=node('div','pl-browser-new')
   const newPlaylist=node('button','lang-tool-btn pl-primary','+ New playlist');newPlaylist.type='button';newPlaylist.id='playlistCreate';newPlaylist.onclick=onNew
   actions.append(newPlaylist)
-  if(onAskAi){const ask=askAiButton('Ask AI to create or edit a playlist',onAskAi);ask.id='playlistAskAi';actions.append(ask)}
-  if(onRefine){const refine=askAiButton('Refine subtitles with AI',onRefine);refine.id='playlistRefineAi';actions.append(refine)}
+  // One AI button; what it can do is listed in its menu.
+  const aiItems=[
+    onAskAi&&{id:'playlistAskAi',label:'Create or edit a playlist',description:'Write a playlist with any AI chat',onSelect:onAskAi},
+    onAskMedia&&{id:'playlistAskMedia',label:'Playlist from a video or audio',description:'Cards at three levels from its subtitles',onSelect:onAskMedia},
+    onRefine&&{id:'playlistRefineAi',label:'Refine subtitles',description:'Fix a subtitle file with AI',onSelect:onRefine},
+  ].filter(Boolean)
+  if(aiItems.length)actions.append(aiMenu({id:'playlistAiMenu',items:aiItems}))
   actions.append(create);toolbar.append(heading,actions)
   const filters=node('div','pl-browser-filters')
   const label=node('label','pl-filter');label.append(node('span','sr-only','Filter playlists'))

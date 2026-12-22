@@ -50,6 +50,36 @@ async function serveFixtures(route) {
   return route.fulfill({ body, contentType })
 }
 
+// The "✨ AI" menus: picking an item opens its menu first when it is closed.
+async function chooseAi(page, menu, item) {
+  const target = page.locator(item)
+  if (!await target.isVisible()) await page.locator(menu).click()
+  await target.click()
+}
+
+// Opens the menu, checks it is accessible and easy to press, and closes it with Escape.
+async function checkAiMenu(page, menu, item, { title, description }) {
+  const button = page.locator(menu)
+  assert.equal(await button.getAttribute('aria-haspopup'), 'menu')
+  assert.equal(await button.getAttribute('aria-expanded'), 'false')
+  assert.match(await button.innerText(), /^✨\s*AI$/)
+  await button.click()
+  assert.equal(await button.getAttribute('aria-expanded'), 'true')
+  const entry = page.locator(item)
+  assert.equal(await entry.getAttribute('role'), 'menuitem')
+  assert.equal(await entry.locator('.ai-menu-title').innerText(), title)
+  assert.equal(await entry.locator('.ai-menu-desc').innerText(), description)
+  const box = await entry.boundingBox()
+  assert(box.height >= 44, 'menu items are at least 44px tall: ' + box.height)
+  const list = await page.locator(menu + 'List').boundingBox()
+  const width = page.viewportSize().width
+  assert(list.x >= 0 && list.x + list.width <= width, 'the menu fits on screen: ' + JSON.stringify(list))
+  return async () => {
+    await page.keyboard.press('Escape')
+    assert.equal(await button.getAttribute('aria-expanded'), 'false')
+  }
+}
+
 async function revealSearchTool(page, selector) {
   const control = page.locator(selector)
   const tools = page.locator('#mobileSearchTools')
@@ -507,4 +537,4 @@ if (require.main === module) (async () => {
   }
 })().catch(error => { console.error(error); process.exitCode = 1 })
 
-module.exports = { serveFixtures, checkVocabInsertPositions, clickSearchTool, clickSubtitleInfo, selectKnownLanguage, setSearchSource }
+module.exports = { chooseAi, checkAiMenu, serveFixtures, checkVocabInsertPositions, clickSearchTool, clickSubtitleInfo, selectKnownLanguage, setSearchSource }

@@ -1,4 +1,4 @@
-import { aiReplyLanguageLine, resolveAiReplyLanguage } from './ai-reply-language.js'
+import { aiReplyLanguageLine, resolveAiReplyLanguage, resolveAiReplyCode } from './ai-reply-language.js'
 
 const names = { hi: 'Hindi', sv: 'Swedish', de: 'German', en: 'English', fr: 'French' }
 const nameOf = code => names[code] || code
@@ -68,5 +68,14 @@ describe('aiReplyLanguageLine', () => {
       .toBe('Ask me first which language I prefer you to talk in. Until I answer, use English.')
     expect(aiReplyLanguageLine(undefined, 'the hints'))
       .toBe('Ask me first which language I prefer you to talk in. Until I answer, use English. The language we talk in doesn\'t change the language or form of the hints; follow the rules for those. Only your messages to me are in the language I choose.')
+  })
+})
+
+describe('resolveAiReplyCode', () => {
+  const nameOf = code => ({ hi: 'Hindi', de: 'German', en: 'English' })[code] || ''
+  test('is the chosen language, else the first browser language that has a name, else English', () => {
+    expect(resolveAiReplyCode({ setting: 'hi', browserLanguages: ['de-DE'], nameOf })).toBe('hi')
+    expect(resolveAiReplyCode({ setting: 'en', browserLanguages: ['xx', 'de-DE'], nameOf })).toBe('de')
+    expect(resolveAiReplyCode({ setting: '', browserLanguages: [], nameOf })).toBe('en')
   })
 })

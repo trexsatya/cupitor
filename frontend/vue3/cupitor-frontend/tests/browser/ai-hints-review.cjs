@@ -6,7 +6,7 @@ const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const path=require('node:path')
-const {serveFixtures,selectKnownLanguage}=require('./language-dialogs.cjs')
+const {serveFixtures,selectKnownLanguage,chooseAi}=require('./language-dialogs.cjs')
 const shots=process.env.SCREENSHOT_DIR||'test-results'
 const fenced=value=>'Here you go!\n\n```json\n'+JSON.stringify(value,null,2)+'\n```\n\nEnjoy.'
 
@@ -42,16 +42,16 @@ async function verify(browser){
   await editor.waitFor()
  }
  const openAsk=async()=>{
-  const wand=page.locator('#hintsAskAiBtn')
-  if(!await wand.isVisible()){await page.evaluate(()=>window.openAddToVocabDialog());await wand.waitFor()}
-  await wand.click()
+  const menu=page.locator('#vocabAiMenu')
+  if(!await menu.isVisible()){await page.evaluate(()=>window.openAddToVocabDialog());await menu.waitFor()}
+  await chooseAi(page,'#vocabAiMenu','#hintsAskAiBtn')
   await dlg.waitFor()
   await dlg.locator('.ai-hints-count').filter({hasNotText:'Loading'}).waitFor({state:'attached'})
  }
  const closeAsk=async()=>{
   await dlg.locator('button.ai-exchange-close').click()
   await dlg.waitFor({state:'detached'})
-  if(await page.locator('#hintsAskAiBtn').isVisible())await page.evaluate(()=>window.jQuery('#addToVocabularyDialog').dialog('close'))
+  if(await page.locator('#vocabAiMenu').isVisible())await page.evaluate(()=>window.jQuery('#addToVocabularyDialog').dialog('close'))
  }
  const reviewLabel=dlg.locator('label:has(input[value="review"])')
  const reviewMode=dlg.locator('input[name="ai-hints-mode"][value="review"]')

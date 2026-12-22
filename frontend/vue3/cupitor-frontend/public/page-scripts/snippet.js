@@ -328,6 +328,19 @@
         .cup-w:hover, .cup-w:active {
           background: rgba(255,220,80,0.45); border-radius: 2px; color: #fff;
         }
+        .cup-ai-menu {
+          position: fixed; z-index: 2147483647; box-sizing: border-box; padding: 4px;
+          background: #1c2430; color: #fff; border: 1px solid rgba(255,255,255,0.3); border-radius: 8px;
+          box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+        }
+        .cup-ai-menu[hidden] { display: none; }
+        .cup-ai-menu button {
+          display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 8px 10px; border: 0; border-radius: 6px;
+          background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+        }
+        .cup-ai-menu button:is(:hover, :focus-visible) { background: rgba(255,255,255,0.14); outline: none; }
+        .cup-ai-title { font-weight: 600; }
+        .cup-ai-desc { font-size: 13px; opacity: 0.75; }
         .cup-sub-drag, .cup-sub-drag-bottom {
           position: absolute; top: -6px; left: 0; right: 0;
           height: 12px; cursor: ns-resize;
@@ -362,13 +375,14 @@
         ['prev', '⟨', 'Previous cue'], ['next', '⟩', 'Next cue'], ['copy', '⧉', 'Copy transcript'],
         ['clear', '🗑', 'Clear transcript'], ['pick', '☑', 'Select lines'],
         ['all', '⊞', 'Select all / none'], ['send', '⤴', 'Send selected to Cupitor'],
+        ['ai', '✨ AI', 'AI'],
       ].map(([act, label, title]) => node('button', {
         'data-act': act, title, type: 'button',
         class: ['split', 'scroll'].includes(act) ? 'cup-on' : null,
         'data-feature': act === 'translate' ? 'translation' : null,
         // A page for a subject with no use for these hides them (body.music-subject).
         'data-hide-for': act === 'copy' || act === 'clear' ? 'music' : null,
-        style: ['download', 'save-srt', 'open-srt', 'all', 'send'].includes(act) || (act === 'stay-paused' && !opts.canStayPaused) ? 'display:none' : null,
+        style: ['download', 'save-srt', 'open-srt', 'all', 'send', 'ai'].includes(act) || (act === 'stay-paused' && !opts.canStayPaused) ? 'display:none' : null,
       }, [label]));
       sb.append(
         node('div', {class: 'cup-sub-drag', title: 'Drag to resize'}),
@@ -451,6 +465,43 @@
         syncPickUi();
       };
       sb.querySelector('[data-act="send"]').onclick = () => sendSelected();
+      // In the Cupitor app the panel offers AI: one "✨ AI" button and its menu.
+      const aiButton = sb.querySelector('[data-act="ai"]');
+      if (typeof opts.onMakePlaylist === 'function') {
+        aiButton.style.display = '';
+        aiButton.setAttribute('aria-haspopup', 'menu');
+        aiButton.setAttribute('aria-expanded', 'false');
+        const item = node('button', {type: 'button', role: 'menuitem', id: 'captionAiPlaylist'}, [
+          node('span', {class: 'cup-ai-title'}, ['Playlist from these subtitles']),
+          node('span', {class: 'cup-ai-desc'}, ['Cards at three levels, with clips from the lines']),
+        ]);
+        const menu = node('div', {class: 'cup-ai-menu', role: 'menu', 'aria-label': 'AI', hidden: true}, [item]);
+        sb.append(menu);
+        const close = () => {
+          menu.hidden = true;
+          aiButton.setAttribute('aria-expanded', 'false');
+          document.removeEventListener('pointerdown', outside, true);
+        };
+        const outside = event => { if (!menu.contains(event.target) && event.target !== aiButton) close(); };
+        const open = () => {
+          menu.hidden = false;
+          aiButton.setAttribute('aria-expanded', 'true');
+          const box = aiButton.getBoundingClientRect();
+          const room = document.documentElement.clientWidth;
+          const width = Math.min(320, room - 16);
+          menu.style.width = width + 'px';
+          menu.style.left = Math.max(8, Math.min(box.left, room - width - 8)) + 'px';
+          menu.style.top = (box.bottom + 4) + 'px';
+          document.addEventListener('pointerdown', outside, true);
+          item.focus();
+        };
+        aiButton.onclick = () => (menu.hidden ? open() : close());
+        menu.onkeydown = event => {
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); aiButton.focus(); }
+          else if (event.key === 'Tab' || event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); }
+        };
+        item.onclick = () => { close(); opts.onMakePlaylist(subtitlesAsSrt()); };
+      }
       sb.querySelector('[data-act="clear"]').onclick = () => {
         clearCues();
         if (typeof opts.onClearCues === 'function') opts.onClearCues();

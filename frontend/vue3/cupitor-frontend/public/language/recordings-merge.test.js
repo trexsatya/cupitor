@@ -144,6 +144,11 @@ describe("newManualId", () => {
 });
 
 describe("parseMediaUrl", () => {
+  test("links to media files are plain links, as they always were", () => {
+    for (const url of ["https://example.org/talk.mp3", "https://example.org/a/clip.MP4?t=5", "http://example.org/x.wav#t=3"]) {
+      expect(parseMediaUrl(url)).toEqual({ kind: "link", url });
+    }
+  });
   test("null for blank / null input", () => {
     expect(parseMediaUrl("")).toBeNull();
     expect(parseMediaUrl(null)).toBeNull();

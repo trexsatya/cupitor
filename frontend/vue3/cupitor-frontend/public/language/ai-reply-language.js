@@ -59,3 +59,16 @@ export function aiReplyLanguageLine(reply, content = '') {
   return `Talk to me in ${name}. If you're not sure that's the language I prefer, ask me first.` +
     (content ? ` The language we talk in doesn't change the language or form of ${content}; follow the rules for those. Only your messages to me are in ${name}.` : '')
 }
+
+// The language code behind resolveAiReplyLanguage's choice ("hi", "de"), or ''
+// when there is none: the language the AI is asked to write in.
+export function resolveAiReplyCode({ setting, browserLanguages, nameOf }) {
+  const chosen = chosenLanguage(setting)
+  if (chosen && languageName(chosen, nameOf)) return chosen
+  for (const raw of browserLanguages || []) {
+    const code = String(raw || '').trim()
+    if (!LANGUAGE_CODE.test(code) || primary(code) === 'und') continue
+    if (languageName(primary(code), nameOf)) return primary(code)
+  }
+  return 'en'
+}

@@ -7,7 +7,7 @@ const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const path=require('node:path')
-const {serveFixtures,selectKnownLanguage}=require('./language-dialogs.cjs')
+const {serveFixtures,selectKnownLanguage,chooseAi,checkAiMenu}=require('./language-dialogs.cjs')
 const shots=process.env.SCREENSHOT_DIR||'test-results'
 const fenced=value=>'Here you go!\n\n```json\n'+JSON.stringify(value,null,2)+'\n```\n\nEnjoy.'
 const SAVED='Saved Thai hints for 2 words on this device. Press Sync to send them to GitHub.'
@@ -33,12 +33,10 @@ async function verify(browser,width){
  const step=n=>dlg.locator(`section.ai-hints-step[data-step="${n}"]`)
  const status=()=>dlg.locator('.ai-hints-status').innerText()
  const shot=name=>{fs.mkdirSync(shots,{recursive:true});return page.screenshot({path:path.join(shots,`ai-hints-${name}-${width}.png`)})}
- const checkButton=async(button,name)=>{
-  assert.equal(await button.getAttribute('aria-label'),name)
-  assert.equal(await button.getAttribute('title'),name)
-  assert.equal(await button.locator('i.fa-magic').isVisible(),true)
-  // The hints button keeps its words on phones too.
-  assert.equal(await button.locator('.ask-ai-btn-label').isVisible(),true,`${name} label at ${width}px`)
+ // Add to Vocabulary has one "✨ AI" button; hints are one of its choices.
+ const checkButton=async()=>{
+  const close=await checkAiMenu(page,'#vocabAiMenu','#hintsAskAiBtn',{title:'Write hints',description:'Ask AI for hints that help searching'})
+  await close()
  }
  const fits=async()=>{
   const g=await dlg.evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth}))
@@ -48,20 +46,20 @@ async function verify(browser,width){
   const [file]=await Promise.all([page.waitForEvent('download'),dlg.getByRole('button',{name:'Download file',exact:true}).click()])
   return {name:file.suggestedFilename(),json:JSON.parse(fs.readFileSync(await file.path(),'utf8'))}
  }
- // The wand sits in Add to Vocabulary, beside Ask AI to write vocabulary.
+ // The AI menu sits in Add to Vocabulary.
  const reveal=async()=>{
-  const wand=page.locator('#hintsAskAiBtn')
-  if(await wand.isVisible())return wand
+  const menu=page.locator('#vocabAiMenu')
+  if(await menu.isVisible())return menu
   await page.evaluate(()=>window.openAddToVocabDialog())
-  await wand.waitFor()
-  return wand
+  await menu.waitFor()
+  return menu
  }
  const hide=async()=>{
-  if(await page.locator('#hintsAskAiBtn').isVisible())await page.evaluate(()=>window.jQuery('#addToVocabularyDialog').dialog('close'))
+  if(await page.locator('#vocabAiMenu').isVisible())await page.evaluate(()=>window.jQuery('#addToVocabularyDialog').dialog('close'))
  }
  const open=async()=>{
-  const wand=await reveal()
-  await wand.click()
+  await reveal()
+  await chooseAi(page,'#vocabAiMenu','#hintsAskAiBtn')
   await dlg.waitFor()
   // The picker labels are filled once the Thai hints have loaded.
   await dlg.locator('.ai-hints-count').filter({hasNotText:'Loading'}).waitFor({state:'attached'})
@@ -76,7 +74,8 @@ async function verify(browser,width){
   const failTh=r=>r.abort()
   await page.route('**/vocabulary-hints/th.txt',failTh)
   await selectKnownLanguage(page,'th')
-  await (await reveal()).click()
+  await reveal()
+  await chooseAi(page,'#vocabAiMenu','#hintsAskAiBtn')
   await dlg.waitFor()
   await dlg.locator('.ai-hints-status').filter({hasText:'Could not load Thai hints.'}).waitFor()
   assert.equal(await dlg.locator('.ai-hints-count').textContent(),'')
@@ -88,7 +87,8 @@ async function verify(browser,width){
   await hide()
   await page.unroute('**/vocabulary-hints/th.txt',failTh)
 
-  await checkButton(await reveal(),'Ask AI to write hints')
+  await reveal()
+  await checkButton()
   await shot('wand')
   await open()
   assert.equal(await dlg.locator('h2').innerText(),'Ask AI to write hints')

@@ -7,7 +7,7 @@ const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const path=require('node:path')
-const {serveFixtures}=require('./language-dialogs.cjs')
+const {serveFixtures,chooseAi,checkAiMenu}=require('./language-dialogs.cjs')
 const shots=process.env.SCREENSHOT_DIR||'test-results'
 const fenced=value=>'Here you go!\n\n```json\n'+JSON.stringify(value,null,2)+'\n```\n\nEnjoy.'
 const KEPT='Kept 2 lines on this device. Press Sync to send them to GitHub.'
@@ -152,12 +152,11 @@ async function verify(browser,width){
   // 8. Playlists has the playlist version, beside Ask AI.
   await page.evaluate(()=>window.closePracticeMode())
   await page.evaluate(()=>window.openRecordingReviewDialog())
-  const refine=page.locator('#playlistRefineAi')
-  await refine.waitFor()
-  assert.equal(await refine.getAttribute('aria-label'),'Refine subtitles with AI')
-  assert.equal(await refine.locator('i.fa-magic').isVisible(),true)
+  await page.locator('#playlistAiMenu').waitFor()
+  const closeMenu=await checkAiMenu(page,'#playlistAiMenu','#playlistRefineAi',{title:'Refine subtitles',description:'Fix a subtitle file with AI'})
   assert.equal(await page.locator('#playlistAskAi').isVisible(),true)
-  await refine.click()
+  await closeMenu()
+  await chooseAi(page,'#playlistAiMenu','#playlistRefineAi')
   await dlg.waitFor()
   await dlg.locator('.ai-refine-count').filter({hasNotText:'Loading'}).waitFor({state:'attached'})
   // The open playlist is chosen, and any of the learner's playlists can be.
@@ -172,7 +171,7 @@ async function verify(browser,width){
   await dlg.locator('button.ai-exchange-close').click()
   await dlg.waitFor({state:'detached'})
   await page.evaluate(()=>{window.srts.find(s=>s.link==='testVideo01').readOnly=true})
-  await page.locator('#playlistRefineAi').click()
+  await chooseAi(page,'#playlistAiMenu','#playlistRefineAi')
   await dlg.locator('.ai-refine-count').filter({hasNotText:'Loading'}).waitFor({state:'attached'})
   assert.equal(await dlg.locator('.ai-refine-readonly').innerText(),"1 video is from another user's library and read-only, so it is left out.")
   assert.equal(await dlg.locator('.ai-refine-count').innerText(),'There are no Swedish subtitle lines to refine here.')
