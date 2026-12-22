@@ -4,6 +4,8 @@
 
 export const EXCHANGE_TYPES = ['vocabulary', 'playlist', 'hints', 'word-map', 'media-playlist']
 export const MAX_EXCHANGE_CHARS = 2000000
+// The version of a block's format, where it is not 1.
+const EXCHANGE_VERSIONS = { 'media-playlist': 2 }
 
 export class ExchangeError extends Error {
   constructor(message) {
@@ -70,7 +72,8 @@ export function readExchanges(text, { type, language }) {
     if (block.cupitor !== type) {
       throw new ExchangeError(`This block is for a ${typeName(block.cupitor)}, not a ${typeName(type)}.`)
     }
-    if (Number(block.version) !== 1) throw new ExchangeError(`This block uses version ${block.version}; this app reads version 1.`)
+    const expected = EXCHANGE_VERSIONS[type] || 1
+    if (Number(block.version) !== expected) throw new ExchangeError(`This block uses version ${block.version}; this app reads version ${expected}.`)
     if (!sameLanguage(block.language, language)) {
       throw new ExchangeError(`This block is for ${block.language}; open ${block.language} in the app first.`)
     }

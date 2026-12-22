@@ -300,6 +300,7 @@ import { languageList } from './ai-vocabulary-review.js';
 import { openAskAiDialog as _openAskAiDialog, guideUrl as _askAiGuideUrl, GUIDE_PATH as _ASK_AI_GUIDE_PATH, ASK_AI_KINDS as _ASK_AI_KINDS } from './ask-ai.js';
 import { resolveAiReplyLanguage as _resolveAiReplyLanguage, resolveAiReplyCode as _resolveAiReplyCode } from './ai-reply-language.js';
 import { aiMenu as _aiMenu } from './ai-menu.js';
+import { clipLinesHtml as _clipLinesHtml } from './clip-lines.js';
 import { mediaFileType as _mediaFileType, probeMediaFile as _probeMediaFile } from './media-file.js';
 import { openMediaPlaylistDialog as _openMediaPlaylistDialog } from './ai-media-playlist-dialog.js';
 import { cardItem as _mediaCardItem, cuesFromLoaded as _mediaCuesFromLoaded, parseCues as _mediaParseCues } from './ai-media-playlist.js';
@@ -21435,6 +21436,8 @@ function _renderPlayingManualText(item) {
   }
   if (src) html += face('rec-ps-main', src)
   if (tgt) html += face('rec-ps-sec', tgt)
+  // A clip card made from subtitles shows the lines of its clip, in the media's language.
+  html += _clipLinesHtml(item.clipLines, item.clipLinesLanguage)
   html += '</div>'
   $sub.html(html)
   _placePlayerNotation(item)
@@ -28585,6 +28588,8 @@ function _renderPracticeManualCard($p, it, idx, total, frontIsSource, mode, srcC
     $front.append(_cardTextEl(frontText))
     $back.append(_cardTextEl(backText))
     $backFace.append(_cardTextEl(backText))
+    // The lines of the card's clip come with the answer.
+    $backFace.append(_clipLinesHtml(it.clipLines, it.clipLinesLanguage))
   }
 
   // Optional media link — YouTube cues in the embedded player, anything
@@ -29515,14 +29520,24 @@ document.getElementById('vocabAiMenuHost')?.append(_aiMenu({ id: 'vocabAiMenu', 
 // the app already has them.
 function _mediaPlaylistApp() {
   const playlistApp = _playlistExchangeApp()
+  const replyCode = () => _resolveAiReplyCode({ setting: _vocabularyLookupLanguage(),
+    browserLanguages: [...(navigator.languages || []), navigator.language], nameOf: _vocabularyLanguageName })
   return {
     language: _dsLangFromLocation, replyLanguage: _aiReplyLanguage, localSongs: _localSongsHere,
     copyText: _copyForAi, saveFile: _fileSaver('text/plain'),
     // Drafts are this device's own, short-lived and not synced, so they stay out of the synced user data. One record per account and language.
     store: window.localStorage, draftKey: _scopedKey('cupitor:aiMediaPlaylist:store:' + _dsLangFromLocation()), legacyDraftStart: 'cupitor:aiMediaPlaylist:draft',
-    // The cards are written in the reply language, so they are read aloud in it.
-    replyLocale: () => speechLocale(_resolveAiReplyCode({ setting: _vocabularyLookupLanguage(),
-      browserLanguages: [...(navigator.languages || []), navigator.language], nameOf: _vocabularyLanguageName }), ''),
+    // The language being learned, the reply language's code, and the read-aloud locale of a language the AI named (a name or a code); '' when unknown.
+    learning: () => ({ name: _dsLangFromLocation(), code: getLangFromUrl().code }),
+    replyCode,
+    // A language outside the built-in list that is the reply language gets the reply language's code ("it").
+    localeOf: name => {
+      if (!name) return ''
+      const locale = speechLocale(name, '')
+      if (locale) return locale
+      const reply = _aiReplyLanguage()
+      return reply && String(reply.name || '').toLowerCase() === String(name).trim().toLowerCase() ? replyCode() : ''
+    },
     playlists: playlistApp.playlists, newId: _newManualId, createPlaylist: playlistApp.createPlaylist, save: playlistApp.save,
     confirm: message => confirm(message),
     // A folder is saved with the playlists' folder list, as New folder does.

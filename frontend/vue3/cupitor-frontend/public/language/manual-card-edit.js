@@ -37,11 +37,14 @@ export function editManualCard(it, patch, { localSongs = false } = {}) {
   })
   if (has(patch, 'mediaUrl')) {
     // An AI-made card plays its link as a media file: it stays one while the link is a direct media file and the card has its clip times.
+    const urlBefore = it.mediaUrl
     const fileBefore = it.mediaKind === 'file' ? { url: it.mediaUrl, type: it.mediaFileType } : null
     const m = parseMediaUrl(patch.mediaUrl, { localSongs })
     if (m) { it.mediaUrl = m.url; it.mediaKind = m.kind; if (m.kind === 'youtube') it.mediaVideoId = m.id; else if (m.kind === 'local') it.mediaVideoId = m.link; else delete it.mediaVideoId }
     else   { delete it.mediaUrl; delete it.mediaKind; delete it.mediaVideoId }
     delete it.mediaFileType
+    // The stored subtitle lines belong to the media of the link they came from.
+    if (it.mediaUrl !== urlBefore) { delete it.clipLines; delete it.clipLinesLanguage }
     if (fileBefore && m && m.kind === 'link' && hasClipTimes(it)) {
       const type = m.url === fileBefore.url && fileBefore.type ? fileBefore.type : mediaFileType(m.url)
       if (type) { it.mediaKind = 'file'; it.mediaFileType = type }

@@ -8,9 +8,10 @@ import { MAX_FILE_BYTES, readFileText } from './ask-ai.js'
 import { button, element, plural } from './ai-steps.js'
 import {
   DIALOG_TITLE, LEVELS, buildPlan, buildPrompt, clearDraft, compactCues, countCards, countDropped, cuesDuration, defaultTitle,
-  detectMedia, droppedProblems, importPlan, loadDraft, loadLastDraft, parseCompact, parseCues, planConflicts, pruneLegacyDrafts, reviewParts,
-  saveDraft, splitCues, summaryText, timeLabel, upgradeMedia,
+  detectMedia, droppedProblems, importPlan, lineProblems, loadDraft, loadLastDraft, parseCompact, parseCues, planConflicts, pruneLegacyDrafts, reviewParts,
+  languageCheck, languageLocales, saveDraft, splitCues, summaryText, timeLabel, upgradeMedia,
 } from './ai-media-playlist.js'
+import { hasCorrections, lineHtml } from './clip-lines.js'
 
 export const MEDIA_DIALOG_ID = 'mediaPlaylistDialog'
 const STEPS = ['Media', 'Copy prompt', 'Paste reply', 'Preview & import']
@@ -18,7 +19,7 @@ const AI_SITES = [['ChatGPT', 'https://chatgpt.com/'], ['Claude', 'https://claud
 const LONG_PROMPT = 30000
 const SAVE_DELAY_MS = 500
 
-// `app`: { language(), replyLanguage(), replyLocale(), localSongs(), copyText(text), saveFile(text, name, type) | null,
+// `app`: { language(), replyLanguage(), learning() → {name, code}, replyCode(), localeOf(languageName) → locale or '', localSongs(), copyText(text), saveFile(text, name, type) | null,
 //   store, draftKey, legacyDraftStart, playlists(), newId(), ensureFolder(path), removePlaylist(name) → boolean,
 //   renamePlaylist(from, to) → boolean, createPlaylist(name, {folder}) → boolean, save(name, {added}),
 //   openFolder(path), playClip(media, card), practise(name), confirm(message) }
@@ -33,7 +34,7 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
   const seed = initial || {}
   const detect = link => detectMedia(link, { localSongs: app.localSongs() })
   const blank = () => ({ link: seed.link || '', title: seed.title || '', step: 1, part: 0, source: seed.cues ? 'loaded' : '',
-    fileName: '', cues: seed.cues || [], replies: [], unticked: new Set(), review: null, parts: [], imported: null })
+    fileName: '', cues: seed.cues || [], replies: [], unticked: new Set(), useOriginal: new Set(), review: null, parts: [], imported: null })
   let state = blank()
   let resumed = false, resumeNote = ''
 
@@ -42,7 +43,7 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
     const cues = draft.cues ? parseCompact(draft.cues) : (seed.cues || [])
     if (!cues.length && draft.step > 1) resumeNote = 'Your subtitles were too big to keep on this device. Add them again.'
     state = { ...blank(), link: draft.link, title: draft.title, step: cues.length ? draft.step : 1, part: draft.part, source: !cues.length ? '' : draft.cues ? draft.source : 'loaded',
-      fileName: draft.fileName, cues, replies: draft.replies, unticked: new Set(draft.unticked) }
+      fileName: draft.fileName, cues, replies: draft.replies, unticked: new Set(draft.unticked), useOriginal: new Set(draft.originals) }
     resumed = state.step > 1
   }
   const startMedia = seed.link ? detect(seed.link) : null
@@ -81,7 +82,7 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
     const id = draftId()
     if (!id || state.imported) return
     const result = saveDraft(app.store, key, { id, link: state.link, title: state.title, step: state.step, part: state.part,
-      source: state.source, fileName: state.fileName, cues: compactCues(state.cues), replies: state.replies, unticked: [...state.unticked] })
+      source: state.source, fileName: state.fileName, cues: compactCues(state.cues), replies: state.replies, unticked: [...state.unticked], originals: [...state.useOriginal] })
     if (!warned && (!result.ok || result.withoutSubtitles)) {
       warned = true
       say(result.ok ? 'This device has little room: if you leave, the subtitles will need adding again.'
@@ -185,6 +186,7 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
   partsRow.setAttribute('role', 'group')
   partsRow.setAttribute('aria-label', 'Parts')
   const partNote = element('p', '', 'ai-exchange-help amp-part-note')
+  const askNote = element('p', 'The AI will first ask which language(s) you want the cards in — answer it, then paste its JSON reply here.', 'ai-exchange-help amp-ask-note')
   const promptBox = element('textarea', '', 'ask-ai-prompt amp-prompt')
   promptBox.readOnly = true
   promptBox.rows = 8
@@ -205,7 +207,7 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
     sites.append(link, ' ')
   }
   const longNote = element('p', 'This prompt is long. If pasting it does not work, download it as a file and attach the file in your AI chat.', 'ai-exchange-help amp-long')
-  panels[1].append(partsRow, partNote, promptBox, copyRow, sites, longNote)
+  panels[1].append(partsRow, partNote, askNote, promptBox, copyRow, sites, longNote)
 
   // --- Step 3: paste the reply ---
   const replyPartsRow = element('div', '', 'amp-parts amp-reply-parts')
@@ -233,13 +235,16 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
   folderInput.setAttribute('aria-label', 'Folder name')
   const problems = element('ul', '', 'amp-problems')
   const previewTotals = element('p', '', 'ai-exchange-help amp-totals')
+  // What the AI says about the languages, against what the app expects.
+  const langBox = element('div', '', 'amp-lang')
+  const langContinue = button('Continue anyway', 'amp-lang-continue')
   const levelsBox = element('div', '', 'amp-levels')
   const replaceNote = element('p', '', 'ai-exchange-warnings amp-replace')
   const importButton = button('Create playlists', 'amp-import')
   const done = element('div', '', 'amp-done')
   done.hidden = true
   const preview = element('div', '', 'amp-preview')
-  preview.append(field('Folder name', folderInput), problems, previewTotals, levelsBox, replaceNote, importButton)
+  preview.append(field('Folder name', folderInput), problems, langBox, previewTotals, levelsBox, replaceNote, importButton)
   panels[3].append(preview, done)
 
   dialog.append(header, indicator, ...panels, status, actions)
@@ -274,6 +279,9 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
     })
   }
 
+  // The first usable reply tells the later parts which card languages to use.
+  const firstReview = () => state.review && state.parts.some(part => part.ok) ? state.review : null
+
   function renderPrompt() {
     const list = parts()
     const part = list[Math.min(state.part, list.length - 1)]
@@ -283,7 +291,7 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
     partNote.hidden = list.length < 2
     partNote.textContent = `Part ${part.index + 1} of ${list.length} covers ${timeLabel(part.from)}–${timeLabel(part.to)}. Send each part in a new message, and paste each reply in the next step.`
     promptBox.value = buildPrompt({ media: found, title: state.title || defaultTitle({ fileName: state.fileName, media: found }),
-      language: app.language(), replyLanguage: app.replyLanguage(), part, durationSeconds: part.to - part.from })
+      language: app.language(), replyLanguage: app.replyLanguage(), part, durationSeconds: part.to - part.from, chosen: firstReview() })
     promptBox.scrollTop = 0
     longNote.hidden = promptBox.value.length < LONG_PROMPT
     copyButton.textContent = 'Copy prompt'
@@ -293,9 +301,10 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
   function renderReply() {
     const list = parts()
     renderPartButtons(replyPartsRow, renderReply)
-    replyNote.textContent = list.length > 1
-      ? `Paste the AI's reply for part ${state.part + 1} of ${list.length}. A reply that is not valid is not kept: paste it again.`
-      : "Paste the AI's whole reply, including its JSON block."
+    const expect = "Answer the AI's question about the card languages in the chat first. "
+    replyNote.textContent = expect + (list.length > 1
+      ? `Then paste the AI's reply for part ${state.part + 1} of ${list.length}. A reply that is not valid is not kept: paste it again.`
+      : "Then paste its whole reply, including the JSON block.")
     replyBox.value = state.replies[state.part] || ''
   }
 
@@ -303,13 +312,19 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
   const ticked = () => LEVELS.reduce((sum, level) => sum + levelCards(level).filter(card => !state.unticked.has(card.id)).length, 0)
   const chosenTitle = () => folderInput.value.trim() || state.title || state.review.title || defaultTitle({ fileName: state.fileName, media: media() })
 
+  const locales = () => languageLocales({ review: state.review, localeOf: app.localeOf })
+  const languageNotices = () => languageCheck({ review: state.review, learning: app.learning(), reply: { name: app.replyLanguage().name, code: app.replyCode() } })
+  // A language mismatch needs a choice (Continue anyway) before Create.
+  let languageAccepted = false
+
   function currentPlan() {
-    return buildPlan({ media: media(), title: chosenTitle(), review: state.review, unticked: state.unticked, newId: app.newId, locale: app.replyLocale() })
+    return buildPlan({ media: media(), title: chosenTitle(), review: state.review, unticked: state.unticked, useOriginal: state.useOriginal, newId: app.newId,
+      frontLocale: locales().front, backLocale: locales().back, linesLocale: locales().lines, localeOf: app.localeOf })
   }
 
   function renderImportState() {
     const count = ticked()
-    importButton.disabled = count === 0
+    importButton.disabled = count === 0 || (state.review && languageNotices().mismatches.length > 0 && !languageAccepted)
     importButton.textContent = count ? `Create playlists (${plural(count, 'card', 'cards')})` : 'Tick at least one card'
     const { replace: taken, blocked } = count ? planConflicts(app.playlists(), currentPlan()) : { replace: [], blocked: [] }
     replaceNote.hidden = taken.length + blocked.length === 0
@@ -331,6 +346,64 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
     }
   }
 
+  // The card's subtitle lines, in the media's language: two lines on a phone with
+  // "more", corrected words marked (tap one to see what the subtitles said), and
+  // a choice to keep the subtitles' own text.
+  function linesBlock(card) {
+    const wrap = element('div', '', 'amp-lines')
+    const body = element('div', '', 'amp-lines-body')
+    const note = element('p', '', 'amp-fix-note')
+    note.hidden = true
+    const draw = () => {
+      body.replaceChildren()
+      const original = state.useOriginal.has(card.id)
+      for (const line of card.lines) {
+        const row = element('div', '', 'clip-line')
+        const locale = line.language && app.localeOf(line.language)
+        if (locale) row.lang = locale
+        row.innerHTML = lineHtml(original && line.original ? { text: line.original } : line)
+        body.append(row)
+      }
+      note.hidden = true
+    }
+    body.addEventListener('click', event => {
+      const mark = event.target.closest && event.target.closest('.clip-fix')
+      if (!mark) return
+      note.textContent = mark.title
+      note.hidden = false
+    })
+    draw()
+    wrap.append(body, note)
+    // "more" shows while the lines are cut short: a few lines, or one long line that wraps over more than two.
+    const more = button('more', 'amp-more')
+    more.setAttribute('aria-expanded', 'false')
+    more.hidden = card.lines.length <= 2
+    const overflows = () => body.scrollHeight > body.clientHeight + 1
+    const fit = () => { if (!body.classList.contains('amp-lines-open')) more.hidden = card.lines.length <= 2 && !overflows() }
+    more.addEventListener('click', () => {
+      const open = body.classList.toggle('amp-lines-open')
+      more.textContent = open ? 'less' : 'more'
+      more.setAttribute('aria-expanded', String(open))
+    })
+    wrap.append(more)
+    if (typeof ResizeObserver === 'function') new ResizeObserver(fit).observe(body)
+    if (hasCorrections(card.lines)) {
+      const label = element('label', '', 'amp-orig-label')
+      const box = element('input', '', 'amp-orig')
+      box.type = 'checkbox'
+      box.checked = state.useOriginal.has(card.id)
+      box.addEventListener('change', () => {
+        if (box.checked) state.useOriginal.add(card.id)
+        else state.useOriginal.delete(card.id)
+        draw()
+        persist()
+      })
+      label.append(box, ' Use the original subtitles')
+      wrap.append(label)
+    }
+    return wrap
+  }
+
   function renderPreview() {
     done.hidden = true
     preview.hidden = false
@@ -344,12 +417,21 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
       return
     }
     if (!folderInput.value) folderInput.value = state.title || review.title || defaultTitle({ fileName: state.fileName, media: media() })
-    const notes = [...droppedProblems(review)]
+    const notes = [...droppedProblems(review), ...lineProblems(review)]
     state.parts.forEach((part, i) => {
       if (part.error) notes.push(part.error)
       else if (part.empty && state.parts.length > 1) notes.push(`Part ${i + 1} has no reply yet.`)
     })
     for (const text of notes) problems.append(element('li', text, 'amp-problem'))
+    langBox.replaceChildren()
+    const { mismatches, notes: languageNotes } = languageNotices()
+    for (const text of mismatches) langBox.append(element('p', text, 'amp-lang-mismatch'))
+    for (const text of languageNotes) langBox.append(element('p', text, 'amp-lang-note'))
+    if (mismatches.length && !languageAccepted) {
+      const row = element('div', '', 'ai-exchange-copy-row')
+      row.append(langContinue)
+      langBox.append(row)
+    }
     previewTotals.textContent = `${plural(countCards(review), 'card', 'cards')} found` +
       (countDropped(review) ? `, ${countDropped(review)} skipped` : '') + '. Untick any you do not want.'
     for (const level of LEVELS) {
@@ -386,9 +468,16 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
           renderImportState()
         })
         const text = element('div', '', 'amp-card-text')
-        text.append(element('span', card.source, 'amp-card-front'))
-        if (card.target) text.append(element('span', card.target, 'amp-card-back'))
+        const front = element('span', card.source, 'amp-card-front')
+        front.lang = locales().front
+        text.append(front)
+        if (card.target) {
+          const back = element('span', card.target, 'amp-card-back')
+          back.lang = locales().back
+          text.append(back)
+        }
         text.append(element('span', `${timeLabel(card.start)}–${timeLabel(card.end)}`, 'amp-card-time'))
+        if (card.lines && card.lines.length) text.append(linesBlock(card))
         const play = button('▶', 'amp-play')
         play.setAttribute('aria-label', `Play the clip: ${card.source}`)
         play.addEventListener('click', () => {
@@ -446,10 +535,12 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
     const { parts: results, merged } = reviewParts(state.replies, { language: app.language(), cues: state.cues, total: Math.max(1, parts().length) })
     state.parts = results
     state.review = merged
+    languageAccepted = false
     // Ticks belong to cards by id: those of cards no reply holds any more go.
     if (merged) {
       const present = new Set(LEVELS.flatMap(level => merged.levels[level.key].map(card => card.id)))
       state.unticked = new Set([...state.unticked].filter(id => present.has(id)))
+      state.useOriginal = new Set([...state.useOriginal].filter(id => present.has(id)))
     }
     return results
   }
@@ -577,6 +668,7 @@ export function openMediaPlaylistDialog({ app, initial = null }) {
   })
 
   folderInput.addEventListener('input', () => { renderImportState() })
+  langContinue.addEventListener('click', () => { languageAccepted = true; renderPreview() })
   importButton.addEventListener('click', () => {
     const plan = currentPlan()
     const { replace: taken } = planConflicts(app.playlists(), plan)
