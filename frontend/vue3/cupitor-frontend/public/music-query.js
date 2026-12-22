@@ -1,7 +1,7 @@
 // public/music-query.js
 // Pure client-side search engine over the M1 Tier-1 index (search.* fields).
 // No DOM, no fetch — all inputs are plain data.
-import { pitchClass, unpackContour } from './music-encoding.js';
+import { pitchClass, unpackContour, parseNoteTimeline } from './music-encoding.js';
 import { allChords, normaliseChordName } from './music-reference-data.js';
 
 // ---------- query parse / validate ----------
@@ -19,6 +19,12 @@ export function validateQuery(q) {
     if (!q.notes.every(n => n === '.' || pitchClass(n) !== undefined)) return { ok: false, error: 'unrecognised note token' };
     return { ok: true };
   }
+  if (q.type === 'notes') {
+    if (!Array.isArray(q.notes) || !q.notes.every(n => typeof n === 'string' && n.length)) return { ok: false, error: 'notes query needs a notes array of note names' };
+    if (!q.notes.every(n => pitchClass(n) !== undefined)) return { ok: false, error: 'unrecognised note token' };
+    if (new Set(q.notes.map(pitchClass)).size < 2) return { ok: false, error: 'Pick two or more notes' };
+    return { ok: true };
+  }
   return { ok: false, error: `unknown query type: ${q.type}` };
 }
 
@@ -33,6 +39,17 @@ export function parseQuery(input) {
       strict_extensions: raw.strict_extensions === true,
       max_gap: Number.isFinite(raw.max_gap) ? raw.max_gap : 0,
       transpose_invariant: raw.transpose_invariant === true,
+      max_results: (Number.isFinite(raw.max_results) && raw.max_results > 0) ? Math.floor(raw.max_results) : undefined
+    };
+  }
+  if (raw.type === 'notes') {
+    return {
+      type: 'notes',
+      notes: raw.notes.slice(),
+      pcs: [...new Set(raw.notes.map(pitchClass))].sort((a, b) => a - b),
+      together: raw.together === 'beat' ? 'beat' : 'sounding',
+      exact: raw.exact === true,
+      any_key: raw.any_key === true,
       max_results: (Number.isFinite(raw.max_results) && raw.max_results > 0) ? Math.floor(raw.max_results) : undefined
     };
   }
@@ -260,6 +277,71 @@ export function matchMelodyIntervals(notes, contour, opts = {}) {
 }
 
 
+// ---------- notes: any group of note names, on the piece-wide timeline ----------
+
+const TIME_EPS = 1e-6;
+
+// Sweep the timeline (parseNoteTimeline output, sorted by start) for moments where every query note
+// name sounds. "sounding": the moment a note starts, notes still ringing count. "beat": a one-beat
+// window ending just after a note starts; a note counts if it starts or sounds anywhere in the window.
+// Consecutive matching moments are one match. Returns { count, first } or null; `first` describes the
+// first match: bars, and the matched notes (indexes into the timeline plus {measure, pc, inBar} where
+// inBar is the start's offset in beats from the bar line, for the sheet highlight).
+export function matchNoteGroup(query, timeline) {
+  if (!timeline || !timeline.length || !query.pcs || !query.pcs.length) return null;
+  const mask = pcs => pcs.reduce((m, pc) => m | (1 << pc), 0);
+  const rot = (m, t) => (((m << t) | (m >> (12 - t))) & 0xfff);
+  const base = mask(query.pcs);
+  const targets = [];
+  for (let t = 0; t < (query.any_key ? 12 : 1); t++) targets.push(rot(base, t));
+  const beat = query.together === 'beat';
+  const starts = timeline.measureStarts || [];
+  const measureAt = (time) => {
+    let m = 0;
+    while (m + 1 < starts.length && starts[m + 1] <= time + TIME_EPS) m++;
+    return m + 1;
+  };
+  // Moments where the set of sounding notes can change: every start and every end. For a window the
+  // set changes when the window's far edge reaches a start (w = start - 1) or its near edge passes an
+  // end (w = end).
+  const span = beat ? 1 : 0;
+  const cands = [];
+  timeline.forEach(nt => { cands.push((beat ? nt.start - 1 : nt.start) + TIME_EPS, nt.end + TIME_EPS); });
+  cands.sort((x, y) => x - y);
+  let live = [];        // indexes of notes that may still be active, in start order
+  let next = 0;
+  let count = 0, inRun = false;
+  let first = null, firstOpen = false;
+  let prevW = -Infinity;
+  for (const w of cands) {
+    if (w - prevW < TIME_EPS / 2) continue;
+    prevW = w;
+    while (next < timeline.length && timeline[next].start <= w + span) live.push(next++);
+    live = live.filter(i => timeline[i].end > w);
+    let present = 0;
+    live.forEach(i => { present |= 1 << timeline[i].pc; });
+    const hit = targets.find(tg => (query.exact ? present === tg : (present & tg) === tg));
+    if (hit === undefined) { inRun = false; firstOpen = false; continue; }
+    if (!inRun) { count++; inRun = true; if (!first) firstOpen = true; }
+    if (firstOpen) {
+      const picked = live.filter(i => (hit >> timeline[i].pc) & 1);
+      const at = i => Math.max(timeline[i].start, w);
+      const measures = picked.map(i => measureAt(at(i)));
+      if (!first) first = { start: Math.min(...picked.map(at)), end: 0, measureStart: Infinity, measureEnd: 0, noteIndexes: [], notes: [] };
+      first.end = Math.max(first.end, ...picked.map(i => timeline[i].end));
+      first.measureStart = Math.min(first.measureStart, ...measures);
+      first.measureEnd = Math.max(first.measureEnd, ...measures);
+      picked.forEach(i => {
+        if (first.noteIndexes.includes(i)) return;
+        first.noteIndexes.push(i);
+        const nt = timeline[i];
+        first.notes.push({ measure: nt.measure, pc: nt.pc, inBar: nt.start - (starts[nt.measure - 1] || 0) });
+      });
+    }
+  }
+  return count ? { count, first } : null;
+}
+
 // ---------- top-level engine ----------
 
 function runMelody(query, search) {
@@ -284,14 +366,34 @@ function runChord(query, search) {
   return { kind: 'chord', range: [m.start, m.end], indices: m.indices, symbols: m.symbols, score };
 }
 
+// Entries with no `search.noteTimeline` (indexed before the field existed) are skipped; the number
+// skipped is returned as `results.skipped` so the page can say so and point at Rebuild.
+function runNotes(query, search) {
+  const timeline = parseNoteTimeline(search.noteTimeline);
+  const m = timeline && matchNoteGroup(query, timeline);
+  if (!m) return null;
+  const f = m.first;
+  return { kind: 'notes', count: m.count, measureStart: f.measureStart, measureEnd: f.measureEnd,
+    noteIndexes: f.noteIndexes, notes: f.notes, score: 1.0 };
+}
+
 export function runQuery(input, entries) {
   const query = parseQuery(input);
   const results = [];
+  let skipped = 0;
   for (const e of entries) {
     const search = e.search || {};
+    if (query.type === 'notes') {
+      if (!parseNoteTimeline(search.noteTimeline)) { skipped++; continue; }
+      const m = runNotes(query, search);
+      if (m) results.push({ pieceId: e.id, system: e.system, type: 'notes', score: m.score, match: m });
+      continue;
+    }
     const m = query.type === 'chord' ? runChord(query, search) : runMelody(query, search);
     if (m) results.push({ pieceId: e.id, system: e.system, type: query.type, score: m.score, match: m });
   }
   results.sort((a, b) => (b.score - a.score) || a.pieceId.localeCompare(b.pieceId));
-  return query.max_results ? results.slice(0, query.max_results) : results;
+  const out = query.max_results ? results.slice(0, query.max_results) : results;
+  Object.defineProperty(out, 'skipped', { value: skipped });   // non-enumerable: the list stays a plain array
+  return out;
 }

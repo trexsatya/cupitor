@@ -1,5 +1,5 @@
 // public/music-index.js
-import { primaryVoice, packContour, encodeNoteText, encodeMusicXml, inferChords, canonicalChordSpans } from './music-encoding.js';
+import { primaryVoice, packContour, noteTimelineOf, encodeNoteText, encodeMusicXml, inferChords, canonicalChordSpans } from './music-encoding.js';
 import { countPieces } from './music-split.js';
 import { detectKey, normalizeKeyOverride, keyOverrideDetail } from './music-key.js';
 import { durationTypeToNumber } from './music-reference-data.js';
@@ -48,6 +48,7 @@ export function buildIndexEntry(doc, source) {
   // Chord search indexes ONE measure-ordered progression (not each voice concatenated — that
   // repeated the progression per voice and produced cross-voice false matches; see canonicalChordSpans).
   const chords = canonicalChordSpans(doc.voices).map(s => s.symbol);
+  const noteTimeline = noteTimelineOf(doc);   // every note on one timeline, for the Notes search
   return {
     id: doc.meta.id,
     title: doc.meta.title,
@@ -74,7 +75,8 @@ export function buildIndexEntry(doc, source) {
       contour: packContour(v.interval),
       pitchClasses: v.pitch.map(m => PC_NAMES[((m % 12) + 12) % 12]).join(' '),
       sargam: v.sargam.filter(Boolean).join(' '),
-      chords: chords.join(' ')
+      chords: chords.join(' '),
+      ...(noteTimeline ? { noteTimeline } : {})
     },
     detailPath: `details/${doc.meta.id}.json`,
     contentHash: fnv1a(source),

@@ -33,11 +33,28 @@ export function buildMelodyQuery(tokens, opts = {}) {
   };
 }
 
+// note names (typed or tapped) → notes query JSON for runQuery.
+// opts: together 'sounding' | 'beat', exact, any_key, max_results.
+export function buildNotesQuery(notes, opts = {}) {
+  return {
+    type: 'notes',
+    notes: (notes || []).slice(),
+    together: opts.together === 'beat' ? 'beat' : 'sounding',
+    exact: opts.exact === true,
+    any_key: opts.any_key === true,
+    max_results: cap(opts.max_results),
+  };
+}
+
 // One-line human summary of a result for the results list.
 export function matchSummary(result) {
   const m = result && result.match;
   if (!m) return '';
   const score = typeof result.score === 'number' ? ` · score ${result.score.toFixed(2)}` : '';
+  if (m.kind === 'notes') {
+    const bars = m.measureStart === m.measureEnd ? `bar ${m.measureStart}` : `bars ${m.measureStart}–${m.measureEnd}`;
+    return `${bars} · ${m.count} match${m.count === 1 ? '' : 'es'}`;
+  }
   if (m.kind === 'chord') return `chords: ${(m.symbols || []).join(' ')}${score}`;
   const n = m.range[1] - m.range[0] + 1;
   return `${n} note${n === 1 ? '' : 's'} matched${score}`;
