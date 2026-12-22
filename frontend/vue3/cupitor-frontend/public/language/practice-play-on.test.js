@@ -22,7 +22,7 @@ describe('Practice timestamp', () => {
     }
     const context = {
       window: { _practiceIdx: 0, _practiceCards: [item], _appSettings: {}, ytPlayer: { playVideo() {} } },
-      _pracRec: null, _pracRecLocal: () => false, _isMusicLocalCard: () => false,
+      _pracRec: null, _pracRecLocal: () => false, _isMusicLocalCard: () => false, _isClipCard: () => false,
       _practiceSessionTimeout: { ensure() {} },
       spotifyClips: () => [], _canSpeakSilentCard: () => false, _isMusicVideoCard: () => false,
       _newPracticeVideoRequest: () => 1,

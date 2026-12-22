@@ -1,6 +1,6 @@
 // The subject decides once whether a `local:` link is a song. In language.js
 // only two predicates may ask: _isLocalSongHere (a link) and _isMusicLocalCard
-// (a card). Every other decision goes through them.
+// (a card). _isClipCard adds web file clips to _isMusicLocalCard. Every other decision goes through them.
 const fs = require('node:fs')
 const path = require('node:path')
 const source = fs.readFileSync(path.join(__dirname, 'language.js'), 'utf8')
@@ -28,5 +28,5 @@ test('isLocalSongLink is called only by the link predicates', () => {
 test('every local songs flag in language.js comes from the music subject', () => {
   const flags = source.split('\n').filter(line => /localSongs:|localClip:/.test(line))
   expect(flags.length).toBeGreaterThan(0)
-  for (const line of flags) expect(line).toMatch(/localSongs: *_localSongsHere\(\)|localClip: *_isMusicLocalCard\(/)
+  for (const line of flags) expect(line).toMatch(/localSongs: *_localSongsHere\b|localClip: *(_isMusicLocalCard|_isClipCard)\(/)
 })

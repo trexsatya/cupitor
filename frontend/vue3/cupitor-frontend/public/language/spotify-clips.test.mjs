@@ -251,7 +251,7 @@ function appPlaylist(f, events, overrides = {}) {
   const scope = {practicePaddingSeconds, window: f.win, document: f.win.document, $: $, spotifyPlayer: f.player,
     spotifyClips: spotifyClipSegments, _isManualItem: item => !!item?.manual, _parseMediaUrl: parseMediaUrl,
     _playlistPlaybackPlan: item => manualPlaybackPlan(item, f.win._appSettings?.recManualPlaybackMode),
-    _cardHasAudio: () => false, _isAudioMediaUrl: () => false, _cardHasVideoLink: () => false, _isMusicLocalCard: () => false, _cardClipsInOrder: () => [], _recPlayReversed: () => false,
+    _cardHasAudio: () => false, _isAudioMediaUrl: () => false, _cardHasVideoLink: () => false, _isMusicLocalCard: () => false, _isClipCard: () => false, _cardClipsInOrder: () => [], _recPlayReversed: () => false,
     _interItemGapSeconds: () => 0, _effectiveSrcTgtGapSeconds: () => 0, _sleepRespectingPause: () => Promise.resolve(),
     _syncItemGapUI: noop, _syncSrcTgtGapUI: noop,
     setInterval: () => 1, clearInterval: noop, setTimeout: f.win.setTimeout,
