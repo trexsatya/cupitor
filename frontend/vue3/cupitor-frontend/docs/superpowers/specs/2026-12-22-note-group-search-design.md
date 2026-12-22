@@ -1,0 +1,69 @@
+# Search for any group of notes
+
+## Intent
+
+On the music page a learner wants to find where a group of notes occurs
+in their pieces, whether or not it has a chord name: clusters, added
+notes, unusual voicings. Chord search knows only named chords, one per
+bar. Melody search follows one voice. Neither finds notes that sound
+together without a name, and real pieces often put such a group across a
+bar line.
+
+## Goals
+
+- A third search mode, **Notes**, next to Chord and Melody.
+- The query is a set of note names, typed (`C D F#`, flats and sharps
+  allowed) or tapped on note buttons. Octave does not matter.
+- **Sounding together (default):** a match is a moment where every
+  query note is sounding in any voice. A note still ringing (held or
+  tied, also over a bar line) counts with notes struck later.
+- **Within a beat:** a match is a one-beat window, sliding along the
+  piece's timeline, in which every query note starts or sounds. It finds
+  broken chords, also across bar lines.
+- **Exact:** the moment or window has no other note names. Off by
+  default (extra notes allowed).
+- **Any key:** the same set of intervals in any transposition.
+- Results list each piece with the bars where the first match starts and
+  ends (`bars 12–13`), and the number of matches in the piece. Opening a
+  result highlights the matched notes on the sheet like the other modes.
+- Respects the tag filter and max results like the other modes.
+
+## Non-goals
+
+- Octave-specific or voicing-order search (bass note fixed).
+- Rhythm in the query.
+- Changing Chord or Melody search.
+
+## Approaches
+
+1. **A per-piece timeline of note sets in the search summary (chosen).**
+   The index entry's `search` gains a compact field with each note's
+   pitch class, absolute start and end on one timeline through the whole
+   piece (built from the measure order, per-measure onsets and note
+   durations in divisions). The matcher sweeps it. Search stays as fast
+   as the other modes and works offline from the index alone.
+2. **Load each piece's detail at search time.** Rejected: one fetch per
+   piece per search, slow for a large library.
+3. **Name every moment with the chord engine and search names.**
+   Rejected: a group with no name is exactly what this is for.
+
+## Behaviour details
+
+- Pieces whose index entry has no timeline field yet are left out of
+  Notes results, and the message says how many and that **Rebuild**
+  adds them. Rebuild fills the field like any other search field.
+- Note-text pieces (no rhythm): each note is one step long, one after
+  another; "within a beat" treats a step as a beat.
+- A beat is the piece's time signature beat (quarter in 4/4, dotted
+  quarter in 6/8); when unknown, a quarter.
+- A query of one note is refused with a message ("Pick two or more
+  notes"). Duplicate names count once; enharmonic names are the same
+  note.
+
+## Left to the builder
+
+- The field's encoding (compact string, like `contour`), as long as the
+  index stays small.
+- How the highlight maps matched notes back to the sheet (reuse the
+  mechanism the melody/chord results use).
+- Button layout for note entry (reuse the melody mode's note buttons).
