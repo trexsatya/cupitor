@@ -208,7 +208,12 @@ toolbar, or **Tools → Reading & content → Tag sentences…**) lets you:
   folder of three playlists with clips: **1 Practical** (useful things to
   remember), **2 Concepts** (a bit more detail) and **3 Deep dive**. It has four
   steps: the link and subtitles, the prompt to copy into any AI chat, the AI's
-  reply, and a preview where you untick cards before importing. Your place is
-  kept on this device, so you can leave for the AI app and come back.
+  reply, and a preview where you untick cards before importing. The AI first asks
+  which language or languages the cards should be in. Every card keeps the
+  subtitle lines of its clip in the media's language. Words the AI corrected are
+  marked, and **Use the original subtitles** puts the original text back. If the
+  AI's languages do not match the language you are learning or your reply
+  language, the preview says so before you create anything. Your place is kept
+  on this device, so you can leave for the AI app and come back.
 - **Ask AI about this word** (in the app's lookup window) sends a word to the
   AI app of your choice for a translation with examples.

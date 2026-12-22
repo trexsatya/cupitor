@@ -4,11 +4,11 @@
 // playlists, and the draft this device keeps while the learner is away in the
 // AI app. The dialog and the app build on these.
 import { ExchangeError, readExchanges } from './ai-exchange.js'
-import { aiReplyLanguageLine } from './ai-reply-language.js'
 import { isLocalSongLink } from './local-song.js'
 import { parseMediaUrl } from './recordings-merge.js'
 import { insertRecordingItem } from './recordings-order.js'
 import { spotifyEpisode } from './spotify-clips.js'
+import { diffWords, storedLines } from './clip-lines.js'
 import { mediaFileType } from './media-file.js'
 import { parseSrtEntries, srtTimeToSeconds } from './srt-parser.js'
 
@@ -180,22 +180,25 @@ const LANGUAGE_NAME = value => {
 // so an AI that quotes it back is never taken for the answer.
 export function replyShape(language) {
   return [
-    JSON.stringify({ cupitor: EXCHANGE_TYPE, version: 1, language, title: '…' }).slice(0, -1) +
+    JSON.stringify({ cupitor: EXCHANGE_TYPE, version: 2, language, mediaLanguages: ['…'], cardLanguages: ['…'], title: '…' }).slice(0, -1) +
       ',"levels":{"practical":[…],"concepts":[…],"deep":[…]}}',
-    'A question card: {"kind":"qa","question":"…","answer":"…","start":12.3,"end":24.8}',
-    'A key-point card: {"kind":"point","title":"a few words","point":"the idea in one or two sentences","start":12.3,"end":24.8}',
+    'With two card languages add "front":"…","back":"…" next to "cardLanguages": the language of the front (the question or the title) and of the back (the answer or the point).',
+    'A question card: {"kind":"qa","question":"…","answer":"…","start":12.3,"end":24.8,"lines":[{"start":12.3,"end":15.8,"text":"…"}]}',
+    'A key-point card: {"kind":"point","title":"a few words","point":"the idea in one or two sentences","start":12.3,"end":24.8,"lines":[{"start":12.3,"end":15.8,"text":"…"}]}',
   ]
 }
 
 // `part`: one of splitCues' parts when the subtitles are split.
 export function buildPrompt({ media, title, language, replyLanguage, part, durationSeconds }) {
   const limits = sizeLimits(durationSeconds)
-  const cardLanguage = replyLanguage && replyLanguage.source !== 'none' ? replyLanguage.name : 'English'
+  const replyName = replyLanguage && replyLanguage.source !== 'none' ? replyLanguage.name : 'English'
+  const mediaName = LANGUAGE_NAME(language)
   const range = (from, to) => `${timeLabel(from)}–${timeLabel(to)}`
   const split = part && part.total > 1
   const lines = [
     `I'm learning ${LANGUAGE_NAME(language)} with the Cupitor language app. Please turn the media below into study cards that point at the right moments.`,
-    aiReplyLanguageLine(replyLanguage),
+    `Talk to me in ${replyName}.`,
+    `Before you write any cards, ask me in one message which language or languages the cards should be in. Offer these choices: (1) ${replyName}, my reply language; (2) ${mediaName}, the media's language; (3) both: the front (the question or the title) in one language and the back (the answer or the point) in the other, for example the front in ${mediaName} and the back in ${replyName}. Wait for my answer. Only after I answer, reply with the JSON block.`,
     '',
     `Media: ${title ? `"${title}" ` : ''}${media.url}`,
     'Use only the subtitles at the end of this message. Do not use anything else you know or can find about the media, and do not invent facts: every card must be said in the subtitles.',
@@ -206,9 +209,11 @@ export function buildPrompt({ media, title, language, replyLanguage, part, durat
     '',
     'Cards:',
     '- For each point choose the kind that fits. A question card ("qa") fits a fact: the question on the front, the answer on the back. A key-point card ("point") fits an idea: a short title and the point itself.',
-    `- Write every card in ${cardLanguage}.`,
+    '- Write the cards in the language or languages I choose.',
     '- Every card has "start" and "end": seconds from the start of the media, taken from the timestamps of the subtitle lines where the point is said. Never guess a time.',
     '- "start" is the start of the first line that says the point and "end" the end of the last one, so the clip plays just that part. Clips are usually 5 to 40 seconds.',
+    '- Every card (key points too) has "lines": the subtitle lines of its clip, each {"start","end","text"} copied from the subtitles, in the media\'s own language (do not translate them). Keep each line\'s start and end as in the subtitles. You may correct only words that were clearly misheard (names, numbers, homophones). Do not paraphrase, translate, merge or drop lines. Keep "lines" to the clip only, because they add length to your reply.',
+    `- In the JSON, "mediaLanguages" lists the language or languages actually spoken in the subtitles (for example ["${String(language).toLowerCase()}"], or two languages for mixed media), and "cardLanguages" lists the language or languages I chose for the cards (one or two). If the subtitles are not in ${mediaName}, say so in "mediaLanguages" rather than guessing. For mixed media, give each line a "language".`,
     `- Aim for ${LEVELS.map(level => `${limits[level.key][0]} to ${limits[level.key][1]} ${level.title} cards`).join(', ')}${split ? ' in this part' : ''}. Use fewer when the media holds fewer useful points, and never pad.`,
     '',
     'Reply with one JSON code block in exactly this shape:',
@@ -253,6 +258,33 @@ const numberOf = value => {
   return NaN
 }
 
+// The subtitle lines of a clip. The reply's own lines are used when every one is
+// a line of the clip (times within a second of it, with text); otherwise, or
+// without any, the subtitles that cover the clip are used. A line that sits on a
+// subtitle line and differs from it in words keeps the subtitle's text as
+// `original`, so the correction can be seen and undone.
+const MAX_CARD_LINES = 60
+function readLines(raw, clip, cues) {
+  const fill = () => cues.filter(cue => cue.start < clip.end && cue.end > clip.start).map(cue => ({ start: cue.start, end: cue.end, text: cue.text }))
+  if (!Array.isArray(raw) || !raw.length || raw.length > MAX_CARD_LINES) return fill()
+  const lines = []
+  for (const item of raw) {
+    if (!plainObject(item)) return fill()
+    const text = tidy(item.text), start = numberOf(item.start), end = numberOf(item.end)
+    if (!text || !Number.isFinite(start) || !Number.isFinite(end) || end <= start || start < clip.start - 1 || end > clip.end + 1) return fill()
+    const line = { start, end, text }
+    const language = tidy(item.language)
+    if (language) line.language = language
+    const source = cues.find(cue => Math.abs(cue.start - start) <= 0.6 && Math.abs(cue.end - end) <= 0.6)
+    if (source) {
+      if (diffWords(source.text, text).corrected) line.original = source.text
+      else line.text = source.text
+    }
+    lines.push(line)
+  }
+  return lines
+}
+
 function readCard(raw, cues) {
   if (!plainObject(raw)) return { reason: REASONS.shape }
   const isQuestion = raw.kind === 'qa' || (raw.kind !== 'point' && (raw.question != null || raw.answer != null))
@@ -272,7 +304,7 @@ function readCard(raw, cues) {
   if (end <= start) return { reason: REASONS.order }
   const clip = snapToCues(cues, start, Math.min(end, start + MAX_CLIP_SECONDS))
   if (!clip) return { reason: REASONS.outside }
-  return { card: { kind: isQuestion ? 'qa' : 'point', source, target, ...clip } }
+  return { card: { kind: isQuestion ? 'qa' : 'point', source, target, ...clip, lines: readLines(raw.lines, clip, cues) } }
 }
 
 const emptyLevels = () => Object.fromEntries(LEVELS.map(level => [level.key, []]))
@@ -288,7 +320,7 @@ function fingerprint(text) {
 // reply is pasted again or other cards come and go.
 export const cardId = (level, card) => `${level}-${fingerprint([card.start, card.end, card.source, card.target].join('|'))}`
 
-function finish(levels, dropped, title) {
+function finish(levels, dropped, title, languages) {
   const out = emptyLevels()
   const left = { ...dropped }
   for (const level of LEVELS) {
@@ -302,8 +334,12 @@ function finish(levels, dropped, title) {
       else out[level.key].push({ ...card, level: level.key, id })
     }
   }
-  return { title, levels: out, dropped: left }
+  return { title, levels: out, dropped: left, ...languages }
 }
+
+const MISSING_LANGUAGES = "The reply doesn't say which languages it used — ask the AI to follow the prompt's JSON shape."
+const languageName = value => tidy(typeof value === 'string' ? value : '').toLowerCase()
+const languageNames = value => [...new Set((Array.isArray(value) ? value : []).map(languageName).filter(Boolean))]
 
 // The cards of one reply, in time order within each level. Cards that can't
 // be used are counted by reason. Throws an ExchangeError for a reply that is
@@ -312,9 +348,19 @@ export function reviewMediaReply(text, { language, cues }) {
   const blocks = readExchanges(text, { type: EXCHANGE_TYPE, language })
   const levels = emptyLevels(), dropped = {}
   let title = ''
+  const languages = { mediaLanguages: [], cardLanguages: [], front: '', back: '' }
   for (const block of blocks) {
     if (!plainObject(block.levels)) throw new ExchangeError('The block has no "levels".')
     title = title || tidy(block.title)
+    // The languages the AI says it saw and used are part of the reply.
+    const media = languageNames(block.mediaLanguages), cards = languageNames(block.cardLanguages).slice(0, 2)
+    if (!media.length || !cards.length) throw new ExchangeError(MISSING_LANGUAGES)
+    const front = languageName(block.front), back = languageName(block.back)
+    if (cards.length > 1 && !(cards.includes(front) && cards.includes(back))) {
+      throw new ExchangeError('The reply has two card languages but does not say which one the front and the back use — ask the AI to follow the prompt\'s JSON shape.')
+    }
+    for (const name of media) if (!languages.mediaLanguages.includes(name)) languages.mediaLanguages.push(name)
+    if (!languages.cardLanguages.length) Object.assign(languages, { cardLanguages: cards, front: cards.length > 1 ? front : cards[0], back: cards.length > 1 ? back : cards[0] })
     for (const level of LEVELS) {
       const list = block.levels[level.key]
       if (list == null) continue
@@ -326,7 +372,7 @@ export function reviewMediaReply(text, { language, cues }) {
       }
     }
   }
-  const review = finish(levels, dropped, title)
+  const review = finish(levels, dropped, title, languages)
   if (!countCards(review)) {
     const reasons = Object.keys(dropped).join('; ')
     throw new ExchangeError(`None of the cards can be used${reasons ? `: ${reasons}` : '.'}`)
@@ -357,6 +403,10 @@ export function reviewParts(replies, { language, cues, total }) {
     } catch (error) {
       if (!(error instanceof ExchangeError)) throw error
       const noBlock = /^No Cupitor block found/.test(error.message)
+      // The AI first asks which languages the cards should be in; its question is not a reply.
+      if (noBlock && !String(text).includes('{') && String(text).includes('?')) {
+        return { ok: false, question: true, error: "That's the AI's question — answer it in the chat, then paste the reply with the cards." }
+      }
       return { ok: false, error: noBlock ? `${who} isn't valid JSON — paste it again.` : `${who} can't be used: ${error.message} Paste it again.` }
     }
   })
@@ -369,7 +419,44 @@ export function mergeReviews(reviews) {
     for (const level of LEVELS) levels[level.key].push(...review.levels[level.key])
     for (const [reason, n] of Object.entries(review.dropped)) dropped[reason] = (dropped[reason] || 0) + n
   }
-  return finish(levels, dropped, reviews.map(review => review.title).find(Boolean) || '')
+  const { cardLanguages, front, back } = reviews[0]
+  return finish(levels, dropped, reviews.map(review => review.title).find(Boolean) || '',
+    { mediaLanguages: [...new Set(reviews.flatMap(review => review.mediaLanguages))], cardLanguages, front, back })
+}
+
+// ---- Languages ----------------------------------------------------------------
+
+const capital = name => { const text = String(name || '').trim(); return text ? text[0].toUpperCase() + text.slice(1) : '' }
+// A language the AI named (a name or a code, any case) against one the app expects.
+const isLanguage = (value, { name, code }) => {
+  const text = String(value || '').trim().toLowerCase()
+  return !!text && (text === String(name || '').toLowerCase() || (!!code && (text === code.toLowerCase() || text.startsWith(code.toLowerCase() + '-'))))
+}
+const listOf = names => names.map(capital).join(' and ')
+
+// What the AI says about the languages, set against what the app expects:
+// `learning` {name, code} the language being learned, `reply` {name, code} the
+// language the cards are usually written in. `mismatches` need a choice before
+// Create. Cards the learner chose to have in the media's language only are
+// just noted; cards in neither language are a mismatch.
+export function languageCheck({ review, learning, reply }) {
+  const mismatches = [], notes = []
+  const media = review.mediaLanguages, cards = review.cardLanguages
+  if (!media.some(value => isLanguage(value, learning))) {
+    mismatches.push(`The AI says this media is in ${listOf(media)}, but you're learning ${capital(learning.name)}.`)
+  }
+  if (!cards.some(value => isLanguage(value, reply))) {
+    const text = `Cards are in ${listOf(cards)}, not your reply language (${capital(reply.name)}).`
+    ;(cards.some(value => isLanguage(value, learning)) ? notes : mismatches).push(text)
+  }
+  return { mismatches, notes }
+}
+
+// The read-aloud languages: the front and the back of the cards in the languages
+// the AI wrote them in, the lines in the media's language. `localeOf(name)`
+// gives a locale for a language name, or ''.
+export function languageLocales({ review, localeOf }) {
+  return { front: localeOf(review.front), back: localeOf(review.back), lines: localeOf(review.mediaLanguages[0]) }
 }
 
 // ---- Folder and playlists ----------------------------------------------------
@@ -381,11 +468,16 @@ export function folderNameFor(title) {
 }
 
 // The card as the playlists keep it: a manual card that links the media and
-// the clip, the way the player and Practice read it. `locale` (optional) is
-// the language the card is written in, which the app reads it aloud in.
-export function cardItem(media, card, id, { locale = '' } = {}) {
+// the clip, the way the player and Practice read it. `frontLocale` and
+// `backLocale` (optional) are the languages the two sides are written in,
+// which the app reads them aloud in.
+export function cardItem(media, card, id, { frontLocale = '', backLocale = '', lines = [], linesLocale = '' } = {}) {
   const item = { manual: true, id, source: card.source, target: card.target, enabled: true, mediaUrl: media.url }
-  if (locale) Object.assign(item, { sourceTtsLocale: locale, targetTtsLocale: locale })
+  if (frontLocale) item.sourceTtsLocale = frontLocale
+  if (backLocale) item.targetTtsLocale = backLocale
+  // The clip's subtitle lines, in the media's language, shown with the card.
+  if (lines.length) item.clipLines = lines
+  if (lines.length && linesLocale) item.clipLinesLanguage = linesLocale
   if (media.kind === 'youtube') Object.assign(item, { mediaKind: 'youtube', mediaVideoId: media.id, startTimestamp: card.start, endTimestamp: card.end })
   else if (media.kind === 'spotify') Object.assign(item, { mediaKind: 'spotify', spotifyClipRanges: [{ url: media.url, start: card.start, end: card.end }] })
   else if (media.kind === 'local') Object.assign(item, { mediaKind: 'local', mediaVideoId: media.url, startTimestamp: card.start, endTimestamp: card.end })
@@ -397,14 +489,18 @@ export function cardItem(media, card, id, { locale = '' } = {}) {
 // One folder named after the media, one playlist per level that has ticked
 // cards. Playlist names are unique across the app, so each starts with the
 // title.
-export function buildPlan({ media, title, review, unticked = new Set(), newId, locale = '' }) {
+// `frontLocale`, `backLocale`: read-aloud languages of the two sides; `linesLocale`: of the lines;
+// `localeOf(name)`: a language name's locale (for lines that name their own);
+// `useOriginal`: ids of cards that keep the subtitles' own text.
+export function buildPlan({ media, title, review, unticked = new Set(), useOriginal = new Set(), newId, frontLocale = '', backLocale = '', linesLocale = '', localeOf = () => '' }) {
   const folder = folderNameFor(title)
   const playlists = LEVELS.map(level => ({
     level: level.key, name: `${folder} - ${level.suffix}`,
     cards: review.levels[level.key].filter(card => !unticked.has(card.id)),
   })).filter(playlist => playlist.cards.length)
-    .map(playlist => ({ ...playlist, items: playlist.cards.map(card => cardItem(media, card, newId(), { locale })) }))
-  return { folder, link: media.url, playlists }
+    .map(playlist => ({ ...playlist, items: playlist.cards.map(card => cardItem(media, card, newId(), { frontLocale, backLocale, linesLocale,
+      lines: storedLines((card.lines || []).map(line => ({ ...line, lang: line.language ? localeOf(line.language) : '' })), { useOriginal: useOriginal.has(card.id) }) })) }))
+  return { folder, link: media.url, mediaLanguages: review.mediaLanguages, playlists }
 }
 
 // The names an import of this folder would use, whether or not it fills them.
@@ -450,7 +546,7 @@ export function importPlan(app, plan, { replace = false } = {}) {
     made.push({ temp, playlist })
     const rec = app.playlists()[temp]
     if (!rec.items) rec.items = {}
-    rec.aiMedia = { link: plan.link }
+    rec.aiMedia = { link: plan.link, mediaLanguages: plan.mediaLanguages }
     playlist.added = 0
     for (const item of playlist.items) if (insertRecordingItem(rec.items, MANUAL_ST, MANUAL_W, item)) playlist.added++
     rec.updatedAt = Date.now()
@@ -488,7 +584,8 @@ function normalizeDraft(value) {
     part: Math.max(0, value.part | 0), source: String(value.source || ''), fileName: String(value.fileName || ''),
     cues: String(value.cues || ''), needsSubtitles: !!value.needsSubtitles,
     replies: Array.isArray(value.replies) ? value.replies.map(text => String(text || '')) : [],
-    unticked: Array.isArray(value.unticked) ? value.unticked.map(String) : [], savedAt: Number(value.savedAt) || 0 }
+    unticked: Array.isArray(value.unticked) ? value.unticked.map(String) : [],
+    originals: Array.isArray(value.originals) ? value.originals.map(String) : [], savedAt: Number(value.savedAt) || 0 }
 }
 
 function readStore(store, key) {

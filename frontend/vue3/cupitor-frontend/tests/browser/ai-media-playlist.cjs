@@ -27,9 +27,9 @@ const WAV=wavBytes(10)
 const FILE_URL='https://media.example/talk.wav'
 const FILE_SRT='1\n00:00:01,000 --> 00:00:04,000\nFirst line of the talk.\n\n2\n00:00:05,000 --> 00:00:09,000\nSecond line of the talk.\n'
 const fenced=value=>'Here you go!\n\n```json\n'+JSON.stringify(value,null,2)+'\n```\n\nEnjoy.'
-const EXTRA=fenced({cupitor:'media-playlist',version:1,language:'swedish',title:'Sleep',levels:{practical:[{kind:'qa',question:'New one?',answer:'Yes.',start:5,end:8},
+const EXTRA=fenced({cupitor:'media-playlist',version:2,language:'swedish',mediaLanguages:['swedish'],cardLanguages:['english'],title:'Sleep',levels:{practical:[{kind:'qa',question:'New one?',answer:'Yes.',start:5,end:8},
  {kind:'point',title:'Welcome',point:'A talk about sleep.',start:5,end:12},{kind:'qa',question:'How much sleep do adults need?',answer:'Seven to nine hours.',start:13,end:20}]}})
-const reply=levels=>fenced({cupitor:'media-playlist',version:1,language:'swedish',title:'Sleep',levels})
+const reply=(levels,extra={})=>fenced({cupitor:'media-playlist',version:2,language:'swedish',mediaLanguages:['swedish'],cardLanguages:['english'],title:'Sleep',levels,...extra})
 const LIB_SRT=[1,3,5,7,9].map((s,i)=>`${i+1}\n00:00:0${s},000 --> 00:00:${String(s+2).padStart(2,'0')},000\nLine ${i+1}.\n`).join('\n')
 const FILE_REPLY=reply({practical:[{kind:'qa',question:'What is first?',answer:'The first line.',start:2,end:4}],concepts:[{kind:'point',title:'Second',point:'The second line.',start:5,end:8}]})
 const GOOD=reply({
@@ -137,8 +137,8 @@ async function verify(browser,width){
   assert.equal(await step(),2)
   assert.deepEqual(await visiblePanels(),['2'])
   const prompt=await amp.locator('textarea.amp-prompt').inputValue()
-  for(const text of ['I\'m learning Swedish','Talk to me in English.','Write every card in English.',VIDEO,'Practical: useful things I can remember without any technical detail',
-   'Related concepts:','Deep dive: goes deep','A question card ("qa")','A key-point card ("point")','"cupitor":"media-playlist","version":1,"language":"swedish"',
+  for(const text of ['I\'m learning Swedish','Talk to me in English.','Write the cards in the language or languages I choose.',VIDEO,'Practical: useful things I can remember without any technical detail',
+   'Related concepts:','Deep dive: goes deep','A question card ("qa")','A key-point card ("point")','"cupitor":"media-playlist","version":2,"language":"swedish"',
    '3 to 6 Practical cards','[5-12] Welcome to this talk about sleep.','[37-44] Dreams are most vivid in REM sleep.'])assert(prompt.includes(text),text)
   assert.equal(await amp.locator('button.amp-copy').isVisible(),true)
   await amp.locator('button.amp-copy').click()
@@ -234,7 +234,7 @@ async function verify(browser,width){
    [['Sleep - 1 Practical',1],['Sleep - 2 Concepts',1],['Sleep - 3 Deep dive',1]])
   const card=await page.evaluate(()=>window._recordings['Sleep - 1 Practical'].items.Manual.Card[0])
   assert.deepEqual({...card,id:'x'},{manual:true,id:'x',source:'How much sleep do adults need?',target:'Seven to nine hours.',enabled:true,
-   mediaUrl:VIDEO,mediaKind:'youtube',mediaVideoId:'testVideo01',startTimestamp:13,endTimestamp:20,playlistOrder:0,sourceTtsLocale:'en-US',targetTtsLocale:'en-US'})
+   mediaUrl:VIDEO,mediaKind:'youtube',mediaVideoId:'testVideo01',startTimestamp:13,endTimestamp:20,playlistOrder:0,sourceTtsLocale:'en-US',targetTtsLocale:'en-US',clipLines:[{start:13,end:20,text:'Most adults need seven to nine hours.'}],clipLinesLanguage:'sv-SE'})
   assert.deepEqual(await drafts(),{keys:0,chars:0,ids:[]},'the draft is cleared after import')
   assert.equal(await amp.locator('.amp-step[data-state="done"]').count(),4)
   await fits()
@@ -312,7 +312,7 @@ async function verify(browser,width){
   await amp.locator('.amp-summary').waitFor()
   const spotify=await page.evaluate(()=>window._recordings['Podcast on sleep - 2 Concepts'].items.Manual.Card[0])
   assert.deepEqual({...spotify,id:'x',playlistOrder:0},{manual:true,id:'x',source:'What does deep sleep do?',target:'It clears waste from the brain.',enabled:true,
-   mediaUrl:SPOTIFY,mediaKind:'spotify',spotifyClipRanges:[{url:SPOTIFY,start:21,end:30}],playlistOrder:0,sourceTtsLocale:'en-US',targetTtsLocale:'en-US'})
+   mediaUrl:SPOTIFY,mediaKind:'spotify',spotifyClipRanges:[{url:SPOTIFY,start:21,end:30}],playlistOrder:0,sourceTtsLocale:'en-US',targetTtsLocale:'en-US',clipLines:[{start:21,end:28,text:'Deep sleep clears waste from the brain.'},{start:29,end:36,text:'REM sleep builds long-term memory.'}],clipLinesLanguage:'sv-SE'})
   await amp.locator('button.amp-close').click()
   await amp.waitFor({state:'detached'})
 
@@ -495,6 +495,117 @@ async function verify(browser,width){
   assert.equal(await amp.locator('.amp-picker').isVisible(),true)
   assert.equal(await amp.locator('button.amp-next').isDisabled(),true)
   assert.equal(await amp.locator('input.amp-title').inputValue(),'lesson')
+  await amp.locator('button.amp-close').click()
+  await amp.waitFor({state:'detached'})
+
+  // 18. Cards carry the subtitle lines of their clip: shown in the preview with a corrected word marked, undone with a choice, kept without lines from the subtitles, and shown in the Player and in Practice.
+  await page.reload({waitUntil:'networkidle'})
+  await prepare()
+  await forgetDrafts()
+  const startWithSrt=async(title,link=VIDEO)=>{
+   await page.evaluate(()=>window.openAskAi('media-playlist'))
+   await amp.waitFor()
+   await amp.locator('input.amp-url').fill(link)
+   await amp.locator('input.amp-file').setInputFiles({name:'Sleep talk.srt',mimeType:'text/plain',buffer:Buffer.from(SRT)})
+   await page.waitForFunction(()=>/5 lines/.test(document.querySelector('#mediaPlaylistDialog .amp-cues-info').textContent))
+   await amp.locator('input.amp-title').fill(title)
+   await toStep(2)
+  }
+  await startWithSrt('Lines')
+  assert.match(await amp.locator('.amp-ask-note').innerText(),/^The AI will first ask which language\(s\) you want the cards in — answer it, then paste its JSON reply here\.$/)
+  assert.match(await amp.locator('.amp-prompt').inputValue(),/Before you write any cards, ask me in one message which language or languages the cards should be in\./)
+  await amp.locator('button.amp-next').click()
+  assert.match(await amp.locator('.amp-reply-note').innerText(),/^Answer the AI's question about the card languages in the chat first\./)
+  // The AI's question is not a reply.
+  await pasteReply('Which language(s) should the cards be in? 1) English 2) Swedish 3) both?')
+  await amp.locator('button.amp-check').click()
+  assert.equal(await amp.locator('.amp-status').innerText(),"That's the AI's question — answer it in the chat, then paste the reply with the cards.")
+  assert.equal(await amp.locator('button.amp-next').isDisabled(),true)
+  // A reply that leaves the languages out is refused, saying what is missing.
+  await pasteReply(fenced({cupitor:'media-playlist',version:2,language:'swedish',title:'x',levels:{practical:[]}}))
+  await amp.locator('button.amp-check').click()
+  assert.equal(await amp.locator('.amp-status').innerText(),"The reply can't be used: The reply doesn't say which languages it used — ask the AI to follow the prompt's JSON shape. Paste it again.")
+  await pasteReply(reply({
+   practical:[{kind:'qa',question:'How much sleep do adults need?',answer:'Seven to nine hours.',start:13,end:20,lines:[{start:13,end:20,text:'Most adults need eight to nine hours.'}]}],
+   concepts:[{kind:'point',title:'REM',point:'REM sleep builds long-term memory.',start:31,end:40}]}))
+  await amp.locator('button.amp-check').click()
+  await amp.locator('button.amp-next').click()
+  const qaCard=amp.locator('.amp-level[data-level="practical"] .amp-card')
+  assert.equal(await qaCard.locator('.amp-lines .clip-line').innerText(),'Most adults need eight to nine hours.')
+  assert.equal(await qaCard.locator('.amp-lines .clip-fix').innerText(),'eight')
+  assert.equal(await qaCard.locator('.amp-lines .clip-fix').getAttribute('title'),'Subtitles said: seven')
+  assert.match(await qaCard.locator('.amp-lines .clip-fix').evaluate(el=>getComputedStyle(el).textDecorationStyle),/dotted/)
+  await qaCard.locator('.amp-lines .clip-fix').click()
+  assert.equal(await qaCard.locator('.amp-fix-note').innerText(),'Subtitles said: seven')
+  await shot('lines-step4')
+  // A card without lines gets the subtitle lines of its clip, with nothing to undo.
+  const remCard=amp.locator('.amp-level[data-level="concepts"] .amp-card')
+  assert.equal(await remCard.locator('.amp-lines .clip-line').allInnerTexts().then(l=>l.join('|')),'REM sleep builds long-term memory.|Dreams are most vivid in REM sleep.')
+  assert.equal(await remCard.locator('.amp-orig').count(),0)
+  // Use the original subtitles: the correction goes, and comes back.
+  await qaCard.locator('.amp-orig').check()
+  assert.equal(await qaCard.locator('.amp-lines .clip-line').innerText(),'Most adults need seven to nine hours.')
+  assert.equal(await qaCard.locator('.amp-lines .clip-fix').count(),0)
+  await qaCard.locator('.amp-orig').uncheck()
+  assert.equal(await qaCard.locator('.amp-lines .clip-fix').innerText(),'eight')
+  await amp.locator('input.amp-folder').fill('Lines')
+  await amp.locator('button.amp-import').click()
+  await amp.locator('.amp-summary').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window._recordings['Lines - 1 Practical'].items.Manual.Card[0].clipLines),
+   [{start:13,end:20,text:'Most adults need eight to nine hours.',original:'Most adults need seven to nine hours.'}])
+  assert.equal(await page.evaluate(()=>window._recordings['Lines - 1 Practical'].items.Manual.Card[0].clipLinesLanguage),'sv-SE')
+  assert.deepEqual(await page.evaluate(()=>window._recordings['Lines - 2 Concepts'].items.Manual.Card[0].clipLines),[{start:29,end:36,text:'REM sleep builds long-term memory.'},{start:37,end:44,text:'Dreams are most vivid in REM sleep.'}])
+  assert.deepEqual(await page.evaluate(()=>window._recordings['Lines - 1 Practical'].aiMedia),{link:VIDEO,mediaLanguages:['swedish']})
+  await amp.locator('button.amp-close').click()
+  await amp.waitFor({state:'detached'})
+  // Player: the card's text in the reply language, the lines in the media language with the correction marked.
+  await page.evaluate(()=>{window.selectRecording('Lines - 1 Practical');window.playRecording({shuffle:false,gapSeconds:0})})
+  await page.locator('#recPlayingSubs .clip-lines .clip-fix').waitFor()
+  assert.equal(await page.locator('#recPlayingSubs .clip-lines').getAttribute('lang'),'sv-SE')
+  assert.equal(await page.locator('#recPlayingSubs .clip-line').innerText(),'Most adults need eight to nine hours.')
+  assert.equal(await page.locator('#recPlayingSubs .rec-ps-main').innerText(),'How much sleep do adults need?')
+  await shot('lines-player')
+  await page.evaluate(()=>window.stopPlayingRecording())
+  // Practice: the lines come with the answer.
+  await page.evaluate(()=>{window.selectRecording('Lines - 1 Practical');window.openPracticeMode()})
+  await page.locator('#practiceMode .practice-back-target .clip-line').waitFor({state:'attached'})
+  assert.equal(await page.locator('#practiceMode .practice-back-target .clip-line').innerText(),'Most adults need eight to nine hours.')
+  await page.locator('#practiceMode .practice-unflip').click()
+  await page.locator('#practiceMode .practice-back-target .clip-line').waitFor({state:'visible'})
+  await page.waitForTimeout(700)
+  await shot('lines-practice')
+  await page.evaluate(()=>window.closePracticeMode())
+
+  // 19. The languages the AI confirms are compared with what the app expects, and a bilingual reply imports with each side in its language.
+  await forgetDrafts()
+  await startWithSrt('English media')
+  await amp.locator('button.amp-next').click()
+  await pasteReply(reply({practical:[{kind:'qa',question:'Q?',answer:'A.',start:13,end:20}]},{mediaLanguages:['english']}))
+  await amp.locator('button.amp-check').click()
+  await amp.locator('button.amp-next').click()
+  assert.equal(await amp.locator('.amp-lang-mismatch').innerText(),"The AI says this media is in English, but you're learning Swedish.")
+  assert.equal(await amp.locator('button.amp-import').isDisabled(),true)
+  await shot('lines-language-mismatch')
+  await amp.locator('button.amp-lang-continue').click()
+  assert.equal(await amp.locator('.amp-lang-continue').count(),0)
+  assert.equal(await amp.locator('button.amp-import').isDisabled(),false)
+  // Back keeps the earlier steps.
+  await amp.locator('button.amp-back').click()
+  assert.equal(await step(),3)
+  assert.match(await amp.locator('textarea.amp-reply').inputValue(),/"english"/)
+  await pasteReply(reply({practical:[{kind:'qa',question:'Hur mycket sömn?',answer:'How much sleep?',start:13,end:20,lines:[{start:13,end:20,text:'Most adults need seven to nine hours.',language:'swedish'}]}]},
+   {cardLanguages:['swedish','english'],front:'swedish',back:'english'}))
+  await amp.locator('button.amp-check').click()
+  await amp.locator('button.amp-next').click()
+  assert.equal(await amp.locator('.amp-lang-mismatch').count(),0)
+  assert.equal(await amp.locator('.amp-lang-note').count(),0)
+  assert.equal(await amp.locator('.amp-card-front').getAttribute('lang'),'sv-SE')
+  assert.equal(await amp.locator('.amp-card-back').getAttribute('lang'),'en-US')
+  await amp.locator('input.amp-folder').fill('Two languages')
+  await amp.locator('button.amp-import').click()
+  await amp.locator('.amp-summary').waitFor()
+  assert.deepEqual(await page.evaluate(()=>{const c=window._recordings['Two languages - 1 Practical'].items.Manual.Card[0];return[c.source,c.target,c.sourceTtsLocale,c.targetTtsLocale,c.clipLinesLanguage]}),
+   ['Hur mycket sömn?','How much sleep?','sv-SE','en-US','sv-SE'])
   await amp.locator('button.amp-close').click()
   await amp.waitFor({state:'detached'})
 

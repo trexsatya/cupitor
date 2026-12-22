@@ -17,7 +17,7 @@ function makeApp(over = {}) {
   const data = new Map()
   const store = { getItem: k => data.has(k) ? data.get(k) : null, setItem: jest.fn((k, v) => { data.set(k, String(v)) }), removeItem: k => { data.delete(k) },
     get length() { return data.size }, key: i => [...data.keys()][i] ?? null, data }
-  return { language: () => 'swedish', replyLanguage: () => ({ name: 'English', source: 'none' }), replyLocale: () => 'en', localSongs: () => false,
+  return { language: () => 'swedish', replyLanguage: () => ({ name: 'English', source: 'none' }), learning: () => ({ name: 'swedish', code: 'sv' }), replyCode: () => 'en', localeOf: () => '', localSongs: () => false,
     copyText: async () => true, saveFile: null, store, draftKey: KEY, legacyDraftStart: 'cupitor:aiMediaPlaylist:draft', playlists: () => ({}), newId: () => 'id',
     ensureFolder() {}, removePlaylist: () => true, renamePlaylist: () => true, createPlaylist: () => true, save() {}, openFolder() {}, playClip() {},
     practise() {}, confirm: () => true, ...over }

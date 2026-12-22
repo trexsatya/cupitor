@@ -7866,3 +7866,68 @@ body.music-subject :is(
     font-size: 0.85rem;
     opacity: 0.75;
 }
+
+/* Subtitle lines of a clip card: in the preview, the Player and Practice. */
+.clip-lines {
+    margin-top: 6px;
+    text-align: left;
+}
+.clip-line {
+    margin: 2px 0;
+    overflow-wrap: anywhere;
+}
+.clip-fix {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    cursor: help;
+}
+.amp .amp-lines {
+    margin-top: 4px;
+    font-size: 0.92rem;
+}
+.amp .amp-lines .amp-more {
+    display: none;
+    min-height: 32px;
+    padding: 2px 8px;
+}
+.amp .amp-fix-note {
+    margin: 4px 0;
+    font-size: 0.85rem;
+    opacity: 0.8;
+}
+.amp .amp-orig-label {
+    display: block;
+    margin-top: 4px;
+    font-size: 0.85rem;
+}
+.amp .amp-lang-mismatch {
+    margin: 6px 0;
+    padding: 6px 8px;
+    border-left: 3px solid #c92a2a;
+}
+.amp .amp-lang-note {
+    margin: 6px 0;
+    padding: 4px 8px;
+    border-left: 3px solid #b7791f;
+    font-size: 0.9rem;
+}
+@media (max-width: 699px) {
+    .amp .amp-lines-body:not(.amp-lines-open) {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+    .amp .amp-lines .amp-more {
+        display: inline-block;
+    }
+}
+#recPlayingSubs .clip-lines {
+    margin-top: 10px;
+    font-size: 0.9em;
+    opacity: 0.9;
+}
+#practiceMode .practice-back-target .clip-lines {
+    margin-top: 12px;
+    font-size: 0.9em;
+}
