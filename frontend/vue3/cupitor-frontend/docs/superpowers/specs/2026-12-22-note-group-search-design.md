@@ -26,8 +26,10 @@ bar line.
 - **Exact:** the moment or window has no other note names. Off by
   default (extra notes allowed).
 - **Any key:** the same set of intervals in any transposition.
-- Results list each piece with the bars where the first match starts and
-  ends (`bars 12–13`), and the number of matches in the piece. Opening a
+- Results list each piece with the printed bars where the first match
+  starts and ends (`bars 12–13`, or `bar 12` for one bar) and the number
+  of matches in the piece. The bars start at the earliest bar a matched
+  note starts in. Pieces with the most matches come first. Opening a
   result highlights the matched notes on the sheet like the other modes.
 - Respects the tag filter and max results like the other modes.
 
@@ -54,9 +56,14 @@ bar line.
 
 - Pieces whose index entry has no timeline field yet are left out of
   Notes results, and the message says how many and that **Rebuild**
-  adds them. Rebuild fills the field like any other search field.
-- Note-text pieces (no rhythm): each note is one step long, one after
-  another; "within a beat" treats a step as a beat.
+  adds them. Rebuild with nothing ticked fills the field for every such
+  piece. A piece with no pitched notes gets an explicit empty field.
+- A match is one occurrence: it goes on while every query note name still
+  has a note that sounded in the previous matching moment. A note struck
+  anew, or (any key) another transposition, starts the next match.
+- Note-text pieces have no rhythm, so none of their notes stack: they are
+  left out of Notes search and not counted as missing the field.
+- A time signature change keeps the first time signature's beat.
 - A beat is the piece's time signature beat (quarter in 4/4, dotted
   quarter in 6/8); when unknown, a quarter.
 - A query of one note is refused with a message ("Pick two or more

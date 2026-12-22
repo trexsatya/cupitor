@@ -6,6 +6,9 @@ import { allChords, normaliseChordName } from './music-reference-data.js';
 
 // ---------- query parse / validate ----------
 
+// Note names in the Notes query may be typed in lower case ("c#", "bb").
+const notePc = (n) => pitchClass(n.charAt(0).toUpperCase() + n.slice(1));
+
 export function validateQuery(q) {
   if (!q || typeof q !== 'object') return { ok: false, error: 'query must be an object' };
   if (q.type === 'chord') {
@@ -21,8 +24,8 @@ export function validateQuery(q) {
   }
   if (q.type === 'notes') {
     if (!Array.isArray(q.notes) || !q.notes.every(n => typeof n === 'string' && n.length)) return { ok: false, error: 'notes query needs a notes array of note names' };
-    if (!q.notes.every(n => pitchClass(n) !== undefined)) return { ok: false, error: 'unrecognised note token' };
-    if (new Set(q.notes.map(pitchClass)).size < 2) return { ok: false, error: 'Pick two or more notes' };
+    if (!q.notes.every(n => notePc(n) !== undefined)) return { ok: false, error: 'unrecognised note token' };
+    if (new Set(q.notes.map(notePc)).size < 2) return { ok: false, error: 'Pick two or more notes' };
     return { ok: true };
   }
   return { ok: false, error: `unknown query type: ${q.type}` };
@@ -46,7 +49,7 @@ export function parseQuery(input) {
     return {
       type: 'notes',
       notes: raw.notes.slice(),
-      pcs: [...new Set(raw.notes.map(pitchClass))].sort((a, b) => a - b),
+      pcs: [...new Set(raw.notes.map(notePc))].sort((a, b) => a - b),
       together: raw.together === 'beat' ? 'beat' : 'sounding',
       exact: raw.exact === true,
       any_key: raw.any_key === true,
@@ -311,8 +314,9 @@ export function matchNoteGroup(query, timeline) {
   cands.sort((x, y) => x - y);
   let live = [];        // indexes of notes that may still be active, in start order
   let next = 0;
-  let count = 0, inRun = false;
-  let first = null, firstOpen = false;
+  let count = 0;
+  let first = null;
+  let prevHit = null, prevPicked = null;   // the previous matching moment: its transposition and its notes
   let prevW = -Infinity;
   for (const w of cands) {
     if (w - prevW < TIME_EPS / 2) continue;
@@ -330,24 +334,32 @@ export function matchNoteGroup(query, timeline) {
         && Math.max(timeline[x].start, timeline[y].start) < Math.min(timeline[x].end, timeline[y].end) - TIME_EPS));
     };
     const hit = targets.find(tg => (query.exact ? present === tg : (present & tg) === tg) && stacked(tg));
-    if (hit === undefined) { inRun = false; firstOpen = false; continue; }
-    if (!inRun) { count++; inRun = true; if (!first) firstOpen = true; }
-    if (firstOpen) {
-      const picked = live.filter(i => (hit >> timeline[i].pc) & 1);
-      const at = i => Math.max(timeline[i].start, w);
-      const measures = picked.map(i => measureAt(at(i)));
-      if (!first) first = { start: Math.min(...picked.map(at)), end: 0, measureStart: Infinity, measureEnd: 0, noteIndexes: [], notes: [] };
-      first.end = Math.max(first.end, ...picked.map(i => timeline[i].end));
-      first.measureStart = Math.min(first.measureStart, ...measures);
-      first.measureEnd = Math.max(first.measureEnd, ...measures);
-      picked.forEach(i => {
-        if (first.noteIndexes.includes(i)) return;
-        first.noteIndexes.push(i);
-        const nt = timeline[i];
-        first.notes.push({ measure: nt.measure, pc: nt.pc, inBar: nt.start - (starts[nt.measure - 1] || 0) });
-      });
-    }
+    if (hit === undefined) { prevHit = null; prevPicked = null; continue; }
+    const picked = live.filter(i => (hit >> timeline[i].pc) & 1);
+    // The same occurrence goes on while every query pitch class still has a note that sounded at the
+    // previous matching moment (a pedal or ringing chord, an octave added). A note struck anew for any
+    // pitch class, or another transposition, is the next occurrence.
+    const continues = prevHit === hit && [...Array(12).keys()].filter(pc => (hit >> pc) & 1)
+      .every(pc => picked.some(i => timeline[i].pc === pc && prevPicked.has(i)));
+    prevHit = hit; prevPicked = new Set(picked);
+    if (!continues) count++;
+    if (count !== 1) continue;
+    const at = i => Math.max(timeline[i].start, w);
+    if (!first) first = { start: Infinity, end: 0, measureStart: Infinity, measureEnd: 0, noteIndexes: new Set(), notes: [] };
+    first.start = Math.min(first.start, ...picked.map(at));
+    first.end = Math.max(first.end, ...picked.map(i => timeline[i].end));
+    // The bars run from the earliest bar a matched note starts in (a note held from an earlier bar
+    // counts) to the last bar the match is still going on in.
+    first.measureStart = Math.min(first.measureStart, ...picked.map(i => timeline[i].measure));
+    first.measureEnd = Math.max(first.measureEnd, ...picked.map(i => measureAt(at(i))));
+    picked.forEach(i => {
+      if (first.noteIndexes.has(i)) return;
+      first.noteIndexes.add(i);
+      const nt = timeline[i];
+      first.notes.push({ measure: nt.measure, pc: nt.pc, inBar: nt.start - (starts[nt.measure - 1] || 0) });
+    });
   }
+  if (first) first.noteIndexes = [...first.noteIndexes];
   return count ? { count, first } : null;
 }
 
@@ -376,14 +388,15 @@ function runChord(query, search) {
 }
 
 // Entries with no `search.noteTimeline` (indexed before the field existed) are skipped; the number
-// skipped is returned as `results.skipped` so the page can say so and point at Rebuild.
-function runNotes(query, search) {
-  const timeline = parseNoteTimeline(search.noteTimeline);
-  const m = timeline && matchNoteGroup(query, timeline);
+// skipped is returned as `results.skipped` so the page can say so and point at Rebuild. Note-text
+// pieces have no rhythm, so no notes stack: they are left out without being counted.
+function runNotes(query, timeline) {
+  const m = matchNoteGroup(query, timeline);
   if (!m) return null;
   const f = m.first;
   return { kind: 'notes', count: m.count, measureStart: f.measureStart, measureEnd: f.measureEnd,
-    noteIndexes: f.noteIndexes, notes: f.notes, qpb: timeline.qpb || 1, score: 1.0 };
+    noteIndexes: f.noteIndexes, notes: f.notes, qpb: timeline.qpb || 1, offset: timeline.offset || 0,
+    score: m.count };   // more matches rank first, so max results keeps the richest pieces
 }
 
 export function runQuery(input, entries) {
@@ -393,8 +406,10 @@ export function runQuery(input, entries) {
   for (const e of entries) {
     const search = e.search || {};
     if (query.type === 'notes') {
-      if (!parseNoteTimeline(search.noteTimeline)) { skipped++; continue; }
-      const m = runNotes(query, search);
+      if (e.format === 'note-text') continue;
+      const timeline = parseNoteTimeline(search.noteTimeline);
+      if (!timeline) { skipped++; continue; }
+      const m = runNotes(query, timeline);
       if (m) results.push({ pieceId: e.id, system: e.system, type: 'notes', score: m.score, match: m });
       continue;
     }

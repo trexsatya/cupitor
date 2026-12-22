@@ -14,12 +14,12 @@
 
 - Query field names: `{ type: 'notes', notes: ['C','D','F#'], together: 'sounding' | 'beat', exact: bool, any_key: bool, max_results }`.
 - Pitch classes compare as numbers 0–11; enharmonics equal; duplicates collapse.
-- Timeline: absolute time in beats from the piece start, using measure order, per-measure onsets and `<duration>` in divisions; ties make one sounding span. Note-text: note i spans [i, i+1).
+- Timeline: absolute time in beats from the piece start, using measure order, per-measure onsets and `<duration>` in divisions; ties make one sounding span. Note-text pieces have no timeline and are left out of Notes search.
 - A beat is the time signature's beat (dotted quarter in compound meters); unknown → quarter.
 - A match needs at least two of the query notes stacked (sounding at the same moment). "Sounding together" always has this; "within a beat" requires that two query notes overlap in time inside the window, held notes included. A line of query notes with no overlap is not a match.
 - Entries without `search.noteTimeline` are skipped in Notes mode, and the message says how many and to rebuild.
 - One-note query refused: "Pick two or more notes".
-- Results show `bars A–B` of the first match and the match count.
+- Results show the printed `bars A–B` (`bar A` for one bar) of the first match and the match count.
 - Chord and Melody modes unchanged.
 - Docs: the music page guide/docs (find where the search modes are documented) describe current behaviour only.
 - Master, no push.

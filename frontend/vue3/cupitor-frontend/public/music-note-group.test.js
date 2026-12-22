@@ -1,6 +1,6 @@
 // public/music-note-group.test.js — the "Notes" search: any group of note names, on one timeline.
 import { encodeMusicXml, encodeNoteText, noteTimelineOf, parseNoteTimeline } from './music-encoding.js';
-import { buildIndexEntry } from './music-index.js';
+import { buildIndexEntry, computeChanges, idsNeedingNoteTimeline } from './music-index.js';
 import { validateQuery, parseQuery, matchNoteGroup, runQuery } from './music-query.js';
 import { buildNotesQuery, matchSummary } from './music-search-ui.js';
 
@@ -17,8 +17,8 @@ const n = (name, dur, o = {}) => `<note>${o.chord ? '<chord/>' : ''}${step(name)
   + `<voice>${o.voice || 1}</voice></note>`;
 const r = (dur) => `<note><rest/><duration>${dur}</duration></note>`;
 const back = (dur) => `<backup><duration>${dur}</duration></backup>`;
-const piece = (bars, { divisions = 1, time = [4, 4] } = {}) => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1">`
-  + bars.map((b, i) => `<measure number="${i + 1}">${i === 0 ? `<attributes><divisions>${divisions}</divisions><key><fifths>0</fifths></key><time><beats>${time[0]}</beats><beat-type>${time[1]}</beat-type></time></attributes>` : ''}${b}</measure>`).join('')
+const piece = (bars, { divisions = 1, time = [4, 4], pickup = false } = {}) => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1">`
+  + bars.map((b, i) => `<measure number="${pickup ? i : i + 1}"${pickup && i === 0 ? ' implicit="yes"' : ''}>${i === 0 ? `<attributes><divisions>${divisions}</divisions><key><fifths>0</fifths></key><time><beats>${time[0]}</beats><beat-type>${time[1]}</beat-type></time></attributes>` : ''}${b}</measure>`).join('')
   + `</part></score-partwise>`;
 
 const timelineOf = (xml) => parseNoteTimeline(noteTimelineOf(encodeMusicXml(xml, { id: 't' })));
@@ -41,11 +41,30 @@ describe('timeline encoding', () => {
     const tl = timelineOf(piece([n('C', 4) + back(4) + n('E', 2, { voice: 2 }) + n('G', 2, { voice: 2 })]));
     expect(tl.map(x => [x.pc, x.start, x.end])).toEqual([[0, 0, 4], [4, 0, 2], [7, 2, 4]]);
   });
-  test('the entry carries search.noteTimeline; note-text steps are one beat each', () => {
-    const doc = encodeNoteText('C4 D4 F#4', { id: 'nt' });
-    const entry = buildIndexEntry(doc, 'C4 D4 F#4');
+  test('the entry carries search.noteTimeline; note-text pieces have none; an empty piece has an explicit empty one', () => {
+    const xml = piece([n('C', 2) + n('D', 2)]);
+    const entry = buildIndexEntry(encodeMusicXml(xml, { id: 'x' }), xml);
     expect(typeof entry.search.noteTimeline).toBe('string');
-    expect(parseNoteTimeline(entry.search.noteTimeline).map(x => [x.pc, x.start, x.end])).toEqual([[0, 0, 1], [2, 1, 2], [6, 2, 3]]);
+    expect(parseNoteTimeline(entry.search.noteTimeline).map(x => x.pc)).toEqual([0, 2]);
+    const nt = buildIndexEntry(encodeNoteText('C4 D4 F#4', { id: 'nt' }), 'C4 D4 F#4');
+    expect(nt.search.noteTimeline).toBeUndefined();
+    const emptyXml = piece([r(4)]);
+    const empty = buildIndexEntry(encodeMusicXml(emptyXml, { id: 'e' }), emptyXml);
+    expect(parseNoteTimeline(empty.search.noteTimeline)).toEqual([]);
+  });
+  test('cue notes are left out; grace notes too', () => {
+    const cue = `<note><cue/><pitch><step>E</step><octave>4</octave></pitch><duration>2</duration></note>`;
+    expect(timelineOf(piece([n('C', 2) + cue])).map(x => x.pc)).toEqual([0]);
+  });
+  test('size: the 48-bar fixture', () => {
+    const x = require('fs').readFileSync(require('path').join(__dirname, '../tests/browser/fixtures/alice-solo-48-bars.musicxml'), 'utf8');
+    const str = noteTimelineOf(encodeMusicXml(x, { id: 'a' }));
+    console.log('noteTimeline bytes for the 48-bar fixture:', str.length);
+    expect(str.length).toBeLessThan(1454);
+  });
+  test('the bar offset (pickup) is stored', () => {
+    expect(timelineOf(piece([n('C', 1), n('D', 4)], { pickup: true })).offset).toBe(1);
+    expect(timelineOf(piece([n('C', 4)])).offset).toBe(0);
   });
   test('malformed or missing field parses to null', () => {
     expect(parseNoteTimeline(undefined)).toBeNull();
@@ -72,7 +91,7 @@ describe('sounding together', () => {
     const xml = piece([n('C', 4, { tie: 'start' }), n('C', 4, { tie: 'stop' }) + back(4) + n('D', 4, { voice: 2 }) + back(4) + n('F#', 4, { voice: 3 })]);
     const m = find(xml, ['C', 'D', 'F#']);
     expect(m.count).toBe(1);
-    expect(m.first.measureStart).toBe(2);
+    expect([m.first.measureStart, m.first.measureEnd]).toEqual([1, 2]);   // the held C started in bar 1
     expect(find(piece([n('C', 4), n('D', 4) + back(4) + n('F#', 4, { voice: 2 })]), ['C', 'D', 'F#'])).toBeNull();
   });
   test('a held note counts with later notes; one that has stopped does not', () => {
@@ -139,7 +158,7 @@ describe('runQuery in Notes mode', () => {
     expect(res.map(x => x.pieceId)).toEqual(['hit']);
     expect(res.skipped).toBe(1);
     const mm = res[0].match;
-    expect(mm).toMatchObject({ kind: 'notes', count: 2, measureStart: 1, measureEnd: 1 });
+    expect(mm).toMatchObject({ kind: 'notes', count: 2, measureStart: 1, measureEnd: 1, score: 2 });
     expect(mm.noteIndexes.length).toBe(2);
     expect(matchSummary(res[0])).toBe('bar 1 · 2 matches');
     expect(matchSummary({ match: { kind: 'notes', count: 1, measureStart: 3, measureEnd: 4 } })).toBe('bars 3–4 · 1 match');
@@ -147,5 +166,91 @@ describe('runQuery in Notes mode', () => {
   test('max_results caps the list', () => {
     const e = ['a', 'b', 'c'].map(id => withField(id, piece([n('C', 4) + back(4) + n('E', 4, { voice: 2 })])));
     expect(runQuery(buildNotesQuery(['C', 'E'], { max_results: 2 }), e).length).toBe(2);
+  });
+});
+
+const chordOf = (names, dur = 4) => names.map((nm, i) => n(nm, dur, { chord: i > 0 })).join('');
+
+describe('occurrences', () => {
+  const key = { any_key: true };
+  test('I-IV-V-I block chords, any key: four matches, the first lights only bar 1', () => {
+    const xml = piece([chordOf(['C', 'E', 'G']), chordOf(['F', 'A', 'C']), chordOf(['G', 'B', 'D']), chordOf(['C', 'E', 'G'])]);
+    const m = find(xml, ['C', 'E', 'G'], key);
+    expect(m.count).toBe(4);
+    expect([m.first.measureStart, m.first.measureEnd]).toEqual([1, 1]);
+    expect(m.first.notes.length).toBe(3);
+    expect(m.first.notes.every(x => x.measure === 1)).toBe(true);
+  });
+  test('the same chord struck again in the next bar is a second match', () => {
+    const m = find(piece([chordOf(['C', 'E', 'G']), chordOf(['C', 'E', 'G'])]), ['C', 'E', 'G']);
+    expect(m.count).toBe(2);
+    expect([m.first.measureStart, m.first.measureEnd]).toEqual([1, 1]);
+  });
+  test('a held C pedal under E G struck each bar: one match per bar', () => {
+    const xml = piece([
+      n('C', 4, { tie: 'start' }) + back(4) + n('E', 4, { voice: 2 }) + n('G', 4, { chord: true, voice: 2 }),
+      n('C', 4, { tie: 'both' }) + back(4) + n('E', 4, { voice: 2 }) + n('G', 4, { chord: true, voice: 2 }),
+      n('C', 4, { tie: 'stop' }) + back(4) + n('E', 4, { voice: 2 }) + n('G', 4, { chord: true, voice: 2 }),
+    ]);
+    expect(find(xml, ['C', 'E', 'G']).count).toBe(3);
+  });
+  test('an octave added while the chord rings is still one match', () => {
+    const xml = piece([chordOf(['C4', 'E4', 'G4']) + back(4) + r(2) + n('C5', 2, { voice: 2 })]);
+    expect(find(xml, ['C', 'E', 'G']).count).toBe(1);
+  });
+});
+
+describe('Notes search details', () => {
+  test('sounding mode: a note held from an earlier bar starts the bar range there', () => {
+    const xml = piece([n('C', 4, { tie: 'start' }), n('C', 4, { tie: 'stop' }) + back(4) + n('E', 4, { voice: 2 })]);
+    const m = find(xml, ['C', 'E']);
+    expect([m.first.measureStart, m.first.measureEnd]).toEqual([1, 2]);
+    expect(m.first.notes.some(x => x.measure === 1)).toBe(true);
+  });
+  test('exact + within a beat: a passing extra note in the window is not a match', () => {
+    const o = { divisions: 4 };   // one beat = 4 divisions
+    const base = n('C', 4) + back(4) + n('E', 2, { voice: 2 }) + n('G', 2, { voice: 2 });
+    expect(find(piece([base], o), ['C', 'E', 'G'], { together: 'beat', exact: true }).count).toBe(1);
+    const passing = n('C', 4) + back(4) + n('E', 1, { voice: 2 }) + n('D', 1, { voice: 2 }) + n('G', 1, { voice: 2 });
+    expect(find(piece([passing], o), ['C', 'E', 'G'], { together: 'beat', exact: true })).toBeNull();
+    expect(find(piece([passing], o), ['C', 'E', 'G'], { together: 'beat' }).count).toBe(1);
+  });
+  test('lower-case note names are accepted', () => {
+    expect(validateQuery({ type: 'notes', notes: ['c', 'f#', 'bb'] }).ok).toBe(true);
+    expect(parseQuery({ type: 'notes', notes: ['c', 'f#', 'bb'] }).pcs).toEqual([0, 6, 10]);
+  });
+  test('results show printed bar numbers; the richest pieces rank first and survive max results', () => {
+    const mk = (id, xml, format = 'musicxml') => ({ id, format, system: 'western', search: buildIndexEntry(encodeMusicXml(xml, { id }), xml).search });
+    const pick = (id, bars) => mk(id, piece(bars, { pickup: true }));
+    const once = pick('once', [r(1), n('C', 4) + back(4) + n('E', 4, { voice: 2 })]);
+    const twice = pick('twice', [r(1), n('C', 4) + back(4) + n('E', 4, { voice: 2 }), r(4), n('C', 4) + back(4) + n('E', 4, { voice: 2 })]);
+    const res = runQuery(buildNotesQuery(['C', 'E'], { max_results: 1 }), [once, twice]);
+    expect(res.map(x => x.pieceId)).toEqual(['twice']);
+    expect(matchSummary(res[0])).toBe('bar 1 · 2 matches');   // sequential bar 2 is printed bar 1 after the pickup
+  });
+  test('note-text pieces are left out and not counted as needing a rebuild', () => {
+    const doc = encodeNoteText('C4 D4', { id: 'nt' });
+    const e = { id: 'nt', format: 'note-text', system: 'western', search: buildIndexEntry(doc, 'C4 D4').search };
+    const res = runQuery(buildNotesQuery(['C', 'D']), [e]);
+    expect(res.length).toBe(0);
+    expect(res.skipped).toBe(0);
+  });
+});
+
+describe('backfill of the note timeline', () => {
+  const xml = piece([n('C', 4)]);
+  const current = () => buildIndexEntry(encodeMusicXml(xml, { id: 'a' }), xml);
+  test('ids of entries without a timeline, note-text excluded', () => {
+    const old = current(); delete old.search.noteTimeline; old.id = 'old';
+    const nt = { id: 'nt', format: 'note-text', search: {} };
+    expect(idsNeedingNoteTimeline([current(), old, nt])).toEqual(['old']);
+  });
+  test('forceIds re-encodes an unchanged piece; the rest stay skipped', () => {
+    const entry = current(); delete entry.search.noteTimeline;
+    const piece1 = { id: 'a', title: 'a', format: 'musicxml', source: xml, key: 'C' };
+    expect(computeChanges({ system: 'western', pieces: [piece1], currentIndex: [entry] }).changed).toEqual([]);
+    const r2 = computeChanges({ system: 'western', pieces: [piece1], currentIndex: [entry], forceIds: new Set(['a']) });
+    expect(r2.changed).toEqual(['a']);
+    expect(r2.index[0].search.noteTimeline).toBeTruthy();
   });
 });

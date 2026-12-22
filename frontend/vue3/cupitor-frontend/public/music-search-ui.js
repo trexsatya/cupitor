@@ -52,7 +52,9 @@ export function matchSummary(result) {
   if (!m) return '';
   const score = typeof result.score === 'number' ? ` · score ${result.score.toFixed(2)}` : '';
   if (m.kind === 'notes') {
-    const bars = m.measureStart === m.measureEnd ? `bar ${m.measureStart}` : `bars ${m.measureStart}–${m.measureEnd}`;
+    const off = m.offset || 0;   // printed bar numbers, as the opened sheet shows them
+    const a = m.measureStart - off, b = m.measureEnd - off;
+    const bars = a === b ? `bar ${a}` : `bars ${a}–${b}`;
     return `${bars} · ${m.count} match${m.count === 1 ? '' : 'es'}`;
   }
   if (m.kind === 'chord') return `chords: ${(m.symbols || []).join(' ')}${score}`;

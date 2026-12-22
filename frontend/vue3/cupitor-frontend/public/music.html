@@ -724,7 +724,7 @@
         <div id="notesNoteButtons"></div>
         <input id="notesTokens" type="text" placeholder="C D F#" aria-label="Note names" style="width:16em">
         <div>
-          <button class="btn toggle" data-for="notesBeat" title="Notes may be spread over one beat (broken chords), also across a bar line. Off: all the notes must sound at the same moment."><span class="ic">🎼</span><span class="txt">within a beat</span></button>
+          <button class="btn toggle" data-for="notesBeat" title="Notes may be spread over one beat, also across a bar line (broken chords). At least two of the query notes must sound together, so a one-voice arpeggio does not match. Off: all the notes must sound at the same moment."><span class="ic">🎼</span><span class="txt">within a beat</span></button>
           <button class="btn toggle" data-for="notesExact" title="No other note names in that moment or beat"><span class="ic">🎯</span><span class="txt">exact</span></button>
           <button class="btn toggle" data-for="notesAnyKey" title="Match the same intervals in any key"><span class="ic">🔀</span><span class="txt">any key</span></button>
           <input type="checkbox" id="notesBeat" hidden>
@@ -1293,7 +1293,7 @@ Can you hear it?       &gt; ask()"></textarea>
 <button id="fabPlay" title="Play / pause" aria-label="Play or pause"><span id="fabIcon">▶</span><span id="fabTag" hidden></span></button>
 
 <script type="module">
-  import { getSystemFromUrl, getMusicResourceUrl, loadLibrary, loadIndex, computeChanges, pushPending, filterByTags, removePieceFromLibrary } from './music-index.js';
+  import { getSystemFromUrl, getMusicResourceUrl, loadLibrary, loadIndex, computeChanges, idsNeedingNoteTimeline, pushPending, filterByTags, removePieceFromLibrary } from './music-index.js';
   import { splitMusicXmlPieces, defaultTitlePrefix, pieceTitle } from './music-split.js';
   import { runQuery } from './music-query.js';
   import { createMusicRenderer, resolveMatchMeasures, collapsedChordSpans, groupsInsideBars, formatMeasureRanges,
@@ -1517,8 +1517,11 @@ Can you hear it?       &gt; ask()"></textarea>
 
   document.getElementById('rebuildBtn').onclick = async () => {
     const selectedIds = new Set(Array.from(document.querySelectorAll('.sel:checked')).map(c => c.dataset.id));
+    // Nothing ticked: also re-encode the pieces whose index entry has no note timeline yet (indexed before
+    // the Notes search), so one press of Rebuild makes the whole library searchable by notes.
+    const backfillIds = selectedIds.size ? new Set() : new Set(idsNeedingNoteTimeline(index));
     const reselected = index
-      .filter(e => selectedIds.has(e.id))
+      .filter(e => selectedIds.has(e.id) || backfillIds.has(e.id))
       .map(e => ({ id: e.id, title: e.title, format: e.format, source: null, key: e.key }));
     // For already-indexed pieces we need their source; prefer the local store, else fetch the detail file.
     for (const r of reselected) {
@@ -1531,7 +1534,7 @@ Can you hear it?       &gt; ask()"></textarea>
     setStatus('Encoding…');
     try {
       const { changed, changedPieces, index: nextIndex } = computeChanges({ system, pieces, currentIndex: index,
-        force: selectedIds.size > 0, updatedAt: new Date().toISOString().slice(0, 10) });
+        force: selectedIds.size > 0, forceIds: backfillIds, updatedAt: new Date().toISOString().slice(0, 10) });
       index = nextIndex; pending.length = 0;
       let localError = null;
       try { await store.putPieces(system, changedPieces); } catch (e) { localError = e.message; }
@@ -7138,7 +7141,7 @@ Can you hear it?       &gt; ask()"></textarea>
     catch (e) { document.getElementById('searchMsg').textContent = 'Invalid query: ' + e.message; return; }
     const tagNote = tagFilter.size ? ` (tags: ${[...tagFilter].join(', ')})` : '';
     // Pieces indexed before the note timeline existed cannot be searched by notes until they are rebuilt.
-    const skipNote = results.skipped ? ` · ${results.skipped} piece${results.skipped === 1 ? '' : 's'} not searched: press Rebuild in Manage library to add them` : '';
+    const skipNote = results.skipped ? ` · ${results.skipped} piece${results.skipped === 1 ? ' is' : 's are'} not searched yet: press Rebuild in Manage library with nothing ticked` : '';
     document.getElementById('searchMsg').textContent = `${results.length} match${results.length === 1 ? '' : 'es'}${tagNote}${skipNote}`;
     renderResults(results);
   };

@@ -572,27 +572,40 @@ The music app (`music.html`) has three search modes: **Chord**, **Melody**
 and **Notes**.
 
 **Notes** finds any group of note names, with or without a chord name. Type
-the names (`C D F#`, flats and sharps allowed) or tap the note buttons.
-Octave does not matter, enharmonic names are the same note and a name
-typed twice counts once. Pick at least two notes.
+the names (`C D F#`, flats and sharps allowed, upper or lower case) or tap
+the note buttons. Octave does not matter, enharmonic names are the same note
+and a name typed twice counts once. Pick at least two notes. Notes search
+covers MusicXML pieces; a piece given as plain note text has no rhythm, so
+none of its notes sound together and it is left out.
 
 - By default a match is a moment where every note sounds at once, in any
   voice. A note that is still held or tied, also over a bar line, counts
   with notes struck later.
 - **within a beat** finds a one-beat window, sliding along the piece, in
-  which every note starts or sounds, and at least two of the notes sound
-  together at some moment (a held note counts while another one starts).
-  Notes that only follow one another, with no overlap, are not a match. This
-  finds broken chords, also across a bar line. The beat is the time signature's beat (a dotted quarter in 6/8,
-  9/8 and 12/8; a quarter if the piece has no time signature). A piece
-  given as plain note text has no rhythm, so each note is one beat.
+  which every note starts or sounds. At least two of the notes must sound
+  together at some moment of the window (a held note counts while another
+  one starts). So a broken chord whose first note is still ringing matches,
+  and a one-voice arpeggio where each note ends before the next starts does
+  not. This finds broken chords, also across a bar line. The beat is the
+  time signature's beat (a dotted quarter in 6/8, 9/8 and 12/8; a quarter if
+  the piece has no time signature). A time signature change later in the
+  piece keeps the first time signature's beat.
 - **exact** allows no other note names in that moment or beat.
 - **any key** also finds the same notes moved up or down by any interval.
 
-Each result shows the bars where the first match starts and ends
-(`bars 12–13`) and how many matches the piece has. Opening a result shows
-those bars and colours the matched notes.
+A piece has one match for each time the group is played. The same chord
+ringing on, or with an octave added, is one match. The chord struck again,
+or a note of the group struck again, starts the next match. With **any key**
+a change to another transposition starts the next match.
+
+Each result shows the printed bar numbers where the first match starts and
+ends (`bars 12–13`, or `bar 12`) and how many matches the piece has. The
+bars start at the earliest bar a matched note starts in, so a note held from
+bar 12 into bar 13 gives `bars 12–13`. Pieces with the most matches come
+first, and **max results** keeps those. Opening a result shows those bars and
+colours the notes of the first match.
 
 Notes search reads the `noteTimeline` field of the library index, which
-**Rebuild** writes for a piece. A piece without it is left out. The search
-message says how many pieces were left out and to press **Rebuild**.
+**Rebuild** writes. A piece without it is left out. The search message says
+how many pieces were left out. Press **Rebuild** in Manage library with
+nothing ticked to add the field to every such piece at once.

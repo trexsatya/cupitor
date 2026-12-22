@@ -157,7 +157,13 @@ function encodePiece(piece) {
 }
 
 // Pure: encode + diff pieces against the current index. No network, no storage.
-export function computeChanges({ system, pieces, currentIndex = [], force = false, updatedAt = null }) {
+// Pure: ids of index entries that Notes search cannot read yet (no note timeline in their search
+// summary). Note-text pieces have none by design. Rebuild with nothing ticked re-encodes these.
+export function idsNeedingNoteTimeline(index) {
+  return (index || []).filter(e => e.format !== 'note-text' && !(e.search && e.search.noteTimeline)).map(e => e.id);
+}
+
+export function computeChanges({ system, pieces, currentIndex = [], force = false, forceIds = null, updatedAt = null }) {
   const currentById = new Map(currentIndex.map(e => [e.id, e]));
   const changedPieces = [];   // [{ entry, detail }]
   const changed = [];
@@ -170,7 +176,8 @@ export function computeChanges({ system, pieces, currentIndex = [], force = fals
     entry.updatedAt = updatedAt;
     if (prev && prev.tags && prev.tags.length) entry.tags = prev.tags;   // tags are user metadata — survive rebuilds
     if (prev && prev.note) entry.note = prev.note;                       // …and so is the practice note
-    if (!force && prev && prev.contentHash === entry.contentHash) continue; // unchanged
+    const forced = force || (forceIds && forceIds.has(piece.id));
+    if (!forced && prev && prev.contentHash === entry.contentHash) continue; // unchanged
     changedPieces.push({ entry, detail });
     changed.push(entry.id);
   }

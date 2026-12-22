@@ -76,42 +76,48 @@ export function unpackContour(str) {
 }
 
 // The timeline as one compact string for the search index:
-//   "<qpb×1000>:<bar starts>|<notes>"  — numbers are whole thousandths of a beat in base 36.
-//   bar starts: comma-separated; notes: space-separated "<pc in base 12><start delta>.<length>", in start
-//   order, each start counted from the previous note's start.
-const milli = (x) => Math.max(0, Math.round(x * 1000));
+//   "<quarters per beat ×1000, base 36>,<bar offset>:<bar starts>|<notes>"
+// Times are whole ticks of 1/48 beat in base 36. Bar starts are comma-separated, each counted from the
+// previous bar's start. Notes are space-separated "<pitch class in base 12><start delta>.<length>" in
+// start order, each start counted from the previous note's start. A piece with no pitched notes still
+// gets the header and an empty note list, so it reads as "searched, nothing there".
+export const TICKS_PER_BEAT = 48;
+const ticks = (x) => Math.max(0, Math.round(x * TICKS_PER_BEAT + 1e-9));
 export function noteTimelineOf(doc) {
   const t = doc && doc.timeline;
-  if (!t || !t.notes || !t.notes.length) return '';
+  if (!t) return '';
+  let prevBar = 0;
+  const bars = t.measureStarts.map((b) => { const v = ticks(b); const d = v - prevBar; prevBar = v; return d.toString(36); });
   let prev = 0;
   const notes = t.notes.map((n) => {
-    const s = milli(n.start);
-    const tok = `${n.pc.toString(12)}${(s - prev).toString(36)}.${Math.max(1, milli(n.end) - s).toString(36)}`;
+    const s = ticks(n.start);
+    const tok = `${n.pc.toString(12)}${(s - prev).toString(36)}.${Math.max(1, ticks(n.end) - s).toString(36)}`;
     prev = s;
     return tok;
   });
-  return `${milli(t.qpb || 1).toString(36)}:${t.measureStarts.map(b => milli(b).toString(36)).join(',')}|${notes.join(' ')}`;
+  return `${Math.round((t.qpb || 1) * 1000).toString(36)},${t.offset || 0}:${bars.join(',')}|${notes.join(' ')}`;
 }
 
 // Inverse of noteTimelineOf: [{ pc, start, end, measure }] in beats, `measure` = 1-based bar the note
-// starts in. The array also carries non-enumerable `measureStarts` (beats) and `qpb`.
-// A missing or malformed string gives null.
+// starts in. The array also carries non-enumerable `measureStarts` (beats), `qpb` and `offset`.
+// A piece with no notes gives []; a missing or malformed string gives null.
 export function parseNoteTimeline(str) {
-  const m = /^([0-9a-z]+):([0-9a-z,]*)\|(.*)$/.exec(typeof str === 'string' ? str : '');
+  const m = /^([0-9a-z]+),(-?[0-9]+):([0-9a-z,]*)\|(.*)$/.exec(typeof str === 'string' ? str : '');
   if (!m) return null;
-  const starts = m[2] ? m[2].split(',').map(x => parseInt(x, 36) / 1000) : [];
+  let acc = 0;
+  const startTicks = m[3] ? m[3].split(',').map(x => (acc += parseInt(x, 36))) : [];
   const out = [];
   let s = 0, bar = 0;
-  for (const tok of m[3].split(' ').filter(Boolean)) {
+  for (const tok of m[4].split(' ').filter(Boolean)) {
     const t = /^([0-9ab])([0-9a-z]+)\.([0-9a-z]+)$/.exec(tok);
     if (!t) return null;
     s += parseInt(t[2], 36);
-    const start = s / 1000;
-    while (bar + 1 < starts.length && starts[bar + 1] <= start + 1e-9) bar++;
-    out.push({ pc: parseInt(t[1], 12), start, end: (s + parseInt(t[3], 36)) / 1000, measure: bar + 1 });
+    while (bar + 1 < startTicks.length && startTicks[bar + 1] <= s) bar++;
+    out.push({ pc: parseInt(t[1], 12), start: s / TICKS_PER_BEAT, end: (s + parseInt(t[3], 36)) / TICKS_PER_BEAT, measure: bar + 1 });
   }
-  Object.defineProperty(out, 'measureStarts', { value: starts });
+  Object.defineProperty(out, 'measureStarts', { value: startTicks.map(v => v / TICKS_PER_BEAT) });
   Object.defineProperty(out, 'qpb', { value: parseInt(m[1], 36) / 1000 });
+  Object.defineProperty(out, 'offset', { value: parseInt(m[2], 10) });
   return out;
 }
 
@@ -126,7 +132,8 @@ function normalizeNoteText(txt) {
 // ---------- note timeline (search "Notes" mode) ----------
 // Every sounded note on ONE piece-wide timeline, in beats from the piece start: pitch class, start,
 // end. `doc.timeline = { notes:[{pc,start,end}], measureStarts:[beat of each bar's downbeat],
-// qpb: quarters per beat }`. It lives next to the voices but is not part of the stored detail; the
+// qpb: quarters per beat, offset: sequential bar minus printed bar }`. MusicXML only: note-text has no
+// rhythm, so it has no stacked notes and no timeline. It lives next to the voices but is not part of the stored detail; the
 // index entry packs it (music-index.js noteTimelineOf).
 
 // Quarter notes per beat for a time signature: the written beat unit, a dotted quarter in compound
@@ -136,6 +143,16 @@ export function quartersPerBeat(beats, beatType) {
   if (!(n > 0) || !(d > 0)) return 1;
   if (d === 8 && n > 3 && n % 3 === 0) return 1.5;
   return 4 / d;
+}
+
+// Sequential bar number minus printed bar number: leading pickup (implicit) bars count, else the first
+// bar's printed number decides. Same rule the sheet uses, so bar numbers in search results match it.
+function measureOffsetOf(bars) {
+  let lead = 0;
+  for (const b of bars) { if ($(b).attr('implicit') === 'yes') lead++; else break; }
+  if (lead > 0) return lead;
+  const printed = parseInt($(bars[0]).attr('number'), 10);
+  return Number.isFinite(printed) ? 1 - printed : 0;
 }
 
 // MusicXML -> timeline. Parts share the bar grid (a bar is as long as the longest part's bar), so
@@ -161,6 +178,7 @@ function timelineOfMusicXml($xml, qpb, nominalQuarters) {
         else if (tag === 'forward') { cursor += dur; extent = Math.max(extent, cursor); }
         else if (tag === 'note') {
           if ($(this).children('grace').length) return;
+          if ($(this).children('cue').length) { if (!$(this).children('chord').length) { lastStart = cursor; cursor += dur; extent = Math.max(extent, cursor); } return; }
           const isChord = $(this).children('chord').length > 0;
           const start = isChord ? lastStart : cursor;
           if (!isChord) { lastStart = cursor; cursor += dur; }
@@ -206,7 +224,7 @@ function timelineOfMusicXml($xml, qpb, nominalQuarters) {
     }));
   });
   out.sort((a, b) => (a.start - b.start) || (a.pc - b.pc));
-  return { notes: out, measureStarts, qpb };
+  return { notes: out, measureStarts, qpb, offset: measureOffsetOf(parts[0] || []) };
 }
 
 export function encodeNoteText(txt, meta = {}) {
@@ -222,9 +240,6 @@ export function encodeNoteText(txt, meta = {}) {
   }
   const key = meta.key || 'C';
   const keyOverride = normalizeKeyOverride(meta.keyOverride);
-  // Note-text has no rhythm: note i is one step long, [i, i+1); each line starts a "measure".
-  const timeline = { notes: pitch.map((m, i) => ({ pc: ((m % 12) + 12) % 12, start: i, end: i + 1 })), measureStarts: [], qpb: 1 };
-  measureIndex.forEach((m, i) => { if (i === 0 || m !== measureIndex[i - 1]) timeline.measureStarts.push(i); });
   const voice = {
     pitch,
     name,
@@ -243,8 +258,7 @@ export function encodeNoteText(txt, meta = {}) {
       sourceUrl: meta.sourceUrl || null, youtube: meta.youtube || null,
       key, keyOverride, time: null, tempo: null, instrument: meta.instrument || null
     },
-    voices: [voice],
-    timeline
+    voices: [voice]
   };
 }
 

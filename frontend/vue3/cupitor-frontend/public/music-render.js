@@ -3965,7 +3965,7 @@ export function createMusicRenderer(container, opts = {}) {
       const byM = renderedNotesByMeasure();
       const lit = [], claimed = new Set();
       (notes || []).forEach((m) => {
-        const cands = (byM[m.measure - measureOffset] || []).filter((n) => n.midi != null && ((n.midi % 12) + 12) % 12 === m.pc && !claimed.has(n));
+        const cands = (byM[m.measure - measureOffset] || []).filter((n) => n.midi != null && !n.grace && ((n.midi % 12) + 12) % 12 === m.pc && !claimed.has(n));
         if (!cands.length) return;
         const barStart = measureStartBeat(m.measure);
         let best = cands[0], gap = Infinity;

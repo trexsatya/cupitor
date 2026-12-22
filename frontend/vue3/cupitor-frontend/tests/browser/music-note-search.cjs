@@ -12,7 +12,7 @@ const xml = bars => `<?xml version="1.0"?><score-partwise version="3.1"><part-li
 const back = d => `<backup><duration>${d}</duration></backup>`;
 const across = xml([rest(6) + note('C', 2, 'start'), note('C', 4, 'stop') + back(4) + note('D', 1, '', 2) + note('F#', 1, '', 2) + rest(2, 2)]);
 const without = xml([note('D', 4) + back(4) + note('E', 2, '', 2) + rest(2, 2) + rest(4, 2), rest(8)]);
-const sources = { across, without };
+const sources = { across, without, older: across };
 const detailOf = id => ({ format: 'musicxml', source: sources[id], voices: [], meta: { id, title: id, key: 'C' } });
 
 let indexJson = [];
@@ -39,8 +39,8 @@ async function main() {
     indexJson = await page.evaluate(async (pieces) => {
       const { computeChanges } = await import('./music-index.js');
       const { index } = computeChanges({ system: 'western', pieces: pieces.map(p => ({ id: p.id, title: p.id, format: 'musicxml', source: p.source, key: 'C' })), currentIndex: [] });
-      const old = JSON.parse(JSON.stringify(index[0])); old.id = 'old-entry'; old.title = 'old-entry'; delete old.search.noteTimeline;
-      return [...index, old];
+      const older = index.find(e => e.id === 'older'); delete older.search.noteTimeline;   // indexed before the field existed
+      return index;
     }, Object.keys(sources).map(id => ({ id, source: sources[id] })));
     await page.reload();
     await page.locator('input[name="searchMode"][value="notes"]').check();
@@ -62,13 +62,13 @@ async function main() {
     // Sounding together: the broken chord is not one moment, so nothing matches; the old entry is reported.
     await search('C D F#');
     assert((await page.locator('#searchMsg').textContent()).includes('0 matches'));
-    assert((await page.locator('#searchMsg').textContent()).includes('1 piece not searched'), 'says how many pieces need Rebuild');
-    assert((await page.locator('#searchMsg').textContent()).includes('Rebuild'));
+    assert((await page.locator('#searchMsg').textContent()).includes('1 piece is not searched yet'), 'says how many pieces need Rebuild');
+    assert((await page.locator('#searchMsg').textContent()).includes('Rebuild in Manage library with nothing ticked'));
 
     // Within a beat: found across the bar line.
     await search('C D F#', ['notesBeat']);
     const rows = page.locator('#results .resultRow');
-    assert.equal(await rows.count(), 1);
+    assert.equal(await rows.count(), 1, 'the entry without a timeline is not searched');
     const text = await rows.first().textContent();
     assert(text.includes('across') && text.includes('bars 1–2') && text.includes('1 match'), text);
 
@@ -79,14 +79,23 @@ async function main() {
     assert.equal(lit, 3, 'the three matched notes are highlighted');
     assert((await page.locator('#previewMsg').textContent()).includes('measures 1–2'));
 
+    // Rebuild with nothing ticked adds the timeline to the old entry, then it is searched too.
+    await page.evaluate(() => { document.getElementById('managerSection').open = true });
+    assert.equal(await page.locator('.sel:checked').count(), 0);
+    await page.locator('#rebuildBtn').click();
+    await page.waitForFunction(() => /Encoded 1 piece/.test(document.body.innerText));
+    await search('C D F#', ['notesBeat']);
+    assert.equal(await page.locator('#results .resultRow').count(), 2);
+    assert(!(await page.locator('#searchMsg').textContent()).includes('not searched'));
+
     // Any key: E F# has the same shape (two semitones apart, stacked) as C D and D E.
     await search('E F#', ['notesBeat']);
     assert.equal(await page.locator('#results .resultRow').count(), 0);
     await search('E F#', ['notesBeat', 'notesAnyKey']);
-    assert.equal(await page.locator('#results .resultRow').count(), 2);
+    assert.equal(await page.locator('#results .resultRow').count(), 3);
 
     assert.deepEqual(errors, []);
-    console.log('Notes search: one-note refusal, rebuild message, within a beat across a bar line, the sheet highlight and any key passed');
+    console.log('Notes search: one-note refusal, rebuild message, within a beat across a bar line, the Rebuild backfill, the sheet highlight and any key passed');
   } finally { await browser.close(); }
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });
