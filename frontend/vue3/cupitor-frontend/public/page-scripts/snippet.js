@@ -843,12 +843,16 @@
 
     function sendSelected() {
       if (!state.selected.size || !canSend()) return;
+      // In the app, each line also carries `index`, its place in the list, so the
+      // app can tell lines next to each other from lines apart. The native host
+      // channel gets the lines without it.
+      const inApp = typeof opts.onCapture === 'function';
       const lines = state.cues
         .map((c, index) => ({ c, index }))
         .filter(({ c }) => state.selected.has(c.id))
         .map(({ c, index }) => {
-          // `index` is the line's place in the list, so the receiver can tell lines next to each other from lines apart.
-          const line = { start: c.start, end: c.end, text: c.text, index };
+          const line = { start: c.start, end: c.end, text: c.text };
+          if (inApp) line.index = index;
           if (c.translation) line.translation = c.translation;
           return line;
         });
