@@ -18,9 +18,10 @@ guide gives.
 
 ## For learners: how to use this guide
 
-- **From the app:** press **Ask AI to create or edit a playlist** (in **Playlists**),
+- **From the app:** press **✨ AI** in **Playlists** and choose **Create or edit a playlist**,
+  which opens **Ask AI to create or edit a playlist**,
   **Ask AI to create a word map** (in **Word maps**, under **More**),
-  **Ask AI to write vocabulary** (in **Add to Vocabulary**) or
+  **Ask AI to write vocabulary** (**Add to Vocabulary** → **✨ AI** → **Write vocabulary**) or
   **Ask AI to write study calls** (in **Study calls**, in the installed app). On a phone the
   playlist button shows only a magic wand icon. Each one gives
   you a prompt to paste into any AI chat. The prompt links to this guide and
@@ -29,8 +30,8 @@ guide gives.
   **Copy AI guide**, which copies it instead). When the AI has made it, bring
   it back in the same dialog: press **Import file…** for the AI's file, or
   paste its whole reply and press **Import pasted reply**.
-- **Hints for searching:** press **Ask AI to write hints** (in **Add to
-  Vocabulary**) and follow its four steps. See section 4.
+- **Hints for searching:** choose **Ask AI to write hints** (in **Add to
+  Vocabulary**: **✨ AI** → **Write hints**) and follow its four steps. See section 4.
 - **Any AI chat** (ChatGPT, Claude, Gemini, Copilot and others): attach this
   file or paste its text into the chat, then ask for what you want.
 - **Tools that support skills** (for example Claude): add the folder
@@ -79,15 +80,16 @@ Example requests:
 | Job | You produce | The learner brings it in with |
 | --- | --- | --- |
 | Vocabulary | Vocabulary lines | **Add to Vocabulary** dialog |
-| Updating existing vocabulary | One JSON block with only the lines to change, move, merge or split | **Add to Vocabulary → Ask AI to write vocabulary → Update**: download the file for the AI, then bring its answer back |
+| Updating existing vocabulary | One JSON block with only the lines to change, move, merge or split | **Add to Vocabulary → ✨ AI → Write vocabulary → Update**: download the file for the AI, then bring its answer back |
 | Playlist of video clips | Vocabulary lines for a new category | **Add to Vocabulary**, then **Playlists → From Category** |
-| Playlist of flashcards | One playlist JSON block of new cards | **Playlists → Ask AI to create or edit a playlist → Create**: import the file or the pasted reply |
-| Editing an existing playlist | One JSON block with only the cards to add, change or remove | **Playlists → Ask AI to create or edit a playlist → Edit**: **Download file**, attach the file, then **Import file…** with the AI's file or paste its reply and **Review changes**, then **Apply** |
+| Playlist of flashcards | One playlist JSON block of new cards | **Playlists → ✨ AI → Create or edit a playlist → Create**: import the file or the pasted reply |
+| Editing an existing playlist | One JSON block with only the cards to add, change or remove | **Playlists → ✨ AI → Create or edit a playlist → Edit**: **Download file**, attach the file, then **Import file…** with the AI's file or paste its reply and **Review changes**, then **Apply** |
+| Playlists from a video, podcast or other media | One JSON block of cards in three levels, each with a clip start and end taken from the media's subtitles | **Playlists → ✨ AI → Playlist from a video or audio**, or **✨ AI** → **Playlist from these subtitles** in the subtitle panel of the media being played: give the link and the SRT subtitles, copy the prompt, paste the reply, preview and import. The cards go into one folder of three playlists: **1 Practical**, **2 Concepts** and **3 Deep dive** |
 | Word map | One JSON object | **Word maps → Edit → More → JSON → Import as new map** |
 | Editing an existing word map | One JSON block with only the words and connections to add, change or remove | **Word maps → More → Edit with AI**: download the file for the AI, then bring its answer back |
 | Hint mappings | Lines for a hint file | A file in the learner's GitHub data repository |
 | Study calls | One JSON block of questions | **Study calls → Ask AI to write study calls**: import the file or the pasted reply, then review and schedule the calls |
-| Correcting misheard subtitle lines | One JSON block with only the lines that change | **Refine with AI** on a Practice card, or **Playlists → Refine subtitles with AI**: download the file for the AI, then bring its answer back |
+| Correcting misheard subtitle lines | One JSON block with only the lines that change | **Refine with AI** on a Practice card, or **Playlists → ✨ AI → Refine subtitles**: download the file for the AI, then bring its answer back |
 
 **Before saving anything**, the learner needs their own data repository on
 GitHub. Open Settings → **Data & account** → **Account** and sign in: in the
@@ -963,8 +965,7 @@ The learner starts it in one of two places:
 - **Refine with AI** (the wand button) in a Practice card's row of line
   buttons, next to ↑＋ ↓＋ ↺. It is only on clip cards that come from a
   subtitle file, not on cards the learner wrote.
-- **Refine subtitles with AI** in **Playlists**, beside **Ask AI to create or
-  edit a playlist**. It takes every clip of one playlist: the open one at
+- **Refine subtitles with AI** (the window **Playlists** → **✨ AI** → **Refine subtitles** opens). It takes every clip of one playlist: the open one at
   first, and the learner can choose another of their own in the first step.
 
 The window has four steps: what the AI will fix, **Download file** (or

@@ -1,5 +1,6 @@
 import { parseMediaUrl, youtubeStartSeconds } from './recordings-merge.js'
 import { spotifyClipSegments } from './spotify-clips.js'
+import { mediaFileType } from './media-file.js'
 
 export function clipFallbackSeconds(value) {
   const n = Number(value)
@@ -15,6 +16,20 @@ function seconds(value) {
     return text.split(':').reduce((n, part) => n * 60 + Number(part), 0)
   }
   return null
+}
+
+// A start and an end (seconds) that make a clip.
+export function hasClipTimes(item) {
+  const start = Number(item && item.startTimestamp != null ? item.startTimestamp : 0), end = Number(item && item.endTimestamp)
+  return Number.isFinite(start) && start >= 0 && Number.isFinite(end) && end > start
+}
+
+// 'audio' or 'video' for a card that plays a media file on the web as a clip
+// (an AI-made card: kind "file", an http(s) link and a start and end); '' for
+// any other card, so a file link without times behaves like any web link.
+export function fileClipType(item) {
+  if (!item || item.mediaKind !== 'file' || !/^https?:\/\//i.test(item.mediaUrl || '') || !hasClipTimes(item)) return ''
+  return item.mediaFileType === 'video' ? 'video' : item.mediaFileType === 'audio' ? 'audio' : (mediaFileType(item.mediaUrl) || 'audio')
 }
 
 // A clip of a local song: it plays from the session's file, never on YouTube.

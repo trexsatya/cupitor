@@ -198,9 +198,17 @@ toolbar, or **Tools → Reading & content → Tag sentences…**) lets you:
 
 ## Asking AI for help inside the app
 
-- **Ask AI to create or edit a playlist** (in **Playlists**), **Ask AI to
+- **Ask AI to create or edit a playlist** (**Playlists** → **✨ AI**), **Ask AI to
   create a word map** (in **Word Maps**, under **More**) and **Ask AI to
-  write vocabulary** (in **Add to Vocabulary**) give a prompt to paste into
+  write vocabulary** (**Add to Vocabulary** → **✨ AI**) give a prompt to paste into
   any AI chat, then import what the AI makes.
+- **Make a playlist from media with AI** (**Playlists** → **✨ AI** → **Playlist from a video
+  or audio**, and **✨ AI** → **Playlist from these subtitles** in the subtitle panel of the YouTube
+  or local media being played) turns a video, audio file or podcast and its subtitles into a
+  folder of three playlists with clips: **1 Practical** (useful things to
+  remember), **2 Concepts** (a bit more detail) and **3 Deep dive**. It has four
+  steps: the link and subtitles, the prompt to copy into any AI chat, the AI's
+  reply, and a preview where you untick cards before importing. Your place is
+  kept on this device, so you can leave for the AI app and come back.
 - **Ask AI about this word** (in the app's lookup window) sends a word to the
   AI app of your choice for a translation with examples.

@@ -1,4 +1,4 @@
-import { youtubeClipForItem, manualPlaybackPlan, clipFallbackSeconds, isLocalClip } from './card-playback.js'
+import { youtubeClipForItem, manualPlaybackPlan, clipFallbackSeconds, isLocalClip, fileClipType } from './card-playback.js'
 
 const yt = (start, extra = {}, id = 'testVideo01') => ({ manual: true, id: 'card-' + start,
   mediaUrl: `https://youtu.be/${id}?t=${start}`, ...extra })
@@ -63,4 +63,21 @@ test('manualPlaybackPlan takes the local clip answer from its caller', () => {
   const local = { manual: true, mediaUrl: 'local:x', mediaKind: 'local', mediaVideoId: 'local:x' }
   expect(manualPlaybackPlan(local, 'both').linked).toBe(false)
   expect(manualPlaybackPlan(local, 'both', { localClip: true }).linked).toBe(true)
+})
+
+describe('fileClipType', () => {
+  const card = (over = {}) => ({ manual: true, mediaUrl: 'https://example.org/talk.wav', mediaKind: 'file', mediaFileType: 'audio', startTimestamp: 2, endTimestamp: 4, ...over })
+  test('is the card media type when it has a media file link and clip times', () => {
+    expect(fileClipType(card())).toBe('audio')
+    expect(fileClipType(card({ mediaFileType: 'video' }))).toBe('video')
+    expect(fileClipType(card({ mediaFileType: undefined, mediaUrl: 'https://example.org/a.webm' }))).toBe('video')
+    expect(fileClipType(card({ mediaFileType: undefined, mediaUrl: 'https://example.org/stream' }))).toBe('audio')
+  })
+  test('is empty, so the card behaves as a link, without valid times, a media-file kind or a web link', () => {
+    for (const over of [{ endTimestamp: undefined }, { startTimestamp: 5 }, { endTimestamp: 2 }, { startTimestamp: -1 }, { mediaKind: 'link' }, { mediaUrl: 'file:///a.wav' }]) {
+      expect(fileClipType(card(over))).toBe('')
+    }
+    expect(fileClipType(null)).toBe('')
+    expect(fileClipType(card({ startTimestamp: undefined }))).toBe('audio')
+  })
 })

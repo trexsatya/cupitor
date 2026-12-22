@@ -2,7 +2,7 @@
 // and the AI's reply comes back pasted, usually wrapped in prose and code
 // fences. Pure functions only; adapters and the dialog build on these.
 
-export const EXCHANGE_TYPES = ['vocabulary', 'playlist', 'hints', 'word-map']
+export const EXCHANGE_TYPES = ['vocabulary', 'playlist', 'hints', 'word-map', 'media-playlist']
 export const MAX_EXCHANGE_CHARS = 2000000
 
 export class ExchangeError extends Error {
@@ -12,7 +12,7 @@ export class ExchangeError extends Error {
   }
 }
 
-const typeName = type => type === 'word-map' ? 'word map' : type
+const typeName = type => type.replace('-', ' ')
 const plainObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
 
 // End index (inclusive) of the JSON object starting at `start`, or -1.

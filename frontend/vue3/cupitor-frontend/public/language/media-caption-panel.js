@@ -10,14 +10,14 @@ const fineTime = sec => {
   return `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms % 60000 / 1000)).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
 };
 
-export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onWord, onCapture, translateText, onSplitChange, familiarLanguage}) {
+export function createMediaCaptionPanel({onOpenSubtitles, onClearCues, onMakePlaylist, onWord, onCapture, translateText, onSplitChange, familiarLanguage}) {
   let music = false;
   const ui = window.__cupShared.createSubtitleUI({
     timeLabel: start => (music ? fineTime(start) : null),
     bodyClass: 'cup-local-sub-split',
     shrinkSelectors: [],
     canStayPaused: true,
-    onOpenSubtitles, onClearCues, onWord, onCapture, translateText, onSplitChange, familiarLanguage,
+    onOpenSubtitles, onClearCues, onMakePlaylist, onWord, onCapture, translateText, onSplitChange, familiarLanguage,
   });
   // A music song's lines are its chord track: no SRT is opened for it, and its
   // player keeps room for the chord row and the score even for an audio file,

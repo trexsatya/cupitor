@@ -10,7 +10,7 @@ const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const path=require('node:path')
-const {serveFixtures,selectKnownLanguage}=require('./language-dialogs.cjs')
+const {serveFixtures,selectKnownLanguage,chooseAi}=require('./language-dialogs.cjs')
 const shots=process.env.SCREENSHOT_DIR||'test-results'
 const fenced=value=>'Here you go!\n\n```json\n'+JSON.stringify(value,null,2)+'\n```\n\nEnjoy.'
 const VOCABULARY='#Sleep\n(sleep)|sova|sover|\n(wake up)|vakna|\n(wake)|vakna|vaknar|\n(kind, type)|snäll|sort|\n(doze)|slumra|\n(fry)|steka|\n(night)|natt|\n'+
@@ -69,7 +69,7 @@ async function verify(browser,width){
  const openUpdate=async()=>{
   await page.waitForFunction(()=>!document.querySelector('#addToVocabBtn').disabled)
   await page.evaluate(()=>window.openAddToVocabDialog())
-  await page.locator('#vocabAskAiBtn').click()
+  await chooseAi(page,'#vocabAiMenu','#vocabAskAiBtn')
   await ask.waitFor()
  }
  const closeAll=async()=>{

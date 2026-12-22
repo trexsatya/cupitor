@@ -3,6 +3,8 @@
 // this, so a card keeps the same invariants whichever way it was changed.
 import { spotifyClipSegments } from './spotify-clips.js'
 import { parseMediaUrl } from './recordings-merge.js'
+import { hasClipTimes } from './card-playback.js'
+import { mediaFileType } from './media-file.js'
 import { captionFieldOf } from './caption-capture.js'
 
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key)
@@ -34,9 +36,16 @@ export function editManualCard(it, patch, { localSongs = false } = {}) {
     it[k] = next
   })
   if (has(patch, 'mediaUrl')) {
+    // An AI-made card plays its link as a media file: it stays one while the link is a direct media file and the card has its clip times.
+    const fileBefore = it.mediaKind === 'file' ? { url: it.mediaUrl, type: it.mediaFileType } : null
     const m = parseMediaUrl(patch.mediaUrl, { localSongs })
     if (m) { it.mediaUrl = m.url; it.mediaKind = m.kind; if (m.kind === 'youtube') it.mediaVideoId = m.id; else if (m.kind === 'local') it.mediaVideoId = m.link; else delete it.mediaVideoId }
     else   { delete it.mediaUrl; delete it.mediaKind; delete it.mediaVideoId }
+    delete it.mediaFileType
+    if (fileBefore && m && m.kind === 'link' && hasClipTimes(it)) {
+      const type = m.url === fileBefore.url && fileBefore.type ? fileBefore.type : mediaFileType(m.url)
+      if (type) { it.mediaKind = 'file'; it.mediaFileType = type }
+    }
   }
   if (spotifyBefore.length || Array.isArray(it.spotifyClipRanges)) {
     const media = parseMediaUrl(has(patch, 'mediaUrl') ? patch.mediaUrl : (it.mediaUrl || it.captionUrl))

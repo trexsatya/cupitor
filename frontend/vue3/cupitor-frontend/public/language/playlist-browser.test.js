@@ -8,16 +8,21 @@ const mount = extra => {
   return host
 }
 
-test('Ask AI sits beside New playlist with a magic wand icon and a label phones can hide', () => {
-  const onAskAi = jest.fn()
-  const host = mount({ onAskAi })
-  const ask = host.querySelector('#playlistAskAi')
-  expect(ask.previousElementSibling.id).toBe('playlistCreate')
-  expect([ask.type, ask.getAttribute('aria-label'), ask.title]).toEqual(['button', 'Ask AI to create or edit a playlist', 'Ask AI to create or edit a playlist'])
-  expect(ask.classList.contains('ask-ai-btn')).toBe(true)
-  expect(ask.querySelector('i.fas.fa-magic').getAttribute('aria-hidden')).toBe('true')
-  expect(ask.querySelector('.ask-ai-btn-label').textContent).toBe('Ask AI to create or edit a playlist')
-  ask.click()
-  expect(onAskAi).toHaveBeenCalledTimes(1)
-  expect(mount({}).querySelector('#playlistAskAi')).toBe(null)
+test('one AI button sits beside New playlist and lists what AI can do in its menu', () => {
+  const onAskAi = jest.fn(), onAskMedia = jest.fn(), onRefine = jest.fn()
+  const host = mount({ onAskAi, onAskMedia, onRefine })
+  const menu = host.querySelector('#playlistAiMenu')
+  expect(menu.closest('.ai-menu').previousElementSibling.id).toBe('playlistCreate')
+  expect(menu.textContent.trim()).toBe('✨ AI')
+  expect(host.querySelectorAll('.ai-menu-btn')).toHaveLength(1)
+  const items = [...host.querySelectorAll('[role=menuitem]')]
+  expect(items.map(item => [item.id, item.querySelector('.ai-menu-title').textContent, item.querySelector('.ai-menu-desc').textContent])).toEqual([
+    ['playlistAskAi', 'Create or edit a playlist', 'Write a playlist with any AI chat'],
+    ['playlistAskMedia', 'Playlist from a video or audio', 'Cards at three levels from its subtitles'],
+    ['playlistRefineAi', 'Refine subtitles', 'Fix a subtitle file with AI']])
+  menu.click()
+  host.querySelector('#playlistAskMedia').click()
+  expect([onAskAi, onAskMedia, onRefine].map(fn => fn.mock.calls.length)).toEqual([0, 1, 0])
+  expect(mount({}).querySelector('#playlistAiMenu')).toBe(null)
+  expect(mount({ onRefine }).querySelectorAll('[role=menuitem]')).toHaveLength(1)
 })

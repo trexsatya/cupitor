@@ -10,6 +10,7 @@ import { isManualItem } from '../recordings-merge.js'
 import { cardPlainText } from '../card-html.js'
 import { contiguousClipWindow } from '../random-playlist.js'
 import { wordContextLineWindow } from '../practice-clip.js'
+import { fileClipType } from '../card-playback.js'
 import { fromSeconds } from '../time-format.js'
 import { createSubtitleTranslationLookup } from '../subtitle-translation.js'
 
@@ -236,7 +237,7 @@ export function buildPlayingBannerVM(it, idx, total, gapSeconds, reversed = fals
     const linkLbl = spotify.length
       ? ` · Spotify · ${fromSeconds(spotify[0].start)} – ${fromSeconds(spotify.at(-1).end)}${spotify.length > 1 ? ` · ${spotify.length} passages` : ''}`
       : it.mediaUrl
-      ? ` · ${it.mediaKind === 'youtube' ? '▶ YouTube' : it.mediaKind === 'local' ? '♪ On this device' : '🔗 link'}`
+      ? ` · ${it.mediaKind === 'youtube' ? '▶ YouTube' : it.mediaKind === 'local' ? '♪ On this device' : fileClipType(it) === 'video' ? '🎞 video file' : fileClipType(it) === 'audio' ? '🔊 audio file' : '🔗 link'}`
       : ''
     // One-line text: the words of a card written as HTML, without the tags.
     const head = cardPlainText(reversed ? it.target : it.source)
