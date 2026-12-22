@@ -316,7 +316,9 @@ export function matchNoteGroup(query, timeline) {
   let next = 0;
   let count = 0;
   let first = null;
+  let occ = null;                          // the current occurrence: { start, collecting }
   let prevHit = null, prevPicked = null;   // the previous matching moment: its transposition and its notes
+  const overlaps = (i, j) => timeline[i].start < timeline[j].end - TIME_EPS && timeline[j].start < timeline[i].end - TIME_EPS;
   let prevW = -Infinity;
   for (const w of cands) {
     if (w - prevW < TIME_EPS / 2) continue;
@@ -333,18 +335,35 @@ export function matchNoteGroup(query, timeline) {
       return g.some((x, a) => g.some((y, b) => b > a && timeline[x].pc !== timeline[y].pc
         && Math.max(timeline[x].start, timeline[y].start) < Math.min(timeline[x].end, timeline[y].end) - TIME_EPS));
     };
-    const hit = targets.find(tg => (query.exact ? present === tg : (present & tg) === tg) && stacked(tg));
-    if (hit === undefined) { prevHit = null; prevPicked = null; continue; }
-    const picked = live.filter(i => (hit >> timeline[i].pc) & 1);
-    // The same occurrence goes on while every query pitch class still has a note that sounded at the
-    // previous matching moment (a pedal or ringing chord, an octave added). A note struck anew for any
-    // pitch class, or another transposition, is the next occurrence.
-    const continues = prevHit === hit && [...Array(12).keys()].filter(pc => (hit >> pc) & 1)
-      .every(pc => picked.some(i => timeline[i].pc === pc && prevPicked.has(i)));
-    prevHit = hit; prevPicked = new Set(picked);
-    if (!continues) count++;
-    if (count !== 1) continue;
+    const valid = targets.filter(tg => (query.exact ? present === tg : (present & tg) === tg) && stacked(tg));
+    if (!valid.length) { prevHit = null; prevPicked = null; continue; }
+    const hit = valid.includes(prevHit) ? prevHit : valid[0];   // keep reading the same transposition while it fits
+    // One note per query pitch class: the one that already counted at the previous matching moment while
+    // it still sounds, else the earliest one sounding. Other notes of that name in view (the next chord
+    // at the edge of a window, an octave) are not part of this match.
+    const picked = [];
+    for (let pc = 0; pc < 12; pc++) {
+      if (!((hit >> pc) & 1)) continue;
+      const ofPc = live.filter(i => timeline[i].pc === pc);
+      picked.push((prevHit === hit && ofPc.find(i => prevPicked.has(i))) || ofPc[0]);
+    }
+    // A new occurrence: another transposition, a gap, or a re-strike (a pitch class now carried by a
+    // note that does not overlap the one before). A re-strike less than one beat after the occurrence
+    // began is the same occurrence.
+    let restruck = [];
+    if (prevHit === hit) restruck = picked.filter(i => !prevPicked.has(i) && ![...prevPicked].some(j => timeline[j].pc === timeline[i].pc && overlaps(i, j)));
     const at = i => Math.max(timeline[i].start, w);
+    let fresh = prevHit !== hit;
+    if (!fresh && restruck.length) {
+      const t = Math.min(...restruck.map(i => timeline[i].start));
+      if (t - occ.start >= 1 - TIME_EPS) fresh = true; else occ.collecting = false;
+    }
+    prevHit = hit; prevPicked = new Set(picked);
+    if (fresh) {
+      count++;
+      occ = { start: restruck.length ? Math.min(...restruck.map(i => timeline[i].start)) : Math.min(...picked.map(at)), collecting: count === 1 };
+    }
+    if (count !== 1 || !occ.collecting) continue;
     if (!first) first = { start: Infinity, end: 0, measureStart: Infinity, measureEnd: 0, noteIndexes: new Set(), notes: [] };
     first.start = Math.min(first.start, ...picked.map(at));
     first.end = Math.max(first.end, ...picked.map(i => timeline[i].end));
@@ -358,6 +377,7 @@ export function matchNoteGroup(query, timeline) {
       const nt = timeline[i];
       first.notes.push({ measure: nt.measure, pc: nt.pc, inBar: nt.start - (starts[nt.measure - 1] || 0) });
     });
+    if (beat) occ.collecting = false;   // a window match lists the notes of its first window only
   }
   if (first) first.noteIndexes = [...first.noteIndexes];
   return count ? { count, first } : null;

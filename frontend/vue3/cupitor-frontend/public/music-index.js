@@ -1,5 +1,5 @@
 // public/music-index.js
-import { primaryVoice, packContour, noteTimelineOf, encodeNoteText, encodeMusicXml, inferChords, canonicalChordSpans } from './music-encoding.js';
+import { primaryVoice, packContour, noteTimelineOf, parseNoteTimeline, encodeNoteText, encodeMusicXml, inferChords, canonicalChordSpans } from './music-encoding.js';
 import { countPieces } from './music-split.js';
 import { detectKey, normalizeKeyOverride, keyOverrideDetail } from './music-key.js';
 import { durationTypeToNumber } from './music-reference-data.js';
@@ -160,29 +160,37 @@ function encodePiece(piece) {
 // Pure: ids of index entries that Notes search cannot read yet (no note timeline in their search
 // summary). Note-text pieces have none by design. Rebuild with nothing ticked re-encodes these.
 export function idsNeedingNoteTimeline(index) {
-  return (index || []).filter(e => e.format !== 'note-text' && !(e.search && e.search.noteTimeline)).map(e => e.id);
+  return (index || []).filter(e => e.format !== 'note-text' && !(e.search && parseNoteTimeline(e.search.noteTimeline) !== null)).map(e => e.id);
 }
 
 export function computeChanges({ system, pieces, currentIndex = [], force = false, forceIds = null, updatedAt = null }) {
   const currentById = new Map(currentIndex.map(e => [e.id, e]));
   const changedPieces = [];   // [{ entry, detail }]
   const changed = [];
+  const failed = [];          // [{ id, title, error }] — one bad piece never fails the batch
   for (const piece of pieces) {
-    const prev = currentById.get(piece.id);
-    const choice = prev && Object.prototype.hasOwnProperty.call(prev, 'keyOverride') ? prev.keyOverride : piece.keyOverride;
-    const doc = encodePiece({ ...piece, keyOverride: choice });
-    doc.meta.system = system;
-    const { entry, detail } = splitTiers(doc, piece.source);
-    entry.updatedAt = updatedAt;
-    if (prev && prev.tags && prev.tags.length) entry.tags = prev.tags;   // tags are user metadata — survive rebuilds
-    if (prev && prev.note) entry.note = prev.note;                       // …and so is the practice note
-    const forced = force || (forceIds && forceIds.has(piece.id));
-    if (!forced && prev && prev.contentHash === entry.contentHash) continue; // unchanged
-    changedPieces.push({ entry, detail });
-    changed.push(entry.id);
+    try {
+      const prev = currentById.get(piece.id);
+      const choice = prev && Object.prototype.hasOwnProperty.call(prev, 'keyOverride') ? prev.keyOverride : piece.keyOverride;
+      const doc = encodePiece({ ...piece, keyOverride: choice });
+      doc.meta.system = system;
+      // Links and instrument the caller did not pass (a rebuild from the library list carries only id, title,
+      // format, source, key) stay as the entry had them, in the index and in the detail.
+      if (prev) ['youtube', 'sourceUrl', 'instrument'].forEach((f) => { if (doc.meta[f] == null && prev[f] != null) doc.meta[f] = prev[f]; });
+      const { entry, detail } = splitTiers(doc, piece.source);
+      entry.updatedAt = updatedAt;
+      if (prev && prev.tags && prev.tags.length) entry.tags = prev.tags;   // tags are user metadata — survive rebuilds
+      if (prev && prev.note) entry.note = prev.note;                       // …and so is the practice note
+      const forced = force || (forceIds && forceIds.has(piece.id));
+      if (!forced && prev && prev.contentHash === entry.contentHash) continue; // unchanged
+      changedPieces.push({ entry, detail });
+      changed.push(entry.id);
+    } catch (e) {
+      failed.push({ id: piece.id, title: piece.title || piece.id, error: e && e.message });
+    }
   }
   const index = mergeIndex(currentIndex, changedPieces.map(p => p.entry));
-  return { changed, changedPieces, index };
+  return { changed, changedPieces, index, failed };
 }
 
 const NOOP_STORE = {

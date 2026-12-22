@@ -1588,7 +1588,7 @@ export function createMusicRenderer(container, opts = {}) {
               // `measure`/`idx` are the note's stable musical key (absolute measure + position
               // within it), used to re-anchor the draggable chord window across re-renders.
               const arr = (byMeasure[num] = byMeasure[num] || []);
-              arr.push({ name, left: b.x, el, measure: num, idx: arr.length, onsetBeats, midi, durBeats, voice, system, grace });
+              arr.push({ name, left: b.x, el, measure: num, idx: arr.length, onsetBeats, midi, durBeats, voice, system, grace, cue: !!(sourceNote && (sourceNote.IsCueNote || sourceNote.isCueNote)) });
             });
           });
         });
@@ -3965,7 +3965,7 @@ export function createMusicRenderer(container, opts = {}) {
       const byM = renderedNotesByMeasure();
       const lit = [], claimed = new Set();
       (notes || []).forEach((m) => {
-        const cands = (byM[m.measure - measureOffset] || []).filter((n) => n.midi != null && !n.grace && ((n.midi % 12) + 12) % 12 === m.pc && !claimed.has(n));
+        const cands = (byM[m.measure - measureOffset] || []).filter((n) => n.midi != null && !n.grace && !n.cue && ((n.midi % 12) + 12) % 12 === m.pc && !claimed.has(n));
         if (!cands.length) return;
         const barStart = measureStartBeat(m.measure);
         let best = cands[0], gap = Infinity;

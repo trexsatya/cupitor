@@ -58,9 +58,13 @@ bar line.
   Notes results, and the message says how many and that **Rebuild**
   adds them. Rebuild with nothing ticked fills the field for every such
   piece. A piece with no pitched notes gets an explicit empty field.
-- A match is one occurrence: it goes on while every query note name still
-  has a note that sounded in the previous matching moment. A note struck
-  anew, or (any key) another transposition, starts the next match.
+- A match is one occurrence. One note per query name counts: the one
+  that counted at the previous matching moment while it still sounds. A
+  new occurrence starts on another transposition, after a gap, or when a
+  name is carried by a note that does not overlap the one before (a
+  re-strike) at least one beat after the occurrence began. A note that
+  overlaps the ringing one (an octave) continues it. Within a beat, the
+  first match lists the notes of its first window only.
 - Note-text pieces have no rhythm, so none of their notes stack: they are
   left out of Notes search and not counted as missing the field.
 - A time signature change keeps the first time signature's beat.

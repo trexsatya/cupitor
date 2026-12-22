@@ -21,6 +21,7 @@ async function serve(route) {
   if (url.hostname === 'code.jquery.com') return route.fulfill({ body: fs.readFileSync(require.resolve('jquery/dist/jquery.min.js')), contentType: 'application/javascript' });
   if (url.pathname.includes('/db/music/')) {
     if (url.pathname.endsWith('/index.json')) return route.fulfill({ json: indexJson });
+    if (url.pathname.endsWith('/details/gone.json')) return route.fulfill({ status: 404, body: 'Not found' });
     if (url.pathname.includes('/details/')) return route.fulfill({ json: detailOf(url.pathname.split('/').pop().replace('.json', '')) });
     return route.fulfill({ json: [] });
   }
@@ -40,7 +41,8 @@ async function main() {
       const { computeChanges } = await import('./music-index.js');
       const { index } = computeChanges({ system: 'western', pieces: pieces.map(p => ({ id: p.id, title: p.id, format: 'musicxml', source: p.source, key: 'C' })), currentIndex: [] });
       const older = index.find(e => e.id === 'older'); delete older.search.noteTimeline;   // indexed before the field existed
-      return index;
+      const gone = JSON.parse(JSON.stringify(older)); gone.id = 'gone'; gone.title = 'gone'; delete gone.search.noteTimeline;   // its detail file is missing
+      return [...index, gone];
     }, Object.keys(sources).map(id => ({ id, source: sources[id] })));
     await page.reload();
     await page.locator('input[name="searchMode"][value="notes"]').check();
@@ -62,7 +64,7 @@ async function main() {
     // Sounding together: the broken chord is not one moment, so nothing matches; the old entry is reported.
     await search('C D F#');
     assert((await page.locator('#searchMsg').textContent()).includes('0 matches'));
-    assert((await page.locator('#searchMsg').textContent()).includes('1 piece is not searched yet'), 'says how many pieces need Rebuild');
+    assert((await page.locator('#searchMsg').textContent()).includes('2 pieces are not searched yet'), 'says how many pieces need Rebuild');
     assert((await page.locator('#searchMsg').textContent()).includes('Rebuild in Manage library with nothing ticked'));
 
     // Within a beat: found across the bar line.
@@ -84,9 +86,10 @@ async function main() {
     assert.equal(await page.locator('.sel:checked').count(), 0);
     await page.locator('#rebuildBtn').click();
     await page.waitForFunction(() => /Encoded 1 piece/.test(document.body.innerText));
+    assert(/1 piece could not be rebuilt: gone/.test(await page.evaluate(() => document.body.innerText)), 'names the piece that could not be rebuilt');
     await search('C D F#', ['notesBeat']);
     assert.equal(await page.locator('#results .resultRow').count(), 2);
-    assert(!(await page.locator('#searchMsg').textContent()).includes('not searched'));
+    assert((await page.locator('#searchMsg').textContent()).includes('1 piece is not searched yet'), 'the missing one is still counted');
 
     // Any key: E F# has the same shape (two semitones apart, stacked) as C D and D E.
     await search('E F#', ['notesBeat']);

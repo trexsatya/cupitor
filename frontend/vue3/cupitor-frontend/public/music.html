@@ -1524,25 +1524,39 @@ Can you hear it?       &gt; ask()"></textarea>
       .filter(e => selectedIds.has(e.id) || backfillIds.has(e.id))
       .map(e => ({ id: e.id, title: e.title, format: e.format, source: null, key: e.key }));
     // For already-indexed pieces we need their source; prefer the local store, else fetch the detail file.
+    // A piece whose source cannot be read is skipped and named at the end; the rest still go through.
+    const unreadable = [];
+    const readable = [];
+    let fetched = 0;
     for (const r of reselected) {
-      let detail = await store.getDetail(system, r.id).catch(() => null);
-      if (!detail) detail = await fetch(`${getMusicResourceUrl(system)}/details/${r.id}.json`).then(x => x.json());
-      r.source = detail.source; r.format = detail.format;
+      setStatus(`Fetching ${++fetched}/${reselected.length}…`);
+      try {
+        let detail = await store.getDetail(system, r.id).catch(() => null);
+        if (!detail) detail = await fetch(`${getMusicResourceUrl(system)}/details/${r.id}.json`).then(x => { if (!x.ok) throw new Error(`HTTP ${x.status}`); return x.json(); });
+        r.source = detail.source; r.format = detail.format;
+        if (typeof r.source !== 'string') throw new Error('no source');
+        readable.push(r);
+      } catch (_) { unreadable.push(r.title || r.id); }
     }
-    const pieces = [...pending, ...reselected];
-    if (!pieces.length) { setStatus('Nothing selected.'); return; }
-    setStatus('Encoding…');
+    const pieces = [...pending, ...readable];
+    if (!pieces.length && !unreadable.length) { setStatus('Nothing selected.'); return; }
+    const adding = backfillIds.size ? `Adding the Notes search data to ${backfillIds.size} piece${backfillIds.size === 1 ? '' : 's'}… ` : '';
+    setStatus(`${adding}Encoding…`);
     try {
-      const { changed, changedPieces, index: nextIndex } = computeChanges({ system, pieces, currentIndex: index,
+      const { changed, changedPieces, index: nextIndex, failed } = computeChanges({ system, pieces, currentIndex: index,
         force: selectedIds.size > 0, forceIds: backfillIds, updatedAt: new Date().toISOString().slice(0, 10) });
-      index = nextIndex; pending.length = 0;
+      failed.forEach(f => unreadable.push(f.title));
+      index = nextIndex;
+      const failedIds = new Set(failed.map(f => f.id));
+      pending.splice(0, pending.length, ...pending.filter(p => failedIds.has(p.id)));   // a piece that failed stays to be retried
       let localError = null;
       try { await store.putPieces(system, changedPieces); } catch (e) { localError = e.message; }
       changed.forEach(id => unpushedIds.add(id));
       render(); updatePushBtn();
-      setStatus(changed.length
+      const couldNot = unreadable.length ? ` ${unreadable.length} piece${unreadable.length === 1 ? '' : 's'} could not be rebuilt: ${unreadable.join(', ')}.` : '';
+      setStatus((changed.length
         ? `Encoded ${changed.length} piece(s) locally — click "Push changes" to publish.${localError ? ' (local save error: ' + localError + ')' : ''}`
-        : 'No changes.');
+        : 'No changes.') + couldNot);
     } catch (e) { setStatus('Error: ' + e.message); }
   };
 

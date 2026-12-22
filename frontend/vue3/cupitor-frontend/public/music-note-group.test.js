@@ -237,6 +237,39 @@ describe('Notes search details', () => {
   });
 });
 
+describe('Rebuild keeps what the index entry already knows', () => {
+  const xml = piece([n('C', 4)]).replace('<part-name>P</part-name>', '<part-name/>');   // no instrument in the file
+  const linked = () => {
+    const doc = encodeMusicXml(xml, { id: 'a', youtube: 'https://youtu.be/abc', sourceUrl: 'https://example.org/a.xml', instrument: 'Harp' });
+    doc.meta.instrument = 'Harp';
+    const entry = buildIndexEntry(doc, xml);
+    delete entry.search.noteTimeline;
+    return entry;
+  };
+  const bare = { id: 'a', title: 'a', format: 'musicxml', source: xml, key: 'C' };   // what the page passes
+  test('ticked (force) and backfill keep youtube, sourceUrl and instrument in the entry and the detail', () => {
+    for (const opts of [{ force: true }, { forceIds: new Set(['a']) }]) {
+      const r = computeChanges({ system: 'western', pieces: [bare], currentIndex: [linked()], ...opts });
+      const e = r.changedPieces[0].entry, d = r.changedPieces[0].detail;
+      expect([e.youtube, e.sourceUrl, e.instrument]).toEqual(['https://youtu.be/abc', 'https://example.org/a.xml', 'Harp']);
+      expect([d.meta.youtube, d.meta.sourceUrl, d.meta.instrument]).toEqual(['https://youtu.be/abc', 'https://example.org/a.xml', 'Harp']);
+    }
+  });
+  test('a piece that carries its own values wins', () => {
+    const r = computeChanges({ system: 'western', pieces: [{ ...bare, youtube: 'https://youtu.be/new' }], currentIndex: [linked()], force: true });
+    expect(r.changedPieces[0].entry.youtube).toBe('https://youtu.be/new');
+  });
+  test('one piece failing to encode does not fail the batch', () => {
+    const bad = { id: 'bad', title: 'Bad one', format: 'musicxml', source: '<not xml', key: 'C' };
+    const r = computeChanges({ system: 'western', pieces: [bad, bare], currentIndex: [] });
+    expect(r.changed).toEqual(['a']);
+    expect(r.failed.map(f => f.title)).toEqual(['Bad one']);
+  });
+  test('idsNeedingNoteTimeline also lists unreadable strings', () => {
+    expect(idsNeedingNoteTimeline([{ id: 'x', format: 'musicxml', search: { noteTimeline: 'garbage' } }])).toEqual(['x']);
+  });
+});
+
 describe('backfill of the note timeline', () => {
   const xml = piece([n('C', 4)]);
   const current = () => buildIndexEntry(encodeMusicXml(xml, { id: 'a' }), xml);
@@ -252,5 +285,52 @@ describe('backfill of the note timeline', () => {
     const r2 = computeChanges({ system: 'western', pieces: [piece1], currentIndex: [entry], forceIds: new Set(['a']) });
     expect(r2.changed).toEqual(['a']);
     expect(r2.index[0].search.noteTimeline).toBeTruthy();
+  });
+});
+
+describe.each([['sounding', {}], ['within a beat', { together: 'beat' }]])('occurrences, %s', (_name, mode) => {
+  const CEG = ['C', 'E', 'G'];
+  const run = (xml, notes = CEG, extra = {}) => find(xml, notes, { ...mode, ...extra });
+  const barOf = (k, dur) => Array.from({ length: k }, () => chordOf(CEG, dur)).join('');
+  test('C E G re-struck as halves over 2 bars: 4 matches; as quarters: 8; first is bar 1 with its 3 notes', () => {
+    const halves = run(piece([barOf(2, 2), barOf(2, 2)]));
+    expect(halves.count).toBe(4);
+    expect([halves.first.measureStart, halves.first.measureEnd]).toEqual([1, 1]);
+    expect(halves.first.notes.length).toBe(3);
+    const quarters = run(piece([barOf(4, 1), barOf(4, 1)]));
+    expect(quarters.count).toBe(8);
+    expect([quarters.first.measureStart, quarters.first.measureEnd]).toEqual([1, 1]);
+    expect(quarters.first.notes.length).toBe(3);
+  });
+  test('a held C pedal tied over 2 bars under E G struck each bar: 2 matches, first in bar 1', () => {
+    const xml = piece([
+      n('C', 4, { tie: 'start' }) + back(4) + n('E', 4, { voice: 2 }) + n('G', 4, { chord: true, voice: 2 }),
+      n('C', 4, { tie: 'stop' }) + back(4) + n('E', 4, { voice: 2 }) + n('G', 4, { chord: true, voice: 2 }),
+    ]);
+    const m = run(xml);
+    expect(m.count).toBe(2);
+    expect([m.first.measureStart, m.first.measureEnd]).toEqual([1, 1]);
+  });
+  test('I-IV-V-I one chord per bar, any key: 4 matches; the first lights only its own 3 notes', () => {
+    const m = run(piece([chordOf(CEG), chordOf(['F', 'A', 'C']), chordOf(['G', 'B', 'D']), chordOf(CEG)]), CEG, { any_key: true });
+    expect(m.count).toBe(4);
+    expect([m.first.measureStart, m.first.measureEnd]).toEqual([1, 1]);
+    expect(m.first.notes.map(x => x.pc).sort((a, b) => a - b)).toEqual([0, 4, 7]);
+    expect(m.first.notes.every(x => x.measure === 1)).toBe(true);
+  });
+  test('an octave added while the chord rings: still 1 match', () => {
+    expect(run(piece([chordOf(['C4', 'E4', 'G4']) + back(4) + r(2) + n('C5', 2, { voice: 2 })])).count).toBe(1);
+  });
+});
+
+describe('Alberti bass over a held C', () => {
+  test('beat mode: at most 4 matches per bar, the first inside bar 1', () => {
+    const alberti = ['C', 'G', 'E', 'G', 'C', 'G', 'E', 'G'].map(x => n(x, 1, { voice: 2 })).join('');
+    const bar = n('C3', 8) + back(8) + alberti;
+    const m = find(piece([bar, bar], { divisions: 2 }), ['C', 'E', 'G'], { together: 'beat' });
+    expect(m.count).toBeLessThanOrEqual(8);
+    expect(m.count).toBeGreaterThanOrEqual(2);
+    expect(m.first.measureEnd).toBe(1);
+    expect(m.first.notes.every(x => x.measure === 1 && x.inBar <= 1)).toBe(true);
   });
 });

@@ -594,9 +594,11 @@ none of its notes sound together and it is left out.
 - **any key** also finds the same notes moved up or down by any interval.
 
 A piece has one match for each time the group is played. The same chord
-ringing on, or with an octave added, is one match. The chord struck again,
-or a note of the group struck again, starts the next match. With **any key**
-a change to another transposition starts the next match.
+ringing on, or with an octave added, is one match. A note of the group struck
+again after the one before it ended starts the next match, if it comes at
+least one beat after the match began. With **any key** a change to another
+transposition starts the next match. For **within a beat**, the notes shown
+for the first match are those of its first window.
 
 Each result shows the printed bar numbers where the first match starts and
 ends (`bars 12–13`, or `bar 12`) and how many matches the piece has. The
@@ -608,4 +610,6 @@ colours the notes of the first match.
 Notes search reads the `noteTimeline` field of the library index, which
 **Rebuild** writes. A piece without it is left out. The search message says
 how many pieces were left out. Press **Rebuild** in Manage library with
-nothing ticked to add the field to every such piece at once.
+nothing ticked to add the field to every such piece at once. A piece that
+cannot be read is named in the status and skipped; the others still go
+through. Rebuild keeps a piece's YouTube link, source link and instrument.
