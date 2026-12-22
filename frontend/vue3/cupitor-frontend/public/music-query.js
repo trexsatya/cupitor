@@ -318,15 +318,24 @@ export function matchNoteGroup(query, timeline) {
   };
   const maskOf = (idx) => idx.reduce((m, i) => m | (1 << timeline[i].pc), 0);
   const covers = (tg, m) => (query.exact ? m === tg : (m & tg) === tg);
-  const all = timeline.map((_, i) => i);
   const onsets = [...new Set(st)].sort((x, y) => x - y);
+  // A sweep: notes join `active` as the onsets advance (the timeline is in start order) and leave it once
+  // they ended before the look-back. Sounding looks back 1 tick (to see notes ending exactly at the
+  // onset), a window looks back W-1: its first position that contains the onset.
+  const lookback = beat ? W - 1 : 1;
+  let active = [], next = 0;
 
   let count = 0, first = null, firstOpen = false;
   let prevMatched = false, prevChosen = null;
-  let occStart = 0, occNotes = null;
+  let occStart = 0, occMinEnd = null;   // occMinEnd[pc]: earliest end of an occurrence note of that name
   for (const t of onsets) {
     // The notes in view at this onset, and the transpositions they satisfy.
-    const view = beat ? all.filter(i => st[i] < t + W && en[i] > t) : all.filter(i => st[i] <= t && t < en[i]);
+    active = active.filter(i => en[i] > t - lookback);
+    const ringing = beat ? null : active;                       // started before t, still sounding at t or ending at t
+    const joined = [];
+    while (next < timeline.length && st[next] <= t) joined.push(next++);
+    active = active.concat(joined);
+    const view = beat ? active : active.filter(i => en[i] > t);
     const present = maskOf(view);
     const overlapped = (tg) => {
       const g = view.filter(i => (tg >> timeline[i].pc) & 1);
@@ -341,16 +350,15 @@ export function matchNoteGroup(query, timeline) {
     if (!prevMatched || chosen !== prevChosen) fresh = true;
     else if (beat) {
       // struck again: a name starts now and an earlier note of that name in this occurrence has ended
-      const again = struck.some(i => [...occNotes].some(j => timeline[j].pc === timeline[i].pc && en[j] <= t));
+      const again = struck.some(i => occMinEnd[timeline[i].pc] <= t);
       fresh = again && t - occStart >= W;
     } else {
-      const ringing = all.filter(i => st[i] < t && en[i] >= t);
       const strikeAgain = [...Array(12).keys()].filter(pc => (chosen >> pc) & 1)
         .some(pc => view.filter(i => timeline[i].pc === pc).every(i => st[i] === t));
       fresh = !covers(chosen, maskOf(ringing)) || strikeAgain;
     }
-    if (fresh) { count++; occStart = t; occNotes = new Set(); firstOpen = count === 1; }
-    mine.forEach(i => occNotes.add(i));
+    if (fresh) { count++; occStart = t; occMinEnd = Array(12).fill(Infinity); firstOpen = count === 1; }
+    mine.forEach(i => { if (en[i] < occMinEnd[timeline[i].pc]) occMinEnd[timeline[i].pc] = en[i]; });
     prevMatched = true; prevChosen = chosen;
     if (!firstOpen) continue;
     if (!first) {

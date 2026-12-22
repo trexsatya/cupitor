@@ -390,3 +390,27 @@ describe('occurrence counts (integer ticks, onsets only)', () => {
     expect(m.first.measureEnd).toBe(1);
   });
 });
+
+describe('window anchoring and speed', () => {
+  const CEG = ['C', 'E', 'G'];
+  test('held C with E at beat 1 and G at beat 2: one match within a beat', () => {
+    const xml = piece([n('C', 4) + back(4) + r(1) + n('E', 1, { voice: 2 }) + n('G', 1, { voice: 2 }) + r(1)]);
+    expect(find(xml, CEG, { together: 'beat' }).count).toBe(1);
+  });
+  test('a 20,000-note timeline of two voices is searched in under 200 ms, both modes, any key', () => {
+    const notes = [];
+    for (let i = 0; i < 10000; i++) {
+      notes.push({ pc: [0, 4, 7, 2][i % 4], start: i, end: i + 1, measure: 1 + Math.floor(i / 4) });
+      notes.push({ pc: [7, 0, 4, 9][i % 4], start: i, end: i + 1.5, measure: 1 + Math.floor(i / 4) });
+    }
+    Object.defineProperty(notes, 'measureStarts', { value: Array.from({ length: 2500 }, (_, k) => k * 4) });
+    for (const together of ['sounding', 'beat']) {
+      const q = parseQuery(buildNotesQuery(CEG, { together, any_key: true }));
+      const t0 = performance.now();
+      const m = matchNoteGroup(q, notes);
+      const ms = performance.now() - t0;
+      expect(m.count).toBeGreaterThan(0);
+      expect(ms).toBeLessThan(200);
+    }
+  });
+});
