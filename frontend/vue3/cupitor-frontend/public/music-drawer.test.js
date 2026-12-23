@@ -27,6 +27,7 @@ function setup(options = {}) {
 }
 
 describe('createDrawer', () => {
+  afterEach(async () => { await tick(); });   // let queued toggle events run before the next test replaces the page
   test('starts closed and builds a tablist with tabs wired to their panels', () => {
     const { $, drawer, tabs } = setup();
     expect($('host').hidden).toBe(true);

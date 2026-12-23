@@ -7845,8 +7845,9 @@ Can you hear it?       &gt; ask()"></textarea>
       const top = bar.getBoundingClientRect().bottom;
       const strip = stripBox.getBoundingClientRect();
       const bottom = stripBox.closest('#toolDrawer') || !strip.height ? window.innerHeight : Math.min(strip.top, window.innerHeight);
-      host.style.setProperty('--drawer-dy', Math.round(top - dock.getBoundingClientRect().top) + 'px');
-      host.style.setProperty('--drawer-h', Math.max(0, Math.floor(bottom) - Math.round(top)) + 'px');
+      const dockTop = dock.getBoundingClientRect().top, dy = Math.round(top - dockTop);
+      host.style.setProperty('--drawer-dy', dy + 'px');
+      host.style.setProperty('--drawer-h', Math.max(0, Math.floor(bottom - (dockTop + dy))) + 'px');
     };
     let framed = 0;
     const fitSoon = () => { if (!framed) framed = requestAnimationFrame(() => { framed = 0; fit(); }); };
