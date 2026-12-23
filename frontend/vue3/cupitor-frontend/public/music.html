@@ -246,6 +246,9 @@
         #fretboardPanel .fb-controls[open]>summary::before{content:'▾ '}
         #fretboardPanel .fb-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;margin:8px 0}
         #fretboardPanel .fb-chip{border:1px solid var(--bd-1565c0);color:var(--fg-1565c0);border-radius:999px;padding:2px 10px;cursor:pointer;background:var(--bg-eef4ff)}
+        #fretboardPanel #fbLockList{display:flex;flex-direction:column;gap:2px;margin:4px 0 0 4px}
+        #fretboardPanel #fbLockList label{cursor:pointer}
+        #fretboardPanel .fb-lock-chip{margin-right:6px}
         #fretboardPanel .fb-chip.alt{border-color:var(--bd-bbb);color:var(--fg-555);background:var(--bg-fff)}
         #fretboardPanel .fb-btn{border:1px solid var(--bd-1565c0);border-radius:6px;padding:3px 12px;cursor:pointer}
         #fretboardPanel .fb-paths{margin:8px 0;font-size:13px}
@@ -1274,6 +1277,11 @@ Can you hear it?       &gt; ask()"></textarea>
         <button type="button" id="fbFingerKeep" class="fb-btn">Keep this fingering</button>
         <span id="fbFingerMsg"></span>
       </div>
+      <div class="fb-paths fb-lock-row" id="fbLockRow" hidden>
+        <b id="fbLockLabel"></b>
+        <div id="fbLockList"></div>
+      </div>
+      <div class="fb-paths" id="fbLockChips" hidden></div>
       <!-- Transport / shape controls stay above the diagram; only Prev/Next sit below it. -->
       <div class="fb-step">
         <button type="button" id="fbReset" class="fb-chip alt">Reset</button>
@@ -1626,6 +1634,10 @@ Can you hear it?       &gt; ask()"></textarea>
         fingerString: document.getElementById('fbFingerString'),
         fingerKeep: document.getElementById('fbFingerKeep'),
         fingerMsg: document.getElementById('fbFingerMsg'),
+        lockRow: document.getElementById('fbLockRow'),
+        lockLabel: document.getElementById('fbLockLabel'),
+        lockList: document.getElementById('fbLockList'),
+        lockChips: document.getElementById('fbLockChips'),
         suppressChk: document.getElementById('fbSuppress'),
         octaveChk: document.getElementById('fbOctave'),
         playableChk: document.getElementById('fbPlayable'),
@@ -1692,7 +1704,8 @@ Can you hear it?       &gt; ask()"></textarea>
       assign[n.noteIdx] = { string: n.string, fret: n.fret, finger: n.finger };
       if (n.locked) locks[n.noteIdx] = n.finger;
     });
-    return { assign, locks };
+    const phraseLocks = Array.isArray(k.phraseLocks) ? k.phraseLocks.map(l => ({ ...l })) : [];   // fingerings kept before phrase locks have none
+    return { assign, locks, phraseLocks };
   }
 
   // Locks belong to the source they were made on: the saved source has the kept fingering's locks,
@@ -1702,11 +1715,17 @@ Can you hear it?       &gt; ask()"></textarea>
     return kept && kept.locks ? { ...kept.locks } : {};
   }
 
+  // The phrase locks follow the same rule: the saved source has the kept ones, any other source none.
+  function phraseLocksForSource(src) {
+    const kept = pieceSavedDetail && src === pieceSavedDetail.source ? keptOf(pieceSavedDetail) : null;
+    return kept && kept.phraseLocks ? kept.phraseLocks.map(l => ({ ...l })) : [];
+  }
+
   // The sheet is about to load `src`: reset the locks for it and get the decorator that draws its marks in
   // the same load (null when the sheet carries none).
   function fingeringForSource(src) {
     fingerLocks = locksForSource(src);
-    return fbPanel ? fbPanel.decoratorFor(src, { ...fingerLocks }) : null;
+    return fbPanel ? fbPanel.decoratorFor(src, { ...fingerLocks }, phraseLocksForSource(src)) : null;
   }
 
   // The kept fingering of a piece that was just opened (or none).
@@ -1714,14 +1733,14 @@ Can you hear it?       &gt; ask()"></textarea>
     fingerLocks = {};
     const k = keptOf(detail);
     if (!fbPanel) return;
-    if (!k) { fbPanel.setKept(null, {}, ''); updateKeepEnabled(); return; }
+    if (!k) { fbPanel.setKept(null, {}, '', null, []); updateKeepEnabled(); return; }
     if (k.msg) { fbPanel.setKept(null, {}, k.msg); updateKeepEnabled(); return; }
     fingerLocks = { ...k.locks };
-    fbPanel.setKept(k.assign, { ...fingerLocks }, '', detail.source);
+    fbPanel.setKept(k.assign, { ...fingerLocks }, '', detail.source, k.phraseLocks);
     updateKeepEnabled();
   }
 
-  async function keepFingering({ plan, notes }) {
+  async function keepFingering({ plan, notes, phraseLocks }) {
     if (!currentDetail || !currentPreviewId || !renderer || renderer.getSourceXml() !== (pieceSavedDetail && pieceSavedDetail.source)) return;
     const id = currentPreviewId, detail = currentDetail, savedSystem = system;
     const entry = index.find(e => e.id === id);
@@ -1730,6 +1749,7 @@ Can you hear it?       &gt; ask()"></textarea>
       const a = plan.assign[noteIdx];
       return { noteIdx, string: a.string, fret: a.fret, finger: a.finger, locked: fingerLocks[noteIdx] != null && fingerLocks[noteIdx] === a.finger };
     }) };
+    if (phraseLocks && phraseLocks.length) kept.phraseLocks = phraseLocks.map(l => ({ ...l }));
     const msg = document.getElementById('fbFingerMsg');
     try {
       await store.putPieces(savedSystem, [{ entry, detail: { ...detail, fingering: kept } }]);
@@ -1779,6 +1799,14 @@ Can you hear it?       &gt; ask()"></textarea>
     el.style.top = Math.max(4, Math.min(y + 14, window.innerHeight - el.offsetHeight - 4)) + 'px';
   }
 
+  // The chord window's bars (and first/last onset) are the selection a phrase lock applies to.
+  function syncFingerSelection() {
+    if (!fbPanel || !renderer) return;
+    const on = document.getElementById('chordWindowChk').checked;
+    const r = on && renderer.getWindowRange && renderer.getWindowRange();
+    fbPanel.setSelection(r ? { fromMeasure: r.fromMeasure, toMeasure: r.toMeasure, fromBeat: r.fromBeat, toBeat: r.toBeat } : null);
+  }
+
   // ── Chord window (draggable selection over the staff) ──────────────────────────────────────
   let windowState = { chords: [], measureRange: null };   // latest payload from the renderer
   const windowPicks = new Set();                          // chord names the user picked to capture
@@ -1793,6 +1821,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const r = windowState.measureRange;   // sequential → show printed
     document.getElementById('windowRange').textContent = r ? `(m. ${toPrintedMeasure(r[0])}–${toPrintedMeasure(r[1])})` : '';
     syncWindowPinnedSpace();   // the chips just changed the pinned panel's height
+    syncFingerSelection();
   }
   function renderWindowChips() {
     const host = document.getElementById('windowChords');
@@ -3687,6 +3716,7 @@ Can you hear it?       &gt; ask()"></textarea>
     syncWindowPinnedSpace();   // mobile: the panel is pinned across the bottom — make room, lift the FAB
     if (!e.target.checked) { windowPicks.clear(); if (renderer) renderer.clearHighlight(); }
     if (renderer) renderer.setChordWindow(e.target.checked);
+    syncFingerSelection();
   };
   // ── Pattern tags ───────────────────────────────────────────────────────────────────────────
   let activeTagName = '';   // the tag clicked notes paint into; mirrored in the combobox input

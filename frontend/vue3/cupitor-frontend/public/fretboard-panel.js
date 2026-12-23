@@ -5,7 +5,7 @@ import { voicingsForNotes, findPaths, findCombinations, movementSparkline, noteA
 import { renderFretboard } from './fretboard-render.js';
 import { equalNotes } from './music-reference-data.js';
 import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml } from './fingering-notes.js';
-import { fingeringOptions, fitTuningToNotes } from './fingering-plan.js';
+import { fingeringOptions, fitTuningToNotes, suggestPhraseLocks } from './fingering-plan.js';
 import { addFingeringMarks, unisonTwins } from './fingering-xml.js';
 
 const TICKS_PER_QUARTER = 48;
@@ -175,6 +175,11 @@ export function init(renderer, dom, hooks = {}) {
     locks: {},                  // noteIdx -> finger, set by the page (setLocks)
     kept: null,                 // noteIdx -> { string, fret, finger } of the fingering saved with the piece
     keptSource: null,           // the source XML the kept fingering belongs to
+    phraseLocks: [],            // [{ fromNoteIdx, toNoteIdx, string? | position? }] of the source on the sheet
+    selection: null,            // the chord-window range the page last gave setSelection
+    suggestRange: null,         // { from, to, text } the suggestions are for
+    suggestions: [],            // suggestPhraseLocks output for the selection, with its { fromNoteIdx, toNoteIdx, label }
+    suggestTimer: null,
     lockChanged: false,         // setLocks ran since the last plan
     keptMsg: '',                // shown next to the options (a kept fingering that was ignored)
     fingering: null,            // { notes, options, optIdx, plan, numFrets } while source is 'fingering'
@@ -423,6 +428,7 @@ export function init(renderer, dom, hooks = {}) {
     if (dom.srcFingering) dom.srcFingering.classList.toggle('alt', state.source !== 'fingering');
     const fing = state.source === 'fingering';
     if (dom.fingerRow) dom.fingerRow.hidden = !fing;
+    renderLockUI();
     [dom.pathSelect, dom.comboSelect].forEach((sel) => { if (sel && sel.parentElement) sel.parentElement.hidden = fing; });
   }
 
@@ -435,6 +441,8 @@ export function init(renderer, dom, hooks = {}) {
     if (state.keptMsg) parts.push(state.keptMsg);
     if (un) parts.push(un === 1 ? '1 note has no fingering' : `${un} notes have no fingering`);
     if (dl) parts.push(dl === 1 ? '1 lock dropped' : `${dl} locks dropped`);
+    const pm = (plan.phraseMisfits || []).length;
+    if (pm) parts.push(pm === 1 ? "1 note doesn't fit a phrase lock" : `${pm} notes don't fit a phrase lock`);
     if (dp) parts.push(dp === 1 ? '1 printed finger ignored' : `${dp} printed fingers ignored`);
     return parts.join(' · ');
   }
@@ -488,14 +496,14 @@ export function init(renderer, dom, hooks = {}) {
         tuning: fitTuningToNotes(tuningFromXml(xml), parsed, octaveChangeFromXml(xml)) };   // the guitar is fitted to the written octave
     }
     const c = state.notesCache;
-    const key = JSON.stringify(state.locks);
+    const key = JSON.stringify([state.locks, state.phraseLocks]);
     if (!c.planned || c.plannedKey !== key) {
-      c.planned = c.notes.length ? fingeringOptions(c.notes, { locks: state.locks, tuning: c.tuning }) : [];
+      c.planned = c.notes.length ? fingeringOptions(c.notes, { locks: state.locks, tuning: c.tuning, phraseLocks: state.phraseLocks }) : [];
       c.plannedKey = key;
     }
     const options = c.planned.slice();
     // A kept fingering is the first option, offered only while the sheet is the source it was kept for.
-    if (options.length && state.kept && xml === state.keptSource) options.unshift({ label: 'Kept', kept: true, assign: state.kept, cost: 0, unplaced: [], droppedLocks: [], droppedPrinted: [], releases: [] });
+    if (options.length && state.kept && xml === state.keptSource) options.unshift({ label: 'Kept', kept: true, assign: state.kept, cost: 0, unplaced: [], droppedLocks: [], droppedPrinted: [], phraseMisfits: [], releases: [] });
     return { notes: c.notes, options };
   }
 
@@ -522,6 +530,7 @@ export function init(renderer, dom, hooks = {}) {
       if (dom.fingerOpts) dom.fingerOpts.innerHTML = '';
       if (dom.fingerMsg) dom.fingerMsg.textContent = '';
       if (hooks.onFingeringChange) hooks.onFingeringChange(null);
+      scheduleSuggestions();
       return [];
     }
     const optIdx = pickOption(options, keepIdx);
@@ -530,6 +539,8 @@ export function init(renderer, dom, hooks = {}) {
     selectFingerOption(optIdx);
     populateFingerOpts();
     if (hooks.onFingeringChange) hooks.onFingeringChange({ plan: state.fingering.plan, notes });
+    renderLockUI();
+    scheduleSuggestions();
     return fingeringSteps(notes, state.fingering.plan, measureNumberAt);
   }
 
@@ -571,8 +582,9 @@ export function init(renderer, dom, hooks = {}) {
   // For the page, just before it loads `xml` into the sheet (transpose, combine, reset): the locks that
   // belong to that source, and the decorator that writes its marks, so the load draws them at once.
   // null when the sheet should carry no marks. The replan that follows the load then finds them in place.
-  function decoratorFor(xml, locks) {
+  function decoratorFor(xml, locks, phraseLocks) {
     state.locks = locks || {};
+    state.phraseLocks = (phraseLocks || []).map((l) => ({ ...l }));
     state.lockChanged = false;
     const on = state.source === 'fingering' && dom.fingerSheet && dom.fingerSheet.checked && renderer.getSheetDecorator;
     if (!on || !xml) return null;
@@ -603,7 +615,8 @@ export function init(renderer, dom, hooks = {}) {
   // The fingering saved with the piece: `kept` is { noteIdx: { string, fret, finger } } plus the locked
   // fingers { noteIdx: finger } (both null for none). It becomes the first option and the locks load.
   // `msg` is shown in the panel (the page passes one when it ignored a saved fingering).
-  function setKept(kept, locks, msg, savedSource) {
+  function setKept(kept, locks, msg, savedSource, phraseLocks) {
+    state.phraseLocks = (phraseLocks || []).map((l) => ({ ...l }));
     state.kept = kept || null;
     state.keptSource = savedSource == null ? null : savedSource;
     state.keptMsg = msg || '';
@@ -615,7 +628,110 @@ export function init(renderer, dom, hooks = {}) {
 
   function getFingering() {
     const f = state.fingering;
-    return f && f.plan ? { plan: f.plan, notes: f.notes } : null;
+    return f && f.plan ? { plan: f.plan, notes: f.notes, phraseLocks: state.phraseLocks.map((l) => ({ ...l })) } : null;
+  }
+
+  // ---- Phrase locks ----
+  // The FNotes the page's window range covers: the bars (sequential numbers) and, when the window starts
+  // or ends inside a bar, the notes between its first and last onset (quarter beats from the start).
+  function notesInRange(notes, sel) {
+    let ns = notes.filter((n) => n.measureIndex + 1 >= sel.fromMeasure && n.measureIndex + 1 <= sel.toMeasure);
+    if (sel.fromBeat != null && sel.toBeat != null) {
+      const eps = 0.01;
+      const inside = ns.filter((n) => n.onset / TICKS_PER_QUARTER >= sel.fromBeat - eps && n.onset / TICKS_PER_QUARTER <= sel.toBeat + eps);
+      if (inside.length) ns = inside;
+    }
+    return ns;
+  }
+  const measureText = (notes, from, to) => {
+    const at = (i) => { const n = notes.find((x) => x.noteIdx === i); return n ? n.measure : '?'; };
+    const a = at(from), b = at(to);
+    return a === b ? `m${a}` : `m${a}–m${b}`;
+  };
+  const lockText = (notes, l) => `${measureText(notes, l.fromNoteIdx, l.toNoteIdx)} · ${l.string != null ? `string ${l.string}` : `position ${l.position}`}`;
+
+  function selectionRange() {
+    const f = state.fingering;
+    if (!f || !state.selection) return null;
+    const ns = notesInRange(f.notes, state.selection);
+    if (!ns.length) return null;
+    const from = Math.min(...ns.map((n) => n.noteIdx)), to = Math.max(...ns.map((n) => n.noteIdx));
+    return { from, to, text: measureText(f.notes, from, to) };
+  }
+
+  function refreshSuggestions() {
+    clearTimeout(state.suggestTimer); state.suggestTimer = null;
+    state.suggestions = []; state.suggestRange = null;
+    const f = state.fingering, r = selectionRange();
+    if (f && r && state.source === 'fingering' && f.plan) {
+      state.suggestions = suggestPhraseLocks(f.notes, { locks: state.locks, phraseLocks: state.phraseLocks, tuning: f.tuning,
+        fromNoteIdx: r.from, toNoteIdx: r.to, assign: f.plan.assign }).map((x) => ({ ...x, fromNoteIdx: r.from, toNoteIdx: r.to }));
+      state.suggestRange = r;
+    }
+    renderLockUI();
+  }
+  function scheduleSuggestions() {
+    clearTimeout(state.suggestTimer);
+    state.suggestTimer = setTimeout(refreshSuggestions, 150);
+  }
+
+  function renderLockUI() {
+    const fing = state.source === 'fingering' && !!state.fingering;
+    if (dom.lockRow) {
+      const show = fing && state.suggestions.length > 0 && !!state.suggestRange;
+      dom.lockRow.hidden = !show;
+      if (dom.lockLabel) dom.lockLabel.textContent = show ? `Lock selection (${state.suggestRange.text}):` : '';
+      if (dom.lockList) {
+        dom.lockList.innerHTML = '';
+        if (show) state.suggestions.forEach((sg, i) => {
+          const lab = document.createElement('label');
+          const rb = document.createElement('input');
+          rb.type = 'radio'; rb.name = 'fbLockPick'; rb.value = '' + i; rb.checked = i === 0;
+          lab.appendChild(rb);
+          lab.appendChild(document.createTextNode(' ' + sg.label));
+          dom.lockList.appendChild(lab);
+        });
+      }
+    }
+    if (dom.lockChips) {
+      dom.lockChips.innerHTML = '';
+      const chips = fing ? state.phraseLocks : [];
+      dom.lockChips.hidden = !chips.length;
+      chips.forEach((l, i) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'fb-chip alt fb-lock-chip';
+        b.textContent = `${lockText(state.fingering.notes, l)} ✕`;
+        b.title = 'Remove this phrase lock';
+        b.addEventListener('click', () => { state.phraseLocks.splice(i, 1); phraseLocksChanged(); });
+        dom.lockChips.appendChild(b);
+      });
+    }
+  }
+
+  function phraseLocksChanged() {
+    state.lockChanged = true;
+    replanFingering();
+  }
+
+  function applySuggestion(i) {
+    const sg = state.suggestions[i];
+    if (!sg || (sg.string == null && sg.position == null)) return;   // "As planned now" adds no lock
+    const lock = { fromNoteIdx: sg.fromNoteIdx, toNoteIdx: sg.toNoteIdx };
+    if (sg.string != null) lock.string = sg.string; else lock.position = sg.position;
+    // a lock that lies wholly inside the new one is replaced by it; a newer lock wins over any older one
+    state.phraseLocks = state.phraseLocks.filter((l) => !(l.fromNoteIdx >= lock.fromNoteIdx && l.toNoteIdx <= lock.toNoteIdx)).concat([lock]);
+    phraseLocksChanged();
+  }
+  if (dom.lockList) dom.lockList.addEventListener('change', (e) => {
+    if (e.target && e.target.name === 'fbLockPick') applySuggestion(parseInt(e.target.value, 10));
+  });
+
+  // For the page: the range of the chord window ({ fromMeasure, toMeasure, fromBeat?, toBeat? }, sequential
+  // bar numbers) or null when there is none. The suggestions follow it.
+  function setSelection(range) {
+    state.selection = range || null;
+    if (!range) { clearTimeout(state.suggestTimer); state.suggestions = []; state.suggestRange = null; renderLockUI(); return; }
+    scheduleSuggestions();
   }
 
   // Wiring. Selecting a source captures immediately (there's no separate Capture button); clicking
@@ -719,5 +835,5 @@ export function init(renderer, dom, hooks = {}) {
   function marksShown() { return state.source === 'fingering' && !!(dom.fingerSheet && dom.fingerSheet.checked); }
   function getSource() { return state.source; }
 
-  return { capture, captureSteps, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, decoratorFor, marksShown, getSource, _state: state }; // _state exposed for debugging only
+  return { capture, captureSteps, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, decoratorFor, setSelection, refreshSuggestions, marksShown, getSource, _state: state }; // _state exposed for debugging only
 }

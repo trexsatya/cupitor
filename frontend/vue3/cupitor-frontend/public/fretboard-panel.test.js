@@ -171,12 +171,16 @@ describe('fingeringSteps', () => {
   });
 });
 
+const PHRASE_XML = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>G</part-name></score-part></part-list>
+<part id="P1">${[1, 2, 3].map((m) => `<measure number="${m + 9}">${m === 1 ? '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>' : ''}${['E', 'G', 'E', 'G'].map((st) => `<note><pitch><step>${st}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>`).join('')}</measure>`).join('')}</part></score-partwise>`;
+
 function makePanel({ xml = XML } = {}) {
   document.body.innerHTML = `<details id="p"><svg id="svg"></svg>
     <button id="srcG"></button><button id="srcF"></button>
     <label id="ways">Ways <select id="paths"></select></label><label id="combos">C <select id="combos2"></select></label>
     <div id="frow" hidden><select id="opts"></select><input type="checkbox" id="sheet"><input type="checkbox" id="str" checked>
-    <button id="keep"></button><span id="fmsg"></span></div><span id="msg"></span></details>`;
+    <button id="keep"></button><span id="fmsg"></span></div>
+    <div id="lrow" hidden><span id="llabel"></span><div id="llist"></div></div><div id="lchips" hidden></div><span id="msg"></span></details>`;
   const $ = (id) => document.getElementById(id);
   const renderer = {
     getSourceXml: jest.fn(() => xml),
@@ -190,6 +194,7 @@ function makePanel({ xml = XML } = {}) {
     pathSelect: $('paths'), comboSelect: $('combos2'), msg: $('msg'),
     fingerRow: $('frow'), fingerOpts: $('opts'), fingerSheet: $('sheet'), fingerString: $('str'),
     fingerKeep: $('keep'), fingerMsg: $('fmsg'),
+    lockRow: $('lrow'), lockLabel: $('llabel'), lockList: $('llist'), lockChips: $('lchips'),
   }, hooks);
   return { $, renderer, hooks, panel };
 }
@@ -289,6 +294,47 @@ describe('Fingering chip', () => {
     $('srcF').click();
     expect(panel.getFingering()).toBeNull();
     expect($('msg').textContent).not.toBe('');
+  });
+});
+
+describe('Phrase locks', () => {
+  const pick = ($, text) => { const r = [...$('llist').querySelectorAll('input')].find((i) => i.parentElement.textContent.includes(text)); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); };
+  test('a selection lists suggestions with the printed bars, picking one adds a chip, the chip removes it', () => {
+    const { $, panel } = makePanel({ xml: PHRASE_XML });
+    $('srcF').click();
+    expect($('lrow').hidden).toBe(true);
+    panel.setSelection({ fromMeasure: 2, toMeasure: 3 });
+    panel.refreshSuggestions();
+    expect($('lrow').hidden).toBe(false);
+    expect($('llabel').textContent).toBe('Lock selection (m11–m12):');
+    const labels = [...$('llist').querySelectorAll('label')].map((l) => l.textContent.trim());
+    expect(labels[0]).toMatch(/^As planned now \(/);
+    expect($('llist').querySelector('input').checked).toBe(true);
+    expect(labels.some((l) => /^String 2 · around fret 8 · effort \d+ · all notes fit$/.test(l))).toBe(true);
+    const before = JSON.stringify(panel.getFingering().plan.assign);
+    pick($, 'String 2 ·');
+    expect(panel._state.phraseLocks).toHaveLength(1);
+    expect($('lchips').hidden).toBe(false);
+    expect($('lchips').textContent).toBe('m11–m12 · string 2 ✕');
+    expect(panel.getFingering().phraseLocks).toEqual([{ fromNoteIdx: 4, toNoteIdx: 11, string: 2 }]);
+    expect(JSON.stringify(panel.getFingering().plan.assign)).not.toBe(before);
+    expect(panel.getFingering().plan.assign[5]).toMatchObject({ string: 2, fret: 8 });
+    $('lchips').querySelector('button').click();
+    expect(panel._state.phraseLocks).toEqual([]);
+    expect($('lchips').hidden).toBe(true);
+    expect(JSON.stringify(panel.getFingering().plan.assign)).toBe(before);
+  });
+  test('As planned now adds no lock; setKept loads saved phrase locks and decoratorFor replaces them', () => {
+    const { $, panel } = makePanel({ xml: PHRASE_XML });
+    $('srcF').click();
+    panel.setSelection({ fromMeasure: 1, toMeasure: 1 });
+    panel.refreshSuggestions();
+    $('llist').querySelector('input').dispatchEvent(new Event('change', { bubbles: true }));
+    expect(panel._state.phraseLocks).toEqual([]);
+    panel.setKept(null, {}, '', PHRASE_XML, [{ fromNoteIdx: 0, toNoteIdx: 3, position: 7 }]);
+    expect($('lchips').textContent).toBe('m10 · position 7 ✕');
+    panel.decoratorFor(PHRASE_XML, {}, []);
+    expect(panel._state.phraseLocks).toEqual([]);
   });
 });
 

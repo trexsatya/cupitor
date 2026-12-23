@@ -18,6 +18,8 @@ const wrap = measures => `<?xml version="1.0"?><score-partwise version="3.1"><pa
 // C3 D3 E3 F3 | G3 A3 B3 C4 : eight notes.
 const scale = wrap(`<measure number="1">${attrs}${['C', 'D', 'E', 'F'].map(s => note(s, 3)).join('')}</measure><measure number="2">${['G', 'A', 'B'].map(s => note(s, 3)).join('')}${note('C', 4)}</measure>`)
 const NOTES = 8
+// Three bars of E4 G4 E4 G4: a phrase a player might keep on one string.
+const phrases = wrap([1, 2, 3].map(m => `<measure number="${m}">${m === 1 ? attrs : ''}${['E', 'G', 'E', 'G'].map(s => note(s, 4)).join('')}</measure>`).join(''))
 // A one-beat pickup (measure 0), then two full bars.
 const pickup = wrap(`<measure number="0" implicit="yes">${attrs.replace('<beats>4', '<beats>4')}${note('G', 3)}</measure><measure number="1">${['C', 'D', 'E', 'F'].map(s => note(s, 3)).join('')}</measure><measure number="2">${['G', 'A', 'B'].map(s => note(s, 3)).join('')}${rest}</measure>`)
 const screenshots = process.env.SCREENSHOT_FILE || path.join(require('node:os').tmpdir(), 'fingering-sheet.png')
@@ -179,6 +181,57 @@ async function main() {
     assert.equal((await page.locator('#fbFingerMsg').textContent()).includes('Kept fingering no longer matches this piece'), true, await page.locator('#fbFingerMsg').textContent())
     assert.doesNotMatch(await page.locator('#fbFingerOpts option').first().textContent(), /^Kept/)
     assert.equal(errors.length, 0, errors.join('\n'))
+    await context.close()
+
+    // Phrase locks: the chord window selects the first bar, the panel lists suggestions, a pick changes the
+    // marks and adds a chip, the chip removes it again; Keep saves it, a reload brings it back, a transpose drops it.
+    ;({ context, page, errors } = await open(phrases))
+    await openPanel(page)
+    await page.locator('#fbFingerSheet').check()
+    await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length >= 12)
+    assert.equal(await page.locator('#fbLockRow').isVisible(), false, 'no suggestions without a selection')
+    await page.locator('.btn.toggle[data-for="chordWindowChk"]').click()
+    await page.locator('#fbLockRow').waitFor({ state: 'visible' })
+    assert.equal(await page.locator('#fbLockLabel').textContent(), 'Lock selection (m1):')
+    const lines = await page.locator('#fbLockList label').allTextContents()
+    assert.match(lines[0], /^\s*As planned now \(/)
+    assert(lines.length >= 2 && lines.length <= 5, 'suggestions: ' + lines.join(' | '))
+    assert(lines.slice(1).every(l => /^\s*(String [1-6] · around fret \d+|Position \d+) · effort \d+ · (all notes fit|\d+ notes don't fit)$/.test(l)), lines.join(' | '))
+    assert.equal(await page.locator('#fbLockList input').first().isChecked(), true, 'As planned now is selected')
+    const plain = await marks(page)
+    const plainOpts = await page.locator('#fbFingerOpts option').allTextContents()
+    await page.screenshot({ path: process.env.PHRASE_SHOT || path.join(require('node:os').tmpdir(), 'phrase-locks-list.png'), fullPage: true })
+    const second = lines[1].trim().match(/^(String (\d)|Position (\d+))/)
+    const chipText = 'm1 · ' + (second[2] ? 'string ' + second[2] : 'position ' + second[3]) + ' ✕'
+    await page.locator('#fbLockList label').nth(1).locator('input').click()   // the list is drawn again from the new plan, so the clicked radio goes away
+    await page.locator('#fbLockChips button').waitFor({ state: 'visible' })
+    assert.equal(await page.locator('#fbLockChips button').textContent(), chipText)
+    await page.waitForFunction(before => JSON.stringify([...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent)) !== before, JSON.stringify(plain))
+    await page.waitForFunction(() => document.querySelector('#fbLockList input')?.checked === true)   // the list follows the new plan
+    const lockedMarks = await marks(page)
+    await page.screenshot({ path: process.env.PHRASE_SHOT_CHIP || path.join(require('node:os').tmpdir(), 'phrase-locks-chip.png'), fullPage: true })
+    // Keep saves the phrase lock; a transposed sheet has none.
+    await page.locator('#fbFingerKeep').click()
+    await page.waitForFunction(async () => { const d = await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths'); return d.fingering && d.fingering.phraseLocks && d.fingering.phraseLocks.length === 1 })
+    const savedLocks = await page.evaluate(async () => (await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths')).fingering.phraseLocks)
+    assert.deepEqual(savedLocks, [{ fromNoteIdx: 0, toNoteIdx: 3, ...(second[2] ? { string: +second[2] } : { position: +second[3] }) }])
+    await page.selectOption('#transposeKey', { index: 3 })
+    await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
+    await page.selectOption('#transposeKey', await page.locator('#transposeKey option', { hasText: 'original' }).getAttribute('value'))
+    await page.locator('#fbLockChips button').waitFor({ state: 'visible' })
+    // the chip's remove button restores the plan
+    await page.locator('#fbLockChips button').click()
+    await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
+    // The plan is back to the one without the lock: the same options, and the lock's marks are gone.
+    await page.waitForFunction(({ before, opts }) => JSON.stringify([...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent)) !== before
+      && JSON.stringify([...document.querySelectorAll('#fbFingerOpts option')].map(o => o.textContent.replace(/^Kept$/, '')).filter(Boolean)) === opts, { before: JSON.stringify(lockedMarks), opts: JSON.stringify(plainOpts) })
+    assert.equal(errors.length, 0, errors.join('\n'))
+    // A reload brings the kept phrase lock back.
+    await page.reload()
+    await page.locator('#osmdPreview svg').first().waitFor()
+    await openPanel(page)
+    await page.locator('#fbLockChips button').waitFor({ state: 'visible' })
+    assert.equal(await page.locator('#fbLockChips button').textContent(), chipText)
     await context.close()
 
     // A pickup bar (printed number 0): the step band shades the bar the note is in.
