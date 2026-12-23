@@ -10,6 +10,9 @@
 //  - onset/end: integer ticks, 48 per quarter note. A grace note has onset = end = the onset of
 //    the next real note (the cursor position).
 //  - measure: the printed measure number (the `number` attribute, as text).
+//  - measureIndex: 0-based position of the <measure> element within the first part.
+//  - heldUntil: `end` for an untied note. For a tie-start or tie-stop note, the end of the whole
+//    tie chain (same midi, same voice, across barlines). `end` stays the note's own end.
 //  - beatInMeasure: quarter notes from the start of the measure (0-based, may be fractional).
 //  - tieContinue: the note has a tie/tied of type "stop".
 //  - printedFinger / printedString: numbers from <technical>, else null.
@@ -38,6 +41,11 @@ function hasTieStop(note) {
   return Array.from(note.getElementsByTagName('tied')).some(k => k.getAttribute('type') === 'stop');
 }
 
+function hasTieStart(note) {
+  if (Array.from(note.children).some(k => k.tagName === 'tie' && k.getAttribute('type') === 'start')) return true;
+  return Array.from(note.getElementsByTagName('tied')).some(k => k.getAttribute('type') === 'start');
+}
+
 function printedNumber(note, tag) {
   const el = note.getElementsByTagName(tag)[0];
   const v = el ? parseInt(el.textContent, 10) : NaN;
@@ -57,6 +65,7 @@ export function fingeringNotesFromXml(xml) {
   let cursor = 0;      // quarter notes from the part start
   let lastOnset = 0;   // onset of the previous non-chord note (anchor for <chord/>)
   let noteIdx = 0;
+  const openTies = new Map();   // `${voice}:${midi}` -> FNotes of the chain so far
   const tick = (q) => Math.round(q * TICKS_PER_QUARTER);
   const durOf = (el) => { const d = parseInt(childText(el, 'duration'), 10); return d > 0 ? d / divisions : 0; };
 
@@ -81,17 +90,27 @@ export function fingeringNotesFromXml(xml) {
         const isGrace = !!Array.from(el.children).find(k => k.tagName === 'grace');
         const dur = durOf(el);
         const midi = (isRest || isCue) ? null : midiOf(el);
-        const onsetQ = isChord ? lastOnset : cursor;
+        const onsetQ = (isChord && !isGrace) ? lastOnset : cursor;   // a grace chord stacks on its grace note, at the cursor
         if (midi != null) {
           const onset = tick(onsetQ);
-          out.push({
-            noteIdx: idx, midi, onset,
-            end: isGrace ? onset : tick(onsetQ + dur),
-            measure: mNum,
+          const end = isGrace ? onset : tick(onsetQ + dur);
+          const f = {
+            noteIdx: idx, midi, onset, end, heldUntil: end,
+            measure: mNum, measureIndex: mi,
             beatInMeasure: Math.round((onsetQ - measureStart) * TICKS_PER_QUARTER) / TICKS_PER_QUARTER,
             grace: isGrace, tieContinue: hasTieStop(el),
             printedFinger: printedNumber(el, 'fingering'), printedString: printedNumber(el, 'string'),
-          });
+          };
+          out.push(f);
+          const key = (childText(el, 'voice') || '1').trim() + ':' + midi;
+          const chain = f.tieContinue ? openTies.get(key) : null;
+          if (chain) {
+            chain.push(f);
+            chain.forEach(x => { x.heldUntil = end; });
+            if (!hasTieStart(el)) openTies.delete(key);
+          } else if (hasTieStart(el)) {
+            openTies.set(key, [f]);
+          }
         }
         if (isGrace) continue;   // a grace note never moves the cursor
         if (!isChord) { lastOnset = cursor; cursor += dur; }

@@ -64,4 +64,31 @@ describe('fingeringNotesFromXml', () => {
     expect(fingeringNotesFromXml('')).toEqual([]);
     expect(fingeringNotesFromXml(null)).toEqual([]);
   });
+  test('measureIndex is the position in the part, even with a pickup numbered 0', () => {
+    const xml = piece([n('C', 1), n('D', 1)]).replace('number="1"', 'number="0"').replace('number="2"', 'number="1"');
+    const f = fingeringNotesFromXml(xml);
+    expect(f.map(x => [x.measure, x.measureIndex])).toEqual([['0', 0], ['1', 1]]);
+  });
+  test('tie chain: heldUntil is the end of the chain across a barline', () => {
+    const f = fingeringNotesFromXml(piece([n('C', 2), n('C', 2, { tie: 'stop' })]));
+    expect(f.map(x => [x.end, x.heldUntil, x.tieContinue])).toEqual([[96, 96, false], [192, 192, true]]);
+    const g = fingeringNotesFromXml(piece([n('C', 2).replace('<voice>', '<tie type="start"/><voice>'), n('C', 2, { tie: 'stop' })]));
+    expect(g.map(x => [x.end, x.heldUntil, x.tieContinue])).toEqual([[96, 192, false], [192, 192, true]]);
+  });
+  test('grace chord takes the onset of its grace note', () => {
+    const f = fingeringNotesFromXml(piece([n('C', 1) + grace('D') + grace('F').replace('<grace/>', '<grace/><chord/>') + n('E', 1)]));
+    expect(f.filter(x => x.grace).map(x => [x.midi, x.onset, x.end])).toEqual([[62, 48, 48], [65, 48, 48]]);
+  });
+  test('beatInMeasure in measure 2', () => {
+    const f = fingeringNotesFromXml(piece([n('C', 4), n('D', 1) + n('E', 1)]));
+    expect(f.map(x => x.beatInMeasure)).toEqual([0, 0, 1]);
+  });
+  test('<tied type="stop"> sets tieContinue', () => {
+    const x = piece([n('C', 1) + n('C', 1).replace('<voice>', '<voice>').replace('</note>', '<notations><tied type="stop"/></notations></note>')]);
+    expect(fingeringNotesFromXml(x).map(f => f.tieContinue)).toEqual([false, true]);
+  });
+  test('chord notes with different durations keep their own end', () => {
+    const f = fingeringNotesFromXml(piece([n('C', 2) + n('E', 1, { chord: true })]));
+    expect(f.map(x => [x.midi, x.end])).toEqual([[60, 96], [64, 48]]);
+  });
 });
