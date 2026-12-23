@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { serveFixtures } = require('./language-dialogs.cjs');
+const { openDrawerTab } = require('./music-page.cjs');
 
 const pitched = (step, octave, duration, voice = 1, chord = false) => `<note>${chord ? '<chord/>' : ''}<pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${duration}</duration><voice>${voice}</voice><type>${duration === 4 ? 'whole' : 'quarter'}</type></note>`;
 const source = `<?xml version="1.0"?><score-partwise version="3.1">
@@ -35,12 +36,19 @@ async function verify(browser, mobile) {
   const role = id => page.locator(`[data-register="${id}"]`);
   const labels = page.locator('#osmdPreview .chord-area-layer foreignObject div');
   const hint = page.locator('#suppressHint');
+  // The Tools drawer covers the sheet's right side on a phone, so a click on the sheet closes it first.
+  const clickChordC = async () => {
+    await page.locator('#toolDrawer .drawer-close').click();
+    await labels.filter({ hasText: /^C$/ }).first().click();
+    await openDrawerTab(page, 'chords');
+  };
   const count = async n => assert.equal(await hint.textContent(), n ? `${n} notes suppressed` : '');
   try {
     await page.goto('http://127.0.0.1:3000/music.html?piece=suppression-study');
     await labels.first().waitFor();
     assert((await labels.allTextContents()).includes('C'));
     assert.equal(await page.locator('#registerChips').isVisible(), false);
+    await openDrawerTab(page, 'chords');
     await mode.click();
     for (const id of ['lowest', 'highest', 'middle']) assert.equal(await role(id).isVisible(), true);
     await role('lowest').click(); await count(3);
@@ -61,11 +69,11 @@ async function verify(browser, mobile) {
     for (const id of ['lowest', 'highest', 'middle']) await role(id).click();
     await count(0); await labels.first().waitFor();
 
-    await labels.filter({ hasText: /^C$/ }).first().click();
+    await clickChordC();
     assert((await labels.allTextContents()).some(s => s.includes('✓')));
     await page.locator('#recalculateChordsBtn').click();
     assert((await labels.allTextContents()).every(s => !s.includes('✓')), 'manual recalc replaces previous chord picks');
-    await labels.filter({ hasText: /^C$/ }).first().click();
+    await clickChordC();
     await mode.click();
     assert((await labels.allTextContents()).every(s => !s.includes('✓')), 'leaving Suppress notes automatically recalculates chords');
     assert.equal(await page.locator('#registerChips').isVisible(), false);

@@ -9,7 +9,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { openMenu, serveMusicApp } = require('./music-page.cjs')
+const { openDrawerTab, serveMusicApp } = require('./music-page.cjs')
 
 const note = (step, oct) => `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`
 const rest = '<note><rest/><duration>1</duration><type>quarter</type></note>'
@@ -66,7 +66,7 @@ async function main() {
     const fills = await page.evaluate(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].map(g => [g, ...g.querySelectorAll('text, tspan, path')].map(e => getComputedStyle(e).fill)).flat())
     assert(fills.length > 0 && fills.every(f => f !== 'rgb(214, 214, 214)'), 'marks are not dimmed: ' + [...new Set(fills)])
     // Phrase align redraws the sheet: the marks are still there, then still there when it is turned off.
-    await page.locator('#phrasePanelBtn').click()
+    await openDrawerTab(page, 'phrases')
     for (const [name, bar] of [['A', 1], ['B', 2]]) {
       await page.locator('#phraseInput').fill(name)
       await page.locator('#phraseFrom').fill('' + bar)
@@ -82,7 +82,7 @@ async function main() {
     assert((await marks(page)).length >= NOTES, 'marks stay after phrase align')
     await page.locator('#phraseAlignBtn').click()
     await page.waitForFunction(() => document.getElementById('phraseAlignBtn').getAttribute('aria-pressed') === 'false')
-    await page.locator('#phrasePanelBtn').click()   // close the panel, which sits over the sheet
+    await page.locator('#toolDrawer .drawer-close').click()   // close the drawer, which sits over the sheet
     await page.locator('#phrasePanel').waitFor({ state: 'hidden' })
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
 
@@ -190,8 +190,9 @@ async function main() {
     await page.locator('#fbFingerSheet').check()
     await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length >= 12)
     assert.equal(await page.locator('#fbLockRow').isVisible(), false, 'no suggestions without a selection')
-    await openMenu(page, 'view')
+    await openDrawerTab(page, 'chords')
     await page.locator('.btn.toggle[data-for="chordWindowChk"]').click()
+    await page.locator('#toolDrawer .drawer-close').click()   // the drawer covers the fretboard panel's right side
     await page.locator('#fbLockRow').waitFor({ state: 'visible' })
     assert.equal(await page.locator('#fbLockLabel').textContent(), 'Lock selection (m1):')
     const lines = await page.locator('#fbLockList label').allTextContents()

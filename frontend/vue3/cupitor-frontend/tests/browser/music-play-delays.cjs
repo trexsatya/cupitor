@@ -7,7 +7,7 @@
 // Both settings are kept for the next visit.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMenu, serveMusicApp, scoreXml } = require('./music-page.cjs')
+const { openMenu, openDrawerTab, serveMusicApp, scoreXml } = require('./music-page.cjs')
 
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CUPITOR_CHROME_PATH, args: ['--autoplay-policy=no-user-gesture-required'] })
@@ -125,7 +125,7 @@ async function main() {
 
     // A script step plays at once, without the start delay.
     await setField('#startDelaySec', '30')
-    await page.click('#scriptPanelBtn')
+    await openDrawerTab(page, 'script')
     await page.locator('#scriptText').fill('Bar one > playBars(1,1)')
     await page.locator('#scriptText').dispatchEvent('input')
     await page.click('#scriptRunBtn')

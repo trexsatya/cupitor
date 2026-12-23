@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { serveFixtures } = require('./language-dialogs.cjs');
+const { openDrawerTab } = require('./music-page.cjs');
 
 const xmlNote = (name, octave, { chord = false, duration = 4, voice = 1, type = 'whole' } = {}) => `<note>${chord ? '<chord/>' : ''}<pitch><step>${name[0]}</step>${name[1] ? `<alter>${name[1] === '#' ? 1 : -1}</alter>` : ''}<octave>${octave}</octave></pitch><duration>${duration}</duration><voice>${voice}</voice><type>${type}</type></note>`;
 const pitch = (name, octave, chord = false) => xmlNote(name, octave, { chord });
@@ -36,6 +37,13 @@ async function verify(browser, mobile) {
   await page.route('**/*', serve(study));
   try {
     await page.goto('http://127.0.0.1:3000/music.html?piece=' + study.meta.id);
+    await openDrawerTab(page, 'chords');
+    // The preview banner sits on the sheet, which the Tools drawer covers on a phone, so the drawer closes for the click.
+    const clearPreview = async () => {
+      await page.locator('#toolDrawer .drawer-close').click();
+      await page.locator('#chordWhatIfScoreClear').click();
+      await openDrawerTab(page, 'chords');
+    };
     const button = page.locator('#whatIfChordsBtn'); await button.waitFor({ state: 'visible' });
     const original = await page.locator('#osmdPreview').innerHTML();
     await button.click();
@@ -59,7 +67,7 @@ async function verify(browser, mobile) {
     assert((await overlay.textContent()).includes('D + F# + A'));
     assert.equal(await preview.getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('#chordWhatIfScore').isVisible(), true);
-    await page.locator('#chordWhatIfScoreClear').click();
+    await clearPreview();
     assert.equal(await overlay.count(), 0);
     assert.equal(await page.locator('#osmdPreview').innerHTML(), original, 'clearing a preview restores the exact score DOM');
     await preview.click();
@@ -79,7 +87,7 @@ async function verify(browser, mobile) {
     await originals.filter({ hasText: 'E7b9/F' }).getByRole('button', { name: 'Show on score' }).click();
     assert.equal(await overlay.locator('.chord-what-if-evidence.additional').count(), 0);
     assert((await overlay.textContent()).includes('Original: E7b9/F'));
-    await page.locator('#chordWhatIfScoreClear').click();
+    await clearPreview();
     assert.equal(await page.locator('#osmdPreview').innerHTML(), original);
     await page.locator('#chordWhatIfUnidentified').uncheck();
     await page.locator('#chordWhatIfClose').click();

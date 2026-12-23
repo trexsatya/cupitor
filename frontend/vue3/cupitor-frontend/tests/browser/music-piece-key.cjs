@@ -1,5 +1,5 @@
 const { chromium } = require('playwright');
-const { openMenu } = require('./music-page.cjs');
+const { openMenu, openDrawerTab } = require('./music-page.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { serveFixtures } = require('./language-dialogs.cjs');
@@ -39,6 +39,7 @@ async function verify(browser, mobile) {
   });
   const whatIf = async expected => {
     if (await page.locator('#chordWhatIfPanel').isVisible()) await page.locator('#chordWhatIfClose').click();
+    await openDrawerTab(page, 'chords');
     await page.locator('#whatIfChordsBtn').click();
     assert.equal(await page.locator('#chordWhatIfKey').inputValue(), expected);
     await page.locator('#chordWhatIfClose').click();

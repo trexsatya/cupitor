@@ -121,7 +121,7 @@ async function verifyGuitar(browser, mobile) {
     });
     const clearance = await page.evaluate(() => {
       const bottom = Math.max(...[...document.querySelectorAll('#osmdPreview [data-counter-key]')].map(n => n.getBoundingClientRect().bottom));
-      return document.getElementById('variationsSection').getBoundingClientRect().top - bottom;
+      return document.getElementById('osmdPreview').nextElementSibling.getBoundingClientRect().top - bottom;
     });
     assert(clearance >= 6, 'the counter row stays clear of controls following the score');
   };

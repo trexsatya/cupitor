@@ -44,6 +44,8 @@ async function main() {
     assert.ok(main.length >= 4, `the cursor takes four places in bar 1: ${main}`)
     for (let i = 1; i < main.length; i++) assert.ok(main[i] > main[i - 1], `left to right: ${main}`)
 
+    // The Variations sheet lives in the Tools drawer: at its widest, bars 1 and 2 share a line.
+    await page.evaluate(() => localStorage.setItem('cupitor:music:layout:drawerWidth', '720'))
     await page.goto('http://127.0.0.1:3000/music.html?vocab=var-1')
     await page.locator('#varSheet svg').first().waitFor()
     await page.waitForFunction(() => !document.getElementById('varPlay').disabled)

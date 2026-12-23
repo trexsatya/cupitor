@@ -209,4 +209,13 @@ async function openMenu(page, name) {
   await page.locator('#' + name + 'Menu').waitFor({ state: 'visible' })
 }
 
-module.exports = { openMenu, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+// Opens a Tools drawer tab ('chords', 'motifs', 'phrases', 'rhythm', 'script', 'variations') unless it is already open.
+const DRAWER_TABS = { chords: 'chordsTabBtn', motifs: 'tagPanelBtn', phrases: 'phrasePanelBtn', rhythm: 'rhythmPanelBtn', script: 'scriptPanelBtn', variations: 'variationsTabBtn' }
+async function openDrawerTab(page, name) {
+  const tab = page.locator('#' + DRAWER_TABS[name])
+  if (!(await page.locator('#toolDrawer').isVisible())) await page.locator('#toolsBtn').click()
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click()
+  await page.locator('#toolDrawer [role=tabpanel]:visible').first().waitFor()
+}
+
+module.exports = { openMenu, openDrawerTab, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

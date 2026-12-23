@@ -160,6 +160,13 @@ async function main() {
     await page.waitForFunction(() => document.querySelectorAll('#osmdPreview path[data-chord-orig]').length > 0);
     assert.equal(await lit(), 3, 'the matched notes are highlighted');
     assert.equal(await page.locator('#pieceArea #osmdPreview svg').count() > 0, true, 'the result opens in the piece area');
+    // Entering or leaving fullscreen re-fits the sheet to its new width and keeps the lit notes (the event is sent
+    // by hand: a headless browser does not grant real fullscreen).
+    for (const step of ['entering', 'leaving']) {
+      await page.evaluate(() => document.dispatchEvent(new Event('fullscreenchange')));
+      await page.waitForTimeout(600);
+      assert.equal(await lit(), 3, 'the lit notes survive ' + step + ' fullscreen');
+    }
 
     // Piece header, playback bar and menus.
     for (const id of ['previewTitle', 'pieceKeyBadge', 'pieceNotesPanel', 'previewFullscreenBtn', 'previewCloseBtn']) assert.equal(await page.locator('#pieceHeader #' + id).count(), 1, id + ' is in the piece header');
@@ -171,7 +178,8 @@ async function main() {
     assert.equal(await page.locator('#segMenuBtn').getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('#viewMenu').isVisible(), false, 'menus start closed');
 
-    // The bar stays in view under the top bar while the sheet scrolls.
+    // The bar stays in view under the top bar while the sheet scrolls (a short window, so the page has room to scroll).
+    await page.setViewportSize({ width: 1400, height: 260 });
     await page.evaluate(() => window.scrollTo(0, 300));
     const barBox = () => page.evaluate(() => ({ bar: document.getElementById('playbackBar').getBoundingClientRect().top, top: document.getElementById('topBar').getBoundingClientRect().bottom }));
     const stuck = await barBox();
@@ -397,8 +405,167 @@ async function main() {
     await narrow.reload();
     assert.equal(await narrow.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), false, 'the saved wide choice applies at 1400 px');
 
+
+    // Tool drawer: one set of tabs over the sheet's right side. It overlays the sheet, so the sheet never re-draws.
+    const dp = await browser.newPage({ viewport: { width: 1400, height: 700 } });
+    dp.setDefaultTimeout(20000);
+    dp.on('pageerror', e => { if (!/not granted/.test(e.message)) errors.push(e.message); });
+    await dp.route('**/*', serve);
+    await dp.goto('http://127.0.0.1:3000/music.html');
+    await dp.evaluate(() => { localStorage.removeItem('cupitor:music:layout:drawerTab'); localStorage.removeItem('cupitor:music:layout:drawerWidth'); });
+    await dp.goto('http://127.0.0.1:3000/music.html?piece=etude');
+    await dp.locator('#osmdPreview svg').first().waitFor();
+    const drawerSvgWidth = () => dp.evaluate(() => document.querySelector('#osmdPreview svg').getBoundingClientRect().width);
+    const drawerSheetBox = () => dp.evaluate(() => { const r = document.getElementById('osmdPreview').getBoundingClientRect(); return [r.left, r.right, r.width]; });
+    const drawerOpen = () => dp.locator('#toolDrawer').isVisible();
+    const dsvg0 = await drawerSvgWidth(), dsheet0 = await drawerSheetBox();
+    assert.equal(await drawerOpen(), false, 'the drawer starts closed');
+    assert.equal(await dp.locator('#playbackBar #toolsBtn').count(), 1, 'the playback bar has the Tools button');
+    assert.equal(await dp.locator('#toolsBtn').getAttribute('aria-expanded'), 'false');
+    for (const id of ['tagPanel', 'phrasePanel', 'rhythmPanel', 'scriptPanel', 'variationsSection', 'chordsTab']) assert.equal(await dp.locator('#toolDrawer #' + id).count(), 1, id + ' lives in the drawer');
+    assert.equal(await dp.locator('#toolDrawer .np-tabs').count() + await dp.locator('#toolDrawer [role=tablist]').count() >= 1, true);
+
+    await dp.locator('#toolsBtn').click();
+    assert.equal(await drawerOpen(), true, 'Tools opens the drawer');
+    assert.equal(await dp.locator('#toolsBtn').getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(await dp.locator('#toolDrawer [role=tab]').allTextContents().then(t => t.map(x => x.replace(/^\P{L}+/u, '').trim())), ['Chords', 'Motifs', 'Phrases', 'Rhythm', 'Script', 'Variations']);
+    assert.equal(await dp.locator('#toolDrawer [role=tablist]').count(), 1);
+    assert.equal(await dp.locator('#toolDrawer [role=tab][aria-selected=true]').count(), 1, 'one tab is selected');
+    assert.equal(await drawerSvgWidth(), dsvg0, 'opening the drawer leaves the sheet width alone');
+    assert.deepEqual(await drawerSheetBox(), dsheet0, 'the sheet box does not move');
+    const geo = await dp.evaluate(() => { const d = document.getElementById('toolDrawer').getBoundingClientRect(), b = document.getElementById('playbackBar').getBoundingClientRect(), p = document.getElementById('musicPreview').getBoundingClientRect(); return { dl: d.left, dr: d.right, dt: d.top, db: d.bottom, bb: b.bottom, pr: p.right, vh: innerHeight }; });
+    assert(Math.abs(geo.dr - geo.pr) < 2, 'the drawer sits on the right edge of the piece area: ' + JSON.stringify(geo));
+    assert(geo.dt >= geo.bb - 1, 'the drawer starts below the playback bar: ' + JSON.stringify(geo));
+    assert(geo.db <= geo.vh + 1, 'the drawer stays inside the window: ' + JSON.stringify(geo));
+    assert(geo.dl > dsheet0[0] + 100, 'the drawer covers only the right side');
+
+    // Phrases: the toggle effects run as they did when the panel's own summary opened it.
+    const phrasesChip = () => dp.evaluate(() => !document.getElementById('fbSrcPhrases').classList.contains('alt'));
+    assert.equal(await phrasesChip(), false);
+    await dp.locator('#phrasePanelBtn').click();
+    assert.equal(await dp.locator('#phrasePanel').evaluate(e => e.open), true);
+    assert.equal(await dp.locator('#phrasePanelBtn').getAttribute('aria-selected'), 'true');
+    assert.equal(await dp.locator('#phraseInput').isVisible(), true, 'the Phrases controls show in the drawer');
+    await dp.waitForFunction(() => !document.getElementById('fbSrcPhrases').classList.contains('alt'));
+    assert.equal(await dp.locator('#patternControls').isVisible(), true, 'phrase pattern controls show');
+    // Motifs: opening one closes the others and shows the motif controls.
+    await dp.locator('#tagPanelBtn').click();
+    assert.deepEqual(await dp.evaluate(() => ['tagPanel', 'phrasePanel', 'rhythmPanel', 'scriptPanel', 'variationsSection'].map(id => document.getElementById(id).open)), [true, false, false, false, false]);
+    assert.equal(await dp.locator('#tagInput').isVisible(), true);
+    assert.equal(await dp.locator('#phraseInput').isVisible(), false, 'the Phrases panel is gone');
+    // Rhythm: its toggle rescans the piece.
+    await dp.evaluate(() => { document.getElementById('rhythmSel').innerHTML = ''; });
+    await dp.locator('#rhythmPanelBtn').click();
+    await dp.waitForFunction(() => document.getElementById('rhythmSel').options.length > 0);
+    assert.equal(await dp.locator('#tagPanel').evaluate(e => e.open), false);
+    // Variations: its toggle re-checks the segment guardrail (a disabled Generate button is re-enabled).
+    await dp.evaluate(() => { document.getElementById('varGenerate').disabled = true; });
+    await dp.locator('#variationsTabBtn').click();
+    await dp.waitForFunction(() => !document.getElementById('varGenerate').disabled);
+    assert.equal(await dp.locator('#varGenerate').isVisible(), true);
+    assert.equal(await dp.locator('#rhythmPanel').evaluate(e => e.open), false);
+    assert.equal(await dp.evaluate(() => document.getElementById('variationsSection').open), true);
+    // Script is a tab too.
+    await dp.locator('#scriptPanelBtn').click();
+    assert.equal(await dp.locator('#scriptText').isVisible(), true);
+    assert.equal(await dp.evaluate(() => document.getElementById('variationsSection').open), false);
+    // Chords: the chord window, suppression and what-if controls live in this tab.
+    await dp.locator('#chordsTabBtn').click();
+    for (const sel of ['.btn.toggle[data-for="chordWindowChk"]', '.btn.toggle[data-for="globalMatchChk"]', '#chordWindowChk', '#suppressPanel', '#windowPanel', '#chordWhatIfPanel', '.btn.toggle[data-for="suppressModeChk"]', '.btn.toggle[data-for="hearAllChk"]', '#recalculateChordsBtn']) assert.equal(await dp.locator('#chordsTab ' + sel).count(), 1, sel + ' is in the Chords tab');
+    assert.equal(await dp.locator('#chordsTab .btn.toggle[data-for="suppressModeChk"]').isVisible(), true, 'Suppress notes is reachable');
+    await dp.locator('#chordsTab .btn.toggle[data-for="chordWindowChk"]').click();
+    assert.equal(await dp.locator('#windowPanel').isVisible(), true, 'the chord window opens from the drawer');
+    await dp.locator('#chordsTab .btn.toggle[data-for="chordWindowChk"]').click();
+    assert.equal(await dp.locator('#windowPanel').isVisible(), false);
+    assert.equal(await dp.evaluate(() => ['tagPanel', 'phrasePanel', 'rhythmPanel', 'scriptPanel', 'variationsSection'].every(id => !document.getElementById(id).open)), true);
+    assert.equal(await drawerSvgWidth(), dsvg0, 'switching tabs never changes the sheet width');
+
+    // Keyboard: arrow keys move between tabs; Escape closes the drawer only from inside it.
+    await dp.locator('#chordsTabBtn').focus();
+    await dp.keyboard.press('ArrowRight');
+    assert.equal(await dp.evaluate(() => document.activeElement.id), 'tagPanelBtn');
+    assert.equal(await dp.locator('#tagPanel').evaluate(e => e.open), true, 'the arrow key opens the tab');
+    await dp.keyboard.press('End');
+    assert.equal(await dp.evaluate(() => document.activeElement.id), 'variationsTabBtn');
+    await dp.keyboard.press('ArrowRight');
+    assert.equal(await dp.evaluate(() => document.activeElement.id), 'chordsTabBtn', 'the arrows wrap');
+    await dp.locator('#toolsBtn').focus();
+    await dp.keyboard.press('Escape');
+    assert.equal(await drawerOpen(), true, 'Escape with focus outside the drawer leaves it');
+    await dp.locator('#tagPanelBtn').click();
+    await dp.locator('#tagInput').focus();
+    await dp.keyboard.press('Escape');
+    assert.equal(await drawerOpen(), false, 'Escape inside closes the drawer');
+    assert.equal(await dp.evaluate(() => document.activeElement.id), 'toolsBtn', 'focus returns to the opener');
+    assert.equal(await dp.locator('#tagPanel').evaluate(e => e.open), false, 'closing the drawer closes the open panel');
+    assert.equal(await dp.evaluate(() => localStorage.getItem('cupitor:music:layout:drawerTab')), '');
+    assert.equal(await drawerSvgWidth(), dsvg0, 'closing leaves the sheet width alone');
+    await dp.locator('#toolsBtn').click();
+    assert.equal(await dp.locator('#tagPanelBtn').getAttribute('aria-selected'), 'true', 'Tools reopens the last tab');
+    await dp.locator('#toolDrawer .drawer-close').click();
+    assert.equal(await drawerOpen(), false, 'the close button closes the drawer');
+    assert.equal(await dp.evaluate(() => document.activeElement.id), 'toolsBtn');
+
+    // Width: drag the left edge; it is clamped and remembered.
+    await dp.locator('#toolsBtn').click();
+    await dp.locator('#rhythmPanelBtn').click();
+    assert.equal(await dp.evaluate(() => localStorage.getItem('cupitor:music:layout:drawerTab')), 'rhythmPanel');
+    const dw = () => dp.evaluate(() => document.getElementById('toolDrawer').getBoundingClientRect().width);
+    const w0 = await dw();
+    const hb = await dp.locator('#toolDrawer .drawer-resize').boundingBox();
+    await dp.mouse.move(hb.x + hb.width / 2, hb.y + 200);
+    await dp.mouse.down();
+    await dp.mouse.move(hb.x - 80, hb.y + 200, { steps: 5 });
+    await dp.mouse.up();
+    const w1 = await dw();
+    assert(Math.abs(w1 - (w0 + 80 + hb.width / 2)) < 12, `dragging left widens the drawer: ${w0} -> ${w1}`);
+    assert.equal(await drawerSvgWidth(), dsvg0, 'resizing the drawer leaves the sheet width alone');
+    const hb2 = await dp.locator('#toolDrawer .drawer-resize').boundingBox();
+    await dp.mouse.move(hb2.x + 2, hb2.y + 200);
+    await dp.mouse.down();
+    await dp.mouse.move(2, hb2.y + 200, { steps: 5 });
+    await dp.mouse.up();
+    assert(await dw() <= 720, 'the width has a maximum');
+    await dp.mouse.move((await dp.locator('#toolDrawer .drawer-resize').boundingBox()).x + 2, hb2.y + 200);
+    await dp.mouse.down();
+    await dp.mouse.move(1390, hb2.y + 200, { steps: 5 });
+    await dp.mouse.up();
+    assert(await dw() >= 280, 'the width has a minimum');
+    const savedWidth = await dp.evaluate(() => Number(localStorage.getItem('cupitor:music:layout:drawerWidth')));
+    assert(Math.abs(savedWidth - await dw()) <= 1, 'the width is savedWidth on release: ' + savedWidth);
+
+    // A reload restores the tab and the width once the piece has rendered; the panel's toggle effects run.
+    await dp.evaluate(() => { document.getElementById('rhythmSel').innerHTML = ''; });
+    await dp.reload();
+    await dp.locator('#osmdPreview svg').first().waitFor();
+    await dp.locator('#toolDrawer').waitFor({ state: 'visible' });
+    assert.equal(await dp.locator('#rhythmPanelBtn').getAttribute('aria-selected'), 'true', 'the savedWidth tab comes back');
+    assert.equal(await dp.locator('#rhythmPanel').evaluate(e => e.open), true);
+    await dp.waitForFunction(() => document.getElementById('rhythmSel').options.length > 0);
+    assert(Math.abs(await dw() - savedWidth) <= 1, 'the savedWidth width comes back');
+    assert.equal(await drawerSvgWidth(), dsvg0, 'a restored drawer leaves the sheet width alone');
+
+    // Fullscreen keeps the drawer and the playback bar usable.
+    // Real fullscreen needs a browser that grants it; a headless one answers "not granted", and these checks are skipped.
+    await dp.locator('#previewFullscreenBtn').click();
+    const realFullscreen = await dp.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 2000 }).then(() => true, () => false);
+    await dp.waitForTimeout(600);
+    if (realFullscreen) {
+      assert.equal(await dp.evaluate(() => document.fullscreenElement.id), 'musicPreview');
+      assert.equal(await dp.locator('#toolDrawer').isVisible(), true, 'the drawer is in fullscreen');
+      assert.equal(await hits(dp, '#toolDrawer'), true, 'the drawer is on top in fullscreen');
+      assert.equal(await hits(dp, '#playBtn'), true, 'the playback bar is usable in fullscreen');
+      const fsGeo = await dp.evaluate(() => { const d = document.getElementById('toolDrawer').getBoundingClientRect(), b = document.getElementById('playbackBar').getBoundingClientRect(); return { dt: d.top, bb: b.bottom, dr: d.right, vw: innerWidth, db: d.bottom, vh: innerHeight }; });
+      assert(fsGeo.dt >= fsGeo.bb - 1 && fsGeo.dr <= fsGeo.vw + 1 && fsGeo.db <= fsGeo.vh + 1, 'the drawer fits under the bar in fullscreen: ' + JSON.stringify(fsGeo));
+      await dp.locator('#tagPanelBtn').click();
+      assert.equal(await dp.locator('#tagInput').isVisible(), true, 'tabs work in fullscreen');
+      await dp.locator('#previewFullscreenBtn').click();
+      await dp.waitForFunction(() => !document.fullscreenElement);
+    }
+    await dp.close();
+
     assert.deepEqual(errors, []);
-    console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed');
+    console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed; tool drawer overlays the sheet, tabs run the panels\' toggle effects, Escape/close/width/restore, fullscreen');
   } finally { await browser.close(); }
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });
