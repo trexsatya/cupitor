@@ -1462,3 +1462,34 @@ describe('fingeringEntryNotes', () => {
     expect(fingeringEntryNotes([ins(c), ins(g), ins(g)], 'below', [c, g])).toEqual([g, g, c]);
   });
 });
+
+import { patchStringNumbers } from './music-render.js';
+
+describe('patchStringNumbers', () => {
+  const fake = () => {
+    const mods = [{ string_number: 'III', radius: 0 }, { string_number: '2', radius: 0 }];
+    const orig = jest.fn(function () { return 'done'; });
+    return { mods, orig, ns: { VexFlowMeasure: { prototype: { createStringNumber: orig } } } };
+  };
+  it('wraps once and does not double-wrap', () => {
+    const { ns, orig } = fake();
+    expect(patchStringNumbers(ns)).toBe(true);
+    const first = ns.VexFlowMeasure.prototype.createStringNumber;
+    expect(first).not.toBe(orig);
+    expect(patchStringNumbers(ns)).toBe(false);
+    expect(ns.VexFlowMeasure.prototype.createStringNumber).toBe(first);
+  });
+  it('turns the Roman numeral into an Arabic one with a circle radius', () => {
+    const { ns, orig, mods } = fake();
+    patchStringNumbers(ns);
+    const out = ns.VexFlowMeasure.prototype.createStringNumber.call({}, { vfStaveNote: { getModifiers: () => mods } });
+    expect(out).toBe('done');
+    expect(orig).toHaveBeenCalledTimes(1);
+    expect(mods[0]).toEqual({ string_number: '3', radius: 8 });
+    expect(mods[1]).toEqual({ string_number: '2', radius: 0 });
+  });
+  it('returns false without the class', () => {
+    expect(patchStringNumbers({})).toBe(false);
+    expect(patchStringNumbers(null)).toBe(false);
+  });
+});

@@ -492,6 +492,37 @@ export function topChordPerMeasure(areas) {
     .map((a) => ({ measure: a.measure, chord: a.chords[0] }));
 }
 
+// String numbers: OSMD's createStringNumber (VexFlowMeasure, vendor/opensheetmusicdisplay.min.js ~char 461335)
+// turns the MusicXML string value into a Roman numeral and sets the VexFlow StringNumber radius to 0, so
+// it draws no circle. This wraps it: the original runs as is, then every string-number modifier it
+// added on this entry is given the Arabic value ("1".."6") and the VexFlow default radius (8), which
+// VexFlow draws as a circle. Modifiers it did not make (fingering string numbers carry digits already)
+// are left alone. Idempotent. RE-CHECK ON ANY OSMD UPGRADE: it relies on the modifier shape
+// (string_number, radius, index) and the original's Roman mapping.
+export function patchStringNumbers(ns = (typeof opensheetmusicdisplay !== 'undefined' ? opensheetmusicdisplay : null)) {
+  const proto = ns && ns.VexFlowMeasure && ns.VexFlowMeasure.prototype;
+  if (!proto || typeof proto.createStringNumber !== 'function' || proto.createStringNumber._arabicPatched) return false;
+  const original = proto.createStringNumber;
+  const ROMAN = { I: '1', II: '2', III: '3', IV: '4', V: '5', VI: '6' };
+  const patched = function createStringNumber(gve, ...rest) {
+    const out = original.call(this, gve, ...rest);
+    try {
+      const mods = (gve && gve.vfStaveNote && typeof gve.vfStaveNote.getModifiers === 'function')
+        ? gve.vfStaveNote.getModifiers() : [];
+      mods.forEach((m) => {
+        if (m && m.radius === 0 && Object.prototype.hasOwnProperty.call(ROMAN, m.string_number)) {
+          m.string_number = ROMAN[m.string_number];
+          m.radius = 8;
+        }
+      });
+    } catch (_) { /* cosmetic only: keep OSMD's own numbering rather than break the render */ }
+    return out;
+  };
+  patched._arabicPatched = true;
+  proto.createStringNumber = patched;
+  return true;
+}
+
 // Repair a crash in the bundled VexFlow that aborts a draw pass mid-page.
 //
 // A pedal mark anchored to a rest gets a ghost note — a spacer with no noteheads — and VexFlow's
@@ -1189,6 +1220,7 @@ export async function renderAlignedSegments(host, xml, ranges, opts = {}) {
 // this wrapper's method/argument contract is unit-tested via an injected fake.
 export function createMusicRenderer(container, opts = {}) {
   patchPedalGhostNoteCrash();   // before the first render — see patchPedalGhostNoteCrash
+  patchStringNumbers();         // circled Arabic string numbers — see patchStringNumbers
   const factory = opts.osmdFactory || ((c) => new opensheetmusicdisplay.OpenSheetMusicDisplay(c));
   const osmd = factory(container);
   // Show the score's PRINTED (XML) measure numbers — that's the canonical reference a musician
@@ -3453,7 +3485,7 @@ export function createMusicRenderer(container, opts = {}) {
       sheetDecorator = null;
       wantScrollTop = null;        // a new piece opens at its beginning, not at the last one's place
       applyAlignRules();
-      await osmd.load(stripBracketOnlyTuplets(detail.source));
+      await queueReload(() => osmd.load(stripBracketOnlyTuplets(detail.source)));
       counterBarWidths.clear();
       automaticKeyHint = (detail.meta && detail.meta.key) || null;
       savedKeyOverride = normalizeKeyOverride(detail.meta && detail.meta.keyOverride);
