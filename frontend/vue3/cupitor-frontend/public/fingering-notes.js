@@ -36,7 +36,7 @@ function midiOf(note) {
   return (oct + 1) * 12 + pc + alter;
 }
 
-function hasTieStop(note) {
+export function hasTieStop(note) {
   if (Array.from(note.children).some(k => k.tagName === 'tie' && k.getAttribute('type') === 'stop')) return true;
   return Array.from(note.getElementsByTagName('tied')).some(k => k.getAttribute('type') === 'stop');
 }
@@ -50,6 +50,17 @@ function printedNumber(note, tag) {
   const el = note.getElementsByTagName(tag)[0];
   const v = el ? parseInt(el.textContent, 10) : NaN;
   return Number.isNaN(v) ? null : v;
+}
+
+// The <note> elements of the first <part>, in noteIdx order.
+export function notesOfFirstPart(doc) {
+  const part = doc.getElementsByTagName('part')[0];
+  if (!part) return [];
+  const out = [];
+  Array.from(part.children).filter(m => m.tagName === 'measure').forEach(m => {
+    Array.from(m.children).forEach(el => { if (el.tagName === 'note') out.push(el); });
+  });
+  return out;
 }
 
 export function fingeringNotesFromXml(xml) {
