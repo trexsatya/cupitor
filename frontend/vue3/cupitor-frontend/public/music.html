@@ -148,9 +148,25 @@
             max-height: 100%; /* or adjust as needed */
         }
 
-        #appLayout { display: flex; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
-        #searchView { flex: 1 1 320px; min-width: 280px; }
-        #musicPreview { flex: 2 1 460px; min-width: 280px; }
+        /* Page shell: a top bar, then the left column (Library or Search) beside the piece area. */
+        body { padding-top: 0; }
+        #topBar { position: sticky; top: 0; z-index: 1100; display: flex; align-items: center; gap: .4rem; flex-wrap: wrap;
+          margin: 0 -1rem .75rem; padding: .4rem 1rem; background: var(--bg-fff); border-bottom: 1px solid var(--bd-ddd); }
+        #topBar .tb-title { font-size: 1.1rem; }
+        #topBar .tb-spacer { flex: 1 1 auto; }
+        #topBar .btn[aria-pressed="true"] { background: var(--bg-dbe7ff); border-color: var(--bd-1565c0); color: var(--fg-1565c0); }
+        #appLayout { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); column-gap: 1rem; align-items: start; }
+        #appLayout.left-collapsed { grid-template-columns: 0 minmax(0, 1fr); column-gap: 0; }
+        #leftCol { grid-column: 1; min-width: 0; }
+        #leftCol.collapsed { display: none; }
+        #pieceArea { grid-column: 2; min-width: 0; }
+        body[data-left-view="library"] #searchView { display: none; }
+        body[data-left-view="search"] #managerSection { display: none; }
+        #musicPreview { min-width: 0; }
+        @media (max-width: 700px) {
+          #topBar { position: static; }   /* the preview is a full-screen dialog here and covers it */
+          #appLayout, #appLayout.left-collapsed { display: block; }
+        }
         #results .resultRow { padding: 6px 8px; border: 1px solid var(--bd-ddd); border-radius: 6px; margin: 4px 0; cursor: pointer; }
         #results .resultRow:hover { background: var(--bg-f3f3f3); }
         .chordChip { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--bd-ccc); border-radius: 6px; padding: 4px 6px; margin: 2px; }
@@ -441,7 +457,10 @@
           #windowNudge .win-btn{min-width:48px;height:42px;font-size:18px}
         }
         /* Practice log */
-        #practiceSection{margin:.5rem 0;border:1px solid var(--bd-e3dcff);border-radius:8px;padding:.35rem .6rem;background:var(--bg-faf8ff)}
+        #practiceSection{border:1px solid var(--bd-e3dcff);border-radius:8px;padding:.35rem .6rem;background:var(--bg-faf8ff)}
+        #practiceSection:not([open]){display:none}
+        #practiceSection[open]{position:fixed;z-index:1150;left:.5rem;top:var(--top-bar-h,3rem);width:min(420px,calc(100vw - 1rem));
+          max-height:calc(100vh - var(--top-bar-h,3rem) - 1rem);overflow:auto;box-shadow:0 6px 24px rgba(0,0,0,.25)}
         #practiceSection > summary{cursor:pointer;font-weight:600}
         .pl-switch{display:flex;gap:6px;margin:.5rem 0}
         .pl-switch .btn{min-height:36px;padding:4px 14px}
@@ -637,32 +656,15 @@
     </style>
 </head>
 <body>
-<h2 style="margin:.25rem 0">Music study — <span id="systemLabel"></span>
-  <button id="themeBtn" type="button" class="btn" style="margin-left:.5rem;font-size:.6em;vertical-align:middle" aria-pressed="false" aria-label="Dark theme" title="Dark theme">🌙</button></h2>
-<details id="managerSection">
-  <summary>Manage library (add / rebuild / push pieces)</summary>
-  <div class="controls">
-    <button id="addXmlBtn">Add MusicXML…</button>
-    <input type="file" id="xmlFile" accept=".xml,.musicxml,application/xml,text/xml" style="display:none" multiple>
-    <button id="addTextBtn">Add note-text…</button>
-    <button id="rebuildBtn">Rebuild selected/new (local)</button>
-    <button id="retryBtn" style="display:none"></button>
-    <span id="status"></span>
-  </div>
-  <textarea id="textInput" placeholder="Paste note-text, first line = title" style="display:none;width:100%;height:6em"></textarea>
-  <!-- Name filter: 175+ pieces make scanning the list by eye hopeless. Substring, case-insensitive,
-       matched against the title (and the id, which is what a file was added as). -->
-  <div style="margin:.35rem 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <label style="font-size:.9em;color:var(--fg-555)">Filter by name
-      <input id="nameFilter" type="search" placeholder="type part of a title…" autocomplete="off"
-             style="width:14em;padding:3px 6px;border:1px solid var(--bd-ccc);border-radius:5px" title="Show only pieces whose title contains this">
-    </label>
-    <span id="nameFilterCount" style="font-size:.85em;color:var(--fg-777)"></span>
-  </div>
-  <div id="tagFilterBar" style="margin:.35rem 0"></div>
-  <div id="keyFilterBar" style="margin:.35rem 0"></div>
-  <div id="pieceList"></div>
-</details>
+<header id="topBar">
+  <button id="tbCollapse" type="button" class="btn" aria-expanded="true" aria-controls="leftCol" aria-label="Library and search column" title="Show or hide the Library / Search column">☰</button>
+  <strong class="tb-title">Music study — <span id="systemLabel"></span></strong>
+  <span class="tb-spacer"></span>
+  <button id="tbLibrary" type="button" class="btn" aria-pressed="false">📚 Library</button>
+  <button id="tbSearch" type="button" class="btn" aria-pressed="true">🔎 Search</button>
+  <button id="tbPractice" type="button" class="btn" aria-pressed="false" aria-controls="practiceSection">🗓️ Practice log</button>
+  <button id="themeBtn" type="button" class="btn" aria-pressed="false" aria-label="Dark theme" title="Dark theme">🌙</button>
+</header>
 <details id="practiceSection">
   <summary>🗓️ Practice Log</summary>
   <div class="pl-switch" role="group" aria-label="Practice Log view">
@@ -702,6 +704,31 @@
   </div>
 </details>
 <div id="appLayout">
+<aside id="leftCol" aria-label="Library and search">
+<details id="managerSection">
+  <summary>Manage library (add / rebuild / push pieces)</summary>
+  <div class="controls">
+    <button id="addXmlBtn">Add MusicXML…</button>
+    <input type="file" id="xmlFile" accept=".xml,.musicxml,application/xml,text/xml" style="display:none" multiple>
+    <button id="addTextBtn">Add note-text…</button>
+    <button id="rebuildBtn">Rebuild selected/new (local)</button>
+    <button id="retryBtn" style="display:none"></button>
+    <span id="status"></span>
+  </div>
+  <textarea id="textInput" placeholder="Paste note-text, first line = title" style="display:none;width:100%;height:6em"></textarea>
+  <!-- Name filter: 175+ pieces make scanning the list by eye hopeless. Substring, case-insensitive,
+       matched against the title (and the id, which is what a file was added as). -->
+  <div style="margin:.35rem 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <label style="font-size:.9em;color:var(--fg-555)">Filter by name
+      <input id="nameFilter" type="search" placeholder="type part of a title…" autocomplete="off"
+             style="width:14em;padding:3px 6px;border:1px solid var(--bd-ccc);border-radius:5px" title="Show only pieces whose title contains this">
+    </label>
+    <span id="nameFilterCount" style="font-size:.85em;color:var(--fg-777)"></span>
+  </div>
+  <div id="tagFilterBar" style="margin:.35rem 0"></div>
+  <div id="keyFilterBar" style="margin:.35rem 0"></div>
+  <div id="pieceList"></div>
+</details>
   <div id="searchView">
     <div id="searchPanel">
       <div>
@@ -752,6 +779,8 @@
       <div id="vocabList"></div>
     </details>
   </div>
+</aside>
+<div id="pieceArea">
 <div id="musicPreview" style="display:none;border-top:1px solid var(--bd-ddd);padding-top:1rem">
   <div style="margin-bottom:.5rem" class="previewControls">
     <div><strong id="previewTitle"></strong> <button type="button" id="pieceKeyBadge" class="key-badge" style="display:none" aria-controls="pieceKeyPanel"></button></div>
@@ -1310,6 +1339,7 @@ Can you hear it?       &gt; ask()"></textarea>
     </div>
   </details>
   <div id="ytPlayer" style="display:none"></div>
+</div>
 </div>
 </div>
 <button id="fabPlay" title="Play / pause" aria-label="Play or pause"><span id="fabIcon">▶</span><span id="fabTag" hidden></span></button>
@@ -7087,7 +7117,9 @@ Can you hear it?       &gt; ask()"></textarea>
       box.appendChild(row);
     });
   }
+  let matchedNotes = null;   // the Notes-search match lit on the sheet, so a re-layout can light it again
   async function openResult(result) {
+    matchedNotes = null;
     await openPreview(result.pieceId);
     if (!currentDetail) return;   // note-text or failed render: detail pane shows its own message
     const mr = resolveMatchMeasures(currentDetail, result.match);   // sequential
@@ -7103,7 +7135,7 @@ Can you hear it?       &gt; ask()"></textarea>
       if (m.kind === 'chord' && (m.symbols || []).length) renderMatchedChords(m, mr);
       if (m.kind === 'notes') {
         document.getElementById('previewMsg').textContent = `Matched notes · measures ${toPrintedMeasure(mr[0])}–${toPrintedMeasure(mr[1])}`;
-        if (renderer) renderer.highlightNoteGroup(m.notes, mr, m.qpb);
+        if (renderer) { renderer.highlightNoteGroup(m.notes, mr, m.qpb); matchedNotes = { notes: m.notes, range: mr, qpb: m.qpb }; }
       }
     }
   }
@@ -7533,6 +7565,62 @@ Can you hear it?       &gt; ask()"></textarea>
       }
     }
   }
+
+  // Page shell: the top bar picks what the left column shows (Library or Search), the column collapses to give
+  // the sheet room, and the Practice log is a panel over the column area. Collapsing changes the sheet's width,
+  // so the renderer lays the score out again for the new width.
+  (function pageShell() {
+    const KEY = 'cupitor:music:layout:leftCollapsed';
+    const layout = document.getElementById('appLayout'), col = document.getElementById('leftCol');
+    const toggle = document.getElementById('tbCollapse'), bar = document.getElementById('topBar');
+    const views = { library: document.getElementById('tbLibrary'), search: document.getElementById('tbSearch') };
+    const practice = document.getElementById('practiceSection'), practiceBtn = document.getElementById('tbPractice');
+    const read = () => { try { return localStorage.getItem(KEY); } catch (e) { return null; } };
+    const relayout = () => requestAnimationFrame(() => {
+      const preview = document.getElementById('osmdPreview');
+      if (!renderer || !preview.querySelector('svg')) return;
+      const matchLit = matchedNotes && preview.querySelector('path[data-chord-orig]');
+      try {
+        renderer.applyResponsiveZoom(preview.clientWidth || window.innerWidth);
+        if (matchLit) renderer.highlightNoteGroup(matchedNotes.notes, matchedNotes.range, matchedNotes.qpb);
+      } catch (e) { console.warn('relayout failed', e); }
+    });
+    const setCollapsed = (collapsed, { save = true, relayoutSheet = true } = {}) => {
+      col.classList.toggle('collapsed', collapsed);
+      layout.classList.toggle('left-collapsed', collapsed);
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+      if (save) { try { localStorage.setItem(KEY, String(collapsed)); } catch (e) {} }
+      if (relayoutSheet) relayout();
+    };
+    const setView = (view) => {
+      document.body.dataset.leftView = view;
+      for (const [name, btn] of Object.entries(views)) btn.setAttribute('aria-pressed', String(name === view));
+    };
+    const saved = read();
+    setCollapsed(saved === null ? window.innerWidth >= 700 && window.innerWidth < 1100 : saved === 'true', { save: false, relayoutSheet: false });
+    setView('search');
+    toggle.addEventListener('click', () => setCollapsed(!col.classList.contains('collapsed')));
+    for (const [name, btn] of Object.entries(views)) {
+      btn.addEventListener('click', () => {
+        setView(name);
+        if (col.classList.contains('collapsed')) setCollapsed(false);
+      });
+    }
+    document.getElementById('managerSection').open = true;
+
+    const syncPractice = () => practiceBtn.setAttribute('aria-pressed', String(practice.open));
+    practiceBtn.addEventListener('click', () => { practice.open = !practice.open; syncPractice(); });
+    practice.addEventListener('toggle', syncPractice);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !practice.open) return;
+      practice.open = false;
+      syncPractice();
+      practiceBtn.focus();
+    });
+    const measure = () => document.documentElement.style.setProperty('--top-bar-h', bar.offsetHeight + 'px');
+    measure();
+    window.addEventListener('resize', measure);
+  })();
 </script>
 </body>
 </html>

@@ -85,11 +85,12 @@ async function main() {
     assert.equal(await page.locator('#osmdPreview .measure-hl-layer').count(), 0, 'a segment shown on its own gets no background band');
 
     // Rebuild with nothing ticked adds the timeline to the old entry, then it is searched too.
-    await page.evaluate(() => { document.getElementById('managerSection').open = true });
+    await page.locator('#tbLibrary').click();
     assert.equal(await page.locator('.sel:checked').count(), 0);
     await page.locator('#rebuildBtn').click();
     await page.waitForFunction(() => /Encoded 1 piece/.test(document.body.innerText));
     assert(/1 piece could not be rebuilt: gone/.test(await page.evaluate(() => document.body.innerText)), 'names the piece that could not be rebuilt');
+    await page.locator('#tbSearch').click();
     await search('C D F#', ['notesBeat']);
     assert.equal(await page.locator('#results .resultRow').count(), 2);
     assert((await page.locator('#searchMsg').textContent()).includes('1 piece is not searched yet'), 'the missing one is still counted');

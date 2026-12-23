@@ -1,0 +1,199 @@
+// The music page shell: a top bar, a collapsible left column (Library or Search) beside the piece area, and the
+// Practice log as a panel. Every element id the page had before the regrouping stays, the sheet re-lays out when the
+// column collapses or expands, and search -> open result still lights the matched notes.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { serveFixtures } = require('./language-dialogs.cjs');
+
+// Every id the page has once it has loaded.
+const IDS = [
+  "addChipBtn", "addPhraseBtn", "addTextBtn", "addVocabBtn", "addXmlBtn", "appLayout", "autoPhraseBars", "autoPhraseBtn",
+  "autoPhraseGap", "autoPhraseMsg", "autoPhraseName", "autoPhraseOccs", "autoPhrasePlayBtn", "autoPhraseRow",
+  "autoPhraseSaveBtn", "autoPhraseSel", "beatCountChk", "beatCountEditBtn", "beatCountEditor", "beatCountFields",
+  "beatCountHidden", "beatCountLabel", "beatCountLegend", "beatCountReset", "beatCountResetAll", "beatCountSaveStatus",
+  "beatCountSelection", "beatCountX", "beatCountY", "breathBeats", "byInterval", "captureWindowBtn", "chips", "chordChk",
+  "chordMode", "chordOriginalReadings", "chordWhatIfChanges", "chordWhatIfClose", "chordWhatIfKey", "chordWhatIfMinor",
+  "chordWhatIfPanel", "chordWhatIfResults", "chordWhatIfScore", "chordWhatIfScoreClear", "chordWhatIfScoreLegend",
+  "chordWhatIfScoreNotes", "chordWhatIfScoreText", "chordWhatIfSummary", "chordWhatIfUnidentified", "chordWindowChk", "cmpA",
+  "cmpB", "cmpClose", "cmpGo", "cmpMotifs", "cmpMsg", "cmpNamesChk", "cmpOpenBtn", "cmpOverlay", "cmpPanes", "cmpPick",
+  "cmpPlayBoth", "cmpTempo", "colorLegend", "combineApplyBtn", "combineBtn", "combineCloseBtn", "combineFitGuitar",
+  "combineList", "combineMsg", "combineOctDown", "combineOctUp", "combineOctaveRow", "combinePanel", "combineResetBtn",
+  "combineSaveBtn", "dimAllBtn", "dimConnChk", "endNextBtn", "endPrevBtn", "fabIcon", "fabPlay", "fabTag", "fbAutoPlayChk",
+  "fbCombos", "fbFingerKeep", "fbFingerMsg", "fbFingerOpts", "fbFingerRow", "fbFingerSheet", "fbFingerString", "fbFingerTab",
+  "fbFingerTabLabel", "fbFullscreen", "fbLockChips", "fbLockLabel", "fbLockList", "fbLockRow", "fbMsg", "fbNext", "fbNoteName",
+  "fbOctave", "fbPaths", "fbPlay", "fbPlayStep", "fbPlayable", "fbPrev", "fbReset", "fbShapeLabel", "fbShapeNext", "fbShapePrev",
+  "fbSpeed", "fbSrcFingering", "fbSrcGuessed", "fbSrcMatched", "fbSrcPhrases", "fbSrcWindow", "fbStepLabel", "fbSuppress",
+  "fbSvg", "findPatternBtn", "followChk", "fretboardPanel", "globalMatchChk", "guessBtn", "guessEndSec", "guessSec",
+  "hearAllChk", "instrSel", "keyFilterBar", "loopChk", "loopGapSec", "managerSection", "maxGap", "maxResults", "mediaRow",
+  "melodyMode", "melodyTokens", "metroChk", "metroPlayChk", "metroVol", "musicPreview", "nameFilter", "nameFilterCount",
+  "noteButtons", "noteNameChk", "notesAnyKey", "notesBeat", "notesExact", "notesMode", "notesNoteButtons", "notesTokens",
+  "originalViewBtn", "osmdPreview", "patIntervalBasis", "patKey", "patMode", "patProportional", "patternControls", "patternMsg",
+  "pauseBtn", "phraseAlignBtn", "phraseFrom", "phraseInput", "phraseList", "phraseMsg", "phrasePanel", "phrasePanelBtn",
+  "phrasePlayMode", "phrasePlayRow", "phraseTo", "phraseVisBtn", "pieceKeyAutomatic", "pieceKeyBadge", "pieceKeyOverride",
+  "pieceKeyPanel", "pieceKeySaveBtn", "pieceKeySaveStatus", "pieceList", "pieceNote", "pieceNoteSummary", "pieceNotesPanel",
+  "pitchTol", "plAddField", "plClear", "plEntries", "plFieldName", "plFieldNames", "plFieldRows", "plFieldStatus",
+  "plFieldValue", "plFormMsg", "plGoal", "plNotes", "plOverview", "plPiece", "plSave", "plStatus", "plViewEntries",
+  "plViewOverview", "plWeek", "playBtn", "playTagsBtn", "practiceList", "practiceSection", "previewCloseBtn", "previewFullBtn",
+  "previewFullscreenBtn", "previewMsg", "previewSegBtn", "previewTitle", "rebuildBtn", "recalculateChordsBtn", "registerChips",
+  "results", "retryBtn", "rgAddBtn", "rgGap", "rgList", "rgMsg", "rgName", "rgPlayAllBtn", "rgRanges", "rgViewBtn", "rhythmMsg",
+  "rhythmPanel", "rhythmPanelBtn", "rhythmPlayMode", "rhythmProportional", "rhythmScanBtn", "rhythmSel", "rhythmUnit",
+  "scriptAskBtn", "scriptBuildBtn", "scriptBuilder", "scriptDoing", "scriptErrors", "scriptGap", "scriptGutter", "scriptHelp",
+  "scriptHelpBtn", "scriptLineNos", "scriptLineRun", "scriptMsg", "scriptNextBtn", "scriptPanel", "scriptPanelBtn", "scriptPos",
+  "scriptPrevBtn", "scriptRunBtn", "scriptSay", "scriptStage", "scriptStopBtn", "scriptText", "searchBtn", "searchMsg",
+  "searchPanel", "searchView", "segFrom", "segTo", "srcSel", "startDelaySec", "startNextBtn", "startPrevBtn", "status",
+  "strictExt", "suppressHint", "suppressModeChk", "suppressPanel", "systemLabel", "tagCheckAllBtn", "tagFilterBar", "tagInput",
+  "tagList", "tagModeChk", "tagOptions", "tagPanel", "tagPanelBtn", "tagVisBtn", "tempoInput", "textInput", "themeBtn",
+  "transport", "transposeInv", "transposeKey", "varAddNotes", "varEmpty", "varFret", "varGenerate", "varHearAll", "varPicker",
+  "varPlay", "varRegister", "varRegisterWrap", "varSaveVocab", "varSelect", "varSheet", "varShuffle", "varShuffleWrap",
+  "varSilence", "varSilenceHint", "varStyle", "varTechs", "varVoice", "varWarn", "variationsSection", "viewOptions", "vocabCat",
+  "vocabList", "vocabNote", "vocabSection", "voiceChips", "voiceColorChk", "whatIfChordsBtn", "winExpand", "winMoveD",
+  "winMoveL", "winMoveR", "winMoveU", "winShrink", "windowChords", "windowNudge", "windowPanel", "windowRange", "xmlFile",
+  "ytLinkWrap", "ytPlayer", "ytSaveBtn", "ytToggleBtn", "ytUrl",
+];
+
+const note = (name, dur, tie = '', chord = '') => `<note>${chord}<pitch><step>${name[0]}</step><octave>4</octave></pitch><duration>${dur}</duration>${tie ? `<tie type="${tie}"/>` : ''}<voice>1</voice><type>eighth</type></note>`;
+const score = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${note('C', 4) + note('E', 4, '', '<chord/>') + note('G', 4, '', '<chord/>') + note('D', 2) + note('F', 2)}</measure>${Array.from({ length: 11 }, (_, i) => `<measure number="${i + 2}">${note('G', 2) + note('A', 2) + note('B', 2) + note('C', 2)}</measure>`).join('')}</part></score-partwise>`;
+
+let indexJson = [];
+async function serve(route) {
+  const url = new URL(route.request().url());
+  if (url.hostname === 'code.jquery.com') return route.fulfill({ body: fs.readFileSync(require.resolve('jquery/dist/jquery.min.js')), contentType: 'application/javascript' });
+  if (url.pathname.includes('/db/music/')) {
+    if (url.pathname.endsWith('/index.json')) return route.fulfill({ json: indexJson });
+    if (url.pathname.includes('/details/')) return route.fulfill({ json: { format: 'musicxml', source: score, voices: [], meta: { id: 'etude', title: 'etude', key: 'C' } } });
+    return route.fulfill({ json: [] });
+  }
+  return serveFixtures(route);
+}
+
+async function main() {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 500 } });
+    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    page.setDefaultTimeout(20000);
+    await page.route('**/*', serve);
+    await page.goto('http://127.0.0.1:3000/music.html');
+    indexJson = await page.evaluate(async (source) => {
+      const { computeChanges } = await import('./music-index.js');
+      return computeChanges({ system: 'western', pieces: [{ id: 'etude', title: 'etude', format: 'musicxml', source, key: 'C' }], currentIndex: [] }).index;
+    }, score);
+    await page.evaluate(() => localStorage.removeItem('cupitor:music:layout:leftCollapsed'));
+    await page.reload();
+    await page.locator('#topBar').waitFor();
+
+    // Every id the page had is still there.
+    const missing = await page.evaluate(ids => ids.filter(id => !document.getElementById(id)), IDS);
+    assert.deepEqual(missing, [], 'ids that went missing');
+
+    // The top bar holds the title, the view buttons and the theme toggle.
+    for (const id of ['systemLabel', 'tbLibrary', 'tbSearch', 'tbPractice', 'themeBtn']) assert.equal(await page.locator('#topBar #' + id).count(), 1, id + ' is in the top bar');
+    for (const id of ['searchView', 'managerSection', 'pieceList']) assert.equal(await page.locator('#leftCol #' + id).count(), 1, id + ' is in the left column');
+    assert.equal(await page.locator('#pieceArea #musicPreview').count(), 1, 'the piece area holds the preview');
+
+    // The buttons switch the column view; the active one says so.
+    const pressed = id => page.locator('#' + id).getAttribute('aria-pressed');
+    const view = () => page.evaluate(() => document.body.dataset.leftView);
+    assert.equal(await view(), 'search');
+    assert.equal(await pressed('tbSearch'), 'true');
+    assert.equal(await pressed('tbLibrary'), 'false');
+    assert.equal(await page.locator('#searchView').isVisible(), true);
+    assert.equal(await page.locator('#managerSection').isVisible(), false);
+    await page.locator('#tbLibrary').click();
+    assert.equal(await view(), 'library');
+    assert.equal(await pressed('tbLibrary'), 'true');
+    assert.equal(await pressed('tbSearch'), 'false');
+    assert.equal(await page.locator('#managerSection').isVisible(), true);
+    assert.equal(await page.locator('#pieceList').isVisible(), true);
+    assert.equal(await page.locator('#searchView').isVisible(), false);
+    await page.locator('#tbSearch').click();
+    assert.equal(await view(), 'search');
+    assert.equal(await page.locator('#searchView').isVisible(), true);
+
+    // Practice log: a panel over the left column area, opened and closed by its button and Escape.
+    assert.equal(await page.locator('#practiceSection').isVisible(), false);
+    await page.locator('#tbPractice').click();
+    assert.equal(await page.locator('#practiceSection').isVisible(), true);
+    assert.equal(await pressed('tbPractice'), 'true');
+    assert.equal(await page.locator('#plSave').isVisible(), true, 'same contents as before');
+    assert.equal(await view(), 'search', 'the column view is unchanged');
+    const over = await page.evaluate(() => { const p = document.getElementById('practiceSection').getBoundingClientRect(), l = document.getElementById('leftCol').getBoundingClientRect(); return { pl: p.left, pr: p.right, ll: l.left, pt: p.top, lt: l.top } });
+    assert(over.pl <= over.ll + 1 && over.pr > over.ll + 200 && over.pt < over.lt + 200, 'the panel sits over the left column area ' + JSON.stringify(over));
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#practiceSection').isVisible(), false);
+    assert.equal(await pressed('tbPractice'), 'false');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tbPractice', 'focus returns to the button');
+    await page.locator('#tbPractice').click();
+    await page.locator('#tbPractice').click();
+    assert.equal(await page.locator('#practiceSection').isVisible(), false, 'the button toggles');
+
+    // Search, open the result: the matched notes light up in the piece area.
+    await page.locator('input[name="searchMode"][value="notes"]').check();
+    await page.locator('#notesTokens').fill('C E G');
+    if (await page.locator('#notesBeat').isChecked()) await page.locator('.btn.toggle[data-for="notesBeat"]').click();
+    await page.locator('#searchBtn').click();
+    const row = page.locator('#results .resultRow').first();
+    await row.waitFor();
+    const lit = () => page.evaluate(() => new Set([...document.querySelectorAll('#osmdPreview path[data-chord-orig]')].map(p => p.closest('.vf-notehead') || p.parentElement)).size);
+    await row.click();
+    await page.waitForFunction(() => document.querySelectorAll('#osmdPreview path[data-chord-orig]').length > 0);
+    assert.equal(await lit(), 3, 'the matched notes are highlighted');
+    assert.equal(await page.locator('#pieceArea #osmdPreview svg').count() > 0, true, 'the result opens in the piece area');
+
+    // Collapse: the sheet gets wider, keeps its highlights and its scroll position.
+    const svgWidth = () => page.evaluate(() => document.querySelector('#osmdPreview svg').getBoundingClientRect().width);
+    const colWidth = () => page.evaluate(() => document.getElementById('leftCol').getBoundingClientRect().width);
+    const before = await svgWidth();
+    assert((await colWidth()) > 200, 'the column is open at 1400 px');
+    assert.equal(await page.locator('#tbCollapse').getAttribute('aria-expanded'), 'true');
+    await page.evaluate(() => window.scrollTo(0, 120));
+    assert.equal(await page.evaluate(() => window.scrollY), 120, 'the page can scroll');
+    await page.locator('#tbCollapse').click();
+    assert.equal(await page.locator('#tbCollapse').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true);
+    await page.waitForFunction(w => document.querySelector('#osmdPreview svg').getBoundingClientRect().width > w + 20, before);
+    assert.equal(await colWidth(), 0);
+    assert.equal(await lit(), 3, 'the highlights survive collapsing');
+    assert.equal(await page.evaluate(() => window.scrollY), 120, 'the page scroll survives collapsing');
+    const wide = await svgWidth();
+    await page.locator('#tbCollapse').click();
+    await page.waitForFunction(w => document.querySelector('#osmdPreview svg').getBoundingClientRect().width < w - 20, wide);
+    assert.equal(await lit(), 3, 'the highlights survive expanding');
+    assert.equal(await page.locator('#tbCollapse').getAttribute('aria-expanded'), 'true');
+
+    // A view button opens a collapsed column.
+    await page.locator('#tbCollapse').click();
+    assert.equal(await colWidth(), 0);
+    await page.locator('#tbLibrary').click();
+    assert((await colWidth()) > 200, 'a view button opens the column');
+    assert.equal(await view(), 'library');
+    await page.locator('#tbCollapse').click();
+
+    // The collapsed state survives a reload.
+    assert.equal(await page.evaluate(() => localStorage.getItem('cupitor:music:layout:leftCollapsed')), 'true');
+    await page.reload();
+    await page.locator('#topBar').waitFor();
+    assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true);
+    assert.equal(await page.locator('#tbCollapse').getAttribute('aria-expanded'), 'false');
+    await page.locator('#tbCollapse').click();
+    await page.reload();
+    assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), false, 'expanding is remembered too');
+
+    // Between 700 and 1099 px the column starts collapsed; the top-bar buttons open it.
+    const narrow = await browser.newPage({ viewport: { width: 900, height: 900 } });
+    narrow.setDefaultTimeout(20000);
+    narrow.on('pageerror', e => errors.push(e.message));
+    await narrow.route('**/*', serve);
+    await narrow.goto('http://127.0.0.1:3000/music.html');
+    await narrow.locator('#topBar').waitFor();
+    assert.equal(await narrow.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true, 'collapsed by default at 900 px');
+    await narrow.locator('#tbSearch').click();
+    assert.equal(await narrow.locator('#searchView').isVisible(), true);
+    assert.equal(await narrow.locator('#tbCollapse').getAttribute('aria-expanded'), 'true');
+
+    assert.deepEqual(errors, []);
+    console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed');
+  } finally { await browser.close(); }
+}
+main().catch(e => { console.error(e); process.exitCode = 1; });

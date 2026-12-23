@@ -32,14 +32,14 @@ async function check(browser, { width, mobile = false, scheme = 'light' }) {
     await page.route('**/*', serveMusicApp(scoreXml))
     const url = 'http://127.0.0.1:3000/music.html'
     await page.goto(url)
-    await page.locator('#practiceSection').waitFor()
+    await page.locator('#practiceSection').waitFor({ state: 'attached' })
     await page.evaluate(async entries => {
       const { createMusicStore } = await import('/music-local-store.js')
       await createMusicStore().putPractice('western', { entries, fields: ['BPM', 'Hands'] })
     }, ENTRIES)
     await page.goto(url)
     await page.locator('#practiceList .pl-entry').first().waitFor({ state: 'attached' })
-    await page.locator('#practiceSection > summary').click()
+    await page.locator('#tbPractice').click()
 
     // Entries stays the default view
     assert.equal(await page.locator('#plEntries').isVisible(), true, `${at}: Entries is the default`)
@@ -100,7 +100,7 @@ async function check(browser, { width, mobile = false, scheme = 'light' }) {
       await createMusicStore().putPractice('western', { entries: [], fields: [] })
     })
     await page.goto(url)
-    await page.locator('#practiceSection > summary').click()
+    await page.locator('#tbPractice').click()
     await page.locator('#plViewOverview').click()
     assert.match(await page.locator('#plOverview .po-empty').innerText(), /No practice history yet/)
 
@@ -114,7 +114,7 @@ async function check(browser, { width, mobile = false, scheme = 'light' }) {
     await page.route('**/western/index.json', async route => { await gate; await route.fallback() })
     await page.goto(url, { waitUntil: 'domcontentloaded' })
     await page.locator('#plViewOverview').waitFor({ state: 'attached' })
-    await page.locator('#practiceSection > summary').click()
+    await page.locator('#tbPractice').click()
     await page.locator('#plViewOverview').click()
     assert.match(await page.locator('#plOverview .po-empty').innerText(), /No practice history yet/, `${at}: nothing is loaded yet`)
     hold()

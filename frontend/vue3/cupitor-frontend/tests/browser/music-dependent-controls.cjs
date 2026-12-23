@@ -31,7 +31,7 @@ async function main() {
     }
     // Open the piece again from the library list, inside the page (no reload).
     const openInPage = async () => {
-      await page.evaluate(() => { document.getElementById('managerSection').open = true })
+      await page.locator('#tbLibrary').click()
       await page.locator('#pieceList .previewBtn').first().click()
       await page.waitForFunction(() => document.getElementById('previewMsg').textContent !== 'Loading…' && document.querySelector('#osmdPreview svg'))
     }
