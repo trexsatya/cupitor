@@ -3,7 +3,8 @@
 // focusable items (a text field or a select keeps its own arrow keys).
 let menuCount = 0;
 const FOCUSABLE = 'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
-const isVisible = (el) => !el.disabled && !el.hidden && !el.closest('[hidden]') && el.type !== 'hidden';
+// Visible means it has a box: CSS-hidden items (display:none, here or in an ancestor) are skipped too.
+const isVisible = (el) => !el.disabled && !el.hidden && !el.closest('[hidden]') && el.type !== 'hidden' && el.getClientRects().length > 0;
 
 export function createMenu({ button, panel, label = button.textContent.trim() }) {
   const doc = button.ownerDocument;

@@ -115,7 +115,7 @@
 }
 .vocabDel:hover { opacity: 1; background: var(--bg-fde8e8); }
 
-@media (max-width: 700px) {
+@media (max-width: 699.98px) {
   .btn { padding: .5em .6em; font-size: 1em; }   /* bigger tap targets */
   .btn .txt, .iconlabel .txt { display: none; }  /* mobile: show the icon only */
   .btn .ic, .iconlabel .ic { display: inline; }

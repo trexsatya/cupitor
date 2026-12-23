@@ -92,7 +92,9 @@ async function main() {
     const missing = await page.evaluate(ids => ids.filter(id => !document.getElementById(id)), IDS);
     assert.deepEqual(missing, [], 'ids that went missing');
 
-    // The top bar holds the title, the view buttons and the theme toggle.
+    // The top bar holds the title (the page's heading), the view buttons and the theme toggle.
+    assert.equal(await page.locator('#topBar h1.tb-title #systemLabel').count(), 1, 'the title is the page heading');
+    assert.equal(await page.locator('h1').count(), 1, 'one page heading');
     for (const id of ['systemLabel', 'tbLibrary', 'tbSearch', 'tbPractice', 'themeBtn']) assert.equal(await page.locator('#topBar #' + id).count(), 1, id + ' is in the top bar');
     for (const id of ['searchView', 'managerSection', 'pieceList']) assert.equal(await page.locator('#leftCol #' + id).count(), 1, id + ' is in the left column');
     assert.equal(await page.locator('#pieceArea #musicPreview').count(), 1, 'the piece area holds the preview');
@@ -552,6 +554,7 @@ async function main() {
     await dp.locator('#previewFullscreenBtn').click();
     const realFullscreen = await dp.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 2000 }).then(() => true, () => false);
     await dp.waitForTimeout(600);
+    if (!realFullscreen) console.log('SKIPPED: fullscreen not granted (drawer fullscreen checks)');
     if (realFullscreen) {
       assert.equal(await dp.evaluate(() => document.fullscreenElement.id), 'musicPreview');
       assert.equal(await dp.locator('#toolDrawer').isVisible(), true, 'the drawer is in fullscreen');
@@ -646,6 +649,9 @@ async function main() {
     const mbox = await sp.evaluate(() => { const r = document.getElementById('fbMoreMenu').getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; });
     assert(mbox[0] >= 0 && mbox[1] <= mbox[2], 'the menu fits the window: ' + mbox);
     assert.equal(await sp.locator('#fbReset').isVisible(), true, 'Reset is in the dots menu');
+    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbReset', 'opening the dots menu focuses its first visible item (the Fingering-only rows are hidden)');
+    await sp.keyboard.press('ArrowDown');
+    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbReset', 'the arrow keys skip the hidden rows');
     await sp.keyboard.press('Escape');
 
     // The drawer stops above the strip, and the strip follows the variation sheet (Variations tab open).
@@ -673,6 +679,7 @@ async function main() {
     await sp.locator('#previewFullscreenBtn').click();
     const realFs = await sp.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 2000 }).then(() => true, () => false);
     await sp.waitForTimeout(500);
+    if (!realFs) console.log('SKIPPED: fullscreen not granted (strip fullscreen checks)');
     if (realFs) {
       const fsBox = await stripBox();
       assert(Math.abs(fsBox.bottom - fsBox.vh) < 2, 'the strip is docked in fullscreen: ' + JSON.stringify(fsBox));
@@ -909,7 +916,7 @@ async function main() {
       ['chordsTab .btn.toggle[data-for="chordWindowChk"]', 'toolsBtn', 'chordsTabBtn'],
       ['findPatternBtn', 'toolsBtn', 'tagPanelBtn'], ['addPhraseBtn', 'toolsBtn', 'phrasePanelBtn'], ['rhythmScanBtn', 'toolsBtn', 'rhythmPanelBtn'],
       ['scriptRunBtn', 'toolsBtn', 'scriptPanelBtn'], ['varGenerate', 'toolsBtn', 'variationsTabBtn'],
-      ['fbSrcGuessed', 'toolsBtn', 'fbTabBtn'], ['fbSettingsMenuBtn', 'toolsBtn', 'fbTabBtn'], ['fbPlay', 'toolsBtn', 'fbTabBtn'], ['fbNext', 'toolsBtn', 'fbTabBtn'],
+      ['fbSrcGuessed', 'toolsBtn', 'fbTabBtn'], ['fbSettingsMenu [data-for="fbSuppress"]', 'toolsBtn', 'fbTabBtn'], ['fbSettingsMenu [data-for="fbNoteName"]', 'toolsBtn', 'fbTabBtn'], ['fbPlay', 'toolsBtn', 'fbTabBtn'], ['fbNext', 'toolsBtn', 'fbTabBtn'],
     ];
     for (const [target, ...clicks] of reach) {
       assert(clicks.length <= 2, target + ' needs at most 2 clicks');
@@ -930,7 +937,7 @@ async function main() {
     await ph.locator('#fbTabBtn').click();
     await ph.locator('#fbSrcFingering').click();
     const itemsReachable = async (menuBtn, menu, items) => {
-      await ph.locator('#' + menuBtn).click();
+      if (menuBtn) await ph.locator('#' + menuBtn).click();
       for (const q of items) {
         const loc = ph.locator(q).first();
         await loc.scrollIntoViewIfNeeded({ timeout: 3000 });
@@ -939,12 +946,66 @@ async function main() {
         const hit = await ph.evaluate(([qq]) => { const el = document.querySelector(qq); const r = el.getBoundingClientRect(); const d = document.getElementById('toolDrawer').getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { hit: !!top && el.contains(top), inSheet: r.top >= d.top - 1 && r.bottom <= d.bottom + 1 && r.left >= 0 && r.right <= 391 }; }, [q]);
         assert.deepEqual(hit, { hit: true, inSheet: true }, q + ' is hit and inside the sheet in ' + menu);
       }
-      await ph.locator('#' + menuBtn).click();
+      if (menuBtn) await ph.locator('#' + menuBtn).click();
     };
-    await itemsReachable('fbSettingsMenuBtn', 'the settings menu', ['#fbSettingsMenu [data-for="fbSuppress"]', '#fbSettingsMenu [data-for="fbOctave"]', '#fbSettingsMenu [data-for="fbPlayable"]', '#fbSettingsMenu [data-for="fbNoteName"]', '#fbSettingsMenu [data-for="fbAutoPlayChk"]']);
+    assert.equal(await ph.locator('#fbSettingsMenuBtn').isVisible(), false, 'the sheet shows the settings inline, with no gear button');
+    await itemsReachable(null, 'the settings, shown inline', ['#fbSettingsMenu [data-for="fbSuppress"]', '#fbSettingsMenu [data-for="fbOctave"]', '#fbSettingsMenu [data-for="fbPlayable"]', '#fbSettingsMenu [data-for="fbNoteName"]', '#fbSettingsMenu [data-for="fbAutoPlayChk"]']);
     await itemsReachable('fbMoreMenuBtn', 'the more menu', ['#fbFingerStringLabel', '#fbReset']);
     await ph.close();
 
+    }
+
+    // The phone Variations "Fretboard" button shows the Fretboard in the sheet.
+    {
+      const vp = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      vp.on('pageerror', e => errors.push(e.message));
+      vp.setDefaultTimeout(20000);
+      await vp.route('**/*', serve);
+      await vp.goto('http://127.0.0.1:3000/music.html?piece=etude');
+      await vp.locator('#osmdPreview svg').first().waitFor();
+      await vp.locator('#segMenuBtn').click();
+      await vp.fill('#segFrom', '1'); await vp.fill('#segTo', '2');
+      await vp.keyboard.press('Escape');
+      await vp.locator('#toolsBtn').click();
+      await vp.locator('#variationsTabBtn').click();
+      await vp.locator('#varGenerate').click();
+      await vp.waitForFunction(() => !document.getElementById('varFret').disabled);
+      await vp.locator('#varFret').click();
+      await vp.waitForFunction(() => document.getElementById('fbTabBtn').getAttribute('aria-selected') === 'true');
+      const shown = await vp.evaluate(() => { const p = document.getElementById('fretboardPanel'), r = p.getBoundingClientRect(); return { inSheet: !!p.closest('#toolDrawer'), open: p.open, visible: r.width > 0 && r.height > 0, steps: /^1 \/ \d+/.test(document.getElementById('fbStepLabel').textContent) }; });
+      assert.deepEqual(shown, { inSheet: true, open: true, visible: true, steps: true }, 'on a phone the Variations Fretboard button shows the captured steps in the sheet');
+      await vp.close();
+    }
+
+    // The phone breakpoint: CSS and script agree that 699 px is a phone and 700 px is not; a phone never saves the column's state.
+    {
+      const bp = await browser.newPage({ viewport: { width: 700, height: 844 } });
+      bp.on('pageerror', e => errors.push(e.message));
+      bp.setDefaultTimeout(20000);
+      await bp.route('**/*', serve);
+      await bp.goto('http://127.0.0.1:3000/music.html?piece=etude');
+      await bp.evaluate(() => localStorage.removeItem('cupitor:music:layout:leftCollapsed'));
+      await bp.reload();
+      await bp.locator('#osmdPreview svg').first().waitFor();
+      await bp.locator('#toolsBtn').click();
+      const probe = () => bp.evaluate(() => ({ drawer: getComputedStyle(document.getElementById('toolDrawer')).position, preview: getComputedStyle(document.getElementById('musicPreview')).position, fbTab: !document.getElementById('fbTabBtn').hidden, labelShown: getComputedStyle(document.querySelector('#tbLibrary .txt')).display !== 'none' }));
+      assert.deepEqual(await probe(), { drawer: 'absolute', preview: 'static', fbTab: false, labelShown: true }, '700 px is the middle layout');
+      await bp.setViewportSize({ width: 699, height: 844 });
+      await bp.waitForFunction(() => !document.getElementById('fbTabBtn').hidden);
+      assert.deepEqual(await probe(), { drawer: 'fixed', preview: 'fixed', fbTab: true, labelShown: false }, '699 px is the phone layout');
+      await bp.goto('http://127.0.0.1:3000/music.html');   // no piece open: on a phone an open piece covers the top bar
+      await bp.evaluate(() => localStorage.removeItem('cupitor:music:layout:leftCollapsed'));
+      await bp.locator('#tbCollapse').click();
+      await bp.locator('#tbCollapse').click();
+      assert.equal(await bp.evaluate(() => localStorage.getItem('cupitor:music:layout:leftCollapsed')), null, 'a phone does not save the column state');
+      await bp.setViewportSize({ width: 700, height: 844 });
+      await bp.waitForFunction(() => document.getElementById('fbTabBtn').hidden);
+      await bp.locator('#tbCollapse').click();
+      assert.equal(await bp.evaluate(() => localStorage.getItem('cupitor:music:layout:leftCollapsed')), null, '700-1099 px does not save the column state either');
+      await bp.setViewportSize({ width: 1100, height: 844 });
+      await bp.locator('#tbCollapse').click();
+      assert.notEqual(await bp.evaluate(() => localStorage.getItem('cupitor:music:layout:leftCollapsed')), null, '1100 px saves it');
+      await bp.close();
     }
 
     // Phone, Chord window on: its pinned controls stay at the bottom of the screen, above the sheet and never over it.

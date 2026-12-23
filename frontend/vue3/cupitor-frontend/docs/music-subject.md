@@ -573,12 +573,16 @@ left to right:
 
 - **Top bar.** The column button (☰) shows or hides the left column. **Library**,
   **Search** and **Practice log** pick what the left column shows, and the
-  moon/sun button switches the theme. The column's state is remembered. On a
-  phone the bar is a row of icons; each keeps its name for screen readers.
+  moon/sun button switches the theme. A window
+  1100 px wide or more remembers whether the column is shown; narrower windows
+  and phones do not save that choice. On a phone the bar is a row of icons; each
+  keeps its name for screen readers.
 - **Left column.** One of three views: **Library** (Manage library and the piece
   list), **Search** (Chord, Melody and Notes search and the results) or the
-  **Practice log**. At 1100 px and wider it sits beside the piece. Below that
-  it starts collapsed; ☰ and the view buttons open it.
+  **Practice log**. At 1100 px and wider it sits beside the piece and starts as
+  you last left it. From 700 to 1099 px it always starts collapsed; ☰ and the
+  view buttons open it. On a phone (under 700 px) it starts as last saved from a
+  wide window and ☰ changes it for that visit only.
 - **Piece header.** The title and key badge, **Piece key**, **Notes**,
   **Fullscreen** and **Close**.
 - **Playback bar.** It stays in view under the top bar while the sheet scrolls
@@ -609,15 +613,17 @@ left to right:
 
 ### On a phone
 
-At 700 px wide or less the open piece fills the screen and a round **Play** button
+Under 700 px wide the open piece fills the screen and a round **Play** button
 floats at the bottom right, above everything else. The tool drawer becomes a
 **bottom sheet**: full width, at most 70% of the height, with a handle on its
 top edge. Drag the handle up or down to resize the sheet, or down until it is
 shorter than 120 px to close it. The ✕ button, or Escape while focus is inside the sheet,
 closes it too. The sheet has the same tabs as the drawer plus **🎸 Fretboard**,
-which shows the Fretboard panel in the sheet instead of the docked strip. The
-panel keeps its state when you switch tabs, so fingering marks stay on the
-sheet. The Play button moves up to sit above the sheet. With **Chord window** on,
+which shows the Fretboard panel in the sheet instead of the docked strip, with its
+settings (Suppressed, Match octave, Playable, Note names, Auto-play) always
+shown, so each is one tap away. The Variations tab's **🎸 Fretboard** button
+opens this tab. The panel keeps its state when you switch tabs, so fingering
+marks stay on the sheet. The Play button moves up to sit above the sheet. With **Chord window** on,
 its move buttons, chord readout and Capture stay pinned at the bottom of the
 screen; while the sheet is open they sit just above it.
 
@@ -684,7 +690,7 @@ The music app (music.html) can plan an easy guitar fingering for the open piece.
   - **As planned now (…) · effort E** is pressed at first. Pressing it adds no lock.
   - Up to four more lines: the 2 best string locks, then the 2 best position locks, lowest effort first (a lock every note can follow comes first). A choice that gives the melody the same strings and frets as a line already listed is left out. All choices are planned from the same start, so the efforts compare. The button for the lock that is active on the selection is always listed and pressed (it shows a ✓ and `aria-pressed="true"`): **String S · around fret F** (strings 1 to 6) and **Position P** (positions 1 to 12), with the effort and "all notes fit" or "N notes don't fit".
   - While a lock is active on the selection, a ✕ button beside its pressed button removes it, like the chip's ✕. "As planned now" is never pressed while a lock is active.
-  - Pressing a button applies it at once to the marks and the fretboard. Each active lock also shows as a bracket over its bars on the sheet; click the bracket to remove the lock. It shows as a chip such as "m12–m15 · string 2 ✕" or "m12–m15 · position 7 ✕"; click the chip to remove it and plan the piece again without it.
+  - Pressing a button applies it at once to the marks and the fretboard. Each active lock also shows as a bracket over its bars on the sheet and as a chip in the Fretboard panel, such as "m12–m15 · string 2 ✕" or "m12–m15 · position 7 ✕". Click the bracket or the chip to remove the lock and plan the piece again without it.
   - A string lock holds the melody notes of the selection. With several voices that is the top note of each moment in the voice with the highest median pitch (the other notes of a chord in that voice are not locked), plus any note of another voice sounding above it. With one voice it is the top note of each moment, except a bass note between them (more than 6 semitones below the median of the top notes, with a leap of more than 6 semitones from the top note on each side), which is left free. A position lock keeps finger 1 at that fret for every fretted note in the selection; open strings stay allowed. Basses and inner notes are never locked to a string.
   - A note that cannot follow the lock is planned normally, and the panel says "N notes don't fit a phrase lock". A finger lock on a note wins over a phrase lock. A newer phrase lock over the same notes replaces the older one.
   - Phrase locks are saved with **Keep this fingering** (`detail.fingering.phraseLocks`, a list of `{ fromNoteIdx, toNoteIdx, string }` or `{ fromNoteIdx, toNoteIdx, position }`), belong to the sheet they were made on, and a transposed or combined sheet starts without them. A fingering kept without phrase locks loads as before.

@@ -152,7 +152,7 @@
         body { padding-top: 0; }
         #topBar { position: sticky; top: 0; z-index: 1100; display: flex; align-items: center; gap: .4rem; flex-wrap: wrap;
           margin: 0 -1rem .75rem; padding: .4rem 1rem; background: var(--bg-fff); border-bottom: 1px solid var(--bd-ddd); }
-        #topBar .tb-title { font-size: 1.1rem; }
+        #topBar .tb-title { font-size: 1.1rem; font-weight: 700; margin: 0; }
         #topBar .tb-spacer { flex: 1 1 auto; }
         #topBar .btn[aria-pressed="true"] { background: var(--bg-dbe7ff); border-color: var(--bd-1565c0); color: var(--fg-1565c0); }
         #appLayout { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); column-gap: 1rem; align-items: start; }
@@ -197,7 +197,7 @@
         #toolDrawer #variationsSection .var-body { margin-top: 0; }
         /* The Fretboard tab and its panel exist for the phone sheet only; the page shows the tab (and moves the strip into the panel) there. */
         #fbTabBtn[hidden], #fbTab[hidden] { display: none; }
-        @media (max-width: 700px) {
+        @media (max-width: 699.98px) {
           body { margin: 0; }   /* the top bar's -1rem side margins assume none, or the page is wider than the screen */
           #topBar { position: static; flex-wrap: nowrap; }   /* the preview is a full-screen dialog here and covers it */
           #topBar .btn { flex: none; }
@@ -232,6 +232,10 @@
           #toolDrawer .menu-panel[hidden] { display: none; }
           #toolDrawer .fb-menu[hidden] { display: none; }
           #toolDrawer .fb-transport .menu-wrap { display: block; margin-left: 0; }
+          /* The settings are always shown in the sheet, so they take one tap, not a menu button and a tap. */
+          #toolDrawer #fbSettingsMenuBtn { display: none; }
+          #toolDrawer #fbSettingsMenu, #toolDrawer #fbSettingsMenu[hidden] { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center;
+            gap: .4rem; margin: 0; padding: 0; border: 0; }
         }
         #results .resultRow { padding: 6px 8px; border: 1px solid var(--bd-ddd); border-radius: 6px; margin: 4px 0; cursor: pointer; }
         #results .resultRow:hover { background: var(--bg-f3f3f3); }
@@ -256,7 +260,7 @@
         /* On phones the inline preview is too cramped; show it as a full-screen modal dialog.
            #musicPreview is toggled via display:none/block, so when shown these rules make it a
            fixed overlay. The existing Close button (#previewCloseBtn) dismisses it. */
-        @media (max-width: 700px) {
+        @media (max-width: 699.98px) {
           /* Floating play/pause button: only on mobile, only while a piece is open. */
           body.preview-open #fabPlay {
             display: flex; align-items: center; justify-content: center;
@@ -727,7 +731,7 @@
 <body>
 <header id="topBar">
   <button id="tbCollapse" type="button" class="btn" aria-expanded="true" aria-controls="leftCol" aria-label="Library and search column" title="Show or hide the Library / Search column">☰</button>
-  <strong class="tb-title">Music study — <span id="systemLabel"></span></strong>
+  <h1 class="tb-title">Music study — <span id="systemLabel"></span></h1>
   <span class="tb-spacer"></span>
   <button id="tbLibrary" type="button" class="btn" aria-pressed="false" aria-label="Library" title="Library"><span class="ic">📚</span><span class="txt">📚 Library</span></button>
   <button id="tbSearch" type="button" class="btn" aria-pressed="true" aria-label="Search" title="Search"><span class="ic">🔎</span><span class="txt">🔎 Search</span></button>
@@ -3057,6 +3061,8 @@ Can you hear it?       &gt; ask()"></textarea>
   };
 
   let currentPreviewId = null;
+  // A phone is narrower than 700 px (the page's CSS media queries use the same width).
+  const PHONE_QUERY = '(max-width: 699.98px)';
   let restoreToolDrawer = () => {};   // set once the drawer exists; re-opens the saved tab after the first piece renders
   let openToolPanel = () => {};       // set once the drawer exists; opens the drawer on the tab of a panel id
   // Vocab item the URL should name. Kept apart from `currentVocabEntry` because a saved *variation*
@@ -7111,6 +7117,7 @@ Can you hear it?       &gt; ask()"></textarea>
     fbPanel.captureSteps(steps, { highlightMidis, cursorRenderer: varRenderer });
     const panel = document.getElementById('fretboardPanel');
     if (panel && !panel.open) panel.open = true;
+    if (window.matchMedia(PHONE_QUERY).matches) openToolPanel('fbTab');   // the strip is the sheet's Fretboard tab there
   };
   document.getElementById('previewCloseBtn').onclick = () => {
     if (player) player.stop();
@@ -7707,7 +7714,7 @@ Can you hear it?       &gt; ask()"></textarea>
       col.classList.toggle('collapsed', collapsed);
       layout.classList.toggle('left-collapsed', collapsed);
       toggle.setAttribute('aria-expanded', String(!collapsed));
-      if (save && !narrow()) { try { localStorage.setItem(KEY, String(collapsed)); } catch (e) {} }
+      if (save && remembers()) { try { localStorage.setItem(KEY, String(collapsed)); } catch (e) {} }
       if (relayoutSheet) relayout();
     };
     // The column shows Library, Search or the Practice log. Leaving the log returns to the view it replaced.
@@ -7722,8 +7729,9 @@ Can you hear it?       &gt; ask()"></textarea>
       setView(view);
       if (col.classList.contains('collapsed')) setCollapsed(false);
     };
-    // Between 700 and 1099 px the column always starts collapsed; the saved choice is for wide windows.
+    // Between 700 and 1099 px the column always starts collapsed. Only a window of 1100 px or more saves the choice.
     const narrow = () => window.innerWidth >= 700 && window.innerWidth < 1100;
+    const remembers = () => window.innerWidth >= 1100;   // only a wide window saves the choice
     setCollapsed(narrow() || read() === 'true', { save: false, relayoutSheet: false });
     setView('search');
     toggle.addEventListener('click', () => setCollapsed(!col.classList.contains('collapsed')));
@@ -7822,7 +7830,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const tab = (panelId, buttonId) => ({ id: panelId, label: '', button: byId(buttonId), panel: byId(panelId) });
     const drawer = createDrawer({
       host: byId('toolDrawer'), opener: byId('toolsBtn'), restore: false,
-      sheetQuery: '(max-width: 700px)',
+      sheetQuery: PHONE_QUERY,
       storageKey: 'cupitor:music:layout:drawerTab', widthKey: 'cupitor:music:layout:drawerWidth',
       tabs: [tab('chordsTab', 'chordsTabBtn'), tab('tagPanel', 'tagPanelBtn'), tab('phrasePanel', 'phrasePanelBtn'),
         tab('rhythmPanel', 'rhythmPanelBtn'), tab('scriptPanel', 'scriptPanelBtn'), tab('variationsSection', 'variationsTabBtn'),
@@ -7854,7 +7862,7 @@ Can you hear it?       &gt; ask()"></textarea>
     // On a phone the drawer is a bottom sheet and the Fretboard strip is its "Fretboard" tab: the one #fretboardPanel is
     // moved into the tab's panel while that tab is shown and back to its place under the sheet otherwise (its listeners
     // travel with it). Opening the tab opens the panel, which runs the panel's own toggle behaviour.
-    const phone = window.matchMedia('(max-width: 700px)');
+    const phone = window.matchMedia(PHONE_QUERY);
     const strip = byId('fretboardPanel'), fbTab = byId('fbTab'), fbTabBtn = byId('fbTabBtn'), yt = byId('ytPlayer');
     // The chord window's pinned panel belongs to the Chords tab on a wide window; on a phone it is moved out to the preview
     // (it is fixed to the bottom of the screen) so closing or switching the sheet's tab does not hide it. While the sheet

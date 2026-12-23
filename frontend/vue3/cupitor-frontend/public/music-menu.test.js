@@ -3,6 +3,13 @@
  */
 import { createMenu } from './music-menu.js';
 
+// jsdom has no layout: give an element a box unless it or an ancestor is display:none.
+beforeAll(() => {
+  Element.prototype.getClientRects = function () {
+    for (let e = this; e; e = e.parentElement) if (getComputedStyle(e).display === 'none') return [];
+    return [{}];
+  };
+});
 const made = [];
 afterEach(() => { made.splice(0).forEach(m => m.close()); });
 
@@ -33,6 +40,17 @@ describe('createMenu', () => {
     button.click();
     expect(menu.isOpen()).toBe(false);
     expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+  test('an item hidden by CSS is skipped when opening and by the arrow keys', () => {
+    document.body.innerHTML = `<button id="b">Menu</button><div id="p"><button id="x" style="display:none">X</button><span style="display:none"><button id="y">Y</button></span><button id="c">C</button><button id="d">D</button></div>`;
+    const menu = createMenu({ button: document.getElementById('b'), panel: document.getElementById('p') });
+    made.push(menu);
+    menu.open();
+    expect(document.activeElement.id).toBe('c');
+    key(document.activeElement, 'ArrowDown');
+    expect(document.activeElement.id).toBe('d');
+    key(document.activeElement, 'ArrowDown');
+    expect(document.activeElement.id).toBe('c');
   });
   test('opening focuses the first item', () => {
     const { button } = setup();
