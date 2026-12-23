@@ -852,10 +852,28 @@ async function main() {
       assert.equal(await loc.isEnabled(), true, target + ' is enabled');
       const box = await loc.boundingBox();
       assert(box && box.x >= -1 && box.x + box.width <= 391 && box.y >= -1 && box.y + box.height <= 845, target + ' is on screen ' + JSON.stringify(box));
-      assert.equal(await ph.evaluate(q => { const el = document.querySelector(q); const r = el.getBoundingClientRect(); const top = document.elementFromPoint(Math.min(389, Math.max(1, r.left + r.width / 2)), Math.min(843, Math.max(1, r.top + r.height / 2))); return !!top && (el.contains(top) || top.contains(el) || !!top.closest('label')); }, sel), true, target + ' is not covered');
+      assert.equal(await ph.evaluate(q => { const el = document.querySelector(q); const r = el.getBoundingClientRect(); const top = document.elementFromPoint(Math.min(389, Math.max(1, r.left + r.width / 2)), Math.min(843, Math.max(1, r.top + r.height / 2))); return !!top && (el.contains(top) || (!!el.closest('label') && el.closest('label').contains(top))); }, sel), true, target + ' is not covered');
       await ph.keyboard.press('Escape');
       if (await sheet()) await ph.locator('#toolDrawer .drawer-close').click();
     }
+    // The Fretboard menus open fully visible inside the sheet: every item is visible, enabled and hit at its centre.
+    await ph.locator('#toolsBtn').click();
+    await ph.locator('#fbTabBtn').click();
+    await ph.locator('#fbSrcFingering').click();
+    const itemsReachable = async (menuBtn, menu, items) => {
+      await ph.locator('#' + menuBtn).click();
+      for (const q of items) {
+        const loc = ph.locator(q).first();
+        await loc.scrollIntoViewIfNeeded({ timeout: 3000 });
+        assert.equal(await loc.isVisible(), true, q + ' is visible in ' + menu);
+        assert.equal(await loc.isEnabled(), true, q + ' is enabled in ' + menu);
+        const hit = await ph.evaluate(([qq]) => { const el = document.querySelector(qq); const r = el.getBoundingClientRect(); const d = document.getElementById('toolDrawer').getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { hit: !!top && el.contains(top), inSheet: r.top >= d.top - 1 && r.bottom <= d.bottom + 1 && r.left >= 0 && r.right <= 391 }; }, [q]);
+        assert.deepEqual(hit, { hit: true, inSheet: true }, q + ' is hit and inside the sheet in ' + menu);
+      }
+      await ph.locator('#' + menuBtn).click();
+    };
+    await itemsReachable('fbSettingsMenuBtn', 'the settings menu', ['#fbSettingsMenu [data-for="fbSuppress"]', '#fbSettingsMenu [data-for="fbOctave"]', '#fbSettingsMenu [data-for="fbPlayable"]', '#fbSettingsMenu [data-for="fbNoteName"]', '#fbSettingsMenu [data-for="fbAutoPlayChk"]']);
+    await itemsReachable('fbMoreMenuBtn', 'the more menu', ['#fbFingerStringLabel', '#fbReset']);
     await ph.close();
 
     }

@@ -609,11 +609,11 @@ left to right:
 
 ### On a phone
 
-Under 700 px wide the open piece fills the screen and a round **Play** button
+At 700 px wide or less the open piece fills the screen and a round **Play** button
 floats at the bottom right, above everything else. The tool drawer becomes a
 **bottom sheet**: full width, at most 70% of the height, with a handle on its
-top edge. Drag the handle up or down to resize the sheet, or down past the
-bottom to close it. The ✕ button, or Escape while focus is inside the sheet,
+top edge. Drag the handle up or down to resize the sheet, or down until it is
+shorter than 120 px to close it. The ✕ button, or Escape while focus is inside the sheet,
 closes it too. The sheet has the same tabs as the drawer plus **🎸 Fretboard**,
 which shows the Fretboard panel in the sheet instead of the docked strip. The
 panel keeps its state when you switch tabs, so fingering marks stay on the

@@ -124,9 +124,12 @@ async function verifyGuitar(browser, mobile) {
       // The next control after the score that takes space (the Fretboard strip is out of the page on a phone).
       let next = document.getElementById('osmdPreview').nextElementSibling;
       while (next && next.getBoundingClientRect().height === 0) next = next.nextElementSibling;
-      return next ? next.getBoundingClientRect().top - bottom : Infinity;
+      return next ? next.getBoundingClientRect().top - bottom : null;
     });
-    assert(clearance >= 6, 'the counter row stays clear of controls following the score');
+    // The strip follows the score on a wide window; on a phone it is a tab of the sheet and nothing visible follows.
+    if (mobile) assert.equal(clearance, null, 'on a phone nothing visible follows the score');
+    else assert.notEqual(clearance, null, 'a control follows the score');
+    if (clearance !== null) assert(clearance >= 6, 'the counter row stays clear of controls following the score');
   };
   try {
     await page.goto('http://127.0.0.1:3000/music.html?piece=guitar-tab-study');

@@ -226,6 +226,11 @@
           #fretboardPanel.fb-strip { display: none; }
           #fbTab #fretboardPanel.fb-strip { display: block; position: static; margin: 0; border-radius: 10px; box-shadow: none; }
           #fbTab #fretboardPanel > summary { display: none; }
+          /* A menu inside the sheet opens below its button, in the sheet's flow, so the sheet's scrolling never clips it. */
+          #toolDrawer .menu-panel { position: static; display: block; margin: .25rem 0 0; max-width: none; box-shadow: none; }
+          #toolDrawer .menu-panel[hidden] { display: none; }
+          #toolDrawer .fb-menu[hidden] { display: none; }
+          #toolDrawer .fb-transport .menu-wrap { display: block; margin-left: 0; }
         }
         #results .resultRow { padding: 6px 8px; border: 1px solid var(--bd-ddd); border-radius: 6px; margin: 4px 0; cursor: pointer; }
         #results .resultRow:hover { background: var(--bg-f3f3f3); }
