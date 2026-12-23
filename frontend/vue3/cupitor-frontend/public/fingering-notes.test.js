@@ -149,4 +149,8 @@ describe('octaveChangeFromXml', () => {
     expect(octaveChangeFromXml(doc('<divisions>1</divisions>'))).toBe(0);
     expect(octaveChangeFromXml(null)).toBe(0);
   });
+  test('a note carries its voice', () => {
+    const f = fingeringNotesFromXml(piece([n('C', 1, { voice: 2 }) + n('D', 1)]));
+    expect(f.map(x => x.voice)).toEqual(['2', '1']);
+  });
 });

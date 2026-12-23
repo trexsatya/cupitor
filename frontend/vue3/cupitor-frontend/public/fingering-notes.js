@@ -6,7 +6,7 @@
 // finds notes by this same index, so the definition must not change.
 //
 // FNote = { noteIdx, midi, onset, end, measure, beatInMeasure, grace, tieContinue,
-//           printedFinger, printedString }
+//           printedFinger, printedString, voice }
 //  - onset/end: integer ticks, 48 per quarter note. A grace note has onset = end = the onset of
 //    the next real note (the cursor position).
 //  - measure: the printed measure number (the `number` attribute, as text).
@@ -16,6 +16,7 @@
 //  - beatInMeasure: quarter notes from the start of the measure (0-based, may be fractional).
 //  - tieContinue: the note has a tie/tied of type "stop".
 //  - printedFinger / printedString: numbers from <technical>, else null.
+//  - voice: the <voice> text ('1' when the note has none).
 // Notes on a TAB staff (clef sign TAB; a tab staff repeats the notes of the staff above it) are not
 // FNotes, but they still count in noteIdx. { withTab: true } keeps them, flagged tab: true.
 // Sorted by onset, then midi.
@@ -179,6 +180,7 @@ export function fingeringNotesFromXml(xml, { withTab = false } = {}) {
             beatInMeasure: Math.round((onsetQ - measureStart) * TICKS_PER_QUARTER) / TICKS_PER_QUARTER,
             grace: isGrace, tieContinue: hasTieStop(el),
             printedFinger: printedNumber(el, 'fingering'), printedString: printedNumber(el, 'string'),
+            voice: (childText(el, 'voice') || '1').trim(),
           };
           if (isTab) f.tab = true;
           out.push(f);

@@ -1,4 +1,4 @@
-import { planFingering, fingeringOptions, fitTuningToNotes, suggestPhraseLocks } from './fingering-plan.js';
+import { planFingering, fingeringOptions, fitTuningToNotes, suggestPhraseLocks, melodyOf } from './fingering-plan.js';
 
 const SPEED_LIMIT_MS = process.env.CI ? 3000 : 1000;
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -456,12 +456,69 @@ describe('suggestPhraseLocks', () => {
       expect(typeof x.effort).toBe('number');
     });
     expect(new Set(s.map(x => x.label)).size).toBe(s.length);
-    for (let i = 2; i < s.length; i++) expect(s[i].effort).toBeGreaterThanOrEqual(s[i - 1].effort);
+    const strs = s.filter(x => x.string != null), poss = s.filter(x => x.position != null);
+    expect(strs.length).toBeLessThanOrEqual(2);
+    expect(poss.length).toBeLessThanOrEqual(2);
+    expect(s.map(x => x.string != null ? 1 : x.position != null ? 2 : 0)).toEqual([...s.map(x => x.string != null ? 1 : x.position != null ? 2 : 0)].sort());
+    for (const grp of [strs, poss]) for (let i = 1; i < grp.length; i++) expect(grp[i].effort).toBeGreaterThanOrEqual(grp[i - 1].effort);
   });
   test('two bars take under 300 ms', () => {
     const notes = bars();
     const t0 = Date.now();
     suggestPhraseLocks(notes, { fromNoteIdx: 4, toNoteIdx: 11 });
     expect(Date.now() - t0).toBeLessThan(300);
+  });
+  test('choices that sound the same are listed once, and String 2 is offered for E4 G4 repeated', () => {
+    const notes = notesOf(Array.from({ length: 12 }, (_, i) => (i % 2 ? 'G4' : 'E4')));
+    const s = suggestPhraseLocks(notes, { fromNoteIdx: 0, toNoteIdx: 3 });
+    expect(s.some(x => x.string === 2)).toBe(true);
+    const keys = s.map(x => JSON.stringify(x.places));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+  test('efforts compare: a lock that gives the current plan has the effort of As planned now', () => {
+    const notes = notesOf(Array.from({ length: 12 }, (_, i) => (i % 2 ? 'G4' : 'E4')));
+    const free = suggestPhraseLocks(notes, { fromNoteIdx: 4, toNoteIdx: 7 });
+    const s2 = free.find(x => x.string === 2);
+    const locked = planFingering(notes, { phraseLocks: [{ fromNoteIdx: 4, toNoteIdx: 7, string: 2 }] });
+    const again = suggestPhraseLocks(notes, { fromNoteIdx: 4, toNoteIdx: 7, assign: locked.assign });
+    expect(again[0].effort).toBe(s2.effort);
+    expect(again.filter(x => x.active)).toEqual([]);
+  });
+  test('the lock active on the selection is listed and marked active', () => {
+    const notes = notesOf(Array.from({ length: 12 }, (_, i) => (i % 2 ? 'G4' : 'E4')));
+    const pl = [{ fromNoteIdx: 4, toNoteIdx: 7, string: 2 }];
+    const locked = planFingering(notes, { phraseLocks: pl });
+    const s = suggestPhraseLocks(notes, { fromNoteIdx: 4, toNoteIdx: 7, phraseLocks: pl, assign: locked.assign });
+    expect(s.filter(x => x.active).map(x => x.string)).toEqual([2]);
+    expect(s[0].label).toMatch(/^As planned now \(string 2/);
+  });
+});
+
+describe('melody of a selection', () => {
+  test('two voices: only the melody voice is locked to the string, the bass voice stays free', () => {
+    const notes = [];
+    for (let i = 0; i < 4; i++) {
+      notes.push(fnote(notes.length, 'G3', { onset: i * 96, end: i * 96 + 96, voice: '2' }));
+      notes.push(fnote(notes.length, 'E4', { onset: i * 96, end: i * 96 + 48, voice: '1' }));
+      notes.push(fnote(notes.length, 'E4', { onset: i * 96 + 48, end: i * 96 + 96, voice: '1' }));
+    }
+    expect([...melodyOf(notes, 0, 11)].sort((a, b) => a - b)).toEqual([1, 2, 4, 5, 7, 8, 10, 11]);
+    const p = planFingering(notes, { phraseLocks: [{ fromNoteIdx: 0, toNoteIdx: 11, string: 2 }] });
+    expect(p.phraseMisfits).toEqual([]);
+    notes.filter(n => n.voice === '1').forEach(n => expect(p.assign[n.noteIdx]).toMatchObject({ string: 2, fret: 5 }));
+    notes.filter(n => n.voice === '2').forEach(n => expect(p.assign[n.noteIdx]).toMatchObject({ string: 3, fret: 0 }));
+  });
+  test('a note of another voice that sounds above the melody voice counts as melody', () => {
+    const notes = [fnote(0, 'E4', { voice: '1', onset: 0, end: 96 }), fnote(1, 'B4', { voice: '2', onset: 48, end: 96 }), fnote(2, 'C3', { voice: '2', onset: 0, end: 48 }), fnote(3, 'C3', { voice: '2', onset: 96, end: 144 }), fnote(4, 'E4', { voice: '1', onset: 96, end: 144 })];
+    expect([...melodyOf(notes, 0, 4)].sort()).toEqual([0, 1, 4]);
+  });
+  test('one voice: a stepwise dip below the median stays melody, a bass leap does not', () => {
+    const notes = notesOf(['E5', 'F5', 'G5', 'F5', 'E5', 'D5', 'A4', 'G4', 'C5', 'E5']);
+    expect([...melodyOf(notes, 0, 9)].length).toBe(10);
+    const p = planFingering(notes, { phraseLocks: [{ fromNoteIdx: 0, toNoteIdx: 9, string: 2 }] });
+    [6, 7].forEach(i => { expect(p.assign[i].string === 2 || p.phraseMisfits.includes(i)).toBe(true); });
+    expect(p.assign[6]).toMatchObject({ string: 2, fret: 10 });
+    const trem = notesOf(['G3', 'E4', 'E4', 'E4', 'G3', 'E4']);
+    expect([...melodyOf(trem, 0, 5)].sort()).toEqual([1, 2, 3, 5]);
   });
 });

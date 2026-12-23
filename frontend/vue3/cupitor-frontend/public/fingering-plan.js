@@ -10,7 +10,7 @@ const MAX_POS = 16;
 const STATE_CAP = 500;   // safety bound on states kept per group (cheapest first); only pathological input reaches it
 const MAX_RELEASE = 3;
 const MAX_SUBSET_GROUP = 10;   // an impossible chord of up to this many notes is searched for its largest playable subset
-const BASS_BELOW = 6;   // semitones below the middle of a phrase's top notes: a string lock leaves such a note free
+const BASS_BELOW = 6;   // single voice: a note this far below the middle of the phrase's top notes, and a leap this big from the top notes either side, is a bass note
 const ANCHORS = [[1, 'Open position'], [5, 'Middle of the neck'], [9, 'Up the neck']];
 
 const W = {
@@ -197,6 +197,44 @@ function childrenOf(group, pos, held, hk, nextOnset) {
   return ch;
 }
 
+const median = (v) => { const a = v.slice().sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; };
+
+// The notes noteIdx from..to that a string lock holds (a Set of noteIdx).
+// With several voices in the range: the notes of the voice with the highest median pitch, and any note of
+// another voice that sounds above one of them at the same moment.
+// With one voice: the top note of each onset, except a bass note between them: one that is more than
+// BASS_BELOW below the median of the top notes and a leap of more than BASS_BELOW from the top note on each side.
+export function melodyOf(notes, from, to) {
+  const sel = notes.filter(n => n.noteIdx >= from && n.noteIdx <= to && !n.tieContinue);
+  const voiceOf = n => (n.voice != null ? String(n.voice) : '1');
+  const voices = [...new Set(sel.map(voiceOf))];
+  const out = new Set();
+  if (voices.length > 1) {
+    let best = null, bestMed = -Infinity;
+    for (const v of voices.sort()) {
+      const med = median(sel.filter(n => voiceOf(n) === v).map(n => n.midi));
+      if (med > bestMed) { best = v; bestMed = med; }
+    }
+    const mel = sel.filter(n => voiceOf(n) === best);
+    mel.forEach(n => out.add(n.noteIdx));
+    for (const x of sel) {
+      if (out.has(x.noteIdx)) continue;
+      if (mel.some(m => m.onset <= x.onset && x.onset < (m.heldUntil != null ? m.heldUntil : m.end) && x.midi > m.midi)) out.add(x.noteIdx);
+    }
+    return out;
+  }
+  const byOnset = new Map();
+  for (const n of sel) { const t = byOnset.get(n.onset); if (!t || n.midi > t.midi) byOnset.set(n.onset, n); }
+  const tops = [...byOnset.keys()].sort((a, b) => a - b).map(t => byOnset.get(t));
+  const floor = median(tops.map(n => n.midi)) - BASS_BELOW;
+  tops.forEach((n, i) => {
+    const leap = (o) => !o || Math.abs(n.midi - o.midi) > BASS_BELOW;
+    if (n.midi < floor && leap(tops[i - 1]) && leap(tops[i + 1])) return;
+    out.add(n.noteIdx);
+  });
+  return out;
+}
+
 function buildGroups(notes, locks, tuning, phraseLocks, pinned) {
   const placeable = [];   // search notes
   const unplaced = [];
@@ -238,7 +276,7 @@ function buildGroups(notes, locks, tuning, phraseLocks, pinned) {
     if (lock == null) for (const x of all) if (x.printedFinger != null) { lock = x.printedFinger; lockIdx = x.noteIdx; printed = true; break; }
     if (lock != null && !lockPossible(cands, lock)) { (printed ? droppedPrinted : droppedLocks).push(lockIdx); lock = null; }
     const userLocked = lock != null && !pin;   // a finger lock (or a printed finger) wins over a phrase lock
-    placeable.push({ idx: n.noteIdx, lockIdx, printed, userLocked, onset: n.onset, grace: !!n.grace, cands, lock,
+    placeable.push({ idx: n.noteIdx, idxs: all.map(x => x.noteIdx), lockIdx, printed, userLocked, onset: n.onset, grace: !!n.grace, cands, lock,
       until: Math.max(...all.map(x => (x.heldUntil != null ? x.heldUntil : x.end))), midi: n.midi });
   }
   const map = new Map();
@@ -249,25 +287,18 @@ function buildGroups(notes, locks, tuning, phraseLocks, pinned) {
   }
   const groups = [...map.keys()].sort((a, b) => a - b).map(k => map.get(k).sort((a, b) => a.midi - b.midi));
   if (phraseLocks && phraseLocks.length) {
-    // the newest lock over a note wins; a string lock holds the melody (top note of the onset) only
-    // a bass note that comes between the melody notes (a note far below the middle of the phrase's top
-    // notes) is not melody either
-    const floors = new Map();
-    for (const pl of phraseLocks) {
-      if (pl.string == null) continue;
-      const tops = groups.map(g => g[g.length - 1]).filter(n => n.idx >= pl.fromNoteIdx && n.idx <= pl.toNoteIdx).map(n => n.midi).sort((x, y) => x - y);
-      floors.set(pl, tops.length ? tops[Math.floor(tops.length / 2)] - BASS_BELOW : -Infinity);
-    }
-    for (const g of groups) g.forEach((n, i) => {
-      if (n.userLocked || (pinned && pinned[n.idx])) return;
+    // the newest lock over a note wins; a string lock holds the melody notes of its range only
+    const melodies = new Map(phraseLocks.filter(pl => pl.string != null).map(pl => [pl, melodyOf(notes, pl.fromNoteIdx, pl.toNoteIdx)]));
+    for (const g of groups) for (const n of g) {
+      if (n.userLocked || (pinned && pinned[n.idx])) continue;
       let L = null;
       for (const pl of phraseLocks) if (n.idx >= pl.fromNoteIdx && n.idx <= pl.toNoteIdx) L = pl;
-      if (!L) return;
+      if (!L) continue;
       const ph = {};
-      if (L.string != null && i === g.length - 1 && n.midi >= floors.get(L)) ph.string = L.string;
+      if (L.string != null && n.idxs.some(i => melodies.get(L).has(i))) ph.string = L.string;
       if (L.position != null) ph.position = L.position;
       if (ph.string != null || ph.position != null) n.ph = ph;
-    });
+    }
   }
   return { groups, unplaced, droppedLocks, droppedPrinted, tieOrigin, twinOf };
 }
@@ -464,11 +495,16 @@ export function fitTuningToNotes(tuning, notes, octaveChange = 0) {
 }
 
 // Choices for locking the phrase noteIdx fromNoteIdx..toNoteIdx to a string or a hand position.
-// Only the phrase and up to 2 onset groups either side are planned; the notes of that context keep
-// the place they have in the current plan (`assign`, or the cheapest plan of the piece).
-// Returns up to 5 { label, string?, position?, effort, misfits }; the first is the plan as it stands.
+// Only the phrase and up to 2 onset groups either side are planned. The notes of that context keep the
+// place they have in the current plan (`assign`, or the cheapest plan of the piece). Every choice is
+// planned from the same start (the hand position the current plan has at the start of the context), and
+// "As planned now" keeps the current plan's own places for the selection, so the efforts compare.
+// Returns up to 5 { label, string?, position?, effort, misfits, active? }, the first being the plan as it
+// stands, then the 2 best string locks and the 2 best position locks. A choice that sounds like one
+// already listed (same string and fret for every melody note) is left out, except the lock that is
+// active on this very selection (active: true), which is always listed.
 const CONTEXT_GROUPS = 2;
-const MAX_SUGGESTIONS = 5;
+const PER_KIND = 2;
 export function suggestPhraseLocks(notes, { locks = {}, phraseLocks = [], tuning = STANDARD_TUNING, fromNoteIdx, toNoteIdx, assign = null } = {}) {
   const inSel = n => n.noteIdx >= fromNoteIdx && n.noteIdx <= toNoteIdx;
   const sel = notes.filter(n => inSel(n) && !n.tieContinue);
@@ -476,52 +512,54 @@ export function suggestPhraseLocks(notes, { locks = {}, phraseLocks = [], tuning
   const current = assign || fingeringOptions(notes, { locks, tuning, phraseLocks })[0].assign;
   const onsets = [...new Set(notes.map(n => n.onset))].sort((a, b) => a - b);
   const lo = Math.min(...sel.map(n => n.onset)), hi = Math.max(...sel.map(n => n.onset));
-  const loAt = Math.max(0, onsets.indexOf(lo) - CONTEXT_GROUPS);
-  const hiAt = Math.min(onsets.length - 1, onsets.indexOf(hi) + CONTEXT_GROUPS);
-  const t0 = onsets[loAt], t1 = onsets[hiAt];
+  const t0 = onsets[Math.max(0, onsets.indexOf(lo) - CONTEXT_GROUPS)], t1 = onsets[Math.min(onsets.length - 1, onsets.indexOf(hi) + CONTEXT_GROUPS)];
   const sub = notes.filter(n => (n.onset >= t0 && n.onset <= t1) || (n.onset < t0 && (n.heldUntil != null ? n.heldUntil : n.end) > t0));
-  const pinned = {};
-  sub.forEach(n => { if (!inSel(n) && current[n.noteIdx]) pinned[n.noteIdx] = current[n.noteIdx]; });
-  const selIdx = sel.map(n => n.noteIdx);
-  const melody = [];   // the top note of each onset of the selection
-  const byOnset = new Map();
-  sel.forEach(n => { if (!byOnset.has(n.onset)) byOnset.set(n.onset, []); byOnset.get(n.onset).push(n); });
-  byOnset.forEach(g => melody.push(g.reduce((a, b) => (b.midi > a.midi ? b : a)).noteIdx));
-  const median = (v) => { const a = v.slice().sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; };
-  const midiOf = new Map(notes.map(n => [n.noteIdx, n.midi]));
-  const mid = median(melody.map(i => midiOf.get(i)));
-  const tune = melody.filter(i => midiOf.get(i) >= mid - BASS_BELOW);   // the notes a string lock holds
-  const planWith = (extra, anchor) => {
-    const plan = planFingering(sub, { anchor, locks, tuning, pinned, phraseLocks: extra ? phraseLocks.concat([extra]) : phraseLocks });
-    const shown = selIdx.map(i => plan.assign[i] || null);
-    return { plan, key: JSON.stringify(shown), shown, misfits: plan.phraseMisfits.filter(i => i >= fromNoteIdx && i <= toNoteIdx).length };
+  const contextPins = {}, allPins = {};
+  sub.forEach(n => { const a = current[n.noteIdx]; if (!a) return; allPins[n.noteIdx] = a; if (!inSel(n)) contextPins[n.noteIdx] = a; });
+  const melody = [...melodyOf(notes, fromNoteIdx, toNoteIdx)].sort((a, b) => a - b);
+  // the hand position the current plan has at the start of the context: the lowest fretted fret of the first group that has one
+  let anchor = 1;
+  for (const t of onsets.filter(o => o >= t0 && o <= t1)) {
+    const frets = sub.filter(n => n.onset === t && current[n.noteIdx] && current[n.noteIdx].fret > 0).map(n => current[n.noteIdx].fret);
+    if (frets.length) { anchor = Math.max(1, Math.min(MAX_POS, Math.min(...frets))); break; }
+  }
+  const planWith = (extra, pins) => {
+    const plan = planFingering(sub, { anchor, locks, tuning, pinned: pins, phraseLocks: extra ? phraseLocks.concat([extra]) : phraseLocks });
+    const places = melody.map(i => plan.assign[i]);
+    return { plan, places: places.map(a => a && [a.string, a.fret]), key: JSON.stringify(places.map(a => a && [a.string, a.fret])), misfits: plan.phraseMisfits.filter(i => i >= fromNoteIdx && i <= toNoteIdx).length };
   };
-  const fretsOf = (r) => tune.map(i => r.plan.assign[i]).filter(a => a && a.fret > 0).map(a => a.fret);
-  const anchorOf = median(selIdx.map(i => current[i]).filter(a => a && a.fret > 0).map(a => a.fret));
-  const baseAnchor = Math.max(1, Math.min(MAX_POS, anchorOf - 1 || 1));
-  const base = planWith(null, baseAnchor);
   const effort = (r) => Math.round(r.plan.cost);
-  const strs = [...new Set(tune.map(i => base.plan.assign[i]).filter(Boolean).map(a => a.string))].sort((a, b) => a - b);
-  const fr = median(fretsOf(base));
+  const fretsOf = (assignOf) => melody.map(i => assignOf[i]).filter(a => a && a.fret > 0).map(a => a.fret);
+  const base = planWith(null, allPins);
+  const strs = [...new Set(melody.map(i => current[i]).filter(Boolean).map(a => a.string))].sort((a, b) => a - b);
+  const fr = median(fretsOf(current));
   const where = strs.length === 0 ? 'no notes' : (strs.length === 1 ? `string ${strs[0]}` : `strings ${strs[0]}–${strs[strs.length - 1]}`);
-  const out = [{ label: `As planned now (${where}${fr ? `, around fret ${fr}` : ', open'}) · effort ${effort(base)}`, effort: effort(base), misfits: base.misfits }];
-  const seen = new Set([base.key]);
-  const cands = [];
+  const places = (assignOf) => melody.map(i => assignOf[i] && [assignOf[i].string, assignOf[i].fret]);
+  const out = [{ label: `As planned now (${where}${fr ? `, around fret ${fr}` : ', open'}) · effort ${effort(base)}`, effort: effort(base), misfits: base.misfits, places: places(current) }];
+  const seen = new Set([JSON.stringify(places(current))]);
   const fitText = (m) => (m ? `${m} notes don't fit` : 'all notes fit');
-  for (let str = 1; str <= 6; str++) {
-    const r = planWith({ fromNoteIdx, toNoteIdx, string: str }, baseAnchor);
-    cands.push({ r, entry: { string: str, effort: effort(r), misfits: r.misfits, label: `String ${str} · around fret ${median(fretsOf(r))} · effort ${effort(r)} · ${fitText(r.misfits)}` } });
-  }
-  for (let pos = 1; pos <= 12; pos++) {
-    const r = planWith({ fromNoteIdx, toNoteIdx, position: pos }, pos);
-    cands.push({ r, entry: { position: pos, effort: effort(r), misfits: r.misfits, label: `Position ${pos} · effort ${effort(r)} · ${fitText(r.misfits)}` } });
-  }
-  cands.sort((a, b) => a.entry.effort - b.entry.effort || a.entry.misfits - b.entry.misfits);
-  for (const c of cands) {
-    if (out.length >= MAX_SUGGESTIONS) break;
-    if (seen.has(c.r.key)) continue;
-    seen.add(c.r.key);
-    out.push(c.entry);
-  }
+  const active = [...phraseLocks].reverse().find(l => l.fromNoteIdx === fromNoteIdx && l.toNoteIdx === toNoteIdx);
+  const make = (kind, v) => {
+    const r = planWith({ fromNoteIdx, toNoteIdx, [kind]: v }, contextPins);
+    const e = kind === 'string'
+      ? { string: v, places: r.places, effort: effort(r), misfits: r.misfits, label: `String ${v} · around fret ${median(fretsOf(r.plan.assign))} · effort ${effort(r)} · ${fitText(r.misfits)}` }
+      : { position: v, places: r.places, effort: effort(r), misfits: r.misfits, label: `Position ${v} · effort ${effort(r)} · ${fitText(r.misfits)}` };
+    if (active && active[kind] === v) e.active = true;
+    return { r, e };
+  };
+  // a lock that every note can follow comes before one that some notes cannot follow; then the lowest effort
+  const byEffort = (a, b) => (a.e.misfits > 0) - (b.e.misfits > 0) || a.e.effort - b.e.effort || a.e.misfits - b.e.misfits;
+  const strings = [1, 2, 3, 4, 5, 6].map(v => make('string', v)).sort(byEffort);
+  const positions = Array.from({ length: 12 }, (_, k) => make('position', k + 1)).sort(byEffort);
+  const pick = (list) => {
+    const chosen = list.filter(c => c.e.active).slice(0, 1);   // the active lock always has its line
+    for (const c of list) {
+      if (chosen.length >= PER_KIND) break;
+      if (c.e.active || seen.has(c.r.key)) continue;
+      seen.add(c.r.key); chosen.push(c);
+    }
+    chosen.sort(byEffort).forEach(c => out.push(c.e));
+  };
+  pick(strings); pick(positions);
   return out;
 }
