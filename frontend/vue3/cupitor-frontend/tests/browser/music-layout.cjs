@@ -765,6 +765,33 @@ async function main() {
       assert(Math.abs(narrowG.dt - narrowG.bb) <= 1 && narrowG.db <= narrowG.st + 1, 'a wrapped bar: the drawer top equals the bar bottom ' + JSON.stringify(narrowG));
       await sh.close();
     }
+    // Compare opened from the Phrases tab owns its Escape: one Escape closes it only, the next closes the drawer.
+    {
+      const cp = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+      cp.setDefaultTimeout(20000);
+      cp.on('pageerror', e => { if (!/not granted/.test(e.message)) errors.push(e.message); });
+      await cp.route('**/*', serve);
+      await cp.goto('http://127.0.0.1:3000/music.html?piece=etude');
+      await cp.locator('#osmdPreview svg').first().waitFor();
+      await cp.locator('#toolsBtn').click();
+      await cp.locator('#phrasePanelBtn').click();
+      await cp.locator('#cmpOpenBtn').click();
+      assert.equal(await cp.locator('#cmpOverlay').isVisible(), true, 'Compare opens');
+      assert.equal(await cp.evaluate(() => document.getElementById('cmpOverlay').contains(document.activeElement)), true, 'focus moves into the Compare overlay');
+      await cp.keyboard.press('Escape');
+      assert.equal(await cp.locator('#cmpOverlay').isVisible(), false, 'Escape closes Compare');
+      assert.equal(await cp.locator('#toolDrawer').isVisible(), true, 'that Escape leaves the drawer open');
+      assert.equal(await cp.evaluate(() => document.activeElement.id), 'cmpOpenBtn', 'focus returns to the Compare button');
+      await cp.keyboard.press('Escape');
+      assert.equal(await cp.locator('#toolDrawer').isVisible(), false, 'the next Escape closes the drawer');
+      // Focus left behind in the drawer while a modal overlay is open: the drawer ignores Escape, the overlay's owner handles it.
+      await cp.locator('#toolsBtn').click();
+      await cp.locator('#phrasePanelBtn').focus();
+      await cp.evaluate(() => { const m = document.createElement('div'); m.id = 'testModal'; m.setAttribute('aria-modal', 'true'); document.body.appendChild(m); });
+      await cp.keyboard.press('Escape');
+      assert.equal(await cp.locator('#toolDrawer').isVisible(), true, 'the drawer ignores Escape while a modal overlay is open');
+      await cp.close();
+    }
     // A tall window shows the Chord window row of the Chords tab in full.
     const tp = await browser.newPage({ viewport: { width: 1400, height: 1100 } });
     tp.setDefaultTimeout(20000);

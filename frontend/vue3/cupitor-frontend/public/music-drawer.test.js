@@ -95,6 +95,23 @@ describe('createDrawer', () => {
     expect(drawer.current()).toBe('a');
   });
 
+  test('Escape belongs to an open modal overlay: the drawer stays open and the event keeps travelling', () => {
+    const { $, drawer } = setup();
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    const seen = jest.fn();
+    document.addEventListener('keydown', seen);
+    drawer.open('a');
+    key($('ain'), 'Escape');
+    expect(drawer.current()).toBe('a');
+    expect(seen).toHaveBeenCalled();
+    modal.hidden = true;   // a closed overlay no longer owns Escape
+    key($('ain'), 'Escape');
+    document.removeEventListener('keydown', seen);
+    expect(drawer.current()).toBe(null);
+  });
+
   test('Escape does not reach listeners above the drawer', () => {
     const { $, drawer } = setup();
     const seen = jest.fn();

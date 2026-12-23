@@ -5,7 +5,8 @@
 // follows its panels too: a <details> opened or closed by other code brings the drawer to match.
 //
 // The host element receives a header (tablist and close button), the panels and a resize handle.
-// Escape closes the drawer when focus is inside it; the close button and Escape return focus to the opener.
+// Escape closes the drawer when focus is inside it and no modal overlay (an element with aria-modal="true") is showing;
+// an open overlay owns Escape. The close button and Escape return focus to the opener.
 // Where `sheetQuery` (a media query) matches, the drawer is a bottom sheet: its handle sits on the top edge and drags
 // vertically, setting `--sheet-h` on the host (at most `sheetMaxRatio` of the window height, at least `sheetMin` px).
 // Dragging the handle below `sheetMin` closes the sheet. The handle only resizes or closes; there is no momentum.
@@ -133,8 +134,10 @@ export function createDrawer({ host, tabs, storageKey = null, widthKey = null, o
     api.open(shown[to].id, { focus: true });
   });
   closeBtn.addEventListener('click', () => api.close({ focus: true }));
+  const modalOpen = () => [...doc.querySelectorAll('[aria-modal="true"]')]
+    .some((el) => !el.hidden && !el.closest('[hidden]') && doc.defaultView.getComputedStyle(el).display !== 'none');
   host.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape' || ev.defaultPrevented || !current) return;
+    if (ev.key !== 'Escape' || ev.defaultPrevented || !current || modalOpen()) return;
     ev.preventDefault();
     ev.stopPropagation();
     api.close({ focus: true });

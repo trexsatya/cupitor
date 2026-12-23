@@ -1337,7 +1337,7 @@ Can you hear it?       &gt; ask()"></textarea>
        same bar width, so the same bar of each sits in one column. Its own overlay rather than part of the
        sheet, because it shows the piece cut up in a way the sheet cannot — two stretches that are not
        next to each other, drawn as if they were. -->
-  <div id="cmpOverlay" class="cmp-overlay" style="display:none" role="dialog" aria-label="Compare stretches">
+  <div id="cmpOverlay" class="cmp-overlay" style="display:none" tabindex="-1" role="dialog" aria-modal="true" aria-label="Compare stretches">
     <div class="cmp-bar">
       <b>Compare</b>
       <input id="cmpA" class="cmp-in" placeholder="4-8" title="Bars, e.g. 4-8 — or a phrase name (A, B2, B′)">
@@ -1920,6 +1920,7 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!fingerPickerEl) {
       fingerPickerEl = document.createElement('div');
       fingerPickerEl.id = 'fingerPicker';
+      fingerPickerEl.setAttribute('role', 'dialog'); fingerPickerEl.setAttribute('aria-modal', 'true'); fingerPickerEl.setAttribute('aria-label', 'Choose a finger');
       fingerPickerEl.hidden = true;
       document.body.appendChild(fingerPickerEl);
       document.addEventListener('pointerdown', e => { if (!fingerPickerEl.hidden && !fingerPickerEl.contains(e.target)) closeFingerPicker(); }, true);
@@ -3095,6 +3096,7 @@ Can you hear it?       &gt; ask()"></textarea>
   function chooseVocabAction(entryId) {
     return new Promise((resolve) => {
       const overlay = document.createElement('div');
+      overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true'); overlay.setAttribute('aria-label', 'Update or add as new');
       overlay.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10000;padding:1em';
       const box = document.createElement('div');
       box.style.cssText = 'background:var(--bg-fff);border-radius:10px;padding:1.2em;width:24em;max-width:100%;box-sizing:border-box;box-shadow:0 8px 32px rgba(0,0,0,.3)';
@@ -5172,11 +5174,18 @@ Can you hear it?       &gt; ask()"></textarea>
         ? ' · a stretch at the end of the piece could not be padded, so its columns are its own' : '')
       + (res.zoom < 0.99 ? ` · shrunk to ${Math.round(res.zoom * 100)}% to fit` : ''));
   }
+  // The overlay is modal: focus moves into it, it handles its own Escape, and closing it returns focus to its button.
   function openCompare(on) {
     const ov = document.getElementById('cmpOverlay');
+    const hadFocus = ov.contains(document.activeElement);
     ov.style.display = on ? 'flex' : 'none';
     cmpHostMotifs(on);
-    if (!on) { document.getElementById('cmpPanes').innerHTML = ''; cmpRanges = []; cmpView = null; return; }
+    if (!on) {
+      document.getElementById('cmpPanes').innerHTML = ''; cmpRanges = []; cmpView = null;
+      if (hadFocus) document.getElementById('cmpOpenBtn').focus();
+      return;
+    }
+    ov.focus();
     document.getElementById('cmpTempo').value = document.getElementById('tempoInput').value;
     fillCmpPicker();
     // Offer the picked phrase and the one after it — the comparison you almost always want, ready to run.
@@ -5219,8 +5228,11 @@ Can you hear it?       &gt; ask()"></textarea>
   ['cmpA', 'cmpB'].forEach((id) => {
     document.getElementById(id).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); runCompare(); } };
   });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && document.getElementById('cmpOverlay').style.display !== 'none') openCompare(false);
+  document.getElementById('cmpOverlay').addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openCompare(false);
   });
   document.getElementById('autoPhraseSaveBtn').onclick = saveDetectedPhrases;
   document.getElementById('autoPhraseName').onchange = renameDetectedPhrase;
