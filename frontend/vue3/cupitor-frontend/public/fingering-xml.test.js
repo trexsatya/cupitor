@@ -1,5 +1,5 @@
 // public/fingering-xml.test.js — fingering marks written into a display copy of MusicXML.
-import { addFingeringMarks } from './fingering-xml.js';
+import { addFingeringMarks, unisonTwins } from './fingering-xml.js';
 
 const note = (step, extra = '', tail = '') => `<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>1</duration>${extra}<voice>1</voice>${tail}</note>`;
 const piece = (...bars) => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"/><score-part id="P2"/></part-list>`
@@ -85,5 +85,21 @@ describe('addFingeringMarks', () => {
     expect(out.match(/<fingering/g).length).toBe(1);
     expect(tech(ns[0], 'fingering')).toEqual(['1']);
     expect(ns[1].getElementsByTagName('fingering').length).toBe(0);
+  });
+  test('a given skip set replaces the twin search', () => {
+    const xml = piece(note('C') + '<backup><duration>1</duration></backup>' + note('C').replace('<voice>1</voice>', '<voice>2</voice>'));
+    const a = { string: 2, fret: 1, finger: 1 };
+    const none = addFingeringMarks(xml, { 0: a, 1: { ...a } }, { skip: new Set() });
+    expect(none.match(/<fingering/g).length).toBe(2);
+    const twin = addFingeringMarks(xml, { 0: a, 1: { ...a } }, { skip: new Set([0]) });
+    expect(tech(notesOf(twin)[0], 'fingering')).toEqual([]);
+    expect(tech(notesOf(twin)[1], 'fingering')).toEqual(['1']);
+  });
+});
+
+describe('unisonTwins', () => {
+  const n = (noteIdx, over = {}) => ({ noteIdx, midi: 60, onset: 0, grace: false, tieContinue: false, ...over });
+  test('the higher noteIdx of a same-time same-pitch pair; ties and other pitches are not twins', () => {
+    expect([...unisonTwins([n(1), n(0), n(2, { midi: 62 }), n(3, { tieContinue: true }), n(4, { onset: 48 })])]).toEqual([1]);
   });
 });

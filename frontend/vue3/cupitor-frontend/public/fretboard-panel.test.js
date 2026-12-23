@@ -337,3 +337,52 @@ describe('Fingering tuning fit', () => {
     expect(panel.getFingering().plan.unplaced).toEqual([]);
   });
 });
+
+describe('Fingering marks in one load', () => {
+  const sheetOn = ($) => { $('sheet').checked = true; };
+  test('decoratorFor takes the locks and returns the decorator only while the marks are on', () => {
+    const { $, panel, renderer } = makePanel();
+    renderer.getSheetDecorator = jest.fn(() => null);
+    $('srcF').click();
+    expect(panel.decoratorFor(XML, { 2: 3 })).toBeNull();
+    expect(panel._state.locks).toEqual({ 2: 3 });
+    sheetOn($);
+    const dec = panel.decoratorFor(XML, {});
+    expect(typeof dec).toBe('function');
+    expect(dec(XML)).toMatch(/<fingering/);
+    expect(panel.marksShown()).toBe(true);
+    expect(panel.getSource()).toBe('fingering');
+  });
+  test('a replan after a load that already wrote the marks does not reload the sheet', () => {
+    const { $, panel, renderer } = makePanel();
+    $('srcF').click();
+    sheetOn($);
+    let current = null;
+    renderer.getSheetDecorator = jest.fn(() => current);
+    renderer.setSheetDecorator.mockClear();
+    current = panel.decoratorFor(XML, {});   // the page loads the sheet with it
+    panel.capture();
+    expect(renderer.setSheetDecorator).not.toHaveBeenCalled();
+    current = null;                          // a plain load drops the marks: the replan writes them again
+    panel.capture();
+    expect(renderer.setSheetDecorator).toHaveBeenCalledTimes(1);
+  });
+  test('marks count as shown only for the Fingering source with the sheet switch on', () => {
+    const { $, panel } = makePanel();
+    $('srcF').click();
+    expect(panel.marksShown()).toBe(false);
+    sheetOn($);
+    expect(panel.marksShown()).toBe(true);
+    $('srcG').click();
+    expect(panel.getSource()).toBe('guessed');
+    expect(panel.marksShown()).toBe(false);
+  });
+  test('printed fingers that were ignored are not counted as dropped locks', () => {
+    const e2 = XML.replace('<step>E</step><octave>4</octave></pitch>', '<step>E</step><octave>2</octave></pitch><notations><technical><fingering>2</fingering></technical></notations>');
+    const { $, panel } = makePanel({ xml: e2 });
+    $('srcF').click();
+    expect($('fmsg').textContent).toMatch(/printed finger/);
+    expect($('fmsg').textContent).not.toMatch(/lock/);
+    expect(panel.getFingering().plan.droppedLocks).toEqual([]);
+  });
+});

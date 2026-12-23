@@ -1675,21 +1675,43 @@ Can you hear it?       &gt; ask()"></textarea>
     btn.title = same ? '' : KEEP_OFF_TITLE;
   }
 
+  // The kept fingering of a detail: { assign, locks } for the plan and the locked fingers, or a message
+  // when it was saved for a different piece, or null when there is none.
+  function keptOf(detail) {
+    const k = detail && detail.fingering;
+    if (!k || !Array.isArray(k.notes)) return null;
+    if (k.noteCount !== noteCountOfXml(detail.source)) return { msg: 'Kept fingering no longer matches this piece' };
+    const assign = {}, locks = {};
+    k.notes.forEach(n => {
+      assign[n.noteIdx] = { string: n.string, fret: n.fret, finger: n.finger };
+      if (n.locked) locks[n.noteIdx] = n.finger;
+    });
+    return { assign, locks };
+  }
+
+  // Locks belong to the source they were made on: the saved source has the kept fingering's locks,
+  // any other source (transposed, combined) starts without.
+  function locksForSource(src) {
+    const kept = pieceSavedDetail && src === pieceSavedDetail.source ? keptOf(pieceSavedDetail) : null;
+    return kept && kept.locks ? { ...kept.locks } : {};
+  }
+
+  // The sheet is about to load `src`: reset the locks for it and get the decorator that draws its marks in
+  // the same load (null when the sheet carries none).
+  function fingeringForSource(src) {
+    fingerLocks = locksForSource(src);
+    return fbPanel ? fbPanel.decoratorFor(src, { ...fingerLocks }) : null;
+  }
+
   // The kept fingering of a piece that was just opened (or none).
   function loadKeptFingering(detail) {
     fingerLocks = {};
-    const k = detail && detail.fingering;
+    const k = keptOf(detail);
     if (!fbPanel) return;
-    if (!k || !Array.isArray(k.notes)) { fbPanel.setKept(null, {}, ''); updateKeepEnabled(); return; }
-    if (k.noteCount !== noteCountOfXml(detail.source)) {
-      fbPanel.setKept(null, {}, 'Kept fingering no longer matches this piece'); updateKeepEnabled(); return;
-    }
-    const assign = {};
-    k.notes.forEach(n => {
-      assign[n.noteIdx] = { string: n.string, fret: n.fret, finger: n.finger };
-      if (n.locked) fingerLocks[n.noteIdx] = n.finger;
-    });
-    fbPanel.setKept(assign, { ...fingerLocks }, '', detail.source);
+    if (!k) { fbPanel.setKept(null, {}, ''); updateKeepEnabled(); return; }
+    if (k.msg) { fbPanel.setKept(null, {}, k.msg); updateKeepEnabled(); return; }
+    fingerLocks = { ...k.locks };
+    fbPanel.setKept(k.assign, { ...fingerLocks }, '', detail.source);
     updateKeepEnabled();
   }
 
@@ -1718,7 +1740,7 @@ Can you hear it?       &gt; ask()"></textarea>
   let fingerPickerEl = null;
   function closeFingerPicker() { if (fingerPickerEl) fingerPickerEl.hidden = true; }
   function openFingerPicker({ measureIndex, midi, beatInBar, x, y }) {
-    const f = fbPanel && fbPanel.getFingering();
+    const f = fbPanel && fbPanel.marksShown() && fbPanel.getFingering();   // marks left on the sheet by another source do nothing
     if (!f) return;
     // The note of that bar and pitch at that place in the bar (ticks); a unison in two voices: the lowest noteIdx.
     const tick = b => Math.round(b * 48);
@@ -3060,7 +3082,7 @@ Can you hear it?       &gt; ask()"></textarea>
     // (not the full piece) re-show that same measure window on the transposed score instead of showFull.
     const prev = renderer.getShownRange ? renderer.getShownRange() : null;
     const wasSegment = prev && (prev.from > 1 || (prev.total && prev.to < prev.total)) && prev.to >= prev.from;
-    await renderer.loadDetail(currentDetail);
+    await renderer.loadDetail(currentDetail, { decorator: fingeringForSource(src) });
     renderer.applyResponsiveZoom(document.getElementById('osmdPreview').clientWidth || window.innerWidth);
     if (wasSegment) renderer.showSegment([prev.from, prev.to]); else renderer.showFull();
     renderer.setShowChords(document.getElementById('chordChk').checked);
@@ -3095,7 +3117,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const wasSegment = prev && (prev.from > 1 || (prev.total && prev.to < prev.total)) && prev.to >= prev.from;
     if (player) player.stop();
     midiPlaying = false; updateMetro(false);
-    const res = await renderer.loadDetail(currentDetail);
+    const res = await renderer.loadDetail(currentDetail, { decorator: fingeringForSource(newSource) });
     const g = renderer.guessBestKey ? renderer.guessBestKey() : null;
     pieceOriginalPc = g ? g.tonicPc : 0;
     pieceOriginalMode = g ? g.mode : 'major';
@@ -4500,7 +4522,7 @@ Can you hear it?       &gt; ask()"></textarea>
   document.getElementById('phrasePanel').addEventListener('toggle', (e) => {
     const open = e.target.open;
     if (open) { document.getElementById('tagPanel').open = false; document.getElementById('rhythmPanel').open = false; }
-    if (open) { renderPhraseUI(); if (fbPanel && fbPanel._state.source !== 'fingering') fbPanel.setSource('phrases'); }   // point the fretboard at phrases (a fingering stays: its marks are on the sheet)
+    if (open) { renderPhraseUI(); if (fbPanel && fbPanel.getSource() !== 'fingering') fbPanel.setSource('phrases'); }   // point the fretboard at phrases (a fingering stays: its marks are on the sheet)
     updatePatternControls();
   });
   document.getElementById('addPhraseBtn').onclick = () => {

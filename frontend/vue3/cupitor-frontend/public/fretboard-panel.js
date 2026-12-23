@@ -6,7 +6,7 @@ import { renderFretboard } from './fretboard-render.js';
 import { equalNotes } from './music-reference-data.js';
 import { fingeringNotesFromXml, tuningFromXml } from './fingering-notes.js';
 import { fingeringOptions, fitTuningToNotes } from './fingering-plan.js';
-import { addFingeringMarks } from './fingering-xml.js';
+import { addFingeringMarks, unisonTwins } from './fingering-xml.js';
 
 const TICKS_PER_QUARTER = 48;
 const MAX_DRAWN_FRETS = 19;
@@ -182,7 +182,10 @@ export function init(renderer, dom, hooks = {}) {
     decorated: false,           // the sheet currently shows fingering marks (as far as the panel knows)
     replanning: false,          // a replanFingering/setLocks capture: keep the option and the step
     replanPending: false,       // a replan was asked for during a reload; run it when the reload ends
-    notesCache: null,           // { xml, notes } — parsed FNote[] of the last source XML
+    notesCache: null,           // { xml, notes, tuning, twins, planned } — parsed FNote[] of the last source XML; planned = the options for the locks in plannedKey
+    decoratorFn: null,          // the decorator this panel last gave the sheet
+    decoratorAssign: null,      // the assign it writes
+    decoratorString: true,      // whether it writes string numbers
     applying: false,            // a decorator reload is in flight (replanFingering ignores re-entry)
     stepRenderer: renderer,     // sheet whose cursor follows stepping — main renderer, or a variation's (set per capture)
   };
@@ -427,11 +430,12 @@ export function init(renderer, dom, hooks = {}) {
   function fingeringStatus() {
     const plan = state.fingering && state.fingering.plan;
     if (!plan) return '';
-    const un = plan.unplaced.length, dl = plan.droppedLocks.length;
+    const un = plan.unplaced.length, dl = plan.droppedLocks.length, dp = (plan.droppedPrinted || []).length;
     const parts = [];
     if (state.keptMsg) parts.push(state.keptMsg);
     if (un) parts.push(un === 1 ? '1 note has no fingering' : `${un} notes have no fingering`);
     if (dl) parts.push(dl === 1 ? '1 lock dropped' : `${dl} locks dropped`);
+    if (dp) parts.push(dp === 1 ? '1 printed finger ignored' : `${dp} printed fingers ignored`);
     return parts.join(' · ');
   }
 
@@ -476,23 +480,27 @@ export function init(renderer, dom, hooks = {}) {
   // nothing to plan). keepIdx: keep the selected option when it still exists.
   const measureNumberAt = (i) => (renderer.measureNumberAt ? renderer.measureNumberAt(i) : null);
 
-  function planFingeringSteps(keepIdx) {
-    const xml = renderer.getSourceXml && renderer.getSourceXml();
+  // The notes of `xml` and the plan options for the current locks (memoized per source and locks).
+  function planOptionsFor(xml) {
     if (!state.notesCache || state.notesCache.xml !== xml) {
       const parsed = fingeringNotesFromXml(xml);
-      state.notesCache = { xml, notes: parsed, tuning: fitTuningToNotes(tuningFromXml(xml), parsed) };   // the guitar is fitted to the written octave
+      state.notesCache = { xml, notes: parsed, twins: unisonTwins(parsed), planned: null, plannedKey: null,
+        tuning: fitTuningToNotes(tuningFromXml(xml), parsed) };   // the guitar is fitted to the written octave
     }
-    const notes = state.notesCache.notes;
-    const options = notes.length ? fingeringOptions(notes, { locks: state.locks, tuning: state.notesCache.tuning }) : [];
+    const c = state.notesCache;
+    const key = JSON.stringify(state.locks);
+    if (!c.planned || c.plannedKey !== key) {
+      c.planned = c.notes.length ? fingeringOptions(c.notes, { locks: state.locks, tuning: c.tuning }) : [];
+      c.plannedKey = key;
+    }
+    const options = c.planned.slice();
     // A kept fingering is the first option, offered only while the sheet is the source it was kept for.
-    if (options.length && state.kept && xml === state.keptSource) options.unshift({ label: 'Kept', kept: true, assign: state.kept, cost: 0, unplaced: [], droppedLocks: [], releases: [] });
-    if (!options.length) {
-      state.fingering = null;
-      if (dom.fingerOpts) dom.fingerOpts.innerHTML = '';
-      if (dom.fingerMsg) dom.fingerMsg.textContent = '';
-      if (hooks.onFingeringChange) hooks.onFingeringChange(null);
-      return [];
-    }
+    if (options.length && state.kept && xml === state.keptSource) options.unshift({ label: 'Kept', kept: true, assign: state.kept, cost: 0, unplaced: [], droppedLocks: [], droppedPrinted: [], releases: [] });
+    return { notes: c.notes, options };
+  }
+
+  // Which option shows: the selected one stays when it still exists.
+  function pickOption(options, keepIdx) {
     const prev = state.fingering;
     let optIdx = 0;
     if (keepIdx && prev) {
@@ -503,6 +511,20 @@ export function init(renderer, dom, hooks = {}) {
       else if (same >= 0) optIdx = same;
       if (optIdx < 0) optIdx = 0;
     }
+    return optIdx;
+  }
+
+  function planFingeringSteps(keepIdx) {
+    const xml = renderer.getSourceXml && renderer.getSourceXml();
+    const { notes, options } = planOptionsFor(xml);
+    if (!options.length) {
+      state.fingering = null;
+      if (dom.fingerOpts) dom.fingerOpts.innerHTML = '';
+      if (dom.fingerMsg) dom.fingerMsg.textContent = '';
+      if (hooks.onFingeringChange) hooks.onFingeringChange(null);
+      return [];
+    }
+    const optIdx = pickOption(options, keepIdx);
     state.lockChanged = false;
     state.fingering = { notes, options, optIdx, plan: null, numFrets: 12, tuning: state.notesCache.tuning };
     selectFingerOption(optIdx);
@@ -511,21 +533,55 @@ export function init(renderer, dom, hooks = {}) {
     return fingeringSteps(notes, state.fingering.plan, measureNumberAt);
   }
 
+  const showStringNow = () => !dom.fingerString || dom.fingerString.checked;
+
+  // The decorator that writes `plan`'s marks into the sheet's XML. The twin set comes from the notes
+  // already parsed for the plan, so the writer does not read the score again.
+  function makeDecorator(plan, showString) {
+    const skip = state.notesCache ? state.notesCache.twins : null;
+    const fn = (xml) => addFingeringMarks(xml, plan.assign, { showString, skip });
+    state.decoratorFn = fn; state.decoratorAssign = plan.assign; state.decoratorString = showString;
+    return fn;
+  }
+
+  // The marks are on the sheet with this very plan and string setting: nothing to reload.
+  function marksCurrent(plan, showString) {
+    return !!(renderer.getSheetDecorator && state.decoratorFn && renderer.getSheetDecorator() === state.decoratorFn
+      && state.decoratorAssign === plan.assign && state.decoratorString === showString);
+  }
+
   // Put the marks on the sheet (or take them off) to match the "Fingering on sheet" switch.
   function applyDecorator() {
     if (!renderer.setSheetDecorator) return;
     const on = state.source === 'fingering' && state.fingering && dom.fingerSheet && dom.fingerSheet.checked;
     if (!on && !state.decorated) return;   // nothing to clear → avoid a pointless reload
     const plan = on ? state.fingering.plan : null;
-    const showString = !dom.fingerString || dom.fingerString.checked;
+    const showString = showStringNow();
+    if (on && marksCurrent(plan, showString)) { state.decorated = true; return; }   // the load that just ran already wrote them
     state.decorated = !!on;
     state.applying = true;
     const done = () => {
       state.applying = false;
       if (state.replanPending) { state.replanPending = false; replanFingering(); }
     };
-    Promise.resolve(renderer.setSheetDecorator(on ? (xml) => addFingeringMarks(xml, plan.assign, { showString }) : null))
+    Promise.resolve(renderer.setSheetDecorator(on ? makeDecorator(plan, showString) : null))
       .then(done, done);
+  }
+
+  // For the page, just before it loads `xml` into the sheet (transpose, combine, reset): the locks that
+  // belong to that source, and the decorator that writes its marks, so the load draws them at once.
+  // null when the sheet should carry no marks. The replan that follows the load then finds them in place.
+  function decoratorFor(xml, locks) {
+    state.locks = locks || {};
+    state.lockChanged = false;
+    const on = state.source === 'fingering' && dom.fingerSheet && dom.fingerSheet.checked && renderer.getSheetDecorator;
+    if (!on || !xml) return null;
+    const { options } = planOptionsFor(xml);
+    if (!options.length) return null;
+    const plan = options[pickOption(options, true)];
+    const fn = makeDecorator(plan, showStringNow());
+    state.decorated = true;
+    return fn;
   }
 
   // Re-read the saved source and re-plan with the current locks (the page calls this after every sheet
@@ -661,5 +717,9 @@ export function init(renderer, dom, hooks = {}) {
   // Page-driven: enable/disable "Keep this fingering" (e.g. only while the sheet shows the saved source).
   function setKeepEnabled(on) { if (dom.fingerKeep) dom.fingerKeep.disabled = !on; }
 
-  return { capture, captureSteps, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, _state: state }; // _state exposed for debugging only
+  // The marks are on the sheet and a click on one may lock its note.
+  function marksShown() { return state.source === 'fingering' && !!(dom.fingerSheet && dom.fingerSheet.checked); }
+  function getSource() { return state.source; }
+
+  return { capture, captureSteps, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, decoratorFor, marksShown, getSource, _state: state }; // _state exposed for debugging only
 }

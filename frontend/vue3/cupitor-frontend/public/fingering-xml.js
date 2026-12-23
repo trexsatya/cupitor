@@ -1,9 +1,10 @@
 // public/fingering-xml.js — writes fingering marks into a display copy of MusicXML.
 // Pure. The source string is never changed; a new string is returned.
 //
-// addFingeringMarks(xml, assign, { showString = true })
+// addFingeringMarks(xml, assign, { showString = true, skip })
 //  - assign: { [noteIdx]: { string, fret, finger } }, noteIdx as in fingering-notes.js.
 //  - Tie-stop notes and notes on a TAB staff get no mark. Of a unison pair only the lower noteIdx is marked. Existing <fingering>/<string> of a marked note are replaced.
+//  - skip: optional Set of noteIdx that get no mark (unisonTwins of the notes the caller already parsed); without it the score is read to find them.
 //  - With an empty assign, or XML that does not parse, the input is returned as is.
 
 import { notesOfFirstPart, hasTieStop, tabStavesOf, staffOfNote, fingeringNotesFromXml } from './fingering-notes.js';
@@ -31,7 +32,20 @@ function technicalOf(doc, notations) {
   return technical;
 }
 
-export function addFingeringMarks(xml, assign, { showString = true } = {}) {
+// The noteIdx of the notes that share their position with a lower-noteIdx note (same pitch, same time,
+// another voice): they get no mark. `notes` are FNotes.
+export function unisonTwins(notes) {
+  const seen = new Set();
+  const twins = new Set();
+  notes.slice().sort((a, b) => a.noteIdx - b.noteIdx).forEach(n => {
+    if (n.tieContinue) return;
+    const k = n.onset + ':' + (n.grace ? 1 : 0) + ':' + n.midi;
+    if (seen.has(k)) twins.add(n.noteIdx); else seen.add(k);
+  });
+  return twins;
+}
+
+export function addFingeringMarks(xml, assign, { showString = true, skip = null } = {}) {
   if (!xml || typeof xml !== 'string' || !assign || !Object.keys(assign).length) return xml;
   let doc;
   try { doc = new DOMParser().parseFromString(xml, 'application/xml'); } catch (_) { return xml; }
@@ -40,13 +54,7 @@ export function addFingeringMarks(xml, assign, { showString = true } = {}) {
   const notes = notesOfFirstPart(doc);
   const tabStaves = tabStavesOf(doc.getElementsByTagName('part')[0]);   // a TAB staff repeats the notes above it and gets no marks
   // a unison (same pitch, same time, two voices) is one position: only the lower noteIdx is marked
-  const seen = new Set();
-  const twinSkip = new Set();
-  fingeringNotesFromXml(xml).slice().sort((a, b) => a.noteIdx - b.noteIdx).forEach(n => {
-    if (n.tieContinue) return;
-    const k = n.onset + ':' + (n.grace ? 1 : 0) + ':' + n.midi;
-    if (seen.has(k)) twinSkip.add(n.noteIdx); else seen.add(k);
-  });
+  const twinSkip = skip || unisonTwins(fingeringNotesFromXml(xml));
   let changed = false;
   for (const key of Object.keys(assign)) {
     const note = notes[Number(key)];

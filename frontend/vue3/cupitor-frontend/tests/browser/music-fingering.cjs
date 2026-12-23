@@ -20,7 +20,7 @@ const scale = wrap(`<measure number="1">${attrs}${['C', 'D', 'E', 'F'].map(s => 
 const NOTES = 8
 // A one-beat pickup (measure 0), then two full bars.
 const pickup = wrap(`<measure number="0" implicit="yes">${attrs.replace('<beats>4', '<beats>4')}${note('G', 3)}</measure><measure number="1">${['C', 'D', 'E', 'F'].map(s => note(s, 3)).join('')}</measure><measure number="2">${['G', 'A', 'B'].map(s => note(s, 3)).join('')}${rest}</measure>`)
-const screenshots = process.env.SCREENSHOT_FILE || '/private/tmp/claude-502/s/932167099744/scratchpad/fingering-sheet.png'
+const screenshots = process.env.SCREENSHOT_FILE || path.join(require('node:os').tmpdir(), 'fingering-sheet.png')
 
 async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
@@ -122,9 +122,31 @@ async function main() {
     for (const n of saved.notes) assert(n.fret === 0 ? n.finger === 0 : n.finger >= 1 && n.finger <= 4, 'playable: ' + JSON.stringify(n))
     assert.equal(saved.notes.filter(n => n.locked).length, 2)
 
-    // A transposed sheet keeps its marks and cannot be kept.
+    // A transposed sheet keeps its marks and cannot be kept. The marks are drawn by the one load that
+    // shows the transposed score (the marks writer runs once), and locks made on the saved sheet do not follow.
+    await page.evaluate(() => {
+      window.__markWrites = 0
+      window.__sheetLoads = 0
+      const proto = opensheetmusicdisplay.OpenSheetMusicDisplay.prototype
+      const load = proto.load
+      proto.load = function (...a) { window.__sheetLoads++; return load.apply(this, a) }
+      const orig = XMLSerializer.prototype.serializeToString
+      XMLSerializer.prototype.serializeToString = function (d) {
+        const out = orig.call(this, d)
+        if (out.includes('<fingering placement="above">')) window.__markWrites++
+        return out
+      }
+    })
     await page.selectOption('#transposeKey', { index: 3 })
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+    await page.waitForTimeout(500)
+    assert.equal(await page.evaluate(() => window.__markWrites), 1, 'transpose writes the marks once')
+    assert.equal(await page.evaluate(() => window.__sheetLoads), 1, 'transpose loads the sheet once, marks included')
+    await fingerMarks().nth(4).click()
+    await page.locator('#fingerPicker').waitFor({ state: 'visible' })
+    assert.equal(await page.locator('#fingerPicker button.on').count(), 0, 'a lock made on the saved sheet does not follow to the transposed one')
+    await page.locator('#fingerPicker button', { hasText: /^3$/ }).click()   // a lock made here belongs to the transposed sheet
+    await page.waitForFunction(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].filter(e => /^[0-4]$/.test(e.textContent))[4]?.textContent === '3')
     assert.equal(await page.locator('#fbFingerKeep').isDisabled(), true)
     assert.equal(await page.locator('#fbFingerKeep').getAttribute('title'), 'Reset the transpose and combine to keep a fingering')
     assert.doesNotMatch(await page.locator('#fbFingerOpts option').first().textContent(), /^Kept/, 'Kept is for the saved sheet only')
@@ -132,6 +154,10 @@ async function main() {
     await page.selectOption('#transposeKey', await page.locator('#transposeKey option', { hasText: 'original' }).getAttribute('value'))
     await page.waitForFunction(() => /^Kept/.test(document.getElementById('fbFingerOpts').options[0].textContent) && !document.getElementById('fbFingerKeep').disabled)
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+    await fingerMarks().nth(4).click()
+    await page.locator('#fingerPicker').waitFor({ state: 'visible' })
+    assert.equal(await page.locator('#fingerPicker button.on').allTextContents().then(t => t.join()), '2', 'back on the saved sheet only the kept lock is back, not the one made on the transposed sheet')
+    await page.keyboard.press('Escape')
 
     assert.equal(errors.length, 0, errors.join('\n'))
 

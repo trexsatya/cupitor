@@ -3481,7 +3481,8 @@ export function createMusicRenderer(container, opts = {}) {
     osmd,
     getGuessedChordSequence,
     getWindowNoteSet,
-    async loadDetail(detail) {
+    // opts.decorator: fn(xml) → xml applied in this same load (fingering marks), so the sheet is not loaded twice.
+    async loadDetail(detail, opts = {}) {
       if (!detail || detail.format !== 'musicxml' || !detail.source) {
         return { ok: false, reason: 'not-musicxml' };
       }
@@ -3489,10 +3490,10 @@ export function createMusicRenderer(container, opts = {}) {
       beatCounterEdits = copyBeatCounterEdits(detail.beatCounters);
       selectedBeatCounter = null;
       alignBars = null;            // a fresh piece is drawn as engraved
-      sheetDecorator = null;
+      sheetDecorator = typeof opts.decorator === 'function' ? opts.decorator : null;
       wantScrollTop = null;        // a new piece opens at its beginning, not at the last one's place
       applyAlignRules();
-      await queueReload(() => osmd.load(stripBracketOnlyTuplets(detail.source)));
+      await queueReload(() => osmd.load(loadedXml()));
       counterBarWidths.clear();
       automaticKeyHint = (detail.meta && detail.meta.key) || null;
       savedKeyOverride = normalizeKeyOverride(detail.meta && detail.meta.keyOverride);
@@ -3571,6 +3572,7 @@ export function createMusicRenderer(container, opts = {}) {
       });
     },
     getSourceXml() { return sourceXml || null; },
+    getSheetDecorator() { return sheetDecorator; },
     // OSMD's own number of the measure at this 0-based position (what the step band shades by).
     measureNumberAt(measureIndex) {
       const sm = osmd.Sheet && osmd.Sheet.SourceMeasures && osmd.Sheet.SourceMeasures[measureIndex];
