@@ -1440,23 +1440,25 @@ describe("svgHtmlLabel vAlign 'bottom'", () => {
   });
 });
 
-import { nearestDrawnNote } from './music-render.js';
+import { fingeringEntryNotes } from './music-render.js';
 
-describe('nearestDrawnNote', () => {
-  const box = (x, y) => ({ getBoundingClientRect: () => ({ left: x - 4, right: x + 4, top: y - 3, bottom: y + 3 }) });
-  it('picks the note under the mark in a two-note chord', () => {
-    const lo = { measure: 1, midi: 60, el: box(100, 80) };
-    const hi = { measure: 1, midi: 64, el: box(100, 60) };
-    const other = { measure: 2, midi: 64, el: box(130, 60) };
-    expect(nearestDrawnNote([lo, hi, other], 98, 79)).toBe(lo);
-    expect(nearestDrawnNote([lo, hi, other], 98, 61)).toBe(hi);
+describe('fingeringEntryNotes', () => {
+  const note = (ht) => ({ Pitch: { getHalfTone: () => ht } });
+  const ins = (n) => ({ sourceNote: n });
+  const c = note(0), e = note(4), g = note(7);
+  it('orders a chord low to high above the staff', () => {
+    expect(fingeringEntryNotes([ins(g), ins(c), ins(e)], 'above')).toEqual([c, e, g]);
   });
-  it('prefers the nearer column in the same measure', () => {
-    const a = { measure: 1, midi: 60, el: box(100, 60) };
-    const b = { measure: 1, midi: 62, el: box(140, 60) };
-    expect(nearestDrawnNote([a, b], 135, 60)).toBe(b);
+  it('reverses below the staff', () => {
+    expect(fingeringEntryNotes([ins(c), ins(g), ins(e)], 'below')).toEqual([g, e, c]);
   });
-  it('returns null for an empty list', () => {
-    expect(nearestDrawnNote([], 0, 0)).toBeNull();
+  it('keeps a single note', () => {
+    expect(fingeringEntryNotes([ins(e)], 'above')).toEqual([e]);
+  });
+  it('falls back to document order, flipped when the first is the top note above', () => {
+    // duplicate source note forces the fallback branch
+    expect(fingeringEntryNotes([ins(g), ins(g), ins(c)], 'above', [c, g])).toEqual([c, g, g]);
+    expect(fingeringEntryNotes([ins(c), ins(g), ins(g)], 'above', [c, g])).toEqual([c, g, g]);
+    expect(fingeringEntryNotes([ins(c), ins(g), ins(g)], 'below', [c, g])).toEqual([g, g, c]);
   });
 });

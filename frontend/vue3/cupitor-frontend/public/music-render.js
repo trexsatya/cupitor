@@ -700,19 +700,68 @@ export function drawnNotesOf(osmd) {
   return out;
 }
 
-// The drawn note a point (a fingering mark, in client pixels) belongs to: the one whose notehead is
-// nearest horizontally (0 when the point is over it, so notes of other bars lose to the mark's own),
-// ties going to the notehead whose centre is vertically closest. null when nothing is drawn.
-export function nearestDrawnNote(drawn, x, y) {
-  let best = null, bestDx = Infinity, bestDy = Infinity;
-  (drawn || []).forEach((n) => {
-    const r = n.el && n.el.getBoundingClientRect && n.el.getBoundingClientRect();
-    if (!r) return;
-    const dx = x < r.left ? r.left - x : (x > r.right ? x - r.right : 0);
-    const dy = Math.abs(y - (r.top + r.bottom) / 2);
-    if (dx < bestDx || (dx === bestDx && dy < bestDy)) { best = n; bestDx = dx; bestDy = dy; }
-  });
-  return best;
+// The notes a staff entry's fingering marks belong to, in the order OSMD draws the marks
+// (MusicSheetCalculator.calculateFingerings in vendor/opensheetmusicdisplay.min.js). `instructions` are
+// the entry's fingering TechnicalInstructions (each with .sourceNote), collected voice by voice
+// skipping grace entries; `placement` is 'above' or 'below'; `entryNotes` are all the entry's source
+// notes (only the fallback branch needs them). Chords of unique pitched notes are sorted low to high
+// (reversed below the staff). Anything else keeps its order, reversed below, and flips once more when
+// the first instruction sits on the highest note and the marks are above.
+export function fingeringEntryNotes(instructions, placement = 'above', entryNotes = null) {
+  const o = (instructions || []).slice();
+  const below = placement === 'below';
+  const ht = (n) => (n && n.Pitch && typeof n.Pitch.getHalfTone === 'function') ? n.Pitch.getHalfTone() : undefined;
+  if (o.length > 1) {
+    const unique = o.every((t, e) => ht(t.sourceNote) !== undefined && o.findIndex((u) => u.sourceNote === t.sourceNote) === e);
+    if (unique) {
+      o.sort((t, e) => ht(t.sourceNote) - ht(e.sourceNote));
+      if (below) o.reverse();
+    } else {
+      if (below) o.reverse();
+      let top;
+      (entryNotes || o.map((t) => t.sourceNote)).forEach((n) => { if (!top || ht(n) > ht(top)) top = n; });
+      if (o[0].sourceNote === top && !below) o.reverse();
+    }
+  }
+  return o.map((t) => t.sourceNote);
+}
+
+const FINGERING_TYPE = 0;   // OSMD's TechnicalInstructionType.Fingering (String is 1)
+
+// Tag each fingering mark OSMD drew (a text label, the same class as lyrics) with cf-fingering and the
+// note it belongs to: data-measure-index (0-based source measure), data-midi, data-beats.
+export function tagFingeringMarks(osmd) {
+  const measureList = osmd && osmd.graphic && osmd.graphic.measureList;
+  if (!measureList || !measureList.forEach) return;
+  measureList.forEach((measures) => (measures || []).forEach((measure) => {
+    if (!measure) return;
+    const sm = measure.parentSourceMeasure;
+    const mi = sm && Number.isFinite(sm.measureListIndex) ? sm.measureListIndex : null;
+    const below = typeof measure.isUpperStaffOfInstrument === 'function' && !measure.isUpperStaffOfInstrument();
+    (measure.staffEntries || []).forEach((se) => {
+      const marks = se.FingeringEntries || [];
+      if (!marks.length) return;
+      const instr = [], all = [];
+      (se.graphicalVoiceEntries || []).forEach((gve) => {
+        (gve.notes || []).forEach((gn) => all.push(gn.sourceNote));
+        const ve = gve.parentVoiceEntry;
+        if (!ve || ve.IsGrace) return;
+        (ve.TechnicalInstructions || []).forEach((t) => { if (t && t.type === FINGERING_TYPE) instr.push(t); });
+      });
+      const notes = fingeringEntryNotes(instr, below ? 'below' : 'above', all);
+      const beats = staffEntryOnsetBeats(se);
+      marks.forEach((mark, k) => {
+        const el = mark && mark.SVGNode;
+        const n = notes[k];
+        const ht = n && n.Pitch && typeof n.Pitch.getHalfTone === 'function' ? n.Pitch.getHalfTone() : null;
+        if (!el || !el.classList || mi == null || ht == null) return;
+        el.classList.add('cf-fingering');
+        el.setAttribute('data-measure-index', String(mi));
+        el.setAttribute('data-midi', String(ht + 12));
+        el.setAttribute('data-beats', String(beats));
+      });
+    });
+  }));
 }
 
 // Push per-voice NoteheadColor onto the OSMD model, so the colour survives re-renders. `indexSink`,
@@ -3047,6 +3096,7 @@ export function createMusicRenderer(container, opts = {}) {
   // after construction, and any autoResize render) can't leave the score un-dimmed or overlays
   // stale. osmd.render() repaints connectors black on every pass, so this must re-dim each time.
   function postRender() {
+    try { tagFingeringMarks(osmd); } catch (_) {}
     applyDimConnectors();
     applyNoteNames();
     applyBeatCounters();
@@ -3352,30 +3402,39 @@ export function createMusicRenderer(container, opts = {}) {
   }
   // Load loadedXml() and put the view back: a load starts a fresh sheet, so zoom and the drawn window
   // are said again, then everything is redrawn.
-  async function reloadKeepingView() {
+  async function reloadKeepingView({ keepZoom = false } = {}) {
     const wasFull = shownFrom <= 1 && shownTo >= totalMeasures;
+    const zoomBefore = osmd.Zoom;
     await osmd.load(loadedXml());
     counterBarWidths.clear();
     totalMeasures = (osmd.Sheet && osmd.Sheet.SourceMeasures && osmd.Sheet.SourceMeasures.length) || 0;
     computeMeasureOffset();
-    osmd.Zoom = currentZoom;
+    osmd.Zoom = keepZoom ? zoomBefore : currentZoom;   // a decorator reload keeps a phrase-align shrink
     if (wasFull) { shownFrom = 1; shownTo = totalMeasures || Number.MAX_SAFE_INTEGER; }
     osmd.setOptions({ drawFromMeasureNumber: shownFrom, drawUpToMeasureNumber: shownTo });
     redraw();
   }
-  // Clicks on a fingering mark go to onFingeringClick's callback with the note the mark belongs to.
+  // Reloads run one after another so the last call always wins.
+  let reloadQueue = Promise.resolve();
+  function queueReload(job) {
+    const run = reloadQueue.then(job);
+    reloadQueue = run.catch(() => {});
+    return run;
+  }
+  // Clicks on a fingering mark (tagged cf-fingering by tagFingeringMarks) go to onFingeringClick's
+  // callback with the note the mark belongs to. Lyrics and other labels carry no tag and are ignored.
   if (container && container.addEventListener) {
     container.addEventListener('click', (ev) => {
       if (!fingeringCb) return;
       const t = ev.target;
-      const mark = t && t.closest && t.closest('.vf-fingering, .vf-frethandfinger');
+      const mark = t && t.closest && t.closest('.cf-fingering');
       if (!mark || !container.contains(mark)) return;
+      const measureIndex = parseInt(mark.getAttribute('data-measure-index'), 10);
+      const midi = parseInt(mark.getAttribute('data-midi'), 10);
+      const beats = Number(mark.getAttribute('data-beats'));
+      if (!Number.isFinite(measureIndex) || !Number.isFinite(midi)) return;
       const r = mark.getBoundingClientRect();
-      const x = r.left + r.width / 2, y = r.top + r.height / 2;
-      const n = nearestDrawnNote(drawnNotesOf(osmd), x, y);
-      const sm = n && n.gm && n.gm.parentSourceMeasure;
-      if (!sm || !Number.isFinite(sm.measureListIndex)) return;
-      try { fingeringCb({ measureIndex: sm.measureListIndex, midi: n.midi, beats: n.beats, x, y }); } catch (_) {}
+      try { fingeringCb({ measureIndex, midi, beats, x: r.left + r.width / 2, y: r.top + r.height / 2 }); } catch (_) {}
     });
   }
 
@@ -3430,7 +3489,7 @@ export function createMusicRenderer(container, opts = {}) {
     //
     // Returns what was actually drawn: { on, systems, aligned, wrapped } — `aligned` is how many systems
     // share the leading column positions, `wrapped` the phrases that needed more than one line.
-    async setPhraseAlign(bars) {
+    setPhraseAlign(bars) { return queueReload(async () => {
       if (!sourceXml) return { on: false, systems: [], aligned: 0, wrapped: [] };
       const want = [...new Set((bars || []).map((b) => parseInt(b, 10)).filter(Number.isFinite))]
         .sort((p, q) => p - q);
@@ -3463,12 +3522,14 @@ export function createMusicRenderer(container, opts = {}) {
       const starts = systems.map((s) => s.xs.join(','));
       const common = starts.filter((s) => s === starts[1]).length;   // [0] holds the clef, so compare to [1]
       return { on: !!alignBars, systems, aligned: alignBars ? common : 0, wrapped, zoom: osmd.Zoom };
-    },
+    }); },
     // Reload the sheet through fn(xml) → xml (null clears it); view state is kept.
-    async setSheetDecorator(fn) {
-      sheetDecorator = typeof fn === 'function' ? fn : null;
-      if (!sourceXml) return;
-      await reloadKeepingView();
+    setSheetDecorator(fn) {
+      return queueReload(async () => {
+        sheetDecorator = typeof fn === 'function' ? fn : null;
+        if (!sourceXml) return;
+        await reloadKeepingView({ keepZoom: true });
+      });
     },
     getSourceXml() { return sourceXml || null; },
     onFingeringClick(cb) { fingeringCb = typeof cb === 'function' ? cb : null; },
