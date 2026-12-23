@@ -38,11 +38,11 @@ async function verify(browser, mobile) {
   try {
     await page.goto('http://127.0.0.1:3000/music.html?piece=' + study.meta.id);
     await openDrawerTab(page, 'chords');
-    // The preview banner sits on the sheet, which the Tools drawer covers on a phone, so the drawer closes for the click.
+    // On a phone the Tools drawer covers the sheet, so it closes for a click on the banner.
     const clearPreview = async () => {
-      await page.locator('#toolDrawer .drawer-close').click();
+      if (mobile) await page.locator('#toolDrawer .drawer-close').click();
       await page.locator('#chordWhatIfScoreClear').click();
-      await openDrawerTab(page, 'chords');
+      if (mobile) await openDrawerTab(page, 'chords');
     };
     const button = page.locator('#whatIfChordsBtn'); await button.waitFor({ state: 'visible' });
     const original = await page.locator('#osmdPreview').innerHTML();
@@ -55,6 +55,14 @@ async function verify(browser, mobile) {
     assert((await results.textContent()).includes('Bsus4'));
     assert.equal(await page.locator('#osmdPreview').innerHTML(), original, 'hypotheses must not change the score or its chord picks');
     assert.equal(await button.getAttribute('aria-expanded'), 'true');
+    // Each card's heading shows, and a card that starts closed opens from it.
+    const cards = results.locator('details.chord-what-if-card');
+    assert((await cards.count()) >= 4, 'the study has a card that starts closed');
+    assert.equal(await cards.locator('> summary').first().isVisible(), true, 'a card heading is visible in the drawer');
+    const closedCard = cards.nth(3);
+    assert.equal(await closedCard.evaluate(e => e.open), false);
+    await closedCard.locator('> summary').click();
+    assert.equal(await closedCard.evaluate(e => e.open), true, 'clicking the heading opens the card');
     const preview = results.locator('tbody tr').filter({ hasText: 'E4 → D4' }).first().getByRole('button', { name: 'Show on score' });
     await preview.click();
     const overlay = page.locator('#osmdPreview .chord-what-if-layer');

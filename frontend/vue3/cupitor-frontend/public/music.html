@@ -189,7 +189,7 @@
         .tool-drawer .drawer-resize { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; touch-action: none; z-index: 1; }
         .tool-drawer .drawer-resize:hover, .tool-drawer .drawer-resize:focus-visible { background: rgba(37,99,235,.35); outline: none; }
         /* Panels sit in the drawer's flow: no floating card, drag bar or resize grip, and no summary (the tab names it). */
-        #toolDrawer details > summary, #toolDrawer .np-drag, #toolDrawer .np-size { display: none; }
+        #toolDrawer .drawer-body > details > summary, #toolDrawer .np-drag, #toolDrawer .np-size { display: none; }
         #toolDrawer .np-panel, #toolDrawer #variationsSection { margin: 0; padding: 0; border: 0; background: none; }
         #toolDrawer .np-panel[open] > .np-body { position: static; width: auto; max-height: none !important; margin: 0 !important; transform: none !important;
           box-shadow: none; padding: .5rem .6rem; }

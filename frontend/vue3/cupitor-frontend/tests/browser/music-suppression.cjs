@@ -36,11 +36,11 @@ async function verify(browser, mobile) {
   const role = id => page.locator(`[data-register="${id}"]`);
   const labels = page.locator('#osmdPreview .chord-area-layer foreignObject div');
   const hint = page.locator('#suppressHint');
-  // The Tools drawer covers the sheet's right side on a phone, so a click on the sheet closes it first.
+  // On a phone the Tools drawer covers the sheet, so it closes for a click on the sheet.
   const clickChordC = async () => {
-    await page.locator('#toolDrawer .drawer-close').click();
+    if (mobile) await page.locator('#toolDrawer .drawer-close').click();
     await labels.filter({ hasText: /^C$/ }).first().click();
-    await openDrawerTab(page, 'chords');
+    if (mobile) await openDrawerTab(page, 'chords');
   };
   const count = async n => assert.equal(await hint.textContent(), n ? `${n} notes suppressed` : '');
   try {
