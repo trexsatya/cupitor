@@ -98,15 +98,15 @@ describe('createMenu', () => {
     expect(m2.isOpen()).toBe(false);
   });
   test('Escape with focus outside the menu is left alone', () => {
-    const { menu } = setup();
-    const other = jest.fn();
-    document.addEventListener('keydown', other);
+    const { button, panel, menu } = setup();
     menu.open();
-    document.getElementById('outside').focus();   // focus left the menu without a click
-    menu.open();
-    key(document.getElementById('outside'), 'Escape');
-    expect(other).toHaveBeenCalled();
-    document.removeEventListener('keydown', other);
+    document.activeElement.blur();   // focus leaves with no target: the menu stays open, focus is on the page
+    expect(menu.isOpen()).toBe(true);
+    expect(panel.contains(document.activeElement) || button.contains(document.activeElement)).toBe(false);
+    const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(e);
+    expect(menu.isOpen()).toBe(true);
+    expect(e.defaultPrevented).toBe(false);
   });
   test('focus moving to an element outside closes the menu and does not take focus back', () => {
     const { button, menu } = setup();

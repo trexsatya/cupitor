@@ -160,7 +160,7 @@
         #leftCol { grid-column: 1; min-width: 0; }
         #leftCol.collapsed { display: none; }
         #pieceArea { grid-column: 2; min-width: 0; }
-        body[data-left-view="library"] #searchView { display: none; }
+        body[data-left-view="library"] #searchView, body[data-left-view="practice"] #searchView, body[data-left-view="practice"] #managerSection { display: none; }
         body[data-left-view="search"] #managerSection { display: none; }
         #musicPreview { min-width: 0; }
         /* Piece header, then the playback bar that stays in view while the sheet scrolls under the top bar. */
@@ -469,8 +469,6 @@
         /* Practice log */
         #practiceSection{border:1px solid var(--bd-e3dcff);border-radius:8px;padding:.35rem .6rem;background:var(--bg-faf8ff)}
         #practiceSection:not([open]){display:none}
-        #practiceSection[open]{box-sizing:border-box;position:fixed;z-index:1150;left:var(--practice-left,.5rem);top:var(--top-bar-h,3rem);width:var(--practice-width,min(420px,calc(100vw - 1rem)));
-          max-height:calc(100vh - var(--top-bar-h,3rem) - 1rem);overflow:auto;box-shadow:0 6px 24px rgba(0,0,0,.25)}
         #practiceSection > summary{cursor:pointer;font-weight:600}
         .pl-switch{display:flex;gap:6px;margin:.5rem 0}
         .pl-switch .btn{min-height:36px;padding:4px 14px}
@@ -675,6 +673,8 @@
   <button id="tbPractice" type="button" class="btn" aria-pressed="false" aria-controls="practiceSection">🗓️ Practice log</button>
   <button id="themeBtn" type="button" class="btn" aria-pressed="false" aria-label="Dark theme" title="Dark theme">🌙</button>
 </header>
+<div id="appLayout">
+<aside id="leftCol" aria-label="Library and search">
 <details id="practiceSection">
   <summary>🗓️ Practice Log</summary>
   <div class="pl-switch" role="group" aria-label="Practice Log view">
@@ -713,8 +713,6 @@
   <div id="practiceList"></div>
   </div>
 </details>
-<div id="appLayout">
-<aside id="leftCol" aria-label="Library and search">
 <details id="managerSection">
   <summary>Manage library (add / rebuild / push pieces)</summary>
   <div class="controls">
@@ -7602,8 +7600,8 @@ Can you hear it?       &gt; ask()"></textarea>
     const KEY = 'cupitor:music:layout:leftCollapsed';
     const layout = document.getElementById('appLayout'), col = document.getElementById('leftCol');
     const toggle = document.getElementById('tbCollapse'), bar = document.getElementById('topBar');
-    const views = { library: document.getElementById('tbLibrary'), search: document.getElementById('tbSearch') };
-    const practice = document.getElementById('practiceSection'), practiceBtn = document.getElementById('tbPractice');
+    const views = { library: document.getElementById('tbLibrary'), search: document.getElementById('tbSearch'), practice: document.getElementById('tbPractice') };
+    const practice = document.getElementById('practiceSection'), practiceBtn = views.practice;
     const read = () => { try { return localStorage.getItem(KEY); } catch (e) { return null; } };
     const relayout = () => requestAnimationFrame(() => {
       const preview = document.getElementById('osmdPreview');
@@ -7619,9 +7617,17 @@ Can you hear it?       &gt; ask()"></textarea>
       if (save && !narrow()) { try { localStorage.setItem(KEY, String(collapsed)); } catch (e) {} }
       if (relayoutSheet) relayout();
     };
+    // The column shows Library, Search or the Practice log. Leaving the log returns to the view it replaced.
+    let lastView = 'search';
     const setView = (view) => {
+      if (view !== 'practice') lastView = view;
       document.body.dataset.leftView = view;
       for (const [name, btn] of Object.entries(views)) btn.setAttribute('aria-pressed', String(name === view));
+      practice.open = view === 'practice';
+    };
+    const showView = (view) => {
+      setView(view);
+      if (col.classList.contains('collapsed')) setCollapsed(false);
     };
     // Between 700 and 1099 px the column always starts collapsed; the saved choice is for wide windows.
     const narrow = () => window.innerWidth >= 700 && window.innerWidth < 1100;
@@ -7630,37 +7636,21 @@ Can you hear it?       &gt; ask()"></textarea>
     toggle.addEventListener('click', () => setCollapsed(!col.classList.contains('collapsed')));
     for (const [name, btn] of Object.entries(views)) {
       btn.addEventListener('click', () => {
-        setView(name);
-        if (col.classList.contains('collapsed')) setCollapsed(false);
+        if (name === 'practice' && document.body.dataset.leftView === 'practice') setView(lastView);
+        else showView(name);
       });
     }
     document.getElementById('managerSection').open = true;
 
-    // The log covers the left column's area only. Opening it expands a collapsed column; closing it puts the
-    // column back as it was.
-    let expandedForPractice = false;
-    const placePractice = () => {
-      const r = col.getBoundingClientRect();
-      practice.style.setProperty('--practice-left', r.left + 'px');
-      practice.style.setProperty('--practice-width', r.width + 'px');
-    };
-    const syncPractice = () => {
-      practiceBtn.setAttribute('aria-pressed', String(practice.open));
-      if (practice.open) {
-        if (col.classList.contains('collapsed')) { setCollapsed(false, { save: false }); expandedForPractice = true; }
-        placePractice();
-      } else if (expandedForPractice) {
-        expandedForPractice = false;
-        setCollapsed(true, { save: false });
-      }
-    };
-    practiceBtn.addEventListener('click', () => { practice.open = !practice.open; syncPractice(); });
-    window.addEventListener('resize', () => { if (practice.open) placePractice(); });
-    practice.addEventListener('toggle', syncPractice);
-    document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !practice.open) return;
-      practice.open = false;
-      syncPractice();
+    // The log's own summary, Escape inside it, or code opening it keep the view in step with its open state.
+    practice.addEventListener('toggle', () => {
+      const showing = document.body.dataset.leftView === 'practice';
+      if (practice.open && !showing) showView('practice');
+      else if (!practice.open && showing) setView(lastView);
+    });
+    practice.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      setView(lastView);
       practiceBtn.focus();
     });
     const measure = () => document.documentElement.style.setProperty('--top-bar-h', bar.offsetHeight + 'px');

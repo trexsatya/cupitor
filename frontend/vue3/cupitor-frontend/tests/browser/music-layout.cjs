@@ -114,22 +114,38 @@ async function main() {
     assert.equal(await view(), 'search');
     assert.equal(await page.locator('#searchView').isVisible(), true);
 
-    // Practice log: a panel over the left column area, opened and closed by its button and Escape.
+    // Practice log: a third view of the left column, in the page flow.
     assert.equal(await page.locator('#practiceSection').isVisible(), false);
     await page.locator('#tbPractice').click();
     assert.equal(await page.locator('#practiceSection').isVisible(), true);
+    assert.equal(await view(), 'practice');
     assert.equal(await pressed('tbPractice'), 'true');
+    assert.equal(await pressed('tbSearch'), 'false');
+    assert.equal(await page.locator('#searchView').isVisible(), false, 'the log replaces the Search view');
     assert.equal(await page.locator('#plSave').isVisible(), true, 'same contents as before');
-    assert.equal(await view(), 'search', 'the column view is unchanged');
-    const over = await page.evaluate(() => { const p = document.getElementById('practiceSection').getBoundingClientRect(), l = document.getElementById('leftCol').getBoundingClientRect(); return { pl: p.left, pr: p.right, ll: l.left, pt: p.top, lt: l.top } });
-    assert(over.pl <= over.ll + 1 && over.pr > over.ll + 200 && over.pt < over.lt + 200, 'the panel sits over the left column area ' + JSON.stringify(over));
+    assert.equal(await page.evaluate(() => document.getElementById('leftCol').contains(document.getElementById('practiceSection')) && getComputedStyle(document.getElementById('practiceSection')).position), 'static', 'it lives in the column, in normal flow');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#practiceSection').isVisible(), true, 'Escape with focus outside the log leaves it');
+    await page.locator('#plGoal').focus();
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#practiceSection').isVisible(), false);
+    assert.equal(await view(), 'search', 'the column returns to the view it showed');
     assert.equal(await pressed('tbPractice'), 'false');
+    assert.equal(await pressed('tbSearch'), 'true');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'tbPractice', 'focus returns to the button');
+    await page.locator('#tbLibrary').click();
     await page.locator('#tbPractice').click();
     await page.locator('#tbPractice').click();
-    assert.equal(await page.locator('#practiceSection').isVisible(), false, 'the button toggles');
+    assert.equal(await view(), 'library', 'the button toggles back to the earlier view');
+    await page.locator('#tbPractice').click();
+    await page.locator('#tbSearch').click();
+    assert.equal(await view(), 'search', 'a view button switches away from the log');
+    assert.equal(await page.locator('#practiceSection').isVisible(), false);
+    assert.equal(await page.locator('#searchView').isVisible(), true);
+    await page.locator('#tbPractice').click();
+    await page.locator('#practiceSection > summary').click();
+    await page.waitForFunction(() => document.body.dataset.leftView === 'search');
+    assert.equal(await page.locator('#practiceSection').isVisible(), false, 'the log summary closes it too');
 
     // Search, open the result: the matched notes light up in the piece area.
     await page.locator('input[name="searchMode"][value="notes"]').check();
@@ -245,25 +261,37 @@ async function main() {
     assert.equal(await page.locator('#viewMenu').isVisible(), false, 'Escape closes the open menu');
     assert.equal(await page.locator('#practiceSection').isVisible(), true, 'that Escape leaves the Practice log alone');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'viewMenuBtn', 'focus returns to the menu button');
-    await page.keyboard.press('Escape');
+    await page.locator('#tbPractice').click();
     assert.equal(await page.locator('#practiceSection').isVisible(), false);
 
-    // The Practice log covers the left column's area only: the playback bar stays reachable, collapsed or not.
-    const practiceOverColumn = async (pg, label) => {
+    // The Practice log lives in the column: it never covers the piece area, whatever the column does.
+    const practiceOverColumn = async (pg, label, size) => {
+      const inColumn = () => pg.evaluate(() => { const p = document.getElementById('practiceSection').getBoundingClientRect(), c = document.getElementById('leftCol').getBoundingClientRect(); return p.left >= c.left - 1 && p.right <= c.right + 1; });
+      const covered = async (what) => { for (const sel of ['#playBtn', '#viewMenuBtn', '#segMenuBtn']) assert.equal(await hits(pg, sel), true, label + ': ' + sel + ' is not covered ' + what); };
+      const isCollapsed = () => pg.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed'));
+      const startedCollapsed = await isCollapsed();
       await pg.locator('#tbPractice').click();
       assert.equal(await pg.locator('#practiceSection').isVisible(), true);
-      const r = await pg.evaluate(() => { const p = document.getElementById('practiceSection').getBoundingClientRect(), c = document.getElementById('leftCol').getBoundingClientRect(); return { pl: p.left, pr: p.right, cl: c.left, cr: c.right, collapsed: document.getElementById('leftCol').classList.contains('collapsed') }; });
-      assert.equal(r.collapsed, false, label + ': the log opens the column');
-      assert(Math.abs(r.pl - r.cl) <= 1 && r.pr <= r.cr + 1, label + ': the log covers the column area only ' + JSON.stringify(r));
-      for (const sel of ['#playBtn', '#viewMenuBtn', '#segMenuBtn']) assert.equal(await hits(pg, sel), true, label + ': ' + sel + ' is not covered by the log');
+      assert.equal(await isCollapsed(), false, label + ': opening the log expands the column');
+      assert.equal(await inColumn(), true, label + ': the log is inside the column');
+      await covered('with the log showing');
+      await pg.locator('#tbCollapse').click();
+      assert.equal(await pg.locator('#practiceSection').isVisible(), false, label + ': collapsing hides the log with the column');
+      await covered('with the column collapsed');
+      await pg.locator('#tbCollapse').click();
+      assert.equal(await pg.locator('#practiceSection').isVisible(), true, label + ': expanding shows the log again');
+      await pg.setViewportSize(size);
+      assert.equal(await inColumn(), true, label + ': the log stays inside the column after a resize');
+      await covered('after a resize');
+      await pg.setViewportSize(size.back);
       await pg.locator('#tbPractice').click();
+      assert.equal(await pg.locator('#practiceSection').isVisible(), false);
+      return startedCollapsed;
     };
-    assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true);
-    await practiceOverColumn(page, '1400 collapsed');
-    assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true, 'closing the log puts the collapsed column back');
-    await page.locator('#tbCollapse').click();
-    await practiceOverColumn(page, '1400 expanded');
-    assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), false, 'an open column stays open');
+    if (!(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')))) await page.locator('#tbCollapse').click();
+    await practiceOverColumn(page, '1400 collapsed', Object.assign({ width: 1300, height: 500 }, { back: { width: 1400, height: 500 } }));
+    await practiceOverColumn(page, '1400 expanded', Object.assign({ width: 1300, height: 500 }, { back: { width: 1400, height: 500 } }));
+    assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), false, 'the column stays as the user left it');
     await page.locator('#tbCollapse').click();
 
     // Media menu: its controls are reachable and keep their behaviour; typing in its fields is not captured.
@@ -363,8 +391,7 @@ async function main() {
     await narrow.locator('#tbCollapse').click();   // open at 900 px, then collapse: the log expands it
     await narrow.locator('#tbCollapse').click();
     assert.equal(await narrow.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true);
-    await practiceOverColumn(narrow, '900 collapsed');
-    assert.equal(await narrow.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true, '900 px: the column goes back to collapsed');
+    await practiceOverColumn(narrow, '900 collapsed', Object.assign({ width: 800, height: 900 }, { back: { width: 900, height: 900 } }));
     await narrow.setViewportSize({ width: 1400, height: 900 });
     await narrow.reload();
     assert.equal(await narrow.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), false, 'the saved wide choice applies at 1400 px');

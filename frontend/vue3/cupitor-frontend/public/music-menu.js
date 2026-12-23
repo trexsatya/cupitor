@@ -51,7 +51,7 @@ export function createMenu({ button, panel, label = button.textContent.trim() })
   // Focus moving to something outside the menu closes it and leaves the focus where it went.
   const onFocusOut = (e) => {
     const to = e.relatedTarget;
-    if (!to || panel.contains(to) || button.contains(to)) return;
+    if (!to || to.nodeType !== 1 || panel.contains(to) || button.contains(to)) return;
     api.close();
   };
 
