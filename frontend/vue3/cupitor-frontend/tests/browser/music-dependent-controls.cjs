@@ -8,7 +8,7 @@
 // whether typed or set by the ◀| |▶ buttons, and hides when either is cleared.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { serveMusicApp, scoreXml } = require('./music-page.cjs')
+const { openMenu, serveMusicApp, scoreXml } = require('./music-page.cjs')
 
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CUPITOR_CHROME_PATH })
@@ -59,14 +59,19 @@ async function main() {
     // Show segment follows the bar range.
     const seg = '#previewSegBtn'
     assert.equal(await shown(seg), false, 'Show segment hidden with no range')
+    await openMenu(page, 'seg')
     await page.locator('#segFrom').fill('2')   // the page fills "to" with from + 1
     assert.equal(await shown(seg), true, 'shown once both bars have a value')
+    await openMenu(page, 'seg')
     await page.locator('#segTo').fill('')
     assert.equal(await shown(seg), false, 'hidden when "to" is cleared')
+    await openMenu(page, 'seg')
     await page.locator('#segTo').fill('3')
+    await openMenu(page, 'seg')
     await page.click('#endNextBtn')
     assert.equal(await page.inputValue('#segTo'), '4')
     assert.equal(await shown(seg), true, 'still shown after the ▶ button')
+    await openMenu(page, 'seg')
     await page.click('#previewFullBtn')
     assert.equal(await page.inputValue('#segFrom'), '')
     assert.equal(await shown(seg), false, 'Full clears the range, so it hides')

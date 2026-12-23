@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { openMenu } = require('./music-page.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { serveFixtures } = require('./language-dialogs.cjs');
@@ -57,7 +58,8 @@ async function verify(browser, mobile) {
 
     await page.reload(); await badge.waitFor({ state: 'visible' });
     assert((await badge.textContent()).includes('F# minor')); assert.equal(await selector.inputValue(), 'F#m');
-    await page.locator('#segFrom').fill('2'); await page.locator('#segTo').fill('2'); await page.locator('#previewSegBtn').click();
+    await openMenu(page, 'seg');
+    await page.locator('#segFrom').fill('2'); await page.locator('#segTo').fill('2'); await page.locator('#previewSegBtn').click(); await page.keyboard.press('Escape');
     await whatIf('6:minor');
     await open('other-study'); assert.notEqual(await badge.getAttribute('data-key-source'), 'manual'); assert.equal(await selector.inputValue(), '');
     await open('key-study'); assert((await badge.textContent()).includes('F# minor'));

@@ -202,4 +202,11 @@ async function openChordMenu(page) {
   await page.locator('#exportChordsBtn').waitFor({ state: 'visible' })
 }
 
-module.exports = { openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+// Opens a playback bar menu ('seg' = Bars, 'view', 'media') unless it is already open.
+async function openMenu(page, name) {
+  const button = page.locator('#' + name + 'MenuBtn')
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click()
+  await page.locator('#' + name + 'Menu').waitFor({ state: 'visible' })
+}
+
+module.exports = { openMenu, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

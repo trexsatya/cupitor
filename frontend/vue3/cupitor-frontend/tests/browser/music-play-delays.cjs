@@ -7,7 +7,7 @@
 // Both settings are kept for the next visit.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { serveMusicApp, scoreXml } = require('./music-page.cjs')
+const { openMenu, serveMusicApp, scoreXml } = require('./music-page.cjs')
 
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CUPITOR_CHROME_PATH, args: ['--autoplay-policy=no-user-gesture-required'] })
@@ -34,7 +34,9 @@ async function main() {
 
     // A one-bar segment at tempo 240: four quarter notes, one second.
     await page.locator('#tempoInput').fill('240')
+    await openMenu(page, 'seg')
     await page.locator('#segFrom').fill('1')
+    await openMenu(page, 'seg')
     await page.locator('#segTo').fill('1')
 
     // The gap rests between repeats. (This first Play also loads the instrument.)
@@ -83,6 +85,7 @@ async function main() {
 
     // Play again while a two-bar (two second) segment still plays: it goes quiet at once, waits,
     // and plays again.
+    await openMenu(page, 'seg')
     await page.locator('#segTo').fill('2')
     await page.click('#playBtn')
     await started(8000)
@@ -93,6 +96,7 @@ async function main() {
     await started(8000)
     assert.doesNotMatch(await toasts(), /Start cancelled/)
     await page.waitForFunction(() => Tone.Transport.state === 'stopped', null, { timeout: 4000 })
+    await openMenu(page, 'seg')
     await page.locator('#segTo').fill('1')
 
     // The delay counts from the press while the instrument loads, and Pause cancels it even when

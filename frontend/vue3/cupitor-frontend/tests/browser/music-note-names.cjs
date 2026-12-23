@@ -10,7 +10,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { openMusicPage, openMusicClipPractice, fakeScoreRepo, serveMusicApp } = require('./music-page.cjs')
+const { openMenu, openMusicPage, openMusicClipPractice, fakeScoreRepo, serveMusicApp } = require('./music-page.cjs')
 
 const eighths = fs.readFileSync(path.join(__dirname, 'fixtures/moon-river-eighths.musicxml'), 'utf8')
 // 48 bars of a real solo: lines of half and quarter notes, and lines of eighth-note runs.
@@ -100,6 +100,7 @@ async function musicApp(browser) {
   try {
     await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
     await page.locator('#osmdPreview svg').first().waitFor()
+    await openMenu(page, 'view')
     await page.locator('[data-for="noteNameChk"]').click()
     await page.locator('#osmdPreview .note-name-layer foreignObject > div').first().waitFor({ state: 'attached' })
     const m = await page.evaluate(() => {

@@ -1,0 +1,100 @@
+/**
+ * @jest-environment jsdom
+ */
+import { createMenu } from './music-menu.js';
+
+const made = [];
+afterEach(() => { made.splice(0).forEach(m => m.close()); });
+
+function setup() {
+  document.body.innerHTML = `<button id="b">Menu</button><div id="p"><input id="a" type="checkbox"><input id="t" type="text"><button id="c">C</button></div><button id="outside">out</button>`;
+  const button = document.getElementById('b'), panel = document.getElementById('p');
+  const menu = createMenu({ button, panel });
+  made.push(menu);
+  return { button, panel, menu };
+}
+const key = (el, k) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+
+describe('createMenu', () => {
+  test('wires the aria attributes and starts closed', () => {
+    const { button, panel, menu } = setup();
+    expect(button.getAttribute('aria-haspopup')).toBe('true');
+    expect(button.getAttribute('aria-controls')).toBe('p');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.hidden).toBe(true);
+    expect(menu.isOpen()).toBe(false);
+  });
+  test('the button opens and closes the panel and tracks aria-expanded', () => {
+    const { button, panel, menu } = setup();
+    button.click();
+    expect(menu.isOpen()).toBe(true);
+    expect(panel.hidden).toBe(false);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    button.click();
+    expect(menu.isOpen()).toBe(false);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+  test('opening focuses the first item', () => {
+    const { button } = setup();
+    button.click();
+    expect(document.activeElement.id).toBe('a');
+  });
+  test('Escape closes, returns focus to the button and stops the event', () => {
+    const { button, menu } = setup();
+    const other = jest.fn();
+    document.addEventListener('keydown', other);
+    menu.open();
+    key(document.getElementById('c'), 'Escape');
+    expect(menu.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(button);
+    expect(other).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', other);
+  });
+  test('Escape does nothing to other handlers when no menu is open', () => {
+    setup();
+    const other = jest.fn();
+    document.addEventListener('keydown', other);
+    key(document.body, 'Escape');
+    expect(other).toHaveBeenCalled();
+    document.removeEventListener('keydown', other);
+  });
+  test('a click outside closes; a click inside does not', () => {
+    const { panel, menu } = setup();
+    menu.open();
+    document.getElementById('c').click();
+    expect(menu.isOpen()).toBe(true);
+    document.getElementById('outside').click();
+    expect(menu.isOpen()).toBe(false);
+    expect(panel.hidden).toBe(true);
+  });
+  test('arrow keys move between items, wrapping around', () => {
+    const { menu } = setup();
+    menu.open();
+    key(document.getElementById('a'), 'ArrowDown');
+    expect(document.activeElement.id).toBe('t');
+    const c = document.getElementById('c'); c.focus();
+    key(c, 'ArrowDown');
+    expect(document.activeElement.id).toBe('a');
+    key(document.getElementById('a'), 'ArrowUp');
+    expect(document.activeElement.id).toBe('c');
+  });
+  test('arrow keys keep their normal behaviour in a text input', () => {
+    const { menu } = setup();
+    menu.open();
+    const t = document.getElementById('t'); t.focus();
+    const e = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    t.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(t);
+  });
+  test('two menus: Escape closes the most recently opened one only', () => {
+    document.body.innerHTML = `<button id="b1">1</button><div id="p1"><button>x</button></div><button id="b2">2</button><div id="p2"><button>y</button></div>`;
+    const m1 = createMenu({ button: document.getElementById('b1'), panel: document.getElementById('p1') });
+    const m2 = createMenu({ button: document.getElementById('b2'), panel: document.getElementById('p2') });
+    made.push(m1, m2);
+    m1.open(); m2.open();
+    key(document.body, 'Escape');
+    expect(m2.isOpen()).toBe(false);
+    expect(m1.isOpen()).toBe(true);
+  });
+});

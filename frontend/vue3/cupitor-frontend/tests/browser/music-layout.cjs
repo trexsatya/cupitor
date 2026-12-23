@@ -141,6 +141,25 @@ async function main() {
     assert.equal(await lit(), 3, 'the matched notes are highlighted');
     assert.equal(await page.locator('#pieceArea #osmdPreview svg').count() > 0, true, 'the result opens in the piece area');
 
+    // Piece header, playback bar and menus.
+    for (const id of ['previewTitle', 'pieceKeyBadge', 'pieceNotesPanel', 'previewFullscreenBtn', 'previewCloseBtn']) assert.equal(await page.locator('#pieceHeader #' + id).count(), 1, id + ' is in the piece header');
+    assert.equal(await page.locator('#playbackBar #transport #playBtn').count(), 1, 'the transport is in the playback bar');
+    assert.equal(await page.locator('#playbackBar #viewMenu #viewOptions').count(), 1, 'View options are in the View menu');
+    assert.equal(await page.locator('#playbackBar #mediaMenu #mediaRow').count(), 1, 'media controls are in the Media menu');
+    assert.equal(await page.locator('#playbackBar #segMenu #segFrom').count(), 1, 'the bar range is in the Bars menu');
+    assert.equal(await page.locator('#segMenuLabel').textContent(), '1 – 1', 'the Bars button shows the opened result range');
+    assert.equal(await page.locator('#segMenuBtn').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('#viewMenu').isVisible(), false, 'menus start closed');
+
+    // The bar stays in view under the top bar while the sheet scrolls.
+    await page.evaluate(() => window.scrollTo(0, 300));
+    const barBox = () => page.evaluate(() => ({ bar: document.getElementById('playbackBar').getBoundingClientRect().top, top: document.getElementById('topBar').getBoundingClientRect().bottom }));
+    const stuck = await barBox();
+    assert(Math.abs(stuck.bar - stuck.top) <= 1, 'the playback bar sticks right under the top bar ' + JSON.stringify(stuck));
+    assert.equal(await page.locator('#playBtn').isVisible(), true);
+    assert.equal(await page.evaluate(() => { const r = document.getElementById('playBtn').getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e && e.closest('#playbackBar') !== null; }), true, 'nothing covers the Play button');
+    await page.evaluate(() => window.scrollTo(0, 0));
+
     // Collapse: the sheet gets wider, keeps its highlights and its scroll position.
     const svgWidth = () => page.evaluate(() => document.querySelector('#osmdPreview svg').getBoundingClientRect().width);
     const colWidth = () => page.evaluate(() => document.getElementById('leftCol').getBoundingClientRect().width);
@@ -166,7 +185,9 @@ async function main() {
     assert.equal(await page.locator('#tbCollapse').getAttribute('aria-expanded'), 'true');
 
     // The bar band of the match stays when the whole piece is shown.
+    await page.locator('#segMenuBtn').click();
     await page.locator('#previewFullBtn').click();
+    await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .measure-hl-layer').length > 0);
     const bands = () => page.locator('#osmdPreview .measure-hl-layer').count();
     const bandsBefore = await bands();
@@ -194,6 +215,52 @@ async function main() {
     assert((await colWidth()) > 200, 'a view button opens the column');
     assert.equal(await view(), 'library');
     await page.locator('#tbCollapse').click();
+
+    // View menu: open it, use a control, close it with Escape (focus returns, the Practice log stays shut).
+    await page.locator('#viewMenuBtn').click();
+    assert.equal(await page.locator('#viewMenuBtn').getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.locator('#viewMenu').isVisible(), true);
+    await page.locator('[data-for="noteNameChk"]').click();
+    assert.equal(await page.locator('#noteNameChk').isChecked(), true, 'a View control works from the menu');
+    await page.locator('[data-for="noteNameChk"]').click();
+    assert.equal(await page.locator('#noteNameChk').isChecked(), false);
+    await page.locator('#tbPractice').click();
+    assert.equal(await page.locator('#practiceSection').isVisible(), true);
+    await page.locator('#viewMenuBtn').focus();   // the Practice log panel can sit over the button
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#viewMenu').isVisible(), true, 'Enter opens the menu');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#viewMenu').isVisible(), false, 'Escape closes the open menu');
+    assert.equal(await page.locator('#practiceSection').isVisible(), true, 'that Escape leaves the Practice log alone');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'viewMenuBtn', 'focus returns to the menu button');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#practiceSection').isVisible(), false);
+
+    // Media menu: its controls are reachable and keep their behaviour; typing in its fields is not captured.
+    await page.locator('#mediaMenuBtn').click();
+    assert.equal(await page.locator('#mediaMenu').isVisible(), true);
+    assert.equal(await page.locator('#viewMenu').isVisible(), false, 'opening one menu leaves the others closed');
+    await page.locator('#ytToggleBtn').click();
+    assert.equal(await page.locator('#ytLinkWrap').isVisible(), true, 'YouTube link field opens from the Media menu');
+    await page.locator('#vocabCat').fill('arpeggio');
+    assert.equal(await page.locator('#vocabCat').inputValue(), 'arpeggio');
+    await page.locator('#vocabCat').press('ArrowLeft');
+    assert.equal(await page.locator('#mediaMenu').isVisible(), true);
+    for (const id of ['guessBtn', 'guessSec', 'guessEndSec', 'vocabNote', 'addVocabBtn']) assert.equal(await page.locator('#' + id).isVisible(), true, id + ' is reachable in the Media menu');
+    await page.locator('#ytToggleBtn').click();
+    await page.mouse.click(5, 450);
+    assert.equal(await page.locator('#mediaMenu').isVisible(), false, 'a click outside closes the menu');
+
+    // Bars menu: the steppers and Full live in it, and the label follows them.
+    await page.locator('#segMenuBtn').click();
+    await page.locator('#segFrom').fill('2');
+    assert.equal(await page.locator('#segMenuLabel').textContent(), '2 – 3', 'typing a start moves the label');
+    await page.locator('#endNextBtn').click();
+    assert.equal(await page.locator('#segMenuLabel').textContent(), '2 – 4', 'the stepper moves the label');
+    await page.locator('#previewFullBtn').click();
+    assert.equal(await page.locator('#segMenuLabel').textContent(), 'all', 'Full clears the label');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'segMenuBtn');
 
     // The collapsed state survives a reload.
     assert.equal(await page.evaluate(() => localStorage.getItem('cupitor:music:layout:leftCollapsed')), 'true');

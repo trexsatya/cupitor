@@ -163,6 +163,16 @@
         body[data-left-view="library"] #searchView { display: none; }
         body[data-left-view="search"] #managerSection { display: none; }
         #musicPreview { min-width: 0; }
+        /* Piece header, then the playback bar that stays in view while the sheet scrolls under the top bar. */
+        #playbackBar { position: sticky; top: var(--top-bar-h, 0px); z-index: 90; background: var(--bg-fff); border-bottom: 1px solid var(--bd-ddd); padding-bottom: .25rem; }
+        #playbackBar .pb-menus { display: flex; flex-wrap: wrap; gap: .4rem; align-items: flex-start; margin: .25rem 0; }
+        .menu-wrap { position: relative; display: inline-block; }
+        .menu-panel { position: absolute; top: 100%; left: 0; z-index: 95; margin-top: .25rem; padding: .5rem .6rem; min-width: 12rem; max-width: min(40rem, 92vw);
+          background: var(--bg-fff); color: var(--fg-222); border: 1px solid var(--bd-bbb); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+        .menu-panel[hidden] { display: none; }
+        .menu-panel .previewControls { margin: 0; }
+        #musicPreview:fullscreen #playbackBar, #musicPreview:-webkit-full-screen #playbackBar { top: 0; }
+        @media (max-width: 700px) { #playbackBar { position: static; } }
         @media (max-width: 700px) {
           #topBar { position: static; }   /* the preview is a full-screen dialog here and covers it */
           #appLayout, #appLayout.left-collapsed { display: block; }
@@ -782,7 +792,7 @@
 </aside>
 <div id="pieceArea">
 <div id="musicPreview" style="display:none;border-top:1px solid var(--bd-ddd);padding-top:1rem">
-  <div style="margin-bottom:.5rem" class="previewControls">
+  <div id="pieceHeader" style="margin-bottom:.5rem" class="previewControls">
     <div><strong id="previewTitle"></strong> <button type="button" id="pieceKeyBadge" class="key-badge" style="display:none" aria-controls="pieceKeyPanel"></button></div>
     <details id="pieceKeyPanel" class="note-panel">
       <summary>🎼 Piece key</summary>
@@ -800,55 +810,105 @@
       <summary id="pieceNoteSummary">📝 Notes</summary>
       <textarea id="pieceNote" rows="4" placeholder="What to work on in this piece — fingering, tempo, the bars that keep going wrong…"></textarea>
     </details>
-    <label class="measLabel">#:
-      <button id="startPrevBtn" class="btn ico" title="extend the window to an earlier measure">◀|</button>
-      <input id="segFrom" type="number" min="1" style="width:2.4em" placeholder="from">
-      <button id="startNextBtn" class="btn ico" title="move the start later">|▶</button>
-      –
-      <button id="endPrevBtn" class="btn ico" title="move the end earlier">◀|</button>
-      <input id="segTo" type="number" min="1" style="width:2.4em" placeholder="to">
-      <button id="endNextBtn" class="btn ico" title="extend the window to a later measure">|▶</button>
-    </label>
-    <button id="previewFullBtn" class="btn" title="Show the full piece"><span class="ic">⤢</span><span class="txt">Full</span></button>
-    <button id="previewSegBtn" class="btn" title="Show this measure range"><span class="ic">◧</span><span class="txt">Show segment</span></button>
     <button id="previewFullscreenBtn" class="btn" title="Toggle fullscreen"><span class="ic">⛶</span><span class="txt">Fullscreen</span></button>
     <button id="previewCloseBtn" class="btn" title="Close"><span class="ic">✕</span><span class="txt">Close</span></button>
     <span id="previewMsg"></span>
   </div>
-  <div id="transport" style="margin:.5rem 0" class="previewControls">
-    <select id="srcSel"><option value="midi">MIDI</option><option value="youtube">YouTube</option></select>
-    <button id="playBtn" class="btn" title="Play from the start"><span class="ic">▶</span><span class="txt">▶ Play</span></button>
-    <button id="pauseBtn" class="btn" title="Pause / Resume"><span class="ic">⏸</span><span class="txt">⏸ Pause</span></button>
-    <button class="btn toggle" data-for="loopChk" title="Loop the segment" aria-pressed="false"><span class="ic">🔁</span><span class="txt">🔁 Loop segment</span></button>
-    <input type="checkbox" id="loopChk" hidden>   <!-- loop state; toggled by the button above -->
-    <label class="play-delay" title="Seconds of quiet after you press Play, before it starts. A countdown shows the seconds left; Pause cancels the start.">Start delay <input id="startDelaySec" type="number" min="0" max="60" step="0.5" value="0" style="width:3.2em"> s</label>
-    <label class="play-delay" title="Seconds of quiet between repeats while Loop is on">Gap between repeats <input id="loopGapSec" type="number" min="0" max="60" step="0.5" value="0" style="width:3.2em"> s</label>
-    <button class="btn toggle" data-for="followChk" title="Follow the play cursor: scroll the score so the bars being played stay in view" aria-pressed="true"><span class="ic">👁</span><span class="txt">👁 Follow</span></button>
-    <input type="checkbox" id="followChk" checked hidden>   <!-- scroll-to-cursor; on by default -->
-    <button class="btn toggle" data-for="metroChk" title="Metronome: a steady click at the tempo now — accents the downbeat from the time signature. Independent of playback." aria-pressed="false"><span class="ic">🎵</span><span class="txt">🎵 Metronome</span></button>
-    <input type="checkbox" id="metroChk" hidden>   <!-- standalone metronome on/off -->
-    <button class="btn toggle" data-for="metroPlayChk" title="Click on play: metronome runs only while the piece/segment plays — starts on the first beat, stops at the end, and repeats with Loop." aria-pressed="false"><span class="ic">🎵</span><span class="txt">🎵 on play</span></button>
-    <input type="checkbox" id="metroPlayChk" hidden>   <!-- click-along-with-playback on/off -->
-    <label class="metro-vol" title="Metronome click volume">Click volume <input type="range" id="metroVol" min="0" max="100" step="1"></label>
+  <div id="playbackBar">
+    <div id="transport" style="margin:.5rem 0" class="previewControls">
+      <select id="srcSel"><option value="midi">MIDI</option><option value="youtube">YouTube</option></select>
+      <button id="playBtn" class="btn" title="Play from the start"><span class="ic">▶</span><span class="txt">▶ Play</span></button>
+      <button id="pauseBtn" class="btn" title="Pause / Resume"><span class="ic">⏸</span><span class="txt">⏸ Pause</span></button>
+      <button class="btn toggle" data-for="loopChk" title="Loop the segment" aria-pressed="false"><span class="ic">🔁</span><span class="txt">🔁 Loop segment</span></button>
+      <input type="checkbox" id="loopChk" hidden>   <!-- loop state; toggled by the button above -->
+      <label class="play-delay" title="Seconds of quiet after you press Play, before it starts. A countdown shows the seconds left; Pause cancels the start.">Start delay <input id="startDelaySec" type="number" min="0" max="60" step="0.5" value="0" style="width:3.2em"> s</label>
+      <label class="play-delay" title="Seconds of quiet between repeats while Loop is on">Gap between repeats <input id="loopGapSec" type="number" min="0" max="60" step="0.5" value="0" style="width:3.2em"> s</label>
+      <button class="btn toggle" data-for="followChk" title="Follow the play cursor: scroll the score so the bars being played stay in view" aria-pressed="true"><span class="ic">👁</span><span class="txt">👁 Follow</span></button>
+      <input type="checkbox" id="followChk" checked hidden>   <!-- scroll-to-cursor; on by default -->
+      <button class="btn toggle" data-for="metroChk" title="Metronome: a steady click at the tempo now — accents the downbeat from the time signature. Independent of playback." aria-pressed="false"><span class="ic">🎵</span><span class="txt">🎵 Metronome</span></button>
+      <input type="checkbox" id="metroChk" hidden>   <!-- standalone metronome on/off -->
+      <button class="btn toggle" data-for="metroPlayChk" title="Click on play: metronome runs only while the piece/segment plays — starts on the first beat, stops at the end, and repeats with Loop." aria-pressed="false"><span class="ic">🎵</span><span class="txt">🎵 on play</span></button>
+      <input type="checkbox" id="metroPlayChk" hidden>   <!-- click-along-with-playback on/off -->
+      <label class="metro-vol" title="Metronome click volume">Click volume <input type="range" id="metroVol" min="0" max="100" step="1"></label>
 
-    <label> <input id="tempoInput" type="number" min="20" max="300" style="width:4em"></label>
-    <label>
-      <select id="instrSel">
-        <option value="piano">Piano</option>
-        <option value="guitar">Guitar (nylon)</option>
-        <option value="guitar_steel">Guitar (steel)</option>
-        <option value="strings">Strings</option>
-        <option value="flute">Flute</option>
-        <option value="organ">Organ</option>
-        <option value="synth">Synth</option>
-      </select>
-    </label>
-    <label title="Transpose the whole piece — updates the sheet, chords, fretboard, and playback">
-      <select id="transposeKey"></select>
-    </label>
-    <button id="combineBtn" type="button" style="display:none" title="Combine several instrument parts onto one staff">Combine…</button>
-    <!-- Transport feedback used to sit here as an inline pill; it is a toast now (setTransportMsg), so it
-         is seen wherever you are scrolled to instead of only when this row is on screen. -->
+      <label> <input id="tempoInput" type="number" min="20" max="300" style="width:4em"></label>
+      <label>
+        <select id="instrSel">
+          <option value="piano">Piano</option>
+          <option value="guitar">Guitar (nylon)</option>
+          <option value="guitar_steel">Guitar (steel)</option>
+          <option value="strings">Strings</option>
+          <option value="flute">Flute</option>
+          <option value="organ">Organ</option>
+          <option value="synth">Synth</option>
+        </select>
+      </label>
+      <label title="Transpose the whole piece — updates the sheet, chords, fretboard, and playback">
+        <select id="transposeKey"></select>
+      </label>
+      <button id="combineBtn" type="button" style="display:none" title="Combine several instrument parts onto one staff">Combine…</button>
+      <!-- Transport feedback used to sit here as an inline pill; it is a toast now (setTransportMsg), so it
+           is seen wherever you are scrolled to instead of only when this row is on screen. -->
+    </div>
+    <div class="pb-menus">
+      <span class="menu-wrap">
+        <button id="segMenuBtn" type="button" class="btn" title="Choose the bars to show"><span class="ic">▮▮</span><span class="txt">Bars</span> <span id="segMenuLabel">all</span> ▾</button>
+        <div id="segMenu" class="menu-panel previewControls" hidden aria-label="Bars to show">
+        <label class="measLabel">#:
+          <button id="startPrevBtn" class="btn ico" title="extend the window to an earlier measure">◀|</button>
+          <input id="segFrom" type="number" min="1" style="width:2.4em" placeholder="from">
+          <button id="startNextBtn" class="btn ico" title="move the start later">|▶</button>
+          –
+          <button id="endPrevBtn" class="btn ico" title="move the end earlier">◀|</button>
+          <input id="segTo" type="number" min="1" style="width:2.4em" placeholder="to">
+          <button id="endNextBtn" class="btn ico" title="extend the window to a later measure">|▶</button>
+        </label>
+        <button id="previewFullBtn" class="btn" title="Show the full piece"><span class="ic">⤢</span><span class="txt">Full</span></button>
+        <button id="previewSegBtn" class="btn" title="Show this measure range"><span class="ic">◧</span><span class="txt">Show segment</span></button>
+        </div>
+      </span>
+      <span class="menu-wrap">
+        <button id="viewMenuBtn" type="button" class="btn" title="View options"><span class="ic">👁</span><span class="txt">View</span> ▾</button>
+        <div id="viewMenu" class="menu-panel" hidden aria-label="View options">
+      <div id="viewOptions" style="margin:.25rem 0" class="previewControls">
+        <button id="originalViewBtn" class="btn" title="Show the piece in its original form — clear all Motif / Phrase / Rhythm highlighting, dimming and playback muting. Your tags, phrases and rhythms are kept; any highlight action brings its view back."><span class="ic">↺</span><span class="txt">Original view</span></button>
+        <button class="btn toggle" data-for="voiceColorChk" title="Color the voices"><span class="ic">🎨</span><span class="txt">Color voices</span></button>
+        <button class="btn toggle" data-for="noteNameChk" title="Show note names"><span class="ic">🔤</span><span class="txt">Note names</span></button>
+        <button class="btn toggle" data-for="beatCountChk" title="Show beat counts derived from the time signature and score timing"><span class="ic">123</span><span class="txt">Beat counts</span></button>
+        <button id="beatCountEditBtn" class="btn" aria-pressed="false" aria-controls="beatCountEditor" title="Rename, hide or move beat counts"><span class="ic">✎</span><span class="txt">Adjust counts</span></button>
+        <button class="btn toggle" data-for="chordChk" title="Show chords"><span class="ic">🎵</span><span class="txt">Show chords</span></button>
+        <button class="btn toggle" data-for="dimConnChk" title="Dim beams / stems"><span class="ic">〰️</span><span class="txt">Dim beams/stems</span></button>
+        <button class="btn toggle" data-for="chordWindowChk" title="Draggable chord window"><span class="ic">🔲</span><span class="txt">Chord window</span></button>
+        <button class="btn toggle" data-for="globalMatchChk" title="When on, clicking a chord name highlights every occurrence of it across the visible sheet"><span class="ic">🌐</span><span class="txt">Global</span></button>
+        <input type="checkbox" id="voiceColorChk" checked hidden>
+        <input type="checkbox" id="noteNameChk" hidden>
+        <input type="checkbox" id="beatCountChk" checked hidden>
+        <input type="checkbox" id="chordChk" checked hidden>
+        <input type="checkbox" id="dimConnChk" checked hidden>
+        <input type="checkbox" id="chordWindowChk" hidden>
+        <input type="checkbox" id="globalMatchChk" hidden>
+      </div>
+        </div>
+      </span>
+      <span class="menu-wrap">
+        <button id="mediaMenuBtn" type="button" class="btn" title="YouTube link, guess times and vocabulary"><span class="ic">🎬</span><span class="txt">Media &amp; vocab</span> ▾</button>
+        <div id="mediaMenu" class="menu-panel" hidden aria-label="Media and vocabulary">
+      <div id="mediaRow" style="margin:.25rem 0" class="previewControls">
+        <button id="ytToggleBtn" class="btn" title="Show / hide the YouTube link field"><span class="ic">🔗</span><span class="txt">🔗 YouTube link</span></button>
+        <span id="ytLinkWrap" style="display:none">
+          <input id="ytUrl" type="text" placeholder="YouTube URL" style="width:16em">
+          <button id="ytSaveBtn" class="btn" title="Link this YouTube video to the piece"><span class="ic">💾</span><span class="txt">Link</span></button>
+        </span>
+        <button id="guessBtn" class="btn" title="Guess segment start/end times from the YouTube video"><span class="ic">⏱</span><span class="txt">Guess times</span></button>
+        <input id="guessSec" type="number" step="0.1" style="width:5em" placeholder="start s">
+        <input id="guessEndSec" type="number" step="0.1" style="width:5em" placeholder="end s">
+        <input id="vocabCat" type="text" placeholder="category" style="width:8em">
+        <textarea id="vocabNote" rows="1" placeholder="note" class="note-text" style="width:14em;vertical-align:middle"></textarea>
+        <button id="addVocabBtn" class="btn"><span class="ic">➕</span><span class="txt">Add to vocab</span></button>
+      </div>
+        </div>
+      </span>
+    </div>
   </div>
   <!-- Combine-parts picker: merge selected parts into one concert-pitch staff (view + playback/chords/fretboard). -->
   <div id="combinePanel" style="display:none; position:absolute; z-index:60; background:var(--bg-fff); border:1px solid var(--bd-bbb); border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.18); padding:.6rem .7rem; min-width:220px; font-size:.9rem">
@@ -871,37 +931,6 @@
       <button id="combineSaveBtn" type="button" style="display:none" title="Save the combined version to your library">Save…</button>
     </div>
     <div id="combineMsg" style="color:var(--fg-666); margin-top:.35rem; font-size:.82rem"></div>
-  </div>
-  <div id="mediaRow" style="margin:.25rem 0" class="previewControls">
-    <button id="ytToggleBtn" class="btn" title="Show / hide the YouTube link field"><span class="ic">🔗</span><span class="txt">🔗 YouTube link</span></button>
-    <span id="ytLinkWrap" style="display:none">
-      <input id="ytUrl" type="text" placeholder="YouTube URL" style="width:16em">
-      <button id="ytSaveBtn" class="btn" title="Link this YouTube video to the piece"><span class="ic">💾</span><span class="txt">Link</span></button>
-    </span>
-    <button id="guessBtn" class="btn" title="Guess segment start/end times from the YouTube video"><span class="ic">⏱</span><span class="txt">Guess times</span></button>
-    <input id="guessSec" type="number" step="0.1" style="width:5em" placeholder="start s">
-    <input id="guessEndSec" type="number" step="0.1" style="width:5em" placeholder="end s">
-    <input id="vocabCat" type="text" placeholder="category" style="width:8em">
-    <textarea id="vocabNote" rows="1" placeholder="note" class="note-text" style="width:14em;vertical-align:middle"></textarea>
-    <button id="addVocabBtn" class="btn"><span class="ic">➕</span><span class="txt">Add to vocab</span></button>
-  </div>
-  <div id="viewOptions" style="margin:.25rem 0" class="previewControls">
-    <button id="originalViewBtn" class="btn" title="Show the piece in its original form — clear all Motif / Phrase / Rhythm highlighting, dimming and playback muting. Your tags, phrases and rhythms are kept; any highlight action brings its view back."><span class="ic">↺</span><span class="txt">Original view</span></button>
-    <button class="btn toggle" data-for="voiceColorChk" title="Color the voices"><span class="ic">🎨</span><span class="txt">Color voices</span></button>
-    <button class="btn toggle" data-for="noteNameChk" title="Show note names"><span class="ic">🔤</span><span class="txt">Note names</span></button>
-    <button class="btn toggle" data-for="beatCountChk" title="Show beat counts derived from the time signature and score timing"><span class="ic">123</span><span class="txt">Beat counts</span></button>
-    <button id="beatCountEditBtn" class="btn" aria-pressed="false" aria-controls="beatCountEditor" title="Rename, hide or move beat counts"><span class="ic">✎</span><span class="txt">Adjust counts</span></button>
-    <button class="btn toggle" data-for="chordChk" title="Show chords"><span class="ic">🎵</span><span class="txt">Show chords</span></button>
-    <button class="btn toggle" data-for="dimConnChk" title="Dim beams / stems"><span class="ic">〰️</span><span class="txt">Dim beams/stems</span></button>
-    <button class="btn toggle" data-for="chordWindowChk" title="Draggable chord window"><span class="ic">🔲</span><span class="txt">Chord window</span></button>
-    <button class="btn toggle" data-for="globalMatchChk" title="When on, clicking a chord name highlights every occurrence of it across the visible sheet"><span class="ic">🌐</span><span class="txt">Global</span></button>
-    <input type="checkbox" id="voiceColorChk" checked hidden>
-    <input type="checkbox" id="noteNameChk" hidden>
-    <input type="checkbox" id="beatCountChk" checked hidden>
-    <input type="checkbox" id="chordChk" checked hidden>
-    <input type="checkbox" id="dimConnChk" checked hidden>
-    <input type="checkbox" id="chordWindowChk" hidden>
-    <input type="checkbox" id="globalMatchChk" hidden>
   </div>
   <div id="beatCountLegend" class="beat-count-legend" aria-label="Beat count styles">
     <span><b class="beat-counter downbeat" aria-hidden="true">1</b> Downbeat</span>
@@ -1348,6 +1377,7 @@ Can you hear it?       &gt; ask()"></textarea>
   import { getSystemFromUrl, getMusicResourceUrl, loadLibrary, loadIndex, computeChanges, idsNeedingNoteTimeline, pushPending, filterByTags, removePieceFromLibrary } from './music-index.js';
   import { splitMusicXmlPieces, defaultTitlePrefix, pieceTitle } from './music-split.js';
   import { runQuery } from './music-query.js';
+  import { createMenu } from './music-menu.js';
   import { createMusicRenderer, resolveMatchMeasures, collapsedChordSpans, groupsInsideBars, formatMeasureRanges,
     parseBarRange, renderAlignedSegments } from './music-render.js';
   import { init as initFretboard } from './fretboard-panel.js';
@@ -7617,6 +7647,23 @@ Can you hear it?       &gt; ask()"></textarea>
     const measure = () => document.documentElement.style.setProperty('--top-bar-h', bar.offsetHeight + 'px');
     measure();
     window.addEventListener('resize', measure);
+  })();
+  // Playback bar menus: Bars, View and Media & vocab each open a panel holding controls that keep their own listeners.
+  // The Bars button shows the range in the from/to fields. Those fields are also set from code (a search result, the
+  // arrows, Full), so their value setter refreshes the label.
+  (function playbackMenus() {
+    for (const name of ['seg', 'view', 'media']) {
+      createMenu({ button: document.getElementById(name + 'MenuBtn'), panel: document.getElementById(name + 'Menu') });
+    }
+    const from = document.getElementById('segFrom'), to = document.getElementById('segTo');
+    const label = document.getElementById('segMenuLabel');
+    const refresh = () => { label.textContent = from.value && to.value ? `${from.value} – ${to.value}` : 'all'; };
+    for (const input of [from, to]) {
+      const { get, set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      Object.defineProperty(input, 'value', { get() { return get.call(this); }, set(v) { set.call(this, v); refresh(); } });
+      input.addEventListener('input', refresh);
+    }
+    refresh();
   })();
 </script>
 </body>

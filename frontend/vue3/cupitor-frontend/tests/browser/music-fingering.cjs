@@ -9,7 +9,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { serveMusicApp } = require('./music-page.cjs')
+const { openMenu, serveMusicApp } = require('./music-page.cjs')
 
 const note = (step, oct) => `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`
 const rest = '<note><rest/><duration>1</duration><type>quarter</type></note>'
@@ -190,6 +190,7 @@ async function main() {
     await page.locator('#fbFingerSheet').check()
     await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length >= 12)
     assert.equal(await page.locator('#fbLockRow').isVisible(), false, 'no suggestions without a selection')
+    await openMenu(page, 'view')
     await page.locator('.btn.toggle[data-for="chordWindowChk"]').click()
     await page.locator('#fbLockRow').waitFor({ state: 'visible' })
     assert.equal(await page.locator('#fbLockLabel').textContent(), 'Lock selection (m1):')

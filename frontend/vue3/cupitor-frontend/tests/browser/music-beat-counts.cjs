@@ -1,6 +1,7 @@
 // Actual music.html + vendored OSMD, with a small deterministic MusicXML library.
 // Captures the score as displayed; no mocked renderer or screenshot styling.
 const { chromium } = require('playwright');
+const { openMenu } = require('./music-page.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -79,12 +80,14 @@ async function verify(browser, mobile) {
     });
     assert.deepEqual(collisions, [], 'automatic badges must not overlap in narrow or sustained-note bars');
     assert(style.height >= 22, 'beat badges keep a readable size on mobile');
-    await page.locator('#viewOptions').scrollIntoViewIfNeeded();
+    await page.locator('#viewMenuBtn').scrollIntoViewIfNeeded();
     await fs.promises.mkdir(screenshots, { recursive: true });
     await page.locator('#musicPreview').screenshot({ path: path.join(screenshots, mobile ? 'beat-counts-mobile.png' : 'beat-counts-desktop.png') });
 
     // Renaming a count changes its text, while its original metric strength remains.
+    await openMenu(page, 'view');
     await page.locator('#beatCountEditBtn').click();
+    await page.keyboard.press('Escape');
     await page.locator('[data-counter-key="1:3"] .beat-counter').click();
     await page.locator('#beatCountLabel').fill('THREE');
     await page.locator('#beatCountLabel').press('Tab');
@@ -130,8 +133,11 @@ async function verifyGuitar(browser, mobile) {
     await checkPlacement();
     await fs.promises.mkdir(screenshots, { recursive: true });
     await page.locator('#musicPreview').screenshot({ path: path.join(screenshots, mobile ? 'guitar-beat-counts-mobile.png' : 'guitar-beat-counts-desktop.png') });
+    await openMenu(page, 'seg');
     await page.locator('#segFrom').fill('2');
+    await openMenu(page, 'seg');
     await page.locator('#segTo').fill('2');
+    await openMenu(page, 'seg');
     await page.locator('#previewSegBtn').click();
     await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .beat-counter').length === 2);
     assert.equal(await page.locator('[data-counter-key="1:1"]').count(), 0, 'no counters for the undrawn bar');
