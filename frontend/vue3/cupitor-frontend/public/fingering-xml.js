@@ -37,12 +37,15 @@ function technicalOf(doc, notations) {
 // The noteIdx of the notes that share their position with a lower-noteIdx note (same pitch, same time,
 // another voice): they get no mark. `notes` are FNotes.
 export function unisonTwins(notes) {
-  const seen = new Set();
+  const seen = new Map();   // onset:grace:midi -> the first note there
   const twins = new Set();
   notes.slice().sort((a, b) => a.noteIdx - b.noteIdx).forEach(n => {
     if (n.tieContinue) return;
     const k = n.onset + ':' + (n.grace ? 1 : 0) + ':' + n.midi;
-    if (seen.has(k)) twins.add(n.noteIdx); else seen.add(k);
+    const f = seen.get(k);
+    // two voices with different printed strings are two notes on two strings: both are marked
+    if (f && !(f.printedString && n.printedString && f.printedString !== n.printedString)) twins.add(n.noteIdx);
+    else if (!f) seen.set(k, n);
   });
   return twins;
 }

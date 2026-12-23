@@ -299,6 +299,20 @@ describe('tuning, unisons and staying in position', () => {
     expect(p.assign[0]).toBeTruthy();
     expect(p.assign[1]).toEqual(p.assign[0]);
   });
+  test('a unison whose voices print different strings is played on two strings with two fingers', () => {
+    const notes = [fnote(0, 'E4', { onset: 0, end: 96, printedString: 2 }), fnote(1, 'E4', { onset: 0, end: 96, printedString: 1 }), fnote(2, 'A3', { onset: 96, end: 144 })];
+    const p = planFingering(notes, { anchor: 1 });
+    expect(p.unplaced).toEqual([]);
+    expect(p.assign[0].string).toBe(2);
+    expect(p.assign[1].string).toBe(1);
+    expect(p.assign[0].finger).not.toBe(p.assign[1].finger);
+    checkHand(p, notes);
+    // the same printed string, or none on one voice: still one position
+    const same = planFingering([fnote(0, 'F#4', { printedString: 2 }), fnote(1, 'F#4', { printedString: 2 })], { anchor: 1 });
+    expect(same.assign[1]).toEqual(same.assign[0]);
+    const one = planFingering([fnote(0, 'F#4', { printedString: 2 }), fnote(1, 'F#4')], { anchor: 1 });
+    expect(one.assign[1]).toEqual(one.assign[0]);
+  });
   test('a lock on either unison twin applies to both', () => {
     const notes = [fnote(0, 'E3', { onset: 0, end: 48 }), fnote(1, 'E3', { onset: 0, end: 48 })];
     const p = planFingering(notes, { anchor: 1, locks: { 1: 2 } });

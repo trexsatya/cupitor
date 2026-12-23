@@ -98,6 +98,15 @@ describe('addFingeringMarks', () => {
   });
 });
 
+describe('unisonTwins and strings', () => {
+  test('a unison split by different printed strings has no twin; the same or one missing string keeps it', () => {
+    const base = { midi: 60, onset: 0 };
+    expect([...unisonTwins([{ noteIdx: 0, ...base, printedString: 2 }, { noteIdx: 1, ...base, printedString: 1 }])]).toEqual([]);
+    expect([...unisonTwins([{ noteIdx: 0, ...base, printedString: 2 }, { noteIdx: 1, ...base, printedString: 2 }])]).toEqual([1]);
+    expect([...unisonTwins([{ noteIdx: 0, ...base, printedString: 2 }, { noteIdx: 1, ...base }])]).toEqual([1]);
+  });
+});
+
 describe('unisonTwins', () => {
   const n = (noteIdx, over = {}) => ({ noteIdx, midi: 60, onset: 0, grace: false, tieContinue: false, ...over });
   test('the higher noteIdx of a same-time same-pitch pair; ties and other pitches are not twins', () => {

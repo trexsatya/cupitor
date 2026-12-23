@@ -535,6 +535,7 @@ export function init(renderer, dom, hooks = {}) {
     if (!c.planned || c.plannedKey !== key) {
       // following the tab: its strings are the printed strings the planner must use (a string the score prints itself wins)
       const planNotes = follow ? c.notes.map((n) => (n.printedString == null && c.tab.strings[n.noteIdx] ? { ...n, printedString: c.tab.strings[n.noteIdx] } : n)) : c.notes;
+      c.twins = unisonTwins(planNotes);   // marks skip the merged twins (not a unison split by the tab's strings)
       c.planned = c.notes.length ? fingeringOptions(planNotes, { locks: state.locks, tuning: c.tuning, phraseLocks: state.phraseLocks }) : [];
       c.plannedKey = key;
     }

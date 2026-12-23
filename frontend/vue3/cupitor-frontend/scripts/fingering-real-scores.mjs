@@ -59,13 +59,14 @@ for (const f of files) {
   const shipped = fingeringNotesFromXml(src);
   const all = fingeringNotesFromXml(src, { withTab: true });   // the option is ignored by older code
   const notes = all.filter(n => !isTab(n));
-  const tabBy = new Map();
-  all.filter(isTab).forEach(n => tabBy.set(n.onset + ':' + n.midi, tech(els[n.noteIdx], 'string')));
-  const truthStr = (n) => tech(els[n.noteIdx], 'string') ?? tabBy.get(n.onset + ':' + n.midi) ?? null;
+  let tabAll = null;   // the TAB staff's strings per notation note (the panel's pairing), set once the tuning is known
+  const truthStr = (n) => tech(els[n.noteIdx], 'string') ?? (tabAll && tabAll.strings[n.noteIdx]) ?? null;
   const truthFinger = (n) => tech(els[n.noteIdx], 'fingering');
   const bare = notes.map(n => ({ ...n, printedFinger: null, printedString: null }));
   const stated = notesMod.tuningFromXml ? notesMod.tuningFromXml(src) : null;
   const tuning = noFit ? stated : fitTuningToNotes(stated, bare, notesMod.octaveChangeFromXml ? notesMod.octaveChangeFromXml(src) : 0);
+
+  tabAll = notesMod.tabStringsFromXml(src, tuning || [64, 59, 55, 50, 45, 40]);
 
   if (findPhrase) {
     // runs of notes where the tab uses string 2 at frets 5-9 for all but bass notes (more than 6 semitones below the run's middle)

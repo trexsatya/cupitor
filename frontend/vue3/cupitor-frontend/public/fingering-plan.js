@@ -245,12 +245,13 @@ export function melodyOf(notes, from, to) {
   return out;
 }
 
-function buildGroups(notes, locks, tuning, phraseLocks, pinned) {
+function buildGroups(notes, locks, tuning, phraseLocks, pinned, noSplit) {
   const placeable = [];   // search notes
   const unplaced = [];
   const droppedLocks = [];
   const droppedPrinted = [];   // printed fingers that could not be used (not locks the user made)
   const tieOrigin = {};   // tie note idx -> idx of the note it continues
+  const splitKey = {};    // note idx of a unison played on two strings -> its unison key
   const twinOf = {};      // unison note idx -> idx of the note it shares its position with
   const byMidi = new Map();
   const unisons = new Map();   // onset:grace:midi -> { n, twins }
@@ -266,9 +267,12 @@ function buildGroups(notes, locks, tuning, phraseLocks, pinned) {
     // the same pitch at the same time in two voices is one physical note
     const ukey = n.onset + ':' + (n.grace ? 1 : 0) + ':' + n.midi;
     const first = unisons.get(ukey);
-    if (first) { first.twins.push(n); twinOf[n.noteIdx] = first.n.noteIdx; continue; }
+    // two voices whose printed strings differ are played on two strings: they stay two notes
+    const split = first && first.n.printedString && n.printedString && first.n.printedString !== n.printedString && !(noSplit && noSplit.has(ukey));
+    if (split) { splitKey[n.noteIdx] = ukey; splitKey[first.n.noteIdx] = ukey; }
+    if (first && !split) { first.twins.push(n); twinOf[n.noteIdx] = first.n.noteIdx; continue; }
     const entry = { n, twins: [] };
-    unisons.set(ukey, entry);
+    if (!first) unisons.set(ukey, entry);
     entries.push(entry);
   }
   for (const { n, twins } of entries) {
@@ -310,7 +314,7 @@ function buildGroups(notes, locks, tuning, phraseLocks, pinned) {
       if (ph.string != null || ph.position != null) n.ph = ph;
     }
   }
-  return { groups, unplaced, droppedLocks, droppedPrinted, tieOrigin, twinOf };
+  return { groups, unplaced, droppedLocks, droppedPrinted, tieOrigin, twinOf, splitKey };
 }
 
 // One DP step: keep the cheapest state per key. release = number of held notes lifted early.
@@ -381,8 +385,23 @@ function dropFewestInner(states, group, nextOnset, anchor, cap) {
   return null;
 }
 
-function prepare(notes, locks, tuning, phraseLocks, pinned) {
-  return buildGroups(notes, locks, tuning, phraseLocks, pinned);
+function prepare(notes, locks, tuning, phraseLocks, pinned, noSplit) {
+  return buildGroups(notes, locks, tuning, phraseLocks, pinned, noSplit);
+}
+
+// Runs `runAll(prep)` (one plan or a list). A unison played on two strings that leaves a note unplaced
+// (the hand cannot hold both) goes back to one shared position, as when the strings are not printed.
+function withSplitFallback(args, runAll) {
+  const [notes, locks, tuning, phraseLocks, pinned] = args;
+  let noSplit = null;
+  for (;;) {
+    const prep = prepare(notes, locks, tuning, phraseLocks, pinned, noSplit);
+    const plans = runAll(prep);
+    const bad = new Set();
+    [].concat(plans).forEach(p => p.unplaced.forEach(i => { if (prep.splitKey[i]) bad.add(prep.splitKey[i]); }));
+    if (!bad.size) return plans;
+    noSplit = new Set([...(noSplit || []), ...bad]);
+  }
 }
 
 function run(prep, notes, anchor, cap) {
@@ -469,20 +488,20 @@ function collectReleases(best, out) {
 
 // `cap` is for tests that want a wider search.
 export function planFingering(notes, { anchor = 1, locks = {}, cap = STATE_CAP, tuning = STANDARD_TUNING, phraseLocks = [], pinned = null } = {}) {
-  return run(prepare(notes, locks, tuning, phraseLocks, pinned), notes, anchor, cap);
+  return withSplitFallback([notes, locks, tuning, phraseLocks, pinned], (prep) => run(prep, notes, anchor, cap));
 }
 
 export function fingeringOptions(notes, { locks = {}, cap = STATE_CAP, tuning = STANDARD_TUNING, phraseLocks = [] } = {}) {
-  const prep = prepare(notes, locks, tuning, phraseLocks);   // the three anchors share groups and cached hand shapes
+  const plans = withSplitFallback([notes, locks, tuning, phraseLocks, null], (prep) => ANCHORS.map(([anchor]) => run(prep, notes, anchor, cap)));   // the three anchors share groups and cached hand shapes
   const seen = new Set();
   const out = [];
-  for (const [anchor, label] of ANCHORS) {
-    const plan = run(prep, notes, anchor, cap);
+  ANCHORS.forEach(([, label], i) => {
+    const plan = plans[i];
     const key = JSON.stringify(plan.assign);
-    if (seen.has(key)) continue;
+    if (seen.has(key)) return;
     seen.add(key);
     out.push({ ...plan, label });
-  }
+  });
   return out.sort((a, b) => a.cost - b.cost);
 }
 
