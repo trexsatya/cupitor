@@ -14,7 +14,7 @@ function allPairs(arr, ok) {
 }
 
 // Standard EADGBE tuning. Keys are 1-based string numbers, 1 = high-E … 6 = low-E.
-// `notes[string][fret]` = note name; `octaves[string][fret]` = octave. Copied from guitar.js defaultSet.
+// `notes[string][fret]` = note name; `octaves[string][fret]` = octave. The note name and octave at every string and fret 0-19 in standard tuning; noteAt reads it when no other tuning is given.
 export const STANDARD_TUNING = {
   notes: {
     6: ['E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
