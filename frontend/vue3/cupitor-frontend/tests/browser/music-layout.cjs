@@ -581,7 +581,7 @@ async function main() {
     await sp.locator('#osmdPreview svg').first().waitFor();
     const svgW = () => sp.evaluate(() => document.querySelector('#osmdPreview svg').getBoundingClientRect().width);
     const stripBox = () => sp.evaluate(() => { const r = document.getElementById('fretboardPanel').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: r.height, vh: innerHeight }; });
-    const stripVar = h => sp.waitForFunction(h => Math.abs(parseFloat(document.getElementById('musicPreview').style.getPropertyValue('--fb-strip-h')) - h) <= 1, h);
+    const stripVar = async h => { await sp.waitForFunction(h => Math.abs(document.getElementById('fretboardPanel').getBoundingClientRect().height - h) <= 1, h); assert.equal(await sp.evaluate(() => document.getElementById('musicPreview').style.getPropertyValue('--fb-strip-h')), '', 'the page keeps no strip-height variable'); };
     const fbOpen = () => sp.locator('#fretboardPanel').evaluate(e => e.open);
 
     // The strip: the last box of the piece area, under the sheet, one line when collapsed.
@@ -589,7 +589,7 @@ async function main() {
     const stripW0 = await svgW();
     const closedBox = await stripBox();
     assert(closedBox.h < 60, 'collapsed, the strip is a summary line: ' + closedBox.h);
-    await stripVar(closedBox.h);   // --fb-strip-h follows the strip
+    await stripVar(closedBox.h);   // the strip follows its content
     await sp.locator('#fretboardPanel > summary').click();
     await sp.locator('#fbSvg circle').first().waitFor();
     const openBox = await stripBox();
@@ -603,7 +603,7 @@ async function main() {
     await sp.locator('#fretboardPanel > summary').click();
     assert.equal(await fbOpen(), false);
     assert.equal(await svgW(), stripW0, 'collapsing the strip leaves the sheet width alone');
-    await stripVar(closedBox.h);   // --fb-strip-h shrinks with it
+    await stripVar(closedBox.h);   // and shrinks with it
     await sp.locator('#fretboardPanel > summary').click();
 
     // Source: one radio group, labelled, arrow keys move between the radios.
@@ -756,7 +756,7 @@ async function main() {
         if (open !== await sh.locator('#fretboardPanel').evaluate(e => e.open)) await sh.locator('#fretboardPanel > summary').click();
         const g = await settled();
         assert(g.st < g.vh - 40, `one-bar sheet, strip ${open ? 'open' : 'collapsed'}: the strip is not at the window bottom ${JSON.stringify(g)}`);
-        assert(g.db <= g.st + 1, `one-bar sheet, strip ${open ? 'open' : 'collapsed'}: the drawer ends above the strip ${JSON.stringify(g)}`);
+        assert(g.db <= g.st, `one-bar sheet, strip ${open ? 'open' : 'collapsed'}: the drawer ends above the strip ${JSON.stringify(g)}`);
         assert(Math.abs(g.dt - g.bb) <= 1, `one-bar sheet, strip ${open ? 'open' : 'collapsed'}: the drawer starts at the bar ${JSON.stringify(g)}`);
         assert.equal(g.drawerHit && !g.stripHit, true, `one-bar sheet, strip ${open ? 'open' : 'collapsed'}: the drawer's last rows hit-test as the drawer, not the strip`);
       }

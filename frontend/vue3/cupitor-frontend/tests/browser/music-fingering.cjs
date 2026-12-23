@@ -91,6 +91,8 @@ async function main() {
     await target.click()
     await page.locator('#fingerPicker').waitFor({ state: 'visible' })
     assert.deepEqual(await page.locator('#fingerPicker button').allTextContents(), ['0', '1', '2', '3', '4', 'Clear'])
+    assert.equal(await page.locator('#fingerPicker').getAttribute('aria-modal'), null, 'the finger picker is a light-dismiss popover, not a modal')
+    assert.equal(await page.locator('#fingerPicker').getAttribute('data-owns-escape'), 'true', 'the picker owns its Escape')
     await page.locator('#fingerPicker button', { hasText: /^1$/ }).click()
     await page.waitForFunction(() => !document.getElementById('fingerPicker') || document.getElementById('fingerPicker').hidden)
     await page.waitForFunction(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].filter(e => /^[0-4]$/.test(e.textContent))[2]?.textContent === '1')

@@ -326,7 +326,7 @@
         }
         #fretboardPanel.fb-wrap{background:var(--bg-fff);border:1px solid var(--bd-d8dee8);border-radius:10px;padding:4px 14px 6px;margin-top:1rem}
         /* The strip sits at the bottom of the piece area and stays there while the sheet scrolls under it. The page sets
-           --fb-strip-h on #musicPreview to its live height. */
+           the tool drawer stops above it (the toolDrawer script measures it). */
         #fretboardPanel.fb-strip{position:sticky;bottom:0;z-index:85;border-radius:10px 10px 0 0;box-shadow:0 -4px 14px rgba(0,0,0,.12)}
         #fretboardPanel summary{cursor:pointer;font-weight:600}
         #fretboardPanel:not([data-source="fingering"]) .fb-fingering-only{display:none}
@@ -1925,7 +1925,8 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!fingerPickerEl) {
       fingerPickerEl = document.createElement('div');
       fingerPickerEl.id = 'fingerPicker';
-      fingerPickerEl.setAttribute('role', 'dialog'); fingerPickerEl.setAttribute('aria-modal', 'true'); fingerPickerEl.setAttribute('aria-label', 'Choose a finger');
+      fingerPickerEl.setAttribute('role', 'dialog'); fingerPickerEl.setAttribute('aria-label', 'Choose a finger');
+      fingerPickerEl.setAttribute('data-owns-escape', 'true');   // the tool drawer leaves Escape to it while it shows
       fingerPickerEl.hidden = true;
       document.body.appendChild(fingerPickerEl);
       document.addEventListener('pointerdown', e => { if (!fingerPickerEl.hidden && !fingerPickerEl.contains(e.target)) closeFingerPicker(); }, true);
@@ -4350,7 +4351,7 @@ Can you hear it?       &gt; ask()"></textarea>
   // The two panels are mutually exclusive so their floating overlays never stack on each other.
   document.getElementById('tagPanel').addEventListener('toggle', (e) => {
     const open = e.target.open;
-    if (open) { document.getElementById('phrasePanel').open = false; document.getElementById('rhythmPanel').open = false; }
+    if (open && !cmpMotifHome) { document.getElementById('phrasePanel').open = false; document.getElementById('rhythmPanel').open = false; }   // hosted in Compare, it leaves the drawer's panels alone
     if (!open && renderer) { renderer.setTagMode(false); document.getElementById('tagModeChk').checked = false; syncToggles(); }
     if (open) renderTagUI();
     updatePatternControls();
@@ -7774,7 +7775,7 @@ Can you hear it?       &gt; ask()"></textarea>
     }
     refresh();
   })();
-  // Fretboard strip: the settings and "more" menus, and the strip's live height (--fb-strip-h on the preview). The strip is a sticky box, so the sheet's width never depends on it.
+  // Fretboard strip: the settings and "more" menus, and the strip's bounded height. The strip is a sticky box, so the sheet's width never depends on it.
   (function fretboardStrip() {
     const byId = (id) => document.getElementById(id);
     createMenu({ button: byId('fbSettingsMenuBtn'), panel: byId('fbSettingsMenu') });
@@ -7789,7 +7790,6 @@ Can you hear it?       &gt; ask()"></textarea>
     const bound = () => {
       if (document.fullscreenElement === strip || !strip.open || strip.closest('#toolDrawer')) {
         scroller.style.removeProperty('--fb-scroll-max'); svg.style.removeProperty('--fb-svg-max');
-        host.style.setProperty('--fb-strip-h', strip.offsetHeight + 'px');
         return;
       }
       const vh = window.innerHeight;
@@ -7803,7 +7803,6 @@ Can you hear it?       &gt; ask()"></textarea>
       const diagram = Math.min(natural, Math.max(80, max - chrome - rows));
       svg.style.setProperty('--fb-svg-max', Math.round(diagram) + 'px');
       scroller.style.setProperty('--fb-scroll-max', Math.max(24, Math.round(max - chrome - diagram)) + 'px');
-      host.style.setProperty('--fb-strip-h', strip.offsetHeight + 'px');
     };
     let framed = 0;
     const measure = () => { if (!framed) framed = requestAnimationFrame(() => { framed = 0; bound(); }); };
@@ -7847,7 +7846,7 @@ Can you hear it?       &gt; ask()"></textarea>
       const strip = stripBox.getBoundingClientRect();
       const bottom = stripBox.closest('#toolDrawer') || !strip.height ? window.innerHeight : Math.min(strip.top, window.innerHeight);
       host.style.setProperty('--drawer-dy', Math.round(top - dock.getBoundingClientRect().top) + 'px');
-      host.style.setProperty('--drawer-h', Math.max(0, Math.round(bottom - top)) + 'px');
+      host.style.setProperty('--drawer-h', Math.max(0, Math.floor(bottom) - Math.round(top)) + 'px');
     };
     let framed = 0;
     const fitSoon = () => { if (!framed) framed = requestAnimationFrame(() => { framed = 0; fit(); }); };

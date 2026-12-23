@@ -121,6 +121,19 @@ describe('createDrawer', () => {
     expect(drawer.current()).toBe(null);
   });
 
+  test('Escape belongs to a showing popover that marks itself data-owns-escape', () => {
+    const { $, drawer } = setup();
+    const pop = document.createElement('div');
+    pop.setAttribute('data-owns-escape', 'true');
+    document.body.appendChild(pop);
+    drawer.open('a');
+    key($('ain'), 'Escape');
+    expect(drawer.current()).toBe('a');
+    pop.hidden = true;
+    key($('ain'), 'Escape');
+    expect(drawer.current()).toBe(null);
+  });
+
   test('Escape does not reach listeners above the drawer', () => {
     const { $, drawer } = setup();
     const seen = jest.fn();
