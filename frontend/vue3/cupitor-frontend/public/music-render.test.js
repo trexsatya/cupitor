@@ -1439,3 +1439,24 @@ describe("svgHtmlLabel vAlign 'bottom'", () => {
     expect(fo.firstChild.getAttribute('style')).toContain('line-height:12.5px');
   });
 });
+
+import { nearestDrawnNote } from './music-render.js';
+
+describe('nearestDrawnNote', () => {
+  const box = (x, y) => ({ getBoundingClientRect: () => ({ left: x - 4, right: x + 4, top: y - 3, bottom: y + 3 }) });
+  it('picks the note under the mark in a two-note chord', () => {
+    const lo = { measure: 1, midi: 60, el: box(100, 80) };
+    const hi = { measure: 1, midi: 64, el: box(100, 60) };
+    const other = { measure: 2, midi: 64, el: box(130, 60) };
+    expect(nearestDrawnNote([lo, hi, other], 98, 79)).toBe(lo);
+    expect(nearestDrawnNote([lo, hi, other], 98, 61)).toBe(hi);
+  });
+  it('prefers the nearer column in the same measure', () => {
+    const a = { measure: 1, midi: 60, el: box(100, 60) };
+    const b = { measure: 1, midi: 62, el: box(140, 60) };
+    expect(nearestDrawnNote([a, b], 135, 60)).toBe(b);
+  });
+  it('returns null for an empty list', () => {
+    expect(nearestDrawnNote([], 0, 0)).toBeNull();
+  });
+});

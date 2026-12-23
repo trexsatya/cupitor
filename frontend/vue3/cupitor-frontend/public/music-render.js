@@ -700,6 +700,21 @@ export function drawnNotesOf(osmd) {
   return out;
 }
 
+// The drawn note a point (a fingering mark, in client pixels) belongs to: the one whose notehead is
+// nearest horizontally (0 when the point is over it, so notes of other bars lose to the mark's own),
+// ties going to the notehead whose centre is vertically closest. null when nothing is drawn.
+export function nearestDrawnNote(drawn, x, y) {
+  let best = null, bestDx = Infinity, bestDy = Infinity;
+  (drawn || []).forEach((n) => {
+    const r = n.el && n.el.getBoundingClientRect && n.el.getBoundingClientRect();
+    if (!r) return;
+    const dx = x < r.left ? r.left - x : (x > r.right ? x - r.right : 0);
+    const dy = Math.abs(y - (r.top + r.bottom) / 2);
+    if (dx < bestDx || (dx === bestDx && dy < bestDy)) { best = n; bestDx = dx; bestDy = dy; }
+  });
+  return best;
+}
+
 // Push per-voice NoteheadColor onto the OSMD model, so the colour survives re-renders. `indexSink`,
 // when given, is filled with voice object → its global voice index (the same index voiceColor uses),
 // letting a rendered note be traced back to a stable voice id. No-op on a sheet without instruments
@@ -1239,6 +1254,8 @@ export function createMusicRenderer(container, opts = {}) {
   let measureOffset = 0;     // sequential MeasureNumber − printed number (the pickup/anacrusis shift)
   let sourceXml = '';        // the piece's MusicXML as stored, so the layout can be rebuilt from it
   let alignBars = null;      // printed bars forced to start a line, or null for the score as engraved
+  let sheetDecorator = null; // fn(xml) → xml applied to what OSMD is handed (e.g. fingering marks), or null
+  let fingeringCb = null;    // onFingeringClick's callback
   let colorVoices = true;    // voices are colored by default; the UI checkbox starts checked
   let noteNames = false;
   let noteNameOpts = null;   // { fit, onFit } from setNoteNameOptions; null draws the plain labels
@@ -3327,6 +3344,41 @@ export function createMusicRenderer(container, opts = {}) {
     });
   }
 
+  // What OSMD is handed: the stored source, with the phrase-align breaks and then the decorator applied.
+  // With neither, the stored bytes go in untouched (see setPhraseAlign for why that matters).
+  function loadedXml() {
+    const base = alignBars ? setSystemBreaks(sourceXml, alignBars) : sourceXml;
+    return stripBracketOnlyTuplets(sheetDecorator ? sheetDecorator(base) : base);
+  }
+  // Load loadedXml() and put the view back: a load starts a fresh sheet, so zoom and the drawn window
+  // are said again, then everything is redrawn.
+  async function reloadKeepingView() {
+    const wasFull = shownFrom <= 1 && shownTo >= totalMeasures;
+    await osmd.load(loadedXml());
+    counterBarWidths.clear();
+    totalMeasures = (osmd.Sheet && osmd.Sheet.SourceMeasures && osmd.Sheet.SourceMeasures.length) || 0;
+    computeMeasureOffset();
+    osmd.Zoom = currentZoom;
+    if (wasFull) { shownFrom = 1; shownTo = totalMeasures || Number.MAX_SAFE_INTEGER; }
+    osmd.setOptions({ drawFromMeasureNumber: shownFrom, drawUpToMeasureNumber: shownTo });
+    redraw();
+  }
+  // Clicks on a fingering mark go to onFingeringClick's callback with the note the mark belongs to.
+  if (container && container.addEventListener) {
+    container.addEventListener('click', (ev) => {
+      if (!fingeringCb) return;
+      const t = ev.target;
+      const mark = t && t.closest && t.closest('.vf-fingering, .vf-frethandfinger');
+      if (!mark || !container.contains(mark)) return;
+      const r = mark.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const n = nearestDrawnNote(drawnNotesOf(osmd), x, y);
+      const sm = n && n.gm && n.gm.parentSourceMeasure;
+      if (!sm || !Number.isFinite(sm.measureListIndex)) return;
+      try { fingeringCb({ measureIndex: sm.measureListIndex, midi: n.midi, beats: n.beats, x, y }); } catch (_) {}
+    });
+  }
+
   return {
     osmd,
     getGuessedChordSequence,
@@ -3339,6 +3391,7 @@ export function createMusicRenderer(container, opts = {}) {
       beatCounterEdits = copyBeatCounterEdits(detail.beatCounters);
       selectedBeatCounter = null;
       alignBars = null;            // a fresh piece is drawn as engraved
+      sheetDecorator = null;
       wantScrollTop = null;        // a new piece opens at its beginning, not at the last one's place
       applyAlignRules();
       await osmd.load(stripBracketOnlyTuplets(detail.source));
@@ -3388,19 +3441,7 @@ export function createMusicRenderer(container, opts = {}) {
       // piece came back as 7 systems where it had always drawn 6, and stayed there. Whatever OSMD does
       // with those marks beyond the documented rule, the only layout guaranteed to be the one the app has
       // always drawn is the one from the bytes it has always loaded.
-      const wasFull = shownFrom <= 1 && shownTo >= totalMeasures;
-      await osmd.load(stripBracketOnlyTuplets(alignBars ? setSystemBreaks(sourceXml, alignBars) : sourceXml));
-      counterBarWidths.clear();
-      totalMeasures = (osmd.Sheet && osmd.Sheet.SourceMeasures && osmd.Sheet.SourceMeasures.length) || 0;
-      computeMeasureOffset();
-      // A load starts a fresh sheet, so everything the VIEW had to say about the old one has to be said
-      // again. Both of these were missed at first, and the piece came back laid out differently after a
-      // round trip through the toggle — same bytes, 7 systems where it had always drawn 6 — because the
-      // responsive zoom had silently gone back to 1 and the drawn window with it.
-      osmd.Zoom = currentZoom;
-      if (wasFull) { shownFrom = 1; shownTo = totalMeasures || Number.MAX_SAFE_INTEGER; }
-      osmd.setOptions({ drawFromMeasureNumber: shownFrom, drawUpToMeasureNumber: shownTo });
-      redraw();
+      await reloadKeepingView();
       // A phrase that wrapped cannot be read against another bar for bar, which is the only reason to
       // align in the first place — so shrink until it fits rather than leaving the reader to do it. Zoom
       // is the lever because it is the one the sheet already has; the alternative, pinning a fixed bar
@@ -3423,6 +3464,14 @@ export function createMusicRenderer(container, opts = {}) {
       const common = starts.filter((s) => s === starts[1]).length;   // [0] holds the clef, so compare to [1]
       return { on: !!alignBars, systems, aligned: alignBars ? common : 0, wrapped, zoom: osmd.Zoom };
     },
+    // Reload the sheet through fn(xml) → xml (null clears it); view state is kept.
+    async setSheetDecorator(fn) {
+      sheetDecorator = typeof fn === 'function' ? fn : null;
+      if (!sourceXml) return;
+      await reloadKeepingView();
+    },
+    getSourceXml() { return sourceXml || null; },
+    onFingeringClick(cb) { fingeringCb = typeof cb === 'function' ? cb : null; },
     getPhraseAlign() { return alignBars ? [...alignBars] : null; },
     showFull() {
       osmd.setOptions({ drawFromMeasureNumber: 1, drawUpToMeasureNumber: totalMeasures || Number.MAX_SAFE_INTEGER });
