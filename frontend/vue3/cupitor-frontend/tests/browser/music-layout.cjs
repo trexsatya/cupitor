@@ -991,6 +991,22 @@ async function main() {
       await vp.close();
     }
 
+    // A phone always starts with the column shown, whatever a wide window saved.
+    {
+      const hp = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      hp.on('pageerror', e => errors.push(e.message));
+      hp.setDefaultTimeout(20000);
+      await hp.route('**/*', serve);
+      await hp.goto('http://127.0.0.1:3000/music.html');
+      await hp.evaluate(() => localStorage.setItem('cupitor:music:layout:leftCollapsed', 'true'));
+      await hp.reload();
+      await hp.locator('#topBar').waitFor();
+      assert.equal(await hp.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), false, 'the phone home page shows the column');
+      assert.equal(await hp.locator('#leftCol').isVisible(), true);
+      assert.equal(await hp.evaluate(() => localStorage.getItem('cupitor:music:layout:leftCollapsed')), 'true', 'the saved wide-window choice is left alone');
+      await hp.close();
+    }
+
     // The phone breakpoint: CSS and script agree that 699 px is a phone and 700 px is not; a phone never saves the column's state.
     {
       const bp = await browser.newPage({ viewport: { width: 700, height: 844 } });

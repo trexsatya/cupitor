@@ -7729,7 +7729,9 @@ Can you hear it?       &gt; ask()"></textarea>
     // Between 700 and 1099 px the column always starts collapsed. Only a window of 1100 px or more saves the choice.
     const narrow = () => window.innerWidth >= 700 && window.innerWidth < 1100;
     const remembers = () => window.innerWidth >= 1100;   // only a wide window saves the choice
-    setCollapsed(narrow() || read() === 'true', { save: false, relayoutSheet: false });
+    // On a phone the column is the home page (an open piece covers it), so it always starts shown.
+    const startCollapsed = () => !window.matchMedia(PHONE_QUERY).matches && (narrow() || read() === 'true');
+    setCollapsed(startCollapsed(), { save: false, relayoutSheet: false });
     setView('search');
     toggle.addEventListener('click', () => setCollapsed(!col.classList.contains('collapsed')));
     for (const [name, btn] of Object.entries(views)) {

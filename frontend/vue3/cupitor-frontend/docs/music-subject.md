@@ -581,8 +581,8 @@ left to right:
   list), **Search** (Chord, Melody and Notes search and the results) or the
   **Practice log**. At 1100 px and wider it sits beside the piece and starts as
   you last left it. From 700 to 1099 px it always starts collapsed; ☰ and the
-  view buttons open it. On a phone (under 700 px) it starts as last saved from a
-  wide window and ☰ changes it for that visit only.
+  view buttons open it. On a phone (under 700 px) it is the home page and always starts
+  shown; ☰ hides it for that visit only.
 - **Piece header.** The title and key badge, **Piece key**, **Notes**,
   **Fullscreen** and **Close**.
 - **Playback bar.** It stays in view under the top bar while the sheet scrolls
