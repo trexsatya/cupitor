@@ -68,7 +68,7 @@ async function serve(route) {
 }
 
 async function main() {
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] });
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 500 } });
     const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -144,6 +144,8 @@ async function main() {
     // Collapse: the sheet gets wider, keeps its highlights and its scroll position.
     const svgWidth = () => page.evaluate(() => document.querySelector('#osmdPreview svg').getBoundingClientRect().width);
     const colWidth = () => page.evaluate(() => document.getElementById('leftCol').getBoundingClientRect().width);
+    const litColors = () => page.evaluate(() => [...document.querySelectorAll('#osmdPreview path[data-chord-orig]')].map(p => p.getAttribute('fill')).sort());
+    const colors = await litColors();
     const before = await svgWidth();
     assert((await colWidth()) > 200, 'the column is open at 1400 px');
     assert.equal(await page.locator('#tbCollapse').getAttribute('aria-expanded'), 'true');
@@ -160,7 +162,30 @@ async function main() {
     await page.locator('#tbCollapse').click();
     await page.waitForFunction(w => document.querySelector('#osmdPreview svg').getBoundingClientRect().width < w - 20, wide);
     assert.equal(await lit(), 3, 'the highlights survive expanding');
+    assert.deepEqual(await litColors(), colors, 'the same colours after collapse and expand');
     assert.equal(await page.locator('#tbCollapse').getAttribute('aria-expanded'), 'true');
+
+    // The bar band of the match stays when the whole piece is shown.
+    await page.locator('#previewFullBtn').click();
+    await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .measure-hl-layer').length > 0);
+    const bands = () => page.locator('#osmdPreview .measure-hl-layer').count();
+    const bandsBefore = await bands();
+    await page.locator('#tbCollapse').click();
+    await page.waitForTimeout(500);
+    assert.equal(await bands(), bandsBefore, 'the bar band survives collapsing');
+    await page.locator('#tbCollapse').click();
+    await page.waitForTimeout(500);
+    assert.equal(await bands(), bandsBefore, 'the bar band survives expanding');
+
+    // A piece opened from the Library after a result carries no stale match through a collapse.
+    await page.locator('#tbLibrary').click();
+    await page.locator('#pieceList .previewBtn').first().click();
+    await page.waitForFunction(() => document.querySelector('#osmdPreview svg') && !document.querySelector('#osmdPreview.loading'));
+    assert.equal(await lit(), 0, 'a freshly opened piece has nothing lit');
+    await page.locator('#tbCollapse').click();
+    await page.waitForTimeout(500);
+    assert.equal(await lit(), 0, 'no stale match is painted after collapsing');
+    await page.locator('#tbCollapse').click();
 
     // A view button opens a collapsed column.
     await page.locator('#tbCollapse').click();
@@ -180,8 +205,39 @@ async function main() {
     await page.reload();
     assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), false, 'expanding is remembered too');
 
+    // The cursor and the fingering marks stay on their notes through a collapse and expand.
+    await page.goto('http://127.0.0.1:3000/music.html?piece=etude');
+    await page.locator('#osmdPreview svg').first().waitFor();
+    await page.locator('#fretboardPanel > summary').click();
+    await page.locator('#fbSrcFingering').click();
+    await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length > 0);
+    const marks = () => page.evaluate(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent).join(','));
+    const markCount = () => page.locator('#osmdPreview .cf-fingering').count();
+    const marksBefore = await marks();
+    await page.locator('#playBtn').click();
+    await page.waitForFunction(() => { const c = document.querySelector('#osmdPreview [id^="cursorImg"]'); return c && c.style.display !== 'none' });
+    await page.locator('#pauseBtn').click();
+    // How far the cursor is from the nearest notehead's left edge.
+    const cursorGap = () => page.evaluate(() => {
+      const c = document.querySelector('#osmdPreview [id^="cursorImg"]');
+      if (!c || c.style.display === 'none') return null;
+      const x = c.getBoundingClientRect().left;
+      return Math.min(...[...document.querySelectorAll('#osmdPreview .vf-notehead')].map(n => Math.abs(n.getBoundingClientRect().left - x)));
+    });
+    assert((await cursorGap()) < 30, 'the cursor sits on a note');
+    for (const step of ['collapsing', 'expanding']) {
+      await page.locator('#tbCollapse').click();
+      await page.waitForTimeout(600);
+      assert.equal(await marks(), marksBefore, 'the fingering marks survive ' + step);
+      const gap = await cursorGap();
+      assert(gap !== null && gap < 30, 'the cursor stays on a note after ' + step + ': ' + gap);
+    }
+    assert((await markCount()) > 0);
+
     // Between 700 and 1099 px the column starts collapsed; the top-bar buttons open it.
+    // Even when the column was left open at a wide width, 700-1099 px starts collapsed; wide keeps its choice.
     const narrow = await browser.newPage({ viewport: { width: 900, height: 900 } });
+    await narrow.addInitScript(() => localStorage.setItem('cupitor:music:layout:leftCollapsed', 'false'));
     narrow.setDefaultTimeout(20000);
     narrow.on('pageerror', e => errors.push(e.message));
     await narrow.route('**/*', serve);
@@ -191,6 +247,11 @@ async function main() {
     await narrow.locator('#tbSearch').click();
     assert.equal(await narrow.locator('#searchView').isVisible(), true);
     assert.equal(await narrow.locator('#tbCollapse').getAttribute('aria-expanded'), 'true');
+    await narrow.locator('#tbCollapse').click();
+    assert.equal(await narrow.evaluate(() => localStorage.getItem('cupitor:music:layout:leftCollapsed')), 'false', 'toggling at 900 px leaves the wide choice alone');
+    await narrow.setViewportSize({ width: 1400, height: 900 });
+    await narrow.reload();
+    assert.equal(await narrow.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), false, 'the saved wide choice applies at 1400 px');
 
     assert.deepEqual(errors, []);
     console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed');

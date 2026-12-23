@@ -3340,6 +3340,46 @@ export function createMusicRenderer(container, opts = {}) {
 
   function setZoom(factor) { currentZoom = factor || 1; osmd.Zoom = factor; redraw(); }
 
+  // The noteheads lit now, as {measure, midi, inBar, color}: an identity that survives a render
+  // (measure + pitch + position from the barline, as applyExtraNoteHighlight matches marks).
+  function snapshotLitNotes() {
+    const out = [];
+    const byM = renderedNotesByMeasure();
+    Object.keys(byM).forEach((m) => {
+      (byM[m] || []).forEach((n) => {
+        const lit = n.el && n.el.querySelector && n.el.querySelector('path[data-chord-orig]');
+        if (!lit || n.midi == null) return;
+        out.push({ measure: Number(m), midi: n.midi, inBar: (n.onsetBeats || 0) - measureStartBeat(Number(m)), color: lit.getAttribute('fill') });
+      });
+    });
+    return out;
+  }
+
+  // Light the freshly drawn noteheads that match a snapshot, each claimed once, in their old colours.
+  function relightNotes(snapshot) {
+    if (!snapshot.length) return;
+    const byM = renderedNotesByMeasure();
+    const claimed = new Set();
+    snapshot.forEach((s) => {
+      let best = null, gap = Infinity;
+      (byM[s.measure] || []).forEach((n) => {
+        if (n.midi !== s.midi || claimed.has(n)) return;
+        const g = Math.abs((n.onsetBeats || 0) - measureStartBeat(s.measure) - s.inBar);
+        if (g < gap) { gap = g; best = n; }
+      });
+      if (!best) return;
+      claimed.add(best);
+      highlightNotes([best], s.color);
+    });
+  }
+
+  // A re-layout of the same piece for a new width: the lit noteheads stay lit.
+  function relayout(viewportWidth) {
+    const lit = snapshotLitNotes();
+    setZoom(responsiveZoom(viewportWidth));
+    relightNotes(lit);
+  }
+
   // The pickup/anacrusis shift between the app's sequential numbering (music-encoding counts the
   // pickup as measure 1) and the score's printed numbers. Primary: the count of leading implicit
   // (pickup) measures — robust regardless of OSMD's internal MeasureNumber semantics. Fallback for
@@ -4248,6 +4288,7 @@ export function createMusicRenderer(container, opts = {}) {
       try { window.scrollTo({ top: next, behavior: 'smooth' }); } catch (_) { window.scrollTo(0, next); }
       return true;
     },
-    applyResponsiveZoom(viewportWidth) { setZoom(responsiveZoom(viewportWidth)); }
+    applyResponsiveZoom(viewportWidth) { setZoom(responsiveZoom(viewportWidth)); },
+    relayout,
   };
 }

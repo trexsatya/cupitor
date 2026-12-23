@@ -1039,6 +1039,19 @@ describe('highlightExtraNotes persistence', () => {
     expect(fillOf(osmd)).toBe('#C62828');   // must be re-applied, not left default
   });
 
+  test('a re-layout keeps the lit noteheads lit in their colour; a plain redraw does not', async () => {
+    const osmd = fakeGraphicOsmd();
+    const r = createMusicRenderer(document.createElement('div'), { osmdFactory: () => osmd });
+    await r.loadDetail({ format: 'musicxml', source: '<xml/>' });
+    expect(r.highlightNoteGroup([{ measure: 1, pc: 0, inBar: 0 }], [1, 1], 1)).toHaveLength(1);
+    const lit = fillOf(osmd);
+    expect(lit).not.toBe('#000000');
+    r.relayout(900);
+    expect(fillOf(osmd)).toBe(lit);
+    r.applyResponsiveZoom(900);   // loading a piece / explicit redraw clears
+    expect(fillOf(osmd)).toBe('#000000');
+  });
+
   test('loading a new piece drops stale added-note marks', async () => {
     const osmd = fakeGraphicOsmd();
     const r = createMusicRenderer(document.createElement('div'), { osmdFactory: () => osmd });
