@@ -34,9 +34,7 @@ Guitar first. Piano comes later as its own design.
      chord does not count);
    - barres;
    - high frets, with a small extra cost.
-   Open strings are cheap while the hand is in open position. When the hand
-   is up the neck, a fretted note within reach is preferred over an open
-   string, so the hand stays in position.
+   Open strings are cheap.
 3. Frets 0–19. The tuning is read from the score (`<staff-tuning>` in the
    staff details, e.g. drop D). Without one, standard tuning (E A D G B E).
 4. Up to 3 fingering options are offered, each kept in a different neck area
