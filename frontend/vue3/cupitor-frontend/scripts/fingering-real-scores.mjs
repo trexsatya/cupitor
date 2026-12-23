@@ -3,6 +3,8 @@
 // fingering. Printed marks are stripped from the planner's input, so nothing is a lock.
 //
 //   node scripts/fingering-real-scores.mjs [--dir <details dir>] <piece.json> ...
+//   --follow-tab   plan with the strings of the score's TAB staff (consistent tab notes only, as the panel does) and
+//             report how many tab notes were ignored and how often the string = tab on the notes that follow it
 //   --nofit   plan with the tuning as the score states it (no octave fit)
 //   --phrase FROM-TO:string=S | FROM-TO:position=P   lock noteIdx FROM..TO (melody to a string, or the hand to a position);
 //             reports the string match with the tab inside and outside the phrase, with and without the lock
@@ -25,13 +27,13 @@ const { fingeringNotesFromXml } = notesMod;
 const { fingeringOptions, fitTuningToNotes } = await import(path.join(root, 'public/fingering-plan.js'));
 
 const DEFAULT_DIR = '/Users/satyendra.kumar/Personal-Projects/trexsatya.github.io/db/music/western/details';
-let noFit = false;
+let noFit = false, followTab = false;
 let phrase = null, findPhrase = false;
 let dir = process.env.FINGERING_SCORES_DIR || DEFAULT_DIR;
 const files = [];
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
-  if (argv[i] === '--dir') dir = argv[++i]; else if (argv[i] === '--nofit') noFit = true; else if (argv[i] === '--find-phrase') findPhrase = true;
+  if (argv[i] === '--dir') dir = argv[++i]; else if (argv[i] === '--nofit') noFit = true; else if (argv[i] === '--follow-tab') followTab = true; else if (argv[i] === '--find-phrase') findPhrase = true;
   else if (argv[i] === '--phrase') { const m = /^(\d+)-(\d+):(string|position)=(\d+)$/.exec(argv[++i]); if (!m) { console.error('bad --phrase'); process.exit(1); } phrase = { fromNoteIdx: +m[1], toNoteIdx: +m[2], [m[3]]: +m[4] }; }
   else files.push(argv[i]);
 }
@@ -79,8 +81,13 @@ for (const f of files) {
     });
     flush(notes.length - 1);
   }
+  let tabInfo = null, planNotes = bare;
+  if (followTab) {
+    tabInfo = notesMod.tabStringsFromXml(src, tuning || [64, 59, 55, 50, 45, 40]);
+    planNotes = bare.map(n => (tabInfo.strings[n.noteIdx] ? { ...n, printedString: tabInfo.strings[n.noteIdx] } : n));
+  }
   const t0 = Date.now();
-  const opts = fingeringOptions(bare, tuning ? { tuning } : {});
+  const opts = fingeringOptions(planNotes, tuning ? { tuning } : {});
   const ms = Date.now() - t0;
   console.log(`\n== ${f.slice(0, 50)} | notes ${notes.length} (default read gives ${shipped.length}, tab notes ${all.length - notes.length}), tuning ${tuning ? tuning.join(',') : 'standard'}, plan ${ms} ms`);
   for (const o of opts) {
@@ -91,8 +98,12 @@ for (const f of files) {
       const ts = truthStr(n); if (ts) { sN++; if (ts === a.string) sOk++; }
       const tf = truthFinger(n); if (tf != null && tf >= 0 && tf <= 4) { fN++; if (tf === a.finger) fOk++; }
     });
-    console.log(`  ${o.label.padEnd(20)} effort ${Math.round(o.cost)} unplaced ${o.unplaced.length} mean fret ${(frets / (placed || 1)).toFixed(1)} | string = tab ${pct(sOk, sN)} (${sOk}/${sN}) | finger = printed ${pct(fOk, fN)} (${fOk}/${fN})`);
+    let cN = 0, cOk = 0;
+    if (tabInfo) notes.forEach(n => { const a = o.assign[n.noteIdx]; if (!a || n.tieContinue || !tabInfo.strings[n.noteIdx]) return; cN++; if (a.string === tabInfo.strings[n.noteIdx]) cOk++; });
+    const followCol = tabInfo ? ` | on consistent tab notes ${pct(cOk, cN)} (${cOk}/${cN})` : '';
+    console.log(`  ${o.label.padEnd(20)} effort ${Math.round(o.cost)} unplaced ${o.unplaced.length} mean fret ${(frets / (placed || 1)).toFixed(1)} | string = tab ${pct(sOk, sN)} (${sOk}/${sN}) | finger = printed ${pct(fOk, fN)} (${fOk}/${fN})${followCol}`);
   }
+  if (tabInfo) console.log(`  follow the tab: ${Object.keys(tabInfo.strings).length} notation notes take a tab string, ${tabInfo.ignored} tab notes ignored as inconsistent`);
   if (phrase) {
     const inside = (n) => n.noteIdx >= phrase.fromNoteIdx && n.noteIdx <= phrase.toNoteIdx;
     const opts0 = fingeringOptions(bare, tuning ? { tuning } : {});

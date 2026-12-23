@@ -1,5 +1,5 @@
 // public/fingering-notes.test.js — the notes the guitar fingering planner reads from MusicXML.
-import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml } from './fingering-notes.js';
+import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml, tabStringsFromXml } from './fingering-notes.js';
 
 const step = (name) => {
   const m = /^([A-G])([#b]?)(\d)?$/.exec(name);
@@ -152,5 +152,31 @@ describe('octaveChangeFromXml', () => {
   test('a note carries its voice', () => {
     const f = fingeringNotesFromXml(piece([n('C', 1, { voice: 2 }) + n('D', 1)]));
     expect(f.map(x => x.voice)).toEqual(['2', '1']);
+  });
+});
+
+describe('tabStringsFromXml', () => {
+  const STD = [64, 59, 55, 50, 45, 40];
+  const tabNote = (name, dur, string, fret) => withStaff(name, dur, 2).replace('</note>', `<notations><technical><string>${string}</string><fret>${fret}</fret></technical></notations></note>`);
+  // E4 on string 1 fret 0, G4 on string 2 fret 8, A4 claimed on string 1 fret 3 (that is G4: inconsistent)
+  const body = withStaff('E', 1, 1) + withStaff('G', 1, 1) + withStaff('A', 1, 1)
+    + back(3) + tabNote('E', 1, 1, 0) + tabNote('G', 1, 2, 8) + tabNote('A', 1, 1, 3);
+  test('a consistent tab note gives its notation note the string; an inconsistent one is ignored and counted', () => {
+    const t = tabStringsFromXml(tabPiece(CLEFS, body), STD);
+    expect(t).toEqual({ hasTab: true, strings: { 0: 1, 1: 2 }, ignored: 1 });
+  });
+  test('a tab note must match onset and midi', () => {
+    const shifted = withStaff('E', 1, 1) + back(1) + fwd(1) + tabNote('E', 1, 1, 0);
+    expect(tabStringsFromXml(tabPiece(CLEFS, shifted), STD).strings).toEqual({});
+  });
+  test('the tuning decides consistency', () => {
+    const drop = [64, 59, 55, 50, 45, 38];
+    const low = withStaff('D', 1, 1).replace(/<octave>4/, '<octave>2') + back(1) + tabNote('D', 1, 6, 0).replace(/<octave>4/, '<octave>2');
+    expect(tabStringsFromXml(tabPiece(CLEFS, low), drop)).toEqual({ hasTab: true, strings: { 0: 6 }, ignored: 0 });
+    expect(tabStringsFromXml(tabPiece(CLEFS, low), STD)).toEqual({ hasTab: true, strings: {}, ignored: 1 });
+  });
+  test('no tab staff, or no xml: hasTab false', () => {
+    expect(tabStringsFromXml(piece([n('C', 1)]), STD)).toEqual({ hasTab: false, strings: {}, ignored: 0 });
+    expect(tabStringsFromXml('', STD)).toEqual({ hasTab: false, strings: {}, ignored: 0 });
   });
 });

@@ -210,3 +210,34 @@ export function noteCountOfXml(xml) {
   if (!doc || doc.getElementsByTagName('parsererror').length) return 0;
   return notesOfFirstPart(doc).length;
 }
+
+// What the score's own TAB staff says about the strings, for `tuning` (the fitted open-string MIDI
+// numbers, string 1 first). A TAB note is consistent when its pitch is the open string plus its fret
+// (<string>, <fret>); the others are ignored and counted. A notation note takes the string of the first
+// TAB note with the same onset and midi, when that note is consistent.
+//   { hasTab, strings: { [noteIdx of a notation note]: string }, ignored }
+export function tabStringsFromXml(xml, tuning) {
+  const out = { hasTab: false, strings: {}, ignored: 0 };
+  if (!xml || typeof xml !== 'string' || !tuning || tuning.length !== 6) return out;
+  let doc;
+  try { doc = new DOMParser().parseFromString(xml, 'application/xml'); } catch (_) { return out; }
+  if (!doc || doc.getElementsByTagName('parsererror').length) return out;
+  const part = doc.getElementsByTagName('part')[0];
+  if (!part || !tabStavesOf(part).size) return out;
+  out.hasTab = true;
+  const els = notesOfFirstPart(doc);
+  const all = fingeringNotesFromXml(xml, { withTab: true });
+  const first = new Map();   // onset:midi -> the string of the first TAB note there (null when inconsistent)
+  all.filter(n => n.tab).forEach(n => {
+    const string = printedNumber(els[n.noteIdx], 'string'), fret = printedNumber(els[n.noteIdx], 'fret');
+    const ok = string >= 1 && string <= 6 && fret != null && tuning[string - 1] + fret === n.midi;
+    if (!ok) out.ignored++;
+    const key = n.onset + ':' + n.midi;
+    if (!first.has(key)) first.set(key, ok ? string : null);
+  });
+  all.filter(n => !n.tab).forEach(n => {
+    const s = first.get(n.onset + ':' + n.midi);
+    if (s) out.strings[n.noteIdx] = s;
+  });
+  return out;
+}
