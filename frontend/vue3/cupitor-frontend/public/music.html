@@ -284,13 +284,13 @@
           }
           body.preview-open { overflow: hidden; }   /* lock the page behind the dialog */
         }
-        #fretboardPanel.fb-wrap{background:var(--bg-fff);border:1px solid var(--bd-d8dee8);border-radius:10px;padding:8px 14px;margin-top:1rem}
+        #fretboardPanel.fb-wrap{background:var(--bg-fff);border:1px solid var(--bd-d8dee8);border-radius:10px;padding:4px 14px 6px;margin-top:1rem}
         /* The strip sits at the bottom of the piece area and stays there while the sheet scrolls under it. The page sets
            --fb-strip-h on #musicPreview to its live height, so the tool drawer stops above it. */
         #fretboardPanel.fb-strip{position:sticky;bottom:0;z-index:85;border-radius:10px 10px 0 0;box-shadow:0 -4px 14px rgba(0,0,0,.12)}
         #fretboardPanel summary{cursor:pointer;font-weight:600}
         #fretboardPanel:not([data-source="fingering"]) .fb-fingering-only{display:none}
-        #fretboardPanel .fb-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;margin:6px 0}
+        #fretboardPanel .fb-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;margin:3px 0}
         #fretboardPanel .fb-spacer{flex:1 1 auto}
         #fretboardPanel .fb-chip{border:1px solid var(--bd-1565c0);color:var(--fg-1565c0);border-radius:999px;padding:2px 10px;cursor:pointer;background:var(--bg-eef4ff)}
         #fretboardPanel .fb-seg{display:inline-flex;flex-wrap:wrap}
@@ -307,7 +307,7 @@
         #fretboardPanel .fb-lock-chip{margin-right:6px}
         #fretboardPanel .fb-chip.alt{border-color:var(--bd-bbb);color:var(--fg-555);background:var(--bg-fff)}
         #fretboardPanel .fb-btn{border:1px solid var(--bd-1565c0);border-radius:6px;padding:3px 12px;cursor:pointer}
-        #fretboardPanel .fb-paths{margin:6px 0;font-size:13px}
+        #fretboardPanel .fb-paths{margin:3px 0;font-size:13px}
         #fretboardPanel .fb-paths select{font:12.5px monospace;padding:4px 8px;border:1px solid var(--bd-1565c0);border-radius:6px;min-width:240px}
         #fretboardPanel .fb-finger-status{font-size:12px;color:var(--fg-555);margin:0 0 4px}
         #fretboardPanel .fb-msg{color:var(--fg-c62828);font-size:12px}
@@ -330,7 +330,7 @@
         @media (prefers-reduced-motion: reduce){
           #fretboardPanel .fb-arrow-line,#fretboardPanel .fb-arrowhead{animation:none}
         }
-        #fbSvg{width:auto;height:auto;max-width:100%;max-height:26vh;overflow-x:auto;display:block}
+        #fbSvg{width:auto;height:auto;max-width:100%;max-height:var(--fb-svg-max,none);overflow-x:auto;display:block}
         /* Collapsible Motifs / Phrases panels (like the fretboard panel) + shared match bar. */
         .np-panel{margin:.25rem 0;padding:.4rem .6rem;border-radius:4px}
         .np-panel>summary{cursor:pointer;font-weight:600;font-size:13.5px}
@@ -1383,8 +1383,8 @@ Can you hear it?       &gt; ask()"></textarea>
     </div>
     <div class="fb-paths" id="fbLockChips" hidden></div>
     <div id="fbMsg" class="fb-msg"></div>
-    <svg id="fbSvg"></svg>
     </div>
+    <svg id="fbSvg"></svg>
     <!-- One transport row. The ⋯ menu holds what only some sources use (string numbers, following the tab) and Reset. -->
     <div class="fb-row fb-transport">
       <button type="button" id="fbPrev" class="fb-btn" title="Previous step">◀</button>
@@ -7718,15 +7718,23 @@ Can you hear it?       &gt; ask()"></textarea>
     createMenu({ button: byId('fbMoreMenuBtn'), panel: byId('fbMoreMenu') });
     const strip = byId('fretboardPanel'), host = byId('musicPreview');
     const scroller = strip.querySelector('.fb-scroll'), drawer = byId('toolDrawer'), dock = byId('toolDock');
-    // The strip takes at most 40% of the window; while the tool drawer is open it also leaves the drawer 260px below its
+    // The strip takes at most 40% of the window; while the tool drawer is open it also leaves the drawer 240px below its
     // top, so the drawer never crosses the strip. Only the strip's middle part scrolls.
+    const svg = byId('fbSvg');
     const bound = () => {
       const vh = window.innerHeight;
       let max = vh * 0.4;
-      if (!drawer.hidden) max = Math.min(max, vh - dock.getBoundingClientRect().top - 260);
+      if (!drawer.hidden) max = Math.min(max, vh - dock.getBoundingClientRect().top - 240);
       max = Math.max(max, 130);
-      const chrome = strip.offsetHeight - scroller.offsetHeight;
-      scroller.style.setProperty('--fb-scroll-max', (document.fullscreenElement === strip ? 'none' : Math.max(40, Math.round(max - chrome)) + 'px'));
+      // The diagram scales (its viewBox) to the height the compact rows above it leave, at least 80px; the rows scroll only if they alone overflow.
+      scroller.style.setProperty('--fb-scroll-max', 'none');
+      svg.style.setProperty('--fb-svg-max', 'none');
+      if (document.fullscreenElement === strip || !strip.open) { host.style.setProperty('--fb-strip-h', strip.offsetHeight + 'px'); return; }
+      const rows = scroller.scrollHeight, natural = svg.getBoundingClientRect().height;
+      const chrome = strip.offsetHeight - scroller.offsetHeight - natural;
+      const diagram = Math.min(natural, Math.max(80, max - chrome - rows));
+      svg.style.setProperty('--fb-svg-max', Math.round(diagram) + 'px');
+      scroller.style.setProperty('--fb-scroll-max', Math.max(24, Math.round(max - chrome - diagram)) + 'px');
       host.style.setProperty('--fb-strip-h', strip.offsetHeight + 'px');
     };
     let framed = 0;

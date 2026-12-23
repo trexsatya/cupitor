@@ -618,7 +618,7 @@ async function main() {
     await sp.locator('#fbSrcGuessed').click();
     assert.deepEqual(await checked(), ['fbSrcGuessed']);
 
-    // The shape controls belong to the chord sources.
+    // The shape controls show for every source but Fingering.
     const shapes = () => sp.locator('#fbShapePrev').isVisible();
     assert.equal(await shapes(), true, 'shapes show for Chords');
     for (const id of ['fbSrcWindow', 'fbSrcMatched', 'fbSrcPhrases']) { await sp.locator('#' + id).click(); assert.equal(await shapes(), true, 'shapes show for ' + id); }
@@ -683,7 +683,7 @@ async function main() {
     await sp.close();
 
     // The drawer never crosses the strip, even with the strip open and a lock row in it, at laptop sizes and after scrolling.
-    for (const [w, h] of [[1280, 800], [1366, 768]]) {
+    for (const [w, h] of [[1280, 800], [1366, 768], [1366, 650]]) {
       const gp = await browser.newPage({ viewport: { width: w, height: h } });
       gp.setDefaultTimeout(20000);
       gp.on('pageerror', e => { if (!/not granted/.test(e.message)) errors.push(e.message); });
@@ -697,11 +697,14 @@ async function main() {
       await gp.locator('#toolsBtn').click();
       await gp.locator('#chordsTabBtn').click();
       for (const y of [0, 100000]) {
+        const scrolledOnly = h < 700 && y === 0;   // a short window at scroll 0 cannot give drawer and strip both a usable height
         await gp.evaluate(v => window.scrollTo(0, v), y);
         await gp.waitForTimeout(300);
         const g = await gp.evaluate(() => { const d = document.getElementById('toolDrawer').getBoundingClientRect(), s = document.getElementById('fretboardPanel').getBoundingClientRect(), b = document.querySelector('#toolDrawer .drawer-body').getBoundingClientRect(); return { db: d.bottom, st: s.top, body: Math.min(b.bottom, s.top) - b.top, vh: innerHeight, sh: s.height }; });
         assert(g.db <= g.st + 1, `${w}x${h} scroll ${y}: the drawer stops above the strip ${JSON.stringify(g)}`);
-        assert(g.body >= 150, `${w}x${h} scroll ${y}: the drawer body is tall enough ${JSON.stringify(g)}`);
+        if (!scrolledOnly) assert(g.body >= 150, `${w}x${h} scroll ${y}: the drawer body is tall enough ${JSON.stringify(g)}`);
+        const dia = await gp.evaluate(() => { const v = document.getElementById('fbSvg').getBoundingClientRect(), s = document.getElementById('fretboardPanel').getBoundingClientRect(), c = document.querySelector('#fretboardPanel .fb-scroll').getBoundingClientRect(); return { top: v.top, bottom: v.bottom, h: v.height, stripTop: s.top, stripBottom: s.bottom, rowsBottom: c.bottom }; });
+        assert(dia.h >= 80 - 1 && dia.top >= dia.rowsBottom - 1 && dia.bottom <= dia.stripBottom + 1, `${w}x${h} scroll ${y}: the whole diagram is visible in the strip ${JSON.stringify(dia)}`);
         assert(g.sh <= g.vh * 0.4 + 2, `${w}x${h}: the strip is bounded ${JSON.stringify(g)}`);
         assert.equal(await hits(gp, '#fbPlay'), true, `${w}x${h} scroll ${y}: Play is reachable`);
         assert.equal(await hits(gp, '#fbSettingsMenuBtn'), true, `${w}x${h} scroll ${y}: the gear is reachable`);
