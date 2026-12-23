@@ -46,15 +46,16 @@ async function main() {
       const doc = new DOMParser().parseFromString(source, 'application/xml')
       const els = [...doc.getElementsByTagName('part')[0].children].filter(m => m.tagName === 'measure').flatMap(m => [...m.children].filter(c => c.tagName === 'note'))
       const all = fingeringNotesFromXml(source, { withTab: true })
-      const first = new Map()
+      const queue = new Map()
       all.filter(n => n.tab).forEach(n => {
         const k = n.onset + ':' + n.midi
-        if (first.has(k)) return
         const s = +els[n.noteIdx].getElementsByTagName('string')[0].textContent, f = +els[n.noteIdx].getElementsByTagName('fret')[0].textContent
-        first.set(k, STD[s - 1] + f === n.midi ? s : null)
+        if (STD[s - 1] + f !== n.midi) return
+        if (!queue.has(k)) queue.set(k, [])
+        queue.get(k).push(s)
       })
       const out = {}
-      all.filter(n => !n.tab).forEach(n => { const s = first.get(n.onset + ':' + n.midi); if (s) out[n.noteIdx] = s })
+      all.filter(n => !n.tab).sort((a, b) => a.noteIdx - b.noteIdx).forEach(n => { const q = queue.get(n.onset + ':' + n.midi); if (q && q.length) out[n.noteIdx] = q.shift() })
       return out
     }, { source, STD })
 

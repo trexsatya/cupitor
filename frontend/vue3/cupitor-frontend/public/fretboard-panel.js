@@ -4,7 +4,7 @@
 import { voicingsForNotes, findPaths, findCombinations, movementSparkline, noteAt } from './fretboard-core.js';
 import { renderFretboard } from './fretboard-render.js';
 import { equalNotes } from './music-reference-data.js';
-import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml, tabStringsFromXml } from './fingering-notes.js';
+import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml, tabStringsFromXml, tabStringsOnNotes, noteCountOfXml } from './fingering-notes.js';
 import { fingeringOptions, fitTuningToNotes, suggestPhraseLocks } from './fingering-plan.js';
 import { addFingeringMarks, unisonTwins } from './fingering-xml.js';
 
@@ -446,7 +446,8 @@ export function init(renderer, dom, hooks = {}) {
     const pm = (plan.phraseMisfits || []).length;
     if (pm) parts.push(pm === 1 ? "1 note doesn't fit a phrase lock" : `${pm} notes don't fit a phrase lock`);
     if (dp) parts.push(dp === 1 ? '1 printed finger ignored' : `${dp} printed fingers ignored`);
-    const ti = followTabNow() ? state.notesCache.tab.ignored : 0;
+    const kept = state.fingering && state.fingering.plan && state.fingering.plan.kept;
+    const ti = followTabNow() && !kept ? state.notesCache.tab.ignored : 0;
     if (ti) parts.push(ti === 1 ? "1 tab note doesn't match its pitch and was ignored" : `${ti} tab notes don't match their pitch and were ignored`);
     return parts.join(' · ');
   }
@@ -494,11 +495,19 @@ export function init(renderer, dom, hooks = {}) {
 
   // The parsed notes of `xml`, its fitted tuning and what its TAB staff says (memoized per source).
   function cacheFor(xml) {
-    if (!state.notesCache || state.notesCache.xml !== xml) {
+    const saved = state.keptSource && state.keptSource !== xml ? state.keptSource : null;
+    if (!state.notesCache || state.notesCache.xml !== xml || state.notesCache.saved !== saved) {
       const parsed = fingeringNotesFromXml(xml);
       const tuning = fitTuningToNotes(tuningFromXml(xml), parsed, octaveChangeFromXml(xml));   // the guitar is fitted to the written octave
-      state.notesCache = { xml, notes: parsed, twins: unisonTwins(parsed), planned: null, plannedKey: null, tuning,
-        tab: tabStringsFromXml(xml, tuning) };
+      let tab = tabStringsFromXml(xml, tuning);
+      // The sheet is the saved piece transposed (same notes, other pitches): the saved score's TAB strings still apply.
+      if (saved && noteCountOfXml(saved) === noteCountOfXml(xml)) {
+        const savedNotes = fingeringNotesFromXml(saved);
+        const savedTuning = fitTuningToNotes(tuningFromXml(saved), savedNotes, octaveChangeFromXml(saved));
+        const st = tabStringsFromXml(saved, savedTuning);
+        if (st.hasTab && tab.hasTab) tab = tabStringsOnNotes(st, parsed, tuning);
+      }
+      state.notesCache = { xml, saved, notes: parsed, twins: unisonTwins(parsed), planned: null, plannedKey: null, tuning, tab };
     }
     return state.notesCache;
   }
@@ -805,7 +814,7 @@ export function init(renderer, dom, hooks = {}) {
     if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }
   });
   if (dom.fingerSheet) dom.fingerSheet.addEventListener('change', () => applyDecorator());
-  if (dom.fingerTab) dom.fingerTab.addEventListener('change', () => replanFingering());
+  if (dom.fingerTab) dom.fingerTab.addEventListener('change', () => { state.lockChanged = true; replanFingering(); });
   if (dom.fingerString) dom.fingerString.addEventListener('change', () => {
     if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }
   });

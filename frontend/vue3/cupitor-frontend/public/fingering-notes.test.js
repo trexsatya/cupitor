@@ -1,5 +1,5 @@
 // public/fingering-notes.test.js — the notes the guitar fingering planner reads from MusicXML.
-import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml, tabStringsFromXml } from './fingering-notes.js';
+import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml, tabStringsFromXml, tabStringsOnNotes } from './fingering-notes.js';
 
 const step = (name) => {
   const m = /^([A-G])([#b]?)(\d)?$/.exec(name);
@@ -175,8 +175,27 @@ describe('tabStringsFromXml', () => {
     expect(tabStringsFromXml(tabPiece(CLEFS, low), drop)).toEqual({ hasTab: true, strings: { 0: 6 }, ignored: 0 });
     expect(tabStringsFromXml(tabPiece(CLEFS, low), STD)).toEqual({ hasTab: true, strings: {}, ignored: 1 });
   });
+  test('a unison in two voices takes two different strings, in document order', () => {
+    // F#4 twice: tab has it on string 2 (fret 7) then string 1 (fret 2)
+    const body = withStaff('F#', 1, 1) + back(1) + withStaff('F#', 1, 1).replace('<voice>1', '<voice>2')
+      + back(1) + tabNote('F#', 1, 2, 7) + back(1) + tabNote('F#', 1, 1, 2);
+    expect(tabStringsFromXml(tabPiece(CLEFS, body), STD)).toEqual({ hasTab: true, strings: { 0: 2, 1: 1 }, ignored: 0 });
+  });
+  test('an inconsistent tab note does not block a consistent later one at the same onset and pitch', () => {
+    const body = withStaff('E', 1, 1) + back(1) + tabNote('E', 1, 1, 3) + back(1) + tabNote('E', 1, 2, 5);
+    expect(tabStringsFromXml(tabPiece(CLEFS, body), STD)).toEqual({ hasTab: true, strings: { 0: 2 }, ignored: 1 });
+  });
   test('no tab staff, or no xml: hasTab false', () => {
     expect(tabStringsFromXml(piece([n('C', 1)]), STD)).toEqual({ hasTab: false, strings: {}, ignored: 0 });
     expect(tabStringsFromXml('', STD)).toEqual({ hasTab: false, strings: {}, ignored: 0 });
+  });
+});
+
+describe('tabStringsOnNotes', () => {
+  const STD = [64, 59, 55, 50, 45, 40];
+  test('keeps the saved strings for transposed pitches; a string that cannot hold the pitch is skipped and counted', () => {
+    const saved = { hasTab: true, strings: { 0: 2, 1: 1 }, ignored: 1 };
+    const notes = [{ noteIdx: 0, midi: 66 }, { noteIdx: 1, midi: 84 }];   // string 1 would need fret 20
+    expect(tabStringsOnNotes(saved, notes, STD)).toEqual({ hasTab: true, strings: { 0: 2 }, ignored: 2 });
   });
 });

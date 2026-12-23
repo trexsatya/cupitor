@@ -503,3 +503,48 @@ describe('the score has a TAB staff', () => {
     expect(t.renderer.setChordsSuppressed).toHaveBeenLastCalledWith(false);
   });
 });
+
+// A piece with a TAB staff: each [step, octave, string, fret] is a notation note and its tab note; `shift` transposes the notation.
+const tabPieceXml = (rows, shift = 0) => {
+  const midiOf = { E: 4, F: 5, G: 7, A: 9, B: 11, C: 0, D: 2 };
+  const name = (midi) => { const names = ['C', 'C', 'D', 'D', 'E', 'F', 'F', 'G', 'G', 'A', 'A', 'B'], alt = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0]; const o = Math.floor(midi / 12) - 1; return `<pitch><step>${names[midi % 12]}</step>${alt[midi % 12] ? '<alter>1</alter>' : ''}<octave>${o}</octave></pitch>`; };
+  const nn = (midi, staff, tech = '') => `<note>${name(midi)}<duration>1</duration><staff>${staff}</staff>${tech}</note>`;
+  const midis = rows.map(([m]) => m);
+  return `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"/></part-list><part id="P1"><measure number="1">`
+    + `<attributes><divisions>1</divisions><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>TAB</sign><line>5</line></clef></attributes>`
+    + midis.map((m) => nn(m + shift, 1)).join('') + `<backup><duration>${rows.length}</duration></backup>`
+    + rows.map(([m, s, f]) => nn(m, 2, `<notations><technical><string>${s}</string><fret>${f}</fret></technical></notations>`)).join('')
+    + `</measure></part></score-partwise>`;
+};
+
+describe('the saved tab after a transpose', () => {
+  test('a transposed piece follows the saved tab strings with none ignored', async () => {
+    const SAVED = tabPieceXml([[64, 2, 5], [67, 2, 8], [57, 3, 2]]);   // E4 s2 f5, G4 s2 f8, A3 s3 f2
+    const MOVED = tabPieceXml([[64, 2, 5], [67, 2, 8], [57, 3, 2]], 2);
+    const t = makePanel({ xml: MOVED });
+    t.panel.setKept(null, {}, '', null, []);
+    await chipOnly(t.$);
+    t.panel.setKept({ 0: { string: 1, fret: 0, finger: 0 } }, {}, '', SAVED);
+    const a = t.panel.getFingering().plan.assign;
+    expect(a[0].string).toBe(2);   // F#4 at string 2 fret 7, as the saved tab says
+    expect(a[2].string).toBe(3);
+    expect(t.$('fmsg').textContent).not.toContain('tab note');
+    expect(t.panel._state.notesCache.tab.ignored).toBe(0);
+  });
+});
+
+describe('Follow the score\'s tab while Kept is selected', () => {
+  test('toggling it plans again and moves off Kept; no ignored-tab count is shown for Kept', async () => {
+    const t = makePanel({ xml: TAB_XML });
+    await chipOnly(t.$);
+    const planned = JSON.parse(JSON.stringify(t.panel.getFingering().plan.assign));
+    t.panel.setKept(planned, {}, '', TAB_XML);
+    expect(t.$('opts').selectedOptions[0].textContent).toBe('Kept');
+    expect(t.$('fmsg').textContent).not.toContain('tab note');
+    t.$('tab').checked = false;
+    t.$('tab').dispatchEvent(new Event('change'));
+    expect(t.$('opts').selectedOptions[0].textContent).not.toBe('Kept');
+    expect(t.panel.getFingering().plan.assign[0].string).toBe(1);   // planned without the tab
+  });
+});
+

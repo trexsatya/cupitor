@@ -213,8 +213,9 @@ export function noteCountOfXml(xml) {
 
 // What the score's own TAB staff says about the strings, for `tuning` (the fitted open-string MIDI
 // numbers, string 1 first). A TAB note is consistent when its pitch is the open string plus its fret
-// (<string>, <fret>); the others are ignored and counted. A notation note takes the string of the first
-// TAB note with the same onset and midi, when that note is consistent.
+// (<string>, <fret>); the others are ignored and counted. The notation notes of one onset and pitch take
+// the strings of the consistent TAB notes there in order (each TAB note once), so a unison in two voices
+// gets two strings.
 //   { hasTab, strings: { [noteIdx of a notation note]: string }, ignored }
 export function tabStringsFromXml(xml, tuning) {
   const out = { hasTab: false, strings: {}, ignored: 0 };
@@ -226,18 +227,34 @@ export function tabStringsFromXml(xml, tuning) {
   if (!part || !tabStavesOf(part).size) return out;
   out.hasTab = true;
   const els = notesOfFirstPart(doc);
-  const all = fingeringNotesFromXml(xml, { withTab: true });
-  const first = new Map();   // onset:midi -> the string of the first TAB note there (null when inconsistent)
+  const all = fingeringNotesFromXml(xml, { withTab: true }).sort((a, b) => a.noteIdx - b.noteIdx);
+  const queue = new Map();   // onset:midi -> the strings of the consistent TAB notes there, in document order
   all.filter(n => n.tab).forEach(n => {
     const string = printedNumber(els[n.noteIdx], 'string'), fret = printedNumber(els[n.noteIdx], 'fret');
     const ok = string >= 1 && string <= 6 && fret != null && tuning[string - 1] + fret === n.midi;
-    if (!ok) out.ignored++;
+    if (!ok) { out.ignored++; return; }
     const key = n.onset + ':' + n.midi;
-    if (!first.has(key)) first.set(key, ok ? string : null);
+    if (!queue.has(key)) queue.set(key, []);
+    queue.get(key).push(string);
   });
   all.filter(n => !n.tab).forEach(n => {
-    const s = first.get(n.onset + ':' + n.midi);
-    if (s) out.strings[n.noteIdx] = s;
+    const q = queue.get(n.onset + ':' + n.midi);
+    if (q && q.length) out.strings[n.noteIdx] = q.shift();
+  });
+  return out;
+}
+
+// The strings of a saved score's TAB (`saved`, from tabStringsFromXml) for the same piece after a
+// transpose: noteIdx stays, the pitch moves. `notes` are the transposed notes; a string that cannot hold
+// the new pitch (fret outside 0..maxFret) is skipped and counted with the ignored ones.
+export function tabStringsOnNotes(saved, notes, tuning, maxFret = 19) {
+  const out = { hasTab: saved.hasTab, strings: {}, ignored: saved.ignored };
+  const byIdx = new Map(notes.map(n => [n.noteIdx, n]));
+  Object.keys(saved.strings).forEach(k => {
+    const n = byIdx.get(+k), s = saved.strings[k];
+    if (!n) return;
+    const fret = n.midi - tuning[s - 1];
+    if (fret >= 0 && fret <= maxFret) out.strings[k] = s; else out.ignored++;
   });
   return out;
 }
