@@ -434,12 +434,12 @@ describe('Source control and shape controls', () => {
     key($('srcF'), 'ArrowRight');
     expect(panel.getSource()).toBe('guessed');
   });
-  test('the shape controls show for Chords and Window only', async () => {
+  test('the shape controls show for every source but Fingering', async () => {
     const { $, panel } = makePanel();
     expect($('shapes').hidden).toBe(false);
     panel.setSource('window'); expect($('shapes').hidden).toBe(false);
-    panel.setSource('matched'); expect($('shapes').hidden).toBe(true);
-    panel.setSource('phrases'); expect($('shapes').hidden).toBe(true);
+    panel.setSource('matched'); expect($('shapes').hidden).toBe(false);
+    panel.setSource('phrases'); expect($('shapes').hidden).toBe(false);
     panel.setSource('fingering'); expect($('shapes').hidden).toBe(true);
     panel.setSource('guessed'); expect($('shapes').hidden).toBe(false);
   });

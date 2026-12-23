@@ -2348,6 +2348,8 @@ export function createMusicRenderer(container, opts = {}) {
         line.setAttribute('fill', 'none'); line.setAttribute('stroke', LOCK_BRACKET_COLOR); line.setAttribute('stroke-width', '2');
         g.append(title, hit, line);
         const fire = (e) => { e.stopPropagation(); e.preventDefault(); lock.onClick(); };
+        // The sheet's own click and drag handlers (seek, chord window) must not see a click on a bracket.
+        ['pointerdown', 'mousedown'].forEach((ev) => g.addEventListener(ev, (e) => e.stopPropagation()));
         g.addEventListener('click', fire);
         g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fire(e); });
         svg.appendChild(g);

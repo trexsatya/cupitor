@@ -621,8 +621,8 @@ async function main() {
     // The shape controls belong to the chord sources.
     const shapes = () => sp.locator('#fbShapePrev').isVisible();
     assert.equal(await shapes(), true, 'shapes show for Chords');
-    await sp.locator('#fbSrcWindow').click(); assert.equal(await shapes(), true, 'and Window');
-    for (const id of ['fbSrcMatched', 'fbSrcPhrases', 'fbSrcFingering']) { await sp.locator('#' + id).click(); assert.equal(await shapes(), false, 'shapes are hidden for ' + id); }
+    for (const id of ['fbSrcWindow', 'fbSrcMatched', 'fbSrcPhrases']) { await sp.locator('#' + id).click(); assert.equal(await shapes(), true, 'shapes show for ' + id); }
+    await sp.locator('#fbSrcFingering').click(); assert.equal(await shapes(), false, 'shapes are hidden for Fingering');
     assert.equal(await sp.locator('#fbFingerOpts').isVisible(), true);
     for (const id of ['fbFingerSheet', 'fbFingerKeep']) assert.equal(await sp.locator('#' + id).isVisible(), true, id + ' is in the Fingering row');
     assert.equal(await sp.locator('#fbFingerString').isVisible(), false, 'string numbers are behind the menu');
@@ -681,6 +681,46 @@ async function main() {
       await sp.waitForFunction(() => !document.fullscreenElement);
     }
     await sp.close();
+
+    // The drawer never crosses the strip, even with the strip open and a lock row in it, at laptop sizes and after scrolling.
+    for (const [w, h] of [[1280, 800], [1366, 768]]) {
+      const gp = await browser.newPage({ viewport: { width: w, height: h } });
+      gp.setDefaultTimeout(20000);
+      gp.on('pageerror', e => { if (!/not granted/.test(e.message)) errors.push(e.message); });
+      await gp.route('**/*', serve);
+      await gp.goto('http://127.0.0.1:3000/music.html?piece=etude');
+      await gp.locator('#osmdPreview svg').first().waitFor();
+      await gp.locator('#fretboardPanel > summary').click();
+      await gp.locator('#fbSrcFingering').click();
+      await gp.locator('#fbFingerOpts option').first().waitFor({ state: 'attached' });
+      await gp.evaluate(() => { const row = document.getElementById('fbLockRow'); row.hidden = false; document.getElementById('fbLockList').innerHTML = Array.from({ length: 5 }, (_, i) => `<button type="button" class="fb-lock-opt fb-chip alt" aria-pressed="false">String ${i + 1} · around fret 8 · effort 9 · all notes fit</button>`).join(''); });   // a lock row as a real selection makes it
+      await gp.locator('#toolsBtn').click();
+      await gp.locator('#chordsTabBtn').click();
+      for (const y of [0, 100000]) {
+        await gp.evaluate(v => window.scrollTo(0, v), y);
+        await gp.waitForTimeout(300);
+        const g = await gp.evaluate(() => { const d = document.getElementById('toolDrawer').getBoundingClientRect(), s = document.getElementById('fretboardPanel').getBoundingClientRect(), b = document.querySelector('#toolDrawer .drawer-body').getBoundingClientRect(); return { db: d.bottom, st: s.top, body: Math.min(b.bottom, s.top) - b.top, vh: innerHeight, sh: s.height }; });
+        assert(g.db <= g.st + 1, `${w}x${h} scroll ${y}: the drawer stops above the strip ${JSON.stringify(g)}`);
+        assert(g.body >= 150, `${w}x${h} scroll ${y}: the drawer body is tall enough ${JSON.stringify(g)}`);
+        assert(g.sh <= g.vh * 0.4 + 2, `${w}x${h}: the strip is bounded ${JSON.stringify(g)}`);
+        assert.equal(await hits(gp, '#fbPlay'), true, `${w}x${h} scroll ${y}: Play is reachable`);
+        assert.equal(await hits(gp, '#fbSettingsMenuBtn'), true, `${w}x${h} scroll ${y}: the gear is reachable`);
+      }
+      await gp.close();
+    }
+    // A tall window shows the Chord window row of the Chords tab in full.
+    const tp = await browser.newPage({ viewport: { width: 1400, height: 1100 } });
+    tp.setDefaultTimeout(20000);
+    await tp.route('**/*', serve);
+    await tp.goto('http://127.0.0.1:3000/music.html?piece=etude');
+    await tp.locator('#osmdPreview svg').first().waitFor();
+    await tp.locator('#fretboardPanel > summary').click();
+    await tp.locator('#toolsBtn').click();
+    await tp.locator('#chordsTabBtn').click();
+    await tp.waitForTimeout(300);
+    const rowFits = await tp.evaluate(() => { const r = document.querySelector('#chordsTab .btn.toggle[data-for="chordWindowChk"]').getBoundingClientRect(), b = document.querySelector('#toolDrawer .drawer-body').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
+    assert.equal(rowFits, true, 'the Chord window row is fully visible at 1400x1100');
+    await tp.close();
 
     assert.deepEqual(errors, []);
     console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed; tool drawer overlays the sheet, tabs run the panels\' toggle effects, Escape/close/width/restore, fullscreen; Fretboard strip docked with its radios, menus and shape controls, the drawer stops above it');

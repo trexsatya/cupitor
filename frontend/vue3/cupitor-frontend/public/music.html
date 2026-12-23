@@ -176,7 +176,7 @@
         /* Tool drawer: a zero-height dock that sticks under the playback bar, and a panel hanging from it over the
            right side of the sheet. The sheet underneath is never resized. It stops above the Fretboard strip. */
         #toolDock { position: sticky; top: calc(var(--top-bar-h, 0px) + var(--pb-h, 0px)); height: 0; z-index: 80; }
-        .tool-drawer { position: absolute; top: 0; right: 0; box-sizing: border-box; max-width: 92vw; min-height: 6rem;
+        .tool-drawer { position: absolute; top: 0; right: 0; box-sizing: border-box; max-width: 92vw; min-height: 0;
           height: calc(100vh - var(--dock-y, 0px) - var(--fb-strip-h, 0px));
           display: flex; flex-direction: column; background: var(--bg-fff); color: var(--fg-222);
           border: 1px solid var(--bd-bbb); border-right: 0; border-radius: 8px 0 0 8px; box-shadow: -6px 0 24px rgba(0,0,0,.18); }
@@ -315,6 +315,8 @@
         #fretboardPanel .fb-transport .fb-shapes{margin-left:8px}
         #fretboardPanel .fb-transport .menu-wrap{margin-left:auto}
         #fretboardPanel .fb-step-lbl{white-space:nowrap}
+        /* The middle of the strip scrolls when the strip is bounded (the page sets --fb-scroll-max); the top and transport rows stay in view. */
+        #fretboardPanel .fb-scroll{max-height:var(--fb-scroll-max,none);overflow:auto}
         /* Movement arrows: dashes march toward the arrowhead (up = right, down = left); the
            bidirectional arrow pulses instead. Arrowheads pulse for visibility. */
         #fretboardPanel .fb-arrow-line{stroke-dasharray:6 4}
@@ -461,7 +463,8 @@
         #variationsSection .var-empty{font-size:12.5px;color:var(--fg-777)}
         #variationsSection #varSheet{margin-top:.25rem;overflow-x:auto}
         #fretboardPanel:fullscreen{background:var(--bg-fff);overflow:auto;padding:24px}
-        #fretboardPanel:fullscreen #fbSvg{width:100%;height:auto;max-width:none}
+        #fretboardPanel:fullscreen #fbSvg{width:100%;height:auto;max-width:none;max-height:none}
+        #fretboardPanel:fullscreen .fb-scroll{max-height:none;overflow:visible}
         /* Colour legend: names every colour currently painted on the sheet. Hidden when empty. */
         .color-legend{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:.3rem 0;font-size:12px;color:var(--fg-555)}
         .color-legend:empty{display:none}
@@ -1363,6 +1366,7 @@ Can you hear it?       &gt; ask()"></textarea>
       </span>
       <button type="button" id="fbFullscreen" class="fb-chip alt">⛶ Fullscreen</button>
     </div>
+    <div class="fb-scroll">
     <div class="fb-row fb-paths">
       <label>Ways to play <select id="fbPaths"></select></label>
       <label title="Mix the region shapes across chords — each chord can take its shape from a different position">Combinations <select id="fbCombos"></select></label>
@@ -1380,6 +1384,7 @@ Can you hear it?       &gt; ask()"></textarea>
     <div class="fb-paths" id="fbLockChips" hidden></div>
     <div id="fbMsg" class="fb-msg"></div>
     <svg id="fbSvg"></svg>
+    </div>
     <!-- One transport row. The ⋯ menu holds what only some sources use (string numbers, following the tab) and Reset. -->
     <div class="fb-row fb-transport">
       <button type="button" id="fbPrev" class="fb-btn" title="Previous step">◀</button>
@@ -7712,10 +7717,26 @@ Can you hear it?       &gt; ask()"></textarea>
     createMenu({ button: byId('fbSettingsMenuBtn'), panel: byId('fbSettingsMenu') });
     createMenu({ button: byId('fbMoreMenuBtn'), panel: byId('fbMoreMenu') });
     const strip = byId('fretboardPanel'), host = byId('musicPreview');
-    const measure = () => host.style.setProperty('--fb-strip-h', strip.offsetHeight + 'px');
-    measure();
+    const scroller = strip.querySelector('.fb-scroll'), drawer = byId('toolDrawer'), dock = byId('toolDock');
+    // The strip takes at most 40% of the window; while the tool drawer is open it also leaves the drawer 260px below its
+    // top, so the drawer never crosses the strip. Only the strip's middle part scrolls.
+    const bound = () => {
+      const vh = window.innerHeight;
+      let max = vh * 0.4;
+      if (!drawer.hidden) max = Math.min(max, vh - dock.getBoundingClientRect().top - 260);
+      max = Math.max(max, 130);
+      const chrome = strip.offsetHeight - scroller.offsetHeight;
+      scroller.style.setProperty('--fb-scroll-max', (document.fullscreenElement === strip ? 'none' : Math.max(40, Math.round(max - chrome)) + 'px'));
+      host.style.setProperty('--fb-strip-h', strip.offsetHeight + 'px');
+    };
+    let framed = 0;
+    const measure = () => { if (!framed) framed = requestAnimationFrame(() => { framed = 0; bound(); }); };
+    bound();
     if (window.ResizeObserver) new ResizeObserver(measure).observe(strip);
     window.addEventListener('resize', measure);
+    document.addEventListener('scroll', measure, true);
+    drawer.addEventListener('drawerchange', measure);
+    strip.addEventListener('toggle', measure);
   })();
   // Tool drawer: the Chords, Motifs, Phrases, Rhythm, Script and Variations panels as tabs over the sheet's right side.
   // --pb-h is the playback bar's height, which the drawer hangs below.

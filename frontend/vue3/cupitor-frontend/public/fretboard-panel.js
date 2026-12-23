@@ -438,9 +438,9 @@ export function init(renderer, dom, hooks = {}) {
     if (dom.fingerRow) dom.fingerRow.hidden = !fing;
     renderLockUI();
     [dom.pathSelect, dom.comboSelect].forEach((sel) => { if (sel && sel.parentElement) sel.parentElement.hidden = fing; });
-    // Shapes belong to chords: the other sources (motifs, phrases, a fingering) have none to cycle.
+    // A fingering has one voicing per step, so there is no shape to cycle; every other source cycles shapes.
     const shapes = dom.shapePrev && dom.shapePrev.parentElement;
-    if (shapes) shapes.hidden = state.source !== 'guessed' && state.source !== 'window';
+    if (shapes) shapes.hidden = fing;
   }
 
   // ---- Fingering ----

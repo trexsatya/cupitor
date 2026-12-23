@@ -219,7 +219,10 @@ async function main() {
     await page.screenshot({ path: process.env.PHRASE_SHOT_CHIP || path.join(require('node:os').tmpdir(), 'phrase-locks-chip.png'), fullPage: true })
     // The lock shows as a bracket over its bar on the sheet; clicking it removes the lock like the ✕.
     assert.equal(await page.locator('#osmdPreview .lock-bracket-layer').count(), 1, 'a bracket marks the locked bar')
+    // A click on a bracket stays with the bracket: the sheet's own click and pointer handlers do not see it.
+    await page.evaluate(() => { window.__sheetEvents = 0; for (const ev of ['click', 'pointerdown', 'mousedown']) document.getElementById('osmdPreview').addEventListener(ev, () => window.__sheetEvents++) })
     await page.locator('#osmdPreview .lock-bracket-layer').click()
+    assert.equal(await page.evaluate(() => window.__sheetEvents), 0, 'the bracket click does not reach the sheet')
     await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
     await page.waitForFunction(before => JSON.stringify([...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent)) === before, JSON.stringify(plain))
     assert.equal(await page.locator('#osmdPreview .lock-bracket-layer').count(), 0, 'the bracket goes with its lock')
