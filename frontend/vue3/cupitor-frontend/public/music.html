@@ -246,6 +246,24 @@
         .extPill.active { background: #2563eb; color: #fff; border-color: #2563eb; }
         #managerSection { margin-bottom: 1rem; }
         #managerSection > summary { cursor: pointer; font-weight: 600; }
+        #managerSection .controls { margin: .3rem 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        #managerSection .controls button { padding: 3px 8px; font-size: .85em; white-space: nowrap; }
+        .lib-filters { margin: .3rem 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .lib-filters #nameFilter { width: 12em; max-width: 100%; padding: 3px 6px; border: 1px solid var(--bd-ccc); border-radius: 5px; }
+        .lib-filters #keyFilterBar { margin: 0; }
+        #tagFilterBar { margin: .3rem 0; }
+        #tagFilterBar:empty, #keyFilterBar:empty { display: none; }
+        .lib-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 2px 0; border-bottom: 1px solid var(--bd-ddd); }
+        .lib-main { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+        .lib-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .lib-row .key-badge { flex: none; }
+        .lib-row button { flex: none; padding: 1px 6px; line-height: 1.3; }
+        .lib-unpushed { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-c00); font-weight: 600; font-size: .85em; }
+        .lib-pending { color: var(--fg-a06000); }
+        .lib-tags { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; padding-left: 1.6em; }
+        .tagPill { border: 1px solid var(--bd-bbb); border-radius: 10px; padding: 0 8px; font-size: .8em; background: var(--bg-fff); color: inherit; cursor: pointer; }
+        .pieceTags { flex-basis: 100%; box-sizing: border-box; font-size: .85em; margin-left: 1.6em; max-width: calc(100% - 1.6em); }
+        .pieceTags[hidden] { display: none; }
 
         /* Native fullscreen (#previewFullscreenBtn): give the pane a solid background and let it
            scroll, since the fullscreen element otherwise renders on a black, non-scrolling backdrop. */
@@ -781,25 +799,22 @@
 <details id="managerSection">
   <summary>Manage library (add / rebuild / push pieces)</summary>
   <div class="controls">
-    <button id="addXmlBtn">Add MusicXML…</button>
+    <button id="addXmlBtn" title="Add MusicXML files to the library" aria-label="Add MusicXML files">+ MusicXML</button>
     <input type="file" id="xmlFile" accept=".xml,.musicxml,application/xml,text/xml" style="display:none" multiple>
-    <button id="addTextBtn">Add note-text…</button>
-    <button id="rebuildBtn">Rebuild selected/new (local)</button>
+    <button id="addTextBtn" title="Add a piece written as note-text" aria-label="Add a piece as note-text">+ note-text</button>
+    <button id="rebuildBtn" title="Rebuild the selected and new pieces (local)" aria-label="Rebuild the selected and new pieces">⟳ Rebuild</button>
     <button id="retryBtn" style="display:none"></button>
     <span id="status"></span>
   </div>
   <textarea id="textInput" placeholder="Paste note-text, first line = title" style="display:none;width:100%;height:6em"></textarea>
   <!-- Name filter: 175+ pieces make scanning the list by eye hopeless. Substring, case-insensitive,
        matched against the title (and the id, which is what a file was added as). -->
-  <div style="margin:.35rem 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-    <label style="font-size:.9em;color:var(--fg-555)">Filter by name
-      <input id="nameFilter" type="search" placeholder="type part of a title…" autocomplete="off"
-             style="width:14em;padding:3px 6px;border:1px solid var(--bd-ccc);border-radius:5px" title="Show only pieces whose title contains this">
-    </label>
+  <div class="lib-filters">
+    <input id="nameFilter" type="search" placeholder="Filter by name…" aria-label="Filter by name" autocomplete="off" title="Show only pieces whose title contains this">
     <span id="nameFilterCount" style="font-size:.85em;color:var(--fg-777)"></span>
+    <div id="keyFilterBar"></div>
   </div>
-  <div id="tagFilterBar" style="margin:.35rem 0"></div>
-  <div id="keyFilterBar" style="margin:.35rem 0"></div>
+  <div id="tagFilterBar"></div>
   <div id="pieceList"></div>
 </details>
   <div id="searchView">
@@ -1639,16 +1654,22 @@ Can you hear it?       &gt; ask()"></textarea>
     const shown = filterByTags(index, tagFilter)
       .filter(e => !keyFilter || e.guessedKey === keyFilter)
       .filter(matchesName);
-    shown.forEach(e => rows.push(
-      `<label style="display:block"><input type="checkbox" class="sel" data-id="${e.id}"> ${esc(e.title || e.id)} `
-      + keyBadgeHtml(e)
-      + `<button class="previewBtn" data-id="${e.id}">Preview</button> `
-      + `<input class="pieceTags" data-id="${e.id}" value="${esc((e.tags || []).join(', '))}" placeholder="tags…" style="width:10em;font-size:.85em"> `
-      + `${e.pieceCount > 1 ? `<button class="pieceSplit" data-id="${e.id}" title="Split into ${e.pieceCount} separate pieces">✂️</button> ` : ''}`
-      + `<button class="pieceDel" data-id="${e.id}" title="Delete piece + its vocab">🗑</button>`
-      + `${unpushedIds.has(e.id) ? ` <span style="color:var(--fg-c00);font-weight:600">● not pushed</span> <button class="pieceRevert" data-id="${e.id}" title="Discard the local edits to this piece and go back to the published version">↩ revert</button>` : ''}</label>`));
+    shown.forEach(e => {
+      const tags = e.tags || [];
+      const name = esc(e.title || e.id);
+      rows.push(`<div class="lib-row"><label class="lib-main"><input type="checkbox" class="sel" data-id="${e.id}">`
+        + `<span class="lib-title" title="${name}">${name}</span>${keyBadgeHtml(e)}</label>`
+        + `<button class="previewBtn" data-id="${e.id}" title="Preview" aria-label="Preview ${name}">▶</button>`
+        + `<button class="pieceTagsBtn" data-id="${e.id}" title="Edit tags" aria-label="Edit tags of ${name}">🏷</button>`
+        + `${e.pieceCount > 1 ? `<button class="pieceSplit" data-id="${e.id}" title="Split into ${e.pieceCount} separate pieces" aria-label="Split ${name} into ${e.pieceCount} separate pieces">✂️</button>` : ''}`
+        + `<button class="pieceDel" data-id="${e.id}" title="Delete piece + its vocab" aria-label="Delete ${name} and its vocab">🗑</button>`
+        + `${unpushedIds.has(e.id) ? `<span class="lib-unpushed">● not pushed</span><button class="pieceRevert" data-id="${e.id}" title="Discard the local edits to this piece and go back to the published version" aria-label="Revert ${name} to the published version">↩</button>` : ''}`
+        + (tags.length ? `<div class="lib-tags">${tags.map(t => `<button class="tagPill" data-id="${e.id}" title="Edit tags" aria-label="Edit tags: ${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '')
+        + `<input class="pieceTags" data-id="${e.id}" value="${esc(tags.join(', '))}" placeholder="tags, comma separated" aria-label="Tags of ${name}" hidden></div>`);
+    });
     pending.forEach(p => rows.push(
-      `<label style="display:block;color:var(--fg-a06000)"><input type="checkbox" class="sel" data-id="${p.id}" checked disabled> ${esc(p.title)} <small>(new — Push to publish)</small></label>`));
+      `<div class="lib-row lib-pending"><label class="lib-main"><input type="checkbox" class="sel" data-id="${p.id}" checked disabled>`
+      + `<span class="lib-title" title="${esc(p.title)}">${esc(p.title)}</span></label><small style="flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">(new — Push to publish)</small></div>`));
     document.getElementById('pieceList').innerHTML = rows.join('') || '<em>No pieces match.</em>';
     const count = document.getElementById('nameFilterCount');
     if (count) count.textContent = nameFilter ? `${shown.length} of ${index.length}` : '';
@@ -3589,7 +3610,27 @@ Can you hear it?       &gt; ask()"></textarea>
     const rev = ev.target.closest('.pieceRevert');
     if (rev) { ev.preventDefault(); revertPiece(rev.dataset.id); return; }
     const del = ev.target.closest('.pieceDel');
-    if (del) { ev.preventDefault(); deletePiece(del.dataset.id); }
+    if (del) { ev.preventDefault(); deletePiece(del.dataset.id); return; }
+    const tagBtn = ev.target.closest('.pieceTagsBtn, .tagPill');
+    if (tagBtn) { ev.preventDefault(); openTagEditor(tagBtn.dataset.id); }
+  });
+  // Shows and focuses the tag box of a library row; Escape puts the old value back and returns to the row's tag button.
+  function tagBoxOf(id) { return document.querySelector(`#pieceList .pieceTags[data-id="${CSS.escape(id)}"]`); }
+  function openTagEditor(id) {
+    const box = tagBoxOf(id); if (!box) return;
+    box.defaultValue = box.value;
+    box.hidden = false; box.focus(); box.select();
+  }
+  document.getElementById('pieceList').addEventListener('focusout', (ev) => {
+    const box = ev.target.closest('.pieceTags');
+    if (box && box.value === box.defaultValue) box.hidden = true;   // nothing changed: tuck the box away
+  });
+  document.getElementById('pieceList').addEventListener('keydown', (ev) => {
+    const box = ev.target.closest('.pieceTags');
+    if (!box || ev.key !== 'Escape') return;
+    ev.preventDefault(); ev.stopPropagation();
+    box.value = box.defaultValue; box.hidden = true;
+    const btn = box.closest('.lib-row').querySelector('.pieceTagsBtn'); if (btn) btn.focus();
   });
   // Tag edits: commit on blur/Enter (change). Local-only — pushed later via "Push changes".
   document.getElementById('pieceList').addEventListener('change', (ev) => {

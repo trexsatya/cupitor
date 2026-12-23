@@ -1072,6 +1072,68 @@ async function main() {
       await wp.close();
     }
 
+    // Library rows: one line per piece, tags only when set and edited on demand, compact controls above the list.
+    for (const [w, h] of [[1400, 900], [390, 844]]) {
+      const saved = indexJson;
+      const lp = await browser.newPage({ viewport: { width: w, height: h }, isMobile: w < 700, hasTouch: w < 700 });
+      lp.on('pageerror', e => errors.push(e.message));
+      lp.setDefaultTimeout(20000);
+      await lp.route('**/*', serve);
+      await lp.goto('http://127.0.0.1:3000/music.html');
+      const titles = ['Moonlight Sonata, first movement, a deliberately very long title that cannot fit', 'Eighths', 'Canon'];
+      indexJson = await lp.evaluate(async ({ source, titles }) => {
+        const { computeChanges } = await import('./music-index.js');
+        const idx = computeChanges({ system: 'western', pieces: titles.map((t, i) => ({ id: 'p' + i, title: t, format: 'musicxml', source, key: 'C' })), currentIndex: [] }).index;
+        idx[1].tags = ['etude'];
+        return idx;
+      }, { source: score, titles });
+      await lp.goto('http://127.0.0.1:3000/music.html');
+      await lp.locator('#tbLibrary').click();
+      await lp.evaluate(() => { document.getElementById('managerSection').open = true; });
+      await lp.locator('#pieceList .lib-row').first().waitFor();
+      const oneLine = () => lp.evaluate(() => [...document.querySelectorAll('#pieceList .lib-row')].map(row => {
+        const first = [...row.querySelectorAll('.lib-main, .lib-title, .key-badge, button:not(.tagPill)')].filter(e => e.getClientRects().length);
+        const tops = first.map(e => e.getBoundingClientRect().top);
+        return { id: row.querySelector('.sel').dataset.id, spread: Math.max(...tops) - Math.min(...tops), overflow: row.scrollWidth > row.clientWidth + 1 };
+      }));
+      const tag = `${w}px: `;
+      for (const r of await oneLine()) { assert(r.spread <= 4, tag + 'the main line of ' + r.id + ' is one line ' + JSON.stringify(r)); assert(!r.overflow, tag + r.id + ' does not overflow'); }
+      assert.equal(await lp.locator('#pieceList .lib-row').nth(0).locator('.lib-tags').count(), 0, tag + 'an untagged row has no tag line');
+      assert.equal(await lp.locator('#pieceList .lib-row').nth(1).locator('.lib-tags .tagPill').innerText(), 'etude', tag + 'a tagged row shows its tag');
+      assert(await lp.locator('#pieceList .lib-row').nth(0).locator('.lib-title').getAttribute('title'), tag + 'the title keeps its full text in title');
+      const rows = await lp.evaluate(() => { const top = document.getElementById('managerSection'); const tops = new Set([...top.querySelectorAll(':scope > .controls, :scope > .lib-filters, :scope > #tagFilterBar')].filter(e => e.getClientRects().length).map(e => Math.round(e.getBoundingClientRect().top))); return tops.size; });
+      assert(rows <= 3, tag + 'the controls above the list take at most 3 rows ' + rows);
+      if (w >= 700) {
+        const ctl = await lp.evaluate(() => [...document.querySelectorAll('#managerSection > .controls, #managerSection > .lib-filters')].map(e => e.getBoundingClientRect().height));
+        assert(ctl.every(x => x < 60), tag + 'each control row is one line ' + JSON.stringify(ctl));
+      }
+      const row = lp.locator('#pieceList .lib-row').nth(1), box = row.locator('.pieceTags'), sel = row.locator('.sel');
+      assert.equal(await box.isVisible(), false, tag + 'the tag box starts hidden');
+      const btns = await lp.locator('#pieceList button').evaluateAll(bs => bs.filter(b => !b.classList.contains('tagPill')).map(b => [b.getAttribute('aria-label'), b.title]));
+      assert(btns.length && btns.every(([a, t]) => a && t), tag + 'every icon button has a label and a title ' + JSON.stringify(btns));
+      await row.locator('.pieceTagsBtn').click();
+      assert.equal(await box.isVisible(), true, tag + 'the tag button shows the box');
+      assert.equal(await lp.evaluate(() => document.activeElement.classList.contains('pieceTags')), true, tag + 'and focuses it');
+      await box.fill('etude, scales'); await box.press('Enter');
+      const row2 = lp.locator('#pieceList .lib-row').nth(1);
+      await row2.locator('.tagPill', { hasText: 'scales' }).waitFor();
+      assert.equal(await row2.locator('.sel').isChecked(), false, tag + 'saving tags does not toggle the row');
+      assert.equal(await row2.locator('.pieceTags').isVisible(), false, tag + 'the box hides after a save');
+      for (const r of await oneLine()) assert(r.spread <= 4 && !r.overflow, tag + 'after a save (not pushed) ' + r.id + ' is one line ' + JSON.stringify(r));
+      await row2.locator('.pieceTagsBtn').click();
+      await row2.locator('.pieceTags').fill('junk'); await row2.locator('.pieceTags').press('Escape');
+      assert.equal(await row2.locator('.pieceTags').inputValue(), 'etude, scales', tag + 'Escape restores the tags');
+      assert.equal(await row2.locator('.pieceTags').isVisible(), false, tag + 'Escape hides the box');
+      assert.equal(await lp.evaluate(() => document.activeElement.classList.contains('pieceTagsBtn')), true, tag + 'Escape focuses the tag button');
+      await row2.locator('.tagPill').first().click();
+      assert.equal(await row2.locator('.pieceTags').isVisible(), true, tag + 'a chip opens the editor');
+      assert.equal(await row2.locator('.sel').isChecked(), false, tag + 'a chip click does not toggle the row');
+      await row2.locator('.pieceTags').press('Escape');
+      assert.equal(await lp.locator('#tagFilterBar .tagChip').count() > 0, true, tag + 'the tag filter shows when tags exist');
+      await lp.close();
+      indexJson = saved;
+    }
+
     assert.deepEqual(errors, []);
     console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed; tool drawer overlays the sheet, becomes a bottom sheet with a Fretboard tab on a phone, tabs run the panels\' toggle effects, Escape/close/width/restore, fullscreen; Fretboard strip docked with its radios, menus and shape controls, the drawer stops above it');
   } finally { await browser.close(); }

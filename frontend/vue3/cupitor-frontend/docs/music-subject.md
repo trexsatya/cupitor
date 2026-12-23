@@ -583,6 +583,15 @@ left to right:
   you last left it. From 700 to 1099 px it always starts collapsed; ☰ and the
   view buttons open it. On a phone (under 700 px) it is the home page and always starts
   shown; ☰ hides it for that visit only.
+  In **Library**, each piece is one line: a checkbox, the title (cut with "…"
+  when it is long; the full title is the tooltip), the key badge and the buttons
+  for Preview (▶), tags (🏷), split (✂️, for files with several pieces) and delete
+  (🗑). A piece that is not pushed shows "● not pushed" and a revert button (↩).
+  A piece shows its tags as chips on a second line only when it has tags. The 🏷
+  button or a chip opens a tag box; Enter or leaving the box saves, and Escape
+  cancels and returns to the 🏷 button. The controls above the list are two short
+  rows: **+ MusicXML**, **+ note-text** and **⟳ Rebuild**, then the name and key
+  filters, with the tag filter below only when some piece has tags.
 - **Piece header.** The title and key badge, **Piece key**, **Notes**,
   **Fullscreen** and **Close**.
 - **Playback bar.** It stays in view under the top bar while the sheet scrolls
