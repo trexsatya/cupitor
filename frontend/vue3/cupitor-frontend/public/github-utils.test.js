@@ -85,6 +85,57 @@ describe('commitMultipleFiles', () => {
     expect(calls.filter(c => c.startsWith('POST'))).toEqual([])
   })
 
+  // GitHub's secondary rate limit blocks bursts of write calls, so a push of
+  // many files must not send one write per file, nor writes back to back.
+  const writeRoutes = (log) => ({ ...head,
+    [`POST ${R}/git/blobs`]: o => { log.push({ at: Date.now(), kind: 'blob', body: JSON.parse(o.body) }); return reply(201, { sha: 'B' + log.length }) },
+    [`POST ${R}/git/trees`]: o => { log.push({ at: Date.now(), kind: 'tree', body: JSON.parse(o.body) }); return reply(201, { sha: 'T' + log.length }) },
+    [`POST ${R}/git/commits`]: o => { log.push({ at: Date.now(), kind: 'commit', body: JSON.parse(o.body) }); return reply(201, { sha: 'C2' }) },
+    [`PATCH ${R}/git/refs/heads/gh-pages`]: () => { log.push({ at: Date.now(), kind: 'ref' }); return reply(200, {}) },
+    [`GET ${R}/git/ref/heads/gh-pages`]: () => reply(200, { object: { sha: log.some(w => w.kind === 'ref') ? 'C2' : 'H' } }),
+  })
+
+  test('40 small files go out in one tree call, and writes are 1 s apart', async () => {
+    const log = []
+    fakeGitHub(writeRoutes(log))
+    const files = Array.from({ length: 40 }, (_, i) => ({ path: `d/${i}.json`, getContent: () => `{"n":${i}}` }))
+    const res = await window.GitHubUtils.commitMultipleFiles({ owner: 'o', repo: 'r', branch: 'gh-pages', commitMessage: 'm', maxAttempts: 1, files })
+    expect(res.committed).toBe(true)
+    expect(log.map(w => w.kind)).toEqual(['tree', 'commit', 'ref'])
+    expect(log[0].body.tree).toHaveLength(40)
+    expect(log[0].body.tree[7]).toEqual({ path: 'd/7.json', mode: '100644', type: 'blob', content: '{"n":7}' })
+    expect(log[1].at - log[0].at).toBeGreaterThanOrEqual(990)
+    expect(log[2].at - log[1].at).toBeGreaterThanOrEqual(990)
+  })
+
+  test('a push of real-sized pieces is a few chained tree calls of at most 2 MB; only a file over 2 MB is uploaded alone', async () => {
+    const log = []
+    const piece = 'x'.repeat(368 * 1024)   // the median music details file
+    const files = [
+      { path: 'index.json', getContent: () => 'i'.repeat(1300 * 1024) },
+      { path: 'huge.json', getContent: () => 'h'.repeat(3 * 1024 * 1024) },
+      { path: 'gone.json', delete: true },
+      ...Array.from({ length: 40 }, (_, i) => ({ path: `d/${i}.json`, getContent: () => piece + i })),
+    ]
+    fakeGitHub({ ...writeRoutes(log), [`GET ${R}/contents/gone.json`]: reply(200, { content: b64('old'), sha: 'G', size: 3 }) })
+    const res = await window.GitHubUtils.commitMultipleFiles({ owner: 'o', repo: 'r', branch: 'gh-pages', commitMessage: 'm', maxAttempts: 1, files, writeGapMs: 20 })
+    expect(res.committed).toBe(true)
+    const kinds = log.map(w => w.kind)
+    expect(kinds.filter(k => k === 'blob')).toHaveLength(1)
+    const trees = log.filter(w => w.kind === 'tree')
+    expect(trees.length).toBeLessThanOrEqual(10)
+    trees.forEach(t => expect(t.body.tree.reduce((n, e) => n + (e.content ? e.content.length : 0), 0)).toBeLessThanOrEqual(2 * 1024 * 1024))
+    // Each tree extends the one before; the commit uses the last.
+    expect(trees[0].body.base_tree).toBe('T')
+    trees.slice(1).forEach((t, i) => expect(t.body.base_tree).toBe('T' + (log.indexOf(trees[i]) + 1)))
+    expect(log.find(w => w.kind === 'commit').body.tree).toBe('T' + (log.indexOf(trees[trees.length - 1]) + 1))
+    const entries = trees.flatMap(t => t.body.tree)
+    expect(entries.map(e => e.path).sort()).toEqual(['gone.json', 'huge.json', 'index.json', ...files.slice(3).map(f => f.path)].sort())
+    expect(entries.find(e => e.path === 'gone.json')).toEqual({ path: 'gone.json', mode: '100644', type: 'blob', sha: null })
+    expect(entries.find(e => e.path === 'huge.json').sha).toBe('B1')
+    log.slice(1).forEach((w, i) => expect(w.at - log[i].at).toBeGreaterThanOrEqual(15))
+  })
+
   test('a file over 1 MB reaches getContent whole', async () => {
     fakeGitHub({
       ...head,

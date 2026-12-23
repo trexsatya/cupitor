@@ -307,12 +307,21 @@
     return putFile(owner, repo, filePath, updatedContent, commitMessage, sha, token, branch);
   }
 
+  // GitHub's secondary rate limit blocks bursts of write calls, and it ends
+  // any request that takes it more than 10 s. So file text goes inline in
+  // tree calls of at most this many bytes each; a bigger file gets its own
+  // blob upload. Write calls wait WRITE_GAP_MS after the previous one, as
+  // GitHub asks of clients that write.
+  const INLINE_TREE_MAX_BYTES = 2 * 1024 * 1024;
+  const WRITE_GAP_MS = 1000;
+
   /**
    * Commit multiple file changes in a single git commit using the Git Data
-   * API (blobs + tree + commit + ref). Each entry's `getContent(current)`
-   * receives the file's current text (or null if it doesn't yet exist) and
-   * must return the new text. On a 422 (someone pushed between our ref read
-   * and ref update), the whole sequence is re-run with fresh current-content
+   * API: chained tree calls with the text inline, a blob upload only for a
+   * file over INLINE_TREE_MAX_BYTES, then commit + ref. Each entry's
+   * `getContent(current)` receives the file's current text (or null if it
+   * doesn't yet exist) and must return the new text. On a 422 (someone
+   * pushed between our ref read and ref update), the whole sequence is re-run with fresh current-content
    * so transforms re-apply cleanly. Transforms run concurrently; their optional
    * second argument supplies { headSha, read(path) } for dependent files from
    * the same commit. These reads are cached and never follow a moving branch.
@@ -325,12 +334,20 @@
    * @param {Array<{path: string, getContent: (current: string|null, snapshot: {headSha: string, read: (path: string) => Promise<string|null>}) => Promise<string>|string}>} options.files
    * @param {Function} [options.prepareFiles] Build a dynamic file plan from the pinned snapshot on every retry.
    * @param {number} [options.maxAttempts]
+   * @param {number} [options.writeGapMs] Pause between write calls.
    */
-  async function commitMultipleFiles({ owner, repo, branch, commitMessage, files, prepareFiles, maxAttempts = 5 }) {
+  async function commitMultipleFiles({ owner, repo, branch, commitMessage, files, prepareFiles, maxAttempts = 5, writeGapMs = WRITE_GAP_MS }) {
     if (!owner || !repo || !branch || !commitMessage || !Array.isArray(files) || !files.length) {
       throw new Error("commitMultipleFiles: missing required options");
     }
     const token = getGHToken();
+    let lastWrite = 0;
+    const write = async (method, path, body) => {
+      const wait = lastWrite + writeGapMs - Date.now();
+      if (lastWrite && wait > 0) await new Promise(r => setTimeout(r, wait));
+      try { return await _githubRequest(method, path, body, token); }
+      finally { lastWrite = Date.now(); }
+    };
     let lastErr;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
@@ -354,7 +371,7 @@
         const prepared = subtitleAdapter ? await subtitleAdapter.prepare({ files: plannedFiles, read }) : { files: plannedFiles };
 
         // 2. For each file: read current content (in parallel batches),
-        //    run the transform, then create a blob (also in parallel).
+        //    then run the transform.
         //    Entries with `delete: true` produce a `{ path, sha: null }` tree
         //    entry instead, which tells GitHub to drop the file from this tree.
         //    Non-existent files in a delete request are silently skipped so the
@@ -420,25 +437,35 @@
           return { f, action: 'upsert', newText };
         });
 
-        // Create blobs in parallel for everything that needs upserting.
-        const upserts = fileFetches.filter(x => x.action === 'upsert');
-        const blobs = await runInBatches(upserts, async (x) => {
-          const blob = await _githubRequest("POST", `/repos/${owner}/${repo}/git/blobs`, {
-            content: x.newText,
-            encoding: "utf-8"
-          }, token);
-          return { path: x.f.path, sha: blob.sha };
-        });
-
-        const treeEntries = [];
+        // 3. Group the tree entries: deletes and uploaded blobs go in the
+        //    first group; inline text fills groups of at most
+        //    INLINE_TREE_MAX_BYTES each.
+        const groups = [[]];
+        let groupBytes = 0;
         fileFetches.forEach(x => {
           if (x.action === 'delete') {
-            treeEntries.push({ path: x.f.path, mode: "100644", type: "blob", sha: null });
+            groups[0].push({ path: x.f.path, mode: "100644", type: "blob", sha: null });
           }
         });
-        blobs.forEach(b => {
-          treeEntries.push({ path: b.path, mode: "100644", type: "blob", sha: b.sha });
-        });
+        for (const x of fileFetches) {
+          if (x.action !== 'upsert') continue;
+          const size = new Blob([x.newText]).size;
+          if (size > INLINE_TREE_MAX_BYTES) {
+            const blob = await write("POST", `/repos/${owner}/${repo}/git/blobs`, {
+              content: x.newText,
+              encoding: "utf-8"
+            });
+            groups[0].push({ path: x.f.path, mode: "100644", type: "blob", sha: blob.sha });
+            continue;
+          }
+          if (groupBytes + size > INLINE_TREE_MAX_BYTES && groups[groups.length - 1].length) {
+            groups.push([]);
+            groupBytes = 0;
+          }
+          groups[groups.length - 1].push({ path: x.f.path, mode: "100644", type: "blob", content: x.newText });
+          groupBytes += size;
+        }
+        const treeEntries = groups.flat();
 
         if (!treeEntries.length) {
           prepared.afterCommit?.();
@@ -446,28 +473,32 @@
           return { committed: false, reason: "no-changes" };
         }
 
-        // 3. Create a new tree extending the base.
-        const newTree = await _githubRequest("POST", `/repos/${owner}/${repo}/git/trees`, {
-          base_tree: baseTreeSha,
-          tree: treeEntries
-        }, token);
+        // 4. Build the tree one group per call, each extending the last.
+        let treeSha = baseTreeSha;
+        for (const group of groups) {
+          if (!group.length) continue;
+          treeSha = (await write("POST", `/repos/${owner}/${repo}/git/trees`, {
+            base_tree: treeSha,
+            tree: group
+          })).sha;
+        }
 
-        // 4. Create the commit.
-        const newCommit = await _githubRequest("POST", `/repos/${owner}/${repo}/git/commits`, {
+        // 5. Create the commit.
+        const newCommit = await write("POST", `/repos/${owner}/${repo}/git/commits`, {
           message: commitMessage,
-          tree: newTree.sha,
+          tree: treeSha,
           parents: [headSha]
-        }, token);
+        });
 
-        // 5. Advance the branch ref. Force is OFF — if someone pushed between
+        // 6. Advance the branch ref. Force is OFF — if someone pushed between
         // step 1 and this PATCH, GitHub returns 422 and we retry the whole
         // sequence so the transforms re-apply on the new content.
-        await _githubRequest("PATCH", `/repos/${owner}/${repo}/git/refs/heads/${branch}`, {
+        await write("PATCH", `/repos/${owner}/${repo}/git/refs/heads/${branch}`, {
           sha: newCommit.sha,
           force: false
-        }, token);
+        });
 
-        // 6. VERIFY the ref actually advanced on GitHub. The Flutter
+        // 7. VERIFY the ref actually advanced on GitHub. The Flutter
         //    GitHubProxy was observed returning HTTP 200 / 201 for every
         //    POST/PATCH while the remote ref didn't move — so we can't
         //    trust the proxy's success response alone.

@@ -58,7 +58,7 @@ async function check(browser, mobile) {
       }
       if (method === 'POST' && endpoint === 'git/trees') {
         const data = new Map(snapshots.get(body.base_tree))
-        for (const entry of body.tree) { writes.push(entry.path); if (entry.sha === null) data.delete(entry.path); else data.set(entry.path, blobs.get(entry.sha)) }
+        for (const entry of body.tree) { writes.push(entry.path); if (entry.sha === null) data.delete(entry.path); else data.set(entry.path, 'content' in entry ? entry.content : blobs.get(entry.sha)) }
         const sha = 'tree' + ++serial
         snapshots.set(sha, data)
         return route.fulfill({ json: { sha } })
