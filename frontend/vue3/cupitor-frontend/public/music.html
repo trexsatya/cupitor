@@ -4500,7 +4500,7 @@ Can you hear it?       &gt; ask()"></textarea>
   document.getElementById('phrasePanel').addEventListener('toggle', (e) => {
     const open = e.target.open;
     if (open) { document.getElementById('tagPanel').open = false; document.getElementById('rhythmPanel').open = false; }
-    if (open) { renderPhraseUI(); if (fbPanel) fbPanel.setSource('phrases'); }   // point the fretboard at phrases
+    if (open) { renderPhraseUI(); if (fbPanel && fbPanel._state.source !== 'fingering') fbPanel.setSource('phrases'); }   // point the fretboard at phrases (a fingering stays: its marks are on the sheet)
     updatePatternControls();
   });
   document.getElementById('addPhraseBtn').onclick = () => {

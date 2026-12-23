@@ -2311,6 +2311,7 @@ export function createMusicRenderer(container, opts = {}) {
     // .vf-curve, and gliss/connector lines as .vf-line — all initially black, so include them.
     const groups = '.vf-beam, .vf-stem, .vf-flag, .vf-slur, .vf-curve, .vf-tie, .vf-stavetie, .vf-line, .vf-stringnumber, .vf-frethandfinger, .vf-fingering, .vf-text';
     container.querySelectorAll(groups).forEach((g) => {
+      if (g.classList && g.classList.contains('cf-fingering')) return;   // fingering marks are to be read, not dimmed
       // Recolor the group itself (in case the class sits on the text/shape) and its drawables.
       [g, ...g.querySelectorAll('path, rect, polygon, line, text, tspan, circle')].forEach((el) => {
         const stroke = el.getAttribute('stroke');

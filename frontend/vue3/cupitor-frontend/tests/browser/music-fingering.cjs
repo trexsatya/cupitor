@@ -59,6 +59,10 @@ async function main() {
     const first = await marks(page)
     assert(first.length >= NOTES, `a mark per note: ${first.length}`)
 
+    // Dim beams/stems does not grey the marks.
+    assert.equal(await page.locator('#dimConnChk').isChecked(), true, 'dim is on by default')
+    const fills = await page.evaluate(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].map(g => [g, ...g.querySelectorAll('text, tspan, path')].map(e => getComputedStyle(e).fill)).flat())
+    assert(fills.length > 0 && fills.every(f => f !== 'rgb(214, 214, 214)'), 'marks are not dimmed: ' + [...new Set(fills)])
     // Phrase align redraws the sheet: the marks are still there, then still there when it is turned off.
     await page.locator('#phrasePanelBtn').click()
     for (const [name, bar] of [['A', 1], ['B', 2]]) {
@@ -67,9 +71,9 @@ async function main() {
       await page.locator('#phraseTo').fill('' + bar)
       await page.locator('#addPhraseBtn').click()
     }
-    // Opening the Phrases panel points the fretboard at phrases (the marks go); the Fingering chip brings them back.
-    await page.locator('#fbSrcFingering').click()
-    await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+    // The marks stay when the Phrases panel opens: the fretboard keeps the fingering source.
+    assert((await marks(page)).length >= NOTES, 'marks stay after the Phrases panel opens')
+    assert.equal(await page.locator('#fbFingerRow').isVisible(), true)
     await page.locator('#phraseAlignBtn').click()
     await page.waitForFunction(() => document.getElementById('phraseAlignBtn').getAttribute('aria-pressed') === 'true')
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
