@@ -3,10 +3,10 @@
 //
 // addFingeringMarks(xml, assign, { showString = true })
 //  - assign: { [noteIdx]: { string, fret, finger } }, noteIdx as in fingering-notes.js.
-//  - Tie-stop notes get no mark. Existing <fingering>/<string> of a marked note are replaced.
+//  - Tie-stop notes and notes on a TAB staff get no mark. Existing <fingering>/<string> of a marked note are replaced.
 //  - With an empty assign, or XML that does not parse, the input is returned as is.
 
-import { notesOfFirstPart, hasTieStop } from './fingering-notes.js';
+import { notesOfFirstPart, hasTieStop, tabStavesOf, staffOfNote } from './fingering-notes.js';
 
 // Children of <note> that must come after <notations> in the MusicXML schema.
 const AFTER_NOTATIONS = ['lyric', 'play', 'listen'];
@@ -38,11 +38,12 @@ export function addFingeringMarks(xml, assign, { showString = true } = {}) {
   if (!doc || doc.getElementsByTagName('parsererror').length) return xml;
 
   const notes = notesOfFirstPart(doc);
+  const tabStaves = tabStavesOf(doc.getElementsByTagName('part')[0]);   // a TAB staff repeats the notes above it and gets no marks
   let changed = false;
   for (const key of Object.keys(assign)) {
     const note = notes[Number(key)];
     const a = assign[key];
-    if (!note || !a || hasTieStop(note)) continue;
+    if (!note || !a || hasTieStop(note) || tabStaves.has(staffOfNote(note))) continue;
     const technical = technicalOf(doc, notationsOf(doc, note));
     Array.from(note.getElementsByTagName('technical')).forEach(t => {
       Array.from(t.children).forEach(k => { if (k.tagName === 'fingering' || k.tagName === 'string') t.removeChild(k); });

@@ -68,4 +68,13 @@ describe('addFingeringMarks', () => {
   test('unparsable input is returned unchanged', () => {
     expect(addFingeringMarks('<a>', { 0: { string: 1, fret: 0, finger: 0 } })).toBe('<a>');
   });
+  test('notes on a TAB staff never get marks', () => {
+    const xml = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"/></part-list><part id="P1"><measure number="1">`
+      + `<attributes><divisions>1</divisions><staves>2</staves><clef number="1"><sign>G</sign></clef><clef number="2"><sign>TAB</sign></clef></attributes>`
+      + note('C', '<staff>1</staff>') + note('C', '', '<staff>2</staff>') + `</measure></part></score-partwise>`;
+    const out = addFingeringMarks(xml, { 0: { string: 2, fret: 1, finger: 1 }, 1: { string: 2, fret: 1, finger: 1 } });
+    const ns = notesOf(out);
+    expect(tech(ns[0], 'fingering')).toEqual(['1']);
+    expect(ns[1].getElementsByTagName('notations').length).toBe(0);
+  });
 });

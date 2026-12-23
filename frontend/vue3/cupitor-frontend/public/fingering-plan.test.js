@@ -279,3 +279,37 @@ test('a release is reported with the note and the tick', () => {
   });
   checkHand(p, notes);
 });
+
+describe('tuning, unisons and staying in position', () => {
+  const DROP_D = [64, 59, 55, 50, 45, 38];
+  test('drop D: D2 is the open low string, and labels follow the tuning', () => {
+    const notes = [fnote(0, 'D2')];
+    expect(planFingering(notes, { anchor: 1 }).unplaced).toEqual([0]);
+    const p = planFingering(notes, { anchor: 1, tuning: DROP_D });
+    expect(p.assign[0]).toEqual({ string: 6, fret: 0, finger: 0 });
+    const q = planFingering([fnote(0, 'E2')], { anchor: 1, tuning: DROP_D });
+    expect(q.assign[0]).toEqual({ string: 6, fret: 2, finger: 2 });
+    expect(fingeringOptions(notes, { tuning: DROP_D })[0].assign[0].string).toBe(6);
+  });
+  test('a unison in two voices gets one position and nothing is unplaced', () => {
+    const notes = [fnote(0, 'E3', { onset: 0, end: 96 }), fnote(1, 'E3', { onset: 0, end: 48 }), fnote(2, 'G3', { onset: 48, end: 96 })];
+    const p = planFingering(notes, { anchor: 1 });
+    expect(p.unplaced).toEqual([]);
+    expect(p.assign[0]).toBeTruthy();
+    expect(p.assign[1]).toEqual(p.assign[0]);
+  });
+  test('a lock on either unison twin applies to both', () => {
+    const notes = [fnote(0, 'E3', { onset: 0, end: 48 }), fnote(1, 'E3', { onset: 0, end: 48 })];
+    const p = planFingering(notes, { anchor: 1, locks: { 1: 2 } });
+    expect(p.assign[0].finger).toBe(2);
+    expect(p.assign[1]).toEqual(p.assign[0]);
+    expect(p.droppedLocks).toEqual([]);
+  });
+  test('with the hand at position 5, E4 stays on string 2 fret 5 instead of the open string', () => {
+    const names = ['A3', 'E4', 'E4', 'E4', 'A3', 'E4', 'E4', 'E4', 'A3', 'E4', 'E4', 'E4'];
+    // the printed string of A3 (s4 f7) puts the hand at position 5, like the tremolo in Recuerdos de la Alhambra
+    const notes = names.map((nm, i) => fnote(i, nm, { printedString: nm === 'A3' ? 4 : null }));
+    const [o] = fingeringOptions(notes);
+    notes.forEach((n, i) => { if (n.midi === 64) expect(o.assign[i]).toMatchObject({ string: 2, fret: 5 }); });
+  });
+});

@@ -16,6 +16,8 @@
 //  - beatInMeasure: quarter notes from the start of the measure (0-based, may be fractional).
 //  - tieContinue: the note has a tie/tied of type "stop".
 //  - printedFinger / printedString: numbers from <technical>, else null.
+// Notes on a TAB staff (clef sign TAB; a tab staff repeats the notes of the staff above it) are not
+// FNotes, but they still count in noteIdx. { withTab: true } keeps them, flagged tab: true.
 // Sorted by onset, then midi.
 
 const TICKS_PER_QUARTER = 48;
@@ -34,6 +36,11 @@ function midiOf(note) {
   if (pc == null || Number.isNaN(oct)) return null;
   const alter = Math.round(parseFloat(childText(p, 'alter')) || 0);
   return (oct + 1) * 12 + pc + alter;
+}
+
+// The staff number of a <note> (1 when it has none).
+export function staffOfNote(note) {
+  return parseInt(childText(note, 'staff'), 10) || 1;
 }
 
 export function hasTieStop(note) {
@@ -63,7 +70,45 @@ export function notesOfFirstPart(doc) {
   return out;
 }
 
-export function fingeringNotesFromXml(xml) {
+// Staff numbers (as in <staff>) of the first part whose clef is TAB. A clef without a number is staff 1.
+export function tabStavesOf(part) {
+  const tabs = new Set();
+  Array.from(part.getElementsByTagName('clef')).forEach(c => {
+    const sign = Array.from(c.children).find(k => k.tagName === 'sign');
+    if (sign && sign.textContent.trim().toUpperCase() === 'TAB') tabs.add(parseInt(c.getAttribute('number') || '1', 10) || 1);
+  });
+  return tabs;
+}
+
+// The open-string MIDI numbers (string 1 = highest first) from <staff-details><staff-tuning line=...>
+// (line 1 = the lowest string). null unless a staff gives exactly six strings.
+export function tuningFromXml(xml) {
+  if (!xml || typeof xml !== 'string') return null;
+  let doc;
+  try { doc = new DOMParser().parseFromString(xml, 'application/xml'); } catch (_) { return null; }
+  if (!doc || doc.getElementsByTagName('parsererror').length) return null;
+  const part = doc.getElementsByTagName('part')[0];
+  if (!part) return null;
+  for (const det of Array.from(part.getElementsByTagName('staff-details'))) {
+    const lines = Array.from(det.children).filter(k => k.tagName === 'staff-tuning');
+    if (lines.length !== 6) continue;
+    const byLine = {};
+    for (const t of lines) {
+      const pc = STEP_PC[(childText(t, 'tuning-step') || '').trim()];
+      const oct = parseInt(childText(t, 'tuning-octave'), 10);
+      const line = parseInt(t.getAttribute('line'), 10);
+      if (pc == null || Number.isNaN(oct) || !(line >= 1 && line <= 6)) { byLine.bad = true; break; }
+      byLine[line] = (oct + 1) * 12 + pc + Math.round(parseFloat(childText(t, 'tuning-alter')) || 0);
+    }
+    if (byLine.bad) continue;
+    const out = [];
+    for (let s = 1; s <= 6; s++) { if (byLine[7 - s] == null) { out.length = 0; break; } out.push(byLine[7 - s]); }
+    if (out.length === 6) return out;
+  }
+  return null;
+}
+
+export function fingeringNotesFromXml(xml, { withTab = false } = {}) {
   if (!xml || typeof xml !== 'string') return [];
   let doc;
   try { doc = new DOMParser().parseFromString(xml, 'application/xml'); } catch (_) { return []; }
@@ -76,6 +121,7 @@ export function fingeringNotesFromXml(xml) {
   let cursor = 0;      // quarter notes from the part start
   let lastOnset = 0;   // onset of the previous non-chord note (anchor for <chord/>)
   let noteIdx = 0;
+  const tabStaves = tabStavesOf(part);
   const openTies = new Map();   // `${voice}:${midi}` -> FNotes of the chain so far
   const tick = (q) => Math.round(q * TICKS_PER_QUARTER);
   const durOf = (el) => { const d = parseInt(childText(el, 'duration'), 10); return d > 0 ? d / divisions : 0; };
@@ -100,7 +146,8 @@ export function fingeringNotesFromXml(xml) {
         const isCue = !!Array.from(el.children).find(k => k.tagName === 'cue');
         const isGrace = !!Array.from(el.children).find(k => k.tagName === 'grace');
         const dur = durOf(el);
-        const midi = (isRest || isCue) ? null : midiOf(el);
+        const isTab = tabStaves.has(staffOfNote(el));
+        const midi = (isRest || isCue || (isTab && !withTab)) ? null : midiOf(el);
         const onsetQ = (isChord && !isGrace) ? lastOnset : cursor;   // a grace chord stacks on its grace note, at the cursor
         if (midi != null) {
           const onset = tick(onsetQ);
@@ -112,9 +159,10 @@ export function fingeringNotesFromXml(xml) {
             grace: isGrace, tieContinue: hasTieStop(el),
             printedFinger: printedNumber(el, 'fingering'), printedString: printedNumber(el, 'string'),
           };
+          if (isTab) f.tab = true;
           out.push(f);
           const key = (childText(el, 'voice') || '1').trim() + ':' + midi;
-          const chain = f.tieContinue ? openTies.get(key) : null;
+          const chain = f.tieContinue ? openTies.get(key) : null;   // tab notes have their own voice, so their chains stay apart
           if (chain) {
             chain.push(f);
             chain.forEach(x => { x.heldUntil = end; });

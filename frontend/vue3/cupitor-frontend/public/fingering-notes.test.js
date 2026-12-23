@@ -1,5 +1,5 @@
 // public/fingering-notes.test.js — the notes the guitar fingering planner reads from MusicXML.
-import { fingeringNotesFromXml } from './fingering-notes.js';
+import { fingeringNotesFromXml, tuningFromXml } from './fingering-notes.js';
 
 const step = (name) => {
   const m = /^([A-G])([#b]?)(\d)?$/.exec(name);
@@ -90,5 +90,45 @@ describe('fingeringNotesFromXml', () => {
   test('chord notes with different durations keep their own end', () => {
     const f = fingeringNotesFromXml(piece([n('C', 2) + n('E', 1, { chord: true })]));
     expect(f.map(x => [x.midi, x.end])).toEqual([[60, 96], [64, 48]]);
+  });
+});
+
+const withStaff = (name, dur, staff) => n(name, dur).replace('</note>', `<staff>${staff}</staff></note>`);
+const attrs = (inner) => `<attributes><divisions>1</divisions>${inner}</attributes>`;
+const tabPiece = (clefs, body, details = '') => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"/></part-list><part id="P1">`
+  + `<measure number="1">${attrs(`<staves>2</staves>${clefs}${details}`)}${body}</measure></part></score-partwise>`;
+const CLEFS = '<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>TAB</sign><line>5</line></clef>';
+
+describe('TAB staff', () => {
+  test('a two-staff part gives FNotes for staff 1 only; noteIdx keeps counting every note', () => {
+    const body = withStaff('E', 1, 1) + withStaff('G', 1, 1) + back(2) + withStaff('E', 1, 2) + withStaff('G', 1, 2);
+    const f = fingeringNotesFromXml(tabPiece(CLEFS, body));
+    expect(f.map(x => [x.noteIdx, x.midi, x.onset])).toEqual([[0, 64, 0], [1, 67, 48]]);
+  });
+  test('a single-staff part whose clef is TAB gives no FNotes', () => {
+    const xml = piece([n('C', 1)]).replace('<attributes><divisions>1</divisions></attributes>',
+      '<attributes><divisions>1</divisions><clef><sign>TAB</sign><line>5</line></clef></attributes>');
+    expect(fingeringNotesFromXml(xml)).toEqual([]);
+  });
+  test('withTab keeps the TAB notes, marked tab', () => {
+    const body = withStaff('E', 1, 1) + back(1) + withStaff('E', 1, 2);
+    const f = fingeringNotesFromXml(tabPiece(CLEFS, body), { withTab: true });
+    expect(f.map(x => [x.noteIdx, !!x.tab])).toEqual([[0, false], [1, true]]);
+  });
+});
+
+describe('tuningFromXml', () => {
+  const tune = (lines) => `<staff-details number="2"><staff-lines>6</staff-lines>${lines.map(([l, s, o, a]) =>
+    `<staff-tuning line="${l}"><tuning-step>${s}</tuning-step>${a ? `<tuning-alter>${a}</tuning-alter>` : ''}<tuning-octave>${o}</tuning-octave></staff-tuning>`).join('')}</staff-details>`;
+  const STD = [[1, 'E', 2], [2, 'A', 2], [3, 'D', 3], [4, 'G', 3], [5, 'B', 3], [6, 'E', 4]];
+  test('drop D: string 1 first', () => {
+    const drop = STD.map(l => (l[0] === 1 ? [1, 'D', 2] : l));
+    expect(tuningFromXml(tabPiece(CLEFS, withStaff('E', 1, 1), tune(drop)))).toEqual([64, 59, 55, 50, 45, 38]);
+  });
+  test('standard tuning, and null when absent or not six strings', () => {
+    expect(tuningFromXml(tabPiece(CLEFS, withStaff('E', 1, 1), tune(STD)))).toEqual([64, 59, 55, 50, 45, 40]);
+    expect(tuningFromXml(piece([n('C', 1)]))).toBeNull();
+    expect(tuningFromXml(tabPiece(CLEFS, withStaff('E', 1, 1), tune(STD.slice(0, 4))))).toBeNull();
+    expect(tuningFromXml('not xml')).toBeNull();
   });
 });

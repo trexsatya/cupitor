@@ -4,7 +4,7 @@
 // a fretted note may take any finger within two frets of home (offHome cost), finger 1 may reach
 // back to pos - 1 and finger 4 forward to pos + 4 (stretch cost).
 
-const OPEN_MIDI = { 1: 64, 2: 59, 3: 55, 4: 50, 5: 45, 6: 40 };
+const STANDARD_TUNING = [64, 59, 55, 50, 45, 40];   // open-string MIDI numbers, string 1 first
 const MAX_FRET = 19;
 const MAX_POS = 16;
 const STATE_CAP = 500;   // safety bound on states kept per group (cheapest first); only pathological input reaches it
@@ -19,6 +19,7 @@ const W = {
   barre: 2,          // finger 1 laid across several strings
   barreExtra: 0.5,   // per extra string in a barre
   fretted: 0.3,      // pressing a string at all; makes open strings preferred
+  openUp: 0.5,       // an open string while the hand is above fret 3, when a fretted note is in reach
   pinky: 0.8,        // finger 4 is weak
   offHome: 0.4,      // per fret a finger is away from its home fret (pos + finger - 1)
   releaseEarly: 3,   // lifting a held note before it ends, per released note
@@ -30,10 +31,12 @@ const W = {
 // only matter through fingerJump in the next group that presses fingers (at most 4 of them).
 const MAX_JUMP_SAVING = 4 * W.fingerJump;
 
-function candidatesFor(midi, printedString) {
+const OPEN_AREA = 3;   // the hand is "up the neck" from this position on
+
+function candidatesFor(midi, printedString, tuning) {
   const out = [];
   for (let s = 1; s <= 6; s++) {
-    const fret = midi - OPEN_MIDI[s];
+    const fret = midi - tuning[s - 1];
     if (fret >= 0 && fret <= MAX_FRET) out.push({ string: s, fret });
   }
   if (printedString) {
@@ -152,8 +155,10 @@ function build(group, pos0, held, nextOnset) {
         if (usedStrings.has(c.string)) continue;
         if (c.fret === 0) {
           if (n.lock != null && n.lock !== 0) continue;
+          // up the neck, a fretted note in reach is better than leaving the hand position for an open string
+          const up = pos > OPEN_AREA && n.cands.some(o => o.fret > 0 && o.fret >= pos - 1 && o.fret <= pos + 4) ? W.openUp : 0;
           usedStrings.add(c.string); picks.push([n.idx, c.string, 0, 0]);
-          rec(i + 1, cost, barreCount);
+          rec(i + 1, cost + up, barreCount);
           picks.pop(); usedStrings.delete(c.string);
           continue;
         }
@@ -191,12 +196,15 @@ function childrenOf(group, pos, held, hk, nextOnset) {
   return ch;
 }
 
-function buildGroups(notes, locks) {
+function buildGroups(notes, locks, tuning) {
   const placeable = [];   // search notes
   const unplaced = [];
   const droppedLocks = [];
   const tieOrigin = {};   // tie note idx -> idx of the note it continues
+  const twinOf = {};      // unison note idx -> idx of the note it shares its position with
   const byMidi = new Map();
+  const unisons = new Map();   // onset:grace:midi -> { n, twins }
+  const entries = [];
   for (const n of notes) {
     const hist = byMidi.get(n.midi) || [];
     if (n.tieContinue) {
@@ -205,13 +213,27 @@ function buildGroups(notes, locks) {
       if (o) { tieOrigin[n.noteIdx] = o.noteIdx; hist.push(n); byMidi.set(n.midi, hist); continue; }
     }
     hist.push(n); byMidi.set(n.midi, hist);
-    const cands = candidatesFor(n.midi, n.printedString);
+    // the same pitch at the same time in two voices is one physical note
+    const ukey = n.onset + ':' + (n.grace ? 1 : 0) + ':' + n.midi;
+    const first = unisons.get(ukey);
+    if (first) { first.twins.push(n); twinOf[n.noteIdx] = first.n.noteIdx; continue; }
+    const entry = { n, twins: [] };
+    unisons.set(ukey, entry);
+    entries.push(entry);
+  }
+  for (const { n, twins } of entries) {
+    const all = [n, ...twins];
+    const printedString = all.map(x => x.printedString).find(v => v) || null;
+    const cands = candidatesFor(n.midi, printedString, tuning);
     if (!cands.length) { unplaced.push(n.noteIdx); continue; }
-    let lock = locks[n.noteIdx];
-    if (lock == null && n.printedFinger != null) lock = n.printedFinger;
-    if (lock != null && !lockPossible(cands, lock)) { droppedLocks.push(n.noteIdx); lock = null; }
-    placeable.push({ idx: n.noteIdx, onset: n.onset, grace: !!n.grace, cands, lock,
-      until: n.heldUntil != null ? n.heldUntil : n.end, midi: n.midi });
+    // an explicit lock on any of the twins wins over a printed finger
+    let lockIdx = n.noteIdx;
+    let lock = null;
+    for (const x of all) if (locks[x.noteIdx] != null) { lock = locks[x.noteIdx]; lockIdx = x.noteIdx; break; }
+    if (lock == null) for (const x of all) if (x.printedFinger != null) { lock = x.printedFinger; lockIdx = x.noteIdx; break; }
+    if (lock != null && !lockPossible(cands, lock)) { droppedLocks.push(lockIdx); lock = null; }
+    placeable.push({ idx: n.noteIdx, lockIdx, onset: n.onset, grace: !!n.grace, cands, lock,
+      until: Math.max(...all.map(x => (x.heldUntil != null ? x.heldUntil : x.end))), midi: n.midi });
   }
   const map = new Map();
   for (const n of placeable) {
@@ -220,7 +242,7 @@ function buildGroups(notes, locks) {
     map.get(key).push(n);
   }
   const groups = [...map.keys()].sort((a, b) => a - b).map(k => map.get(k).sort((a, b) => a.midi - b.midi));
-  return { groups, unplaced, droppedLocks, tieOrigin };
+  return { groups, unplaced, droppedLocks, tieOrigin, twinOf };
 }
 
 // One DP step: keep the cheapest state per key. release = number of held notes lifted early.
@@ -272,12 +294,12 @@ function stepOrRelease(states, group, nextOnset, anchor, cap) {
   return next;
 }
 
-function prepare(notes, locks) {
-  return buildGroups(notes, locks);
+function prepare(notes, locks, tuning) {
+  return buildGroups(notes, locks, tuning);
 }
 
 function run(prep, notes, anchor, cap) {
-  const { groups, tieOrigin } = prep;
+  const { groups, tieOrigin, twinOf } = prep;
   const unplaced = prep.unplaced.slice();
   const droppedLocks = prep.droppedLocks.slice();
   let states = [{ pos: anchor, held: [], hk: '', last: {}, lk: '', cost: 0, bias: 0, score: 0, back: null }];
@@ -295,11 +317,11 @@ function run(prep, notes, anchor, cap) {
         const top = res.length ? res.reduce((a, b) => (b.score < a.score ? b : a)).score : 0;
         if (res.length && (!bestNext || top < bestNext.top)) { bestNext = { res, top }; bestDrop = drop; }
       }
-      if (bestNext) { next = bestNext.res; bestDrop.forEach(n => droppedLocks.push(n.idx)); }
+      if (bestNext) { next = bestNext.res; bestDrop.forEach(n => droppedLocks.push(n.lockIdx)); }
     }
     if (!next.length) {
       // still impossible: drop all locks and then inner notes, middle first
-      locked.forEach(n => droppedLocks.push(n.idx));
+      locked.forEach(n => droppedLocks.push(n.lockIdx));
       group = group.map(n => ({ ...n, lock: null }));
       while (!next.length && group.length > 1) {
         const drop = group.length > 2 ? Math.floor((group.length - 1) / 2) : 0;
@@ -324,6 +346,11 @@ function run(prep, notes, anchor, cap) {
   }
   // releases carry the group's onset, so walk the states' back pointers with their groups
   collectReleases(best, releases);
+  // a unison twin shares the position of the note it was merged into
+  for (const t of Object.keys(twinOf)) {
+    if (assign[twinOf[t]]) assign[t] = { ...assign[twinOf[t]] };
+    else unplaced.push(Number(t));
+  }
   // tied-to notes copy the note they continue (notes are sorted, so origins come first)
   for (const n of notes) {
     if (!(n.noteIdx in tieOrigin)) continue;
@@ -344,12 +371,12 @@ function collectReleases(best, out) {
 }
 
 // `cap` is for tests that want a wider search.
-export function planFingering(notes, { anchor = 1, locks = {}, cap = STATE_CAP } = {}) {
-  return run(prepare(notes, locks), notes, anchor, cap);
+export function planFingering(notes, { anchor = 1, locks = {}, cap = STATE_CAP, tuning = STANDARD_TUNING } = {}) {
+  return run(prepare(notes, locks, tuning), notes, anchor, cap);
 }
 
-export function fingeringOptions(notes, { locks = {}, cap = STATE_CAP } = {}) {
-  const prep = prepare(notes, locks);   // the three anchors share groups and cached hand shapes
+export function fingeringOptions(notes, { locks = {}, cap = STATE_CAP, tuning = STANDARD_TUNING } = {}) {
+  const prep = prepare(notes, locks, tuning);   // the three anchors share groups and cached hand shapes
   const seen = new Set();
   const out = [];
   for (const [anchor, label] of ANCHORS) {
