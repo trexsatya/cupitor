@@ -239,3 +239,13 @@ describe('findCombinations', () => {
     });
   });
 });
+
+describe('findPositions fret range', () => {
+  test('findPositions reaches fret 19 when asked', () => {
+    expect(findPositions('B', 5, { maxFret: 19 })).toEqual([{ string: 1, fret: 19, octave: '5' }]);
+  });
+  test('findPositions keeps frets 0..12 by default', () => {
+    expect(findPositions('B', 5)).toEqual([]);
+    expect(Math.max(...findPositions('E').map((p) => p.fret))).toBe(12);
+  });
+});

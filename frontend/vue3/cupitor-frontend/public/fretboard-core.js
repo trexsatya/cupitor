@@ -17,20 +17,20 @@ function allPairs(arr, ok) {
 // `notes[string][fret]` = note name; `octaves[string][fret]` = octave. Copied from guitar.js defaultSet.
 export const STANDARD_TUNING = {
   notes: {
-    6: ['E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E'],
-    5: ['A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A'],
-    4: ['D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D'],
-    3: ['G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G'],
-    2: ['B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
-    1: ['E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E'],
+    6: ['E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
+    5: ['A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E'],
+    4: ['D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A'],
+    3: ['G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D'],
+    2: ['B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#'],
+    1: ['E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
   },
   octaves: {
-    6: ['2', '2', '2', '2', '2', '2', '2', '2', '3', '3', '3', '3', '3'],
-    5: ['2', '2', '2', '3', '3', '3', '3', '3', '3', '3', '3', '3', '3'],
-    4: ['3', '3', '3', '3', '3', '3', '3', '3', '3', '3', '4', '4', '4'],
-    3: ['3', '3', '3', '3', '3', '4', '4', '4', '4', '4', '4', '4', '4'],
-    2: ['3', '4', '4', '4', '4', '4', '4', '4', '4', '4', '4', '4', '4'],
-    1: ['4', '4', '4', '4', '4', '4', '4', '4', '5', '5', '5', '5', '5'],
+    6: ['2', '2', '2', '2', '2', '2', '2', '2', '3', '3', '3', '3', '3', '3', '3', '3', '3', '3', '3', '3'],
+    5: ['2', '2', '2', '3', '3', '3', '3', '3', '3', '3', '3', '3', '3', '3', '3', '4', '4', '4', '4', '4'],
+    4: ['3', '3', '3', '3', '3', '3', '3', '3', '3', '3', '4', '4', '4', '4', '4', '4', '4', '4', '4', '4'],
+    3: ['3', '3', '3', '3', '3', '4', '4', '4', '4', '4', '4', '4', '4', '4', '4', '4', '4', '5', '5', '5'],
+    2: ['3', '4', '4', '4', '4', '4', '4', '4', '4', '4', '4', '4', '4', '5', '5', '5', '5', '5', '5', '5'],
+    1: ['4', '4', '4', '4', '4', '4', '4', '4', '5', '5', '5', '5', '5', '5', '5', '5', '5', '5', '5', '5'],
   },
 };
 
@@ -43,13 +43,13 @@ export function noteAt(string, fret) {
   return { name: names[fret], octave: STANDARD_TUNING.octaves[string][fret] };
 }
 
-// Every {string, fret, octave} where the pitch class `noteName` appears (frets 0..12).
+// Every {string, fret, octave} where the pitch class `noteName` appears (frets 0..maxFret, default 12).
 // If `octave` is given, restrict to that register. Enharmonic via equalNotes.
-export function findPositions(noteName, octave) {
+export function findPositions(noteName, octave, { maxFret = 12 } = {}) {
   const out = [];
   STRINGS.forEach((string) => {
     const frets = STANDARD_TUNING.notes[string];
-    for (let fret = 0; fret < frets.length; fret++) {
+    for (let fret = 0; fret < frets.length && fret <= maxFret; fret++) {
       const oct = STANDARD_TUNING.octaves[string][fret];
       if (equalNotes(frets[fret], noteName) && (octave == null || oct === '' + octave)) {
         out.push({ string, fret, octave: oct });
