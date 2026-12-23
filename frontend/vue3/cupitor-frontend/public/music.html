@@ -1689,7 +1689,7 @@ Can you hear it?       &gt; ask()"></textarea>
       assign[n.noteIdx] = { string: n.string, fret: n.fret, finger: n.finger };
       if (n.locked) fingerLocks[n.noteIdx] = n.finger;
     });
-    fbPanel.setKept(assign, { ...fingerLocks }, '');
+    fbPanel.setKept(assign, { ...fingerLocks }, '', detail.source);
     updateKeepEnabled();
   }
 
@@ -1702,11 +1702,11 @@ Can you hear it?       &gt; ask()"></textarea>
       const a = plan.assign[noteIdx];
       return { noteIdx, string: a.string, fret: a.fret, finger: a.finger, locked: fingerLocks[noteIdx] != null && fingerLocks[noteIdx] === a.finger };
     }) };
-    detail.fingering = kept;
-    if (pieceSavedDetail) pieceSavedDetail.fingering = structuredClone(kept);
     const msg = document.getElementById('fbFingerMsg');
     try {
-      await store.putPieces(savedSystem, [{ entry, detail }]);
+      await store.putPieces(savedSystem, [{ entry, detail: { ...detail, fingering: kept } }]);
+      detail.fingering = kept;
+      if (pieceSavedDetail) pieceSavedDetail.fingering = structuredClone(kept);
       unpushedIds.add(id); render(); updatePushBtn();
       if (currentPreviewId === id && fbPanel) loadKeptFingering(detail);
     } catch (e) {
@@ -1717,14 +1717,13 @@ Can you hear it?       &gt; ask()"></textarea>
   // A small popover beside a clicked mark: pick the finger for that note, or clear its lock.
   let fingerPickerEl = null;
   function closeFingerPicker() { if (fingerPickerEl) fingerPickerEl.hidden = true; }
-  function openFingerPicker({ measureIndex, midi, beats, x, y }) {
+  function openFingerPicker({ measureIndex, midi, beatInBar, x, y }) {
     const f = fbPanel && fbPanel.getFingering();
     if (!f) return;
-    // `beats` is the mark's onset from the piece start. The note of that bar and pitch with the nearest
-    // onset is the one (a unison in two voices: the lowest noteIdx).
-    const at = beats * 48;
-    const hit = f.notes.filter(n => n.measureIndex === measureIndex && n.midi === midi && !n.tieContinue)
-      .sort((a, b) => Math.abs(a.onset - at) - Math.abs(b.onset - at) || a.noteIdx - b.noteIdx)[0];
+    // The note of that bar and pitch at that place in the bar (ticks); a unison in two voices: the lowest noteIdx.
+    const tick = b => Math.round(b * 48);
+    const hit = f.notes.filter(n => n.measureIndex === measureIndex && n.midi === midi && !n.tieContinue && tick(n.beatInMeasure) === tick(beatInBar))
+      .sort((a, b) => a.noteIdx - b.noteIdx)[0];
     if (!hit) return;
     if (!fingerPickerEl) {
       fingerPickerEl = document.createElement('div');

@@ -781,6 +781,9 @@ export function tagFingeringMarks(osmd) {
       });
       const notes = fingeringEntryNotes(instr, below ? 'below' : 'above', all);
       const beats = staffEntryOnsetBeats(se);
+      // The entry's place within its bar, in quarters (an under-filled bar cannot shift it).
+      const barStart = sm && sm.AbsoluteTimestamp && typeof sm.AbsoluteTimestamp.RealValue === 'number' ? sm.AbsoluteTimestamp.RealValue * 4 : null;
+      const inBar = beats != null && barStart != null ? beats - barStart : null;
       marks.forEach((mark, k) => {
         const el = mark && mark.SVGNode;
         const n = notes[k];
@@ -790,6 +793,7 @@ export function tagFingeringMarks(osmd) {
         el.setAttribute('data-measure-index', String(mi));
         el.setAttribute('data-midi', String(ht + 12));
         el.setAttribute('data-beats', String(beats));
+        if (inBar != null) el.setAttribute('data-beat-in-bar', String(inBar));
       });
     });
   }));
@@ -3464,9 +3468,11 @@ export function createMusicRenderer(container, opts = {}) {
       const measureIndex = parseInt(mark.getAttribute('data-measure-index'), 10);
       const midi = parseInt(mark.getAttribute('data-midi'), 10);
       const beats = Number(mark.getAttribute('data-beats'));
+      const inBar = mark.getAttribute('data-beat-in-bar');
+      const beatInBar = inBar != null && Number.isFinite(Number(inBar)) ? Number(inBar) : null;
       if (!Number.isFinite(measureIndex) || !Number.isFinite(midi)) return;
       const r = mark.getBoundingClientRect();
-      try { fingeringCb({ measureIndex, midi, beats, x: r.left + r.width / 2, y: r.top + r.height / 2 }); } catch (_) {}
+      try { fingeringCb({ measureIndex, midi, beats, beatInBar, x: r.left + r.width / 2, y: r.top + r.height / 2 }); } catch (_) {}
     });
   }
 
@@ -3564,6 +3570,11 @@ export function createMusicRenderer(container, opts = {}) {
       });
     },
     getSourceXml() { return sourceXml || null; },
+    // OSMD's own number of the measure at this 0-based position (what the step band shades by).
+    measureNumberAt(measureIndex) {
+      const sm = osmd.Sheet && osmd.Sheet.SourceMeasures && osmd.Sheet.SourceMeasures[measureIndex];
+      return sm && Number.isFinite(sm.MeasureNumber) ? sm.MeasureNumber : null;
+    },
     onFingeringClick(cb) { fingeringCb = typeof cb === 'function' ? cb : null; },
     getPhraseAlign() { return alignBars ? [...alignBars] : null; },
     showFull() {

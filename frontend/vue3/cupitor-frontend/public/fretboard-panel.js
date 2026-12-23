@@ -14,8 +14,8 @@ const GRACE_TICKS = 12;   // sounding length given to a grace note when stepping
 
 // PURE: one step per onset group of the planned notes. A tied-to note and a note without a place in
 // `plan.assign` make no step. `measures` is the bar number highlightStepMeasures shades by: the
-// score's own measure number (0 for a pickup bar), as the renderer reads it off the sheet.
-export function fingeringSteps(notes, plan) {
+// renderer's own number for the bar (measureNumberAt(measureIndex)); bar index + 1 without one.
+export function fingeringSteps(notes, plan, measureNumberAt) {
   const assign = (plan && plan.assign) || {};
   const groups = new Map();   // onset -> FNote[]
   (notes || []).forEach((n) => {
@@ -33,8 +33,8 @@ export function fingeringSteps(notes, plan) {
       fingers.set(`${a.string}:${a.fret}`, a.finger);
       return { string: a.string, fret: a.fret };
     });
-    const printed = parseInt(first.measure, 10);
-    const m = Number.isFinite(printed) ? printed : first.measureIndex + 1;
+    const own = measureNumberAt ? measureNumberAt(first.measureIndex) : null;
+    const m = Number.isFinite(own) ? own : first.measureIndex + 1;
     return {
       name: `m${first.measure} · beat ${beat}`,
       measures: [m, m],
@@ -174,6 +174,8 @@ export function init(renderer, dom, hooks = {}) {
     speedMs: 900,
     locks: {},                  // noteIdx -> finger, set by the page (setLocks)
     kept: null,                 // noteIdx -> { string, fret, finger } of the fingering saved with the piece
+    keptSource: null,           // the source XML the kept fingering belongs to
+    lockChanged: false,         // setLocks ran since the last plan
     keptMsg: '',                // shown next to the options (a kept fingering that was ignored)
     fingering: null,            // { notes, options, optIdx, plan, numFrets } while source is 'fingering'
     stepsAreFingering: false,   // the current steps come from the fingering plan (dots show finger numbers)
@@ -471,13 +473,15 @@ export function init(renderer, dom, hooks = {}) {
 
   // Plan from the sheet's saved source with the current locks. Returns the steps (empty when there is
   // nothing to plan). keepIdx: keep the selected option when it still exists.
+  const measureNumberAt = (i) => (renderer.measureNumberAt ? renderer.measureNumberAt(i) : null);
+
   function planFingeringSteps(keepIdx) {
     const xml = renderer.getSourceXml && renderer.getSourceXml();
     if (!state.notesCache || state.notesCache.xml !== xml) state.notesCache = { xml, notes: fingeringNotesFromXml(xml) };
     const notes = state.notesCache.notes;
     const options = notes.length ? fingeringOptions(notes, { locks: state.locks }) : [];
-    // A kept fingering is the first option (it is the plan the user chose to save).
-    if (options.length && state.kept) options.unshift({ label: 'Kept', kept: true, assign: state.kept, cost: 0, unplaced: [], droppedLocks: [], releases: [] });
+    // A kept fingering is the first option, offered only while the sheet is the source it was kept for.
+    if (options.length && state.kept && xml === state.keptSource) options.unshift({ label: 'Kept', kept: true, assign: state.kept, cost: 0, unplaced: [], droppedLocks: [], releases: [] });
     if (!options.length) {
       state.fingering = null;
       if (dom.fingerOpts) dom.fingerOpts.innerHTML = '';
@@ -486,12 +490,21 @@ export function init(renderer, dom, hooks = {}) {
       return [];
     }
     const prev = state.fingering;
-    const optIdx = keepIdx && prev && prev.optIdx < options.length ? prev.optIdx : 0;
+    let optIdx = 0;
+    if (keepIdx && prev) {
+      const label = prev.options[prev.optIdx] && prev.options[prev.optIdx].label;
+      const same = options.findIndex((o) => o.label === label);
+      // A lock change plans again: Kept stays as saved, so when it was selected the cheapest new plan is shown.
+      if (state.lockChanged && label === 'Kept') optIdx = options.findIndex((o) => !o.kept);
+      else if (same >= 0) optIdx = same;
+      if (optIdx < 0) optIdx = 0;
+    }
+    state.lockChanged = false;
     state.fingering = { notes, options, optIdx, plan: null, numFrets: 12 };
     selectFingerOption(optIdx);
     populateFingerOpts();
     if (hooks.onFingeringChange) hooks.onFingeringChange({ plan: state.fingering.plan, notes });
-    return fingeringSteps(notes, state.fingering.plan);
+    return fingeringSteps(notes, state.fingering.plan, measureNumberAt);
   }
 
   // Put the marks on the sheet (or take them off) to match the "Fingering on sheet" switch.
@@ -524,22 +537,17 @@ export function init(renderer, dom, hooks = {}) {
   }
 
   function setLocks(locks) {
-    locks = locks || {};
-    // The kept option is not planned again: a newly locked finger is written into it.
-    if (state.kept) {
-      const kept = { ...state.kept };
-      Object.keys(locks).forEach((idx) => { if (kept[idx] && state.locks[idx] !== locks[idx]) kept[idx] = { ...kept[idx], finger: locks[idx] }; });
-      state.kept = kept;
-    }
-    state.locks = locks;
+    state.locks = locks || {};
+    state.lockChanged = true;
     replanFingering();
   }
 
   // The fingering saved with the piece: `kept` is { noteIdx: { string, fret, finger } } plus the locked
   // fingers { noteIdx: finger } (both null for none). It becomes the first option and the locks load.
   // `msg` is shown in the panel (the page passes one when it ignored a saved fingering).
-  function setKept(kept, locks, msg) {
+  function setKept(kept, locks, msg, savedSource) {
     state.kept = kept || null;
+    state.keptSource = savedSource == null ? null : savedSource;
     state.keptMsg = msg || '';
     state.locks = locks || {};
     state.fingering = null;   // a different piece or saved plan: start from the first option again
@@ -568,7 +576,7 @@ export function init(renderer, dom, hooks = {}) {
   if (dom.fingerOpts) dom.fingerOpts.addEventListener('change', (e) => {
     if (!state.fingering) return;
     selectFingerOption(parseInt(e.target.value, 10) || 0);
-    installFingeringSteps(fingeringSteps(state.fingering.notes, state.fingering.plan), state.stepIdx);
+    installFingeringSteps(fingeringSteps(state.fingering.notes, state.fingering.plan, measureNumberAt), state.stepIdx);
     render();
     if (hooks.onFingeringChange) hooks.onFingeringChange({ plan: state.fingering.plan, notes: state.fingering.notes });
     if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }

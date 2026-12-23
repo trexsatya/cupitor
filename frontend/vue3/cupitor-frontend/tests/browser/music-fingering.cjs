@@ -59,6 +59,27 @@ async function main() {
     const first = await marks(page)
     assert(first.length >= NOTES, `a mark per note: ${first.length}`)
 
+    // Phrase align redraws the sheet: the marks are still there, then still there when it is turned off.
+    await page.locator('#phrasePanelBtn').click()
+    for (const [name, bar] of [['A', 1], ['B', 2]]) {
+      await page.locator('#phraseInput').fill(name)
+      await page.locator('#phraseFrom').fill('' + bar)
+      await page.locator('#phraseTo').fill('' + bar)
+      await page.locator('#addPhraseBtn').click()
+    }
+    // Opening the Phrases panel points the fretboard at phrases (the marks go); the Fingering chip brings them back.
+    await page.locator('#fbSrcFingering').click()
+    await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+    await page.locator('#phraseAlignBtn').click()
+    await page.waitForFunction(() => document.getElementById('phraseAlignBtn').getAttribute('aria-pressed') === 'true')
+    await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+    assert((await marks(page)).length >= NOTES, 'marks stay after phrase align')
+    await page.locator('#phraseAlignBtn').click()
+    await page.waitForFunction(() => document.getElementById('phraseAlignBtn').getAttribute('aria-pressed') === 'false')
+    await page.locator('#phrasePanelBtn').click()   // close the panel, which sits over the sheet
+    await page.locator('#phrasePanel').waitFor({ state: 'hidden' })
+    await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+
     // A mark click opens the picker; picking 1 makes that note's mark 1.
     const target = page.locator('#osmdPreview .cf-fingering').filter({ hasText: /^[0-4]$/ }).nth(2)
     await target.click()
@@ -78,22 +99,36 @@ async function main() {
     await page.locator('#fbFingerKeep').click()
     await page.waitForFunction(() => /Kept/.test(document.getElementById('fbFingerOpts').selectedOptions[0].textContent))
     await page.screenshot({ path: screenshots, fullPage: true })
-    // A lock set while "Kept" is selected changes that note's mark too.
-    await page.locator('#osmdPreview .cf-fingering').filter({ hasText: /^[0-4]$/ }).nth(4).click()
+    // A lock set while "Kept" is selected plans again: Kept stays as saved, a new plan is shown with the lock.
+    const fingerMarks = () => page.locator('#osmdPreview .cf-fingering').filter({ hasText: /^[0-4]$/ })
+    await fingerMarks().nth(4).click()
     await page.locator('#fingerPicker button', { hasText: /^2$/ }).click()
     await page.waitForFunction(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].filter(e => /^[0-4]$/.test(e.textContent))[4]?.textContent === '2')
-    assert.match(await page.locator('#fbFingerOpts option:checked').textContent(), /^Kept/)
+    assert.doesNotMatch(await page.locator('#fbFingerOpts option:checked').textContent(), /^Kept/)
+    assert.match(await page.locator('#fbFingerOpts option').first().textContent(), /^Kept/)
     await page.locator('#fbFingerKeep').click()
-    await page.waitForTimeout(500)
+    await page.waitForFunction(() => /^Kept/.test(document.getElementById('fbFingerOpts').selectedOptions[0].textContent))
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
     const before = await marks(page)
     assert.equal(before.filter(t => /^[0-4]$/.test(t))[4], '2')
+    // What was saved is a playable fingering: finger 0 only on open strings, fretted notes 1-4.
+    const saved = await page.evaluate(async () => (await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths')).fingering)
+    assert.equal(saved.noteCount, NOTES)
+    assert.equal(saved.notes.length, NOTES)
+    for (const n of saved.notes) assert(n.fret === 0 ? n.finger === 0 : n.finger >= 1 && n.finger <= 4, 'playable: ' + JSON.stringify(n))
+    assert.equal(saved.notes.filter(n => n.locked).length, 2)
 
     // A transposed sheet keeps its marks and cannot be kept.
     await page.selectOption('#transposeKey', { index: 3 })
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
     assert.equal(await page.locator('#fbFingerKeep').isDisabled(), true)
     assert.equal(await page.locator('#fbFingerKeep').getAttribute('title'), 'Reset the transpose and combine to keep a fingering')
+    assert.doesNotMatch(await page.locator('#fbFingerOpts option').first().textContent(), /^Kept/, 'Kept is for the saved sheet only')
+    // Back at the saved key, Kept is offered again and Keep is on.
+    await page.selectOption('#transposeKey', await page.locator('#transposeKey option', { hasText: 'original' }).getAttribute('value'))
+    await page.waitForFunction(() => /^Kept/.test(document.getElementById('fbFingerOpts').options[0].textContent) && !document.getElementById('fbFingerKeep').disabled)
+    await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+
     assert.equal(errors.length, 0, errors.join('\n'))
 
     // Reload: the kept fingering is the first option, the marks show, the lock is kept.
