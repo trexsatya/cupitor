@@ -4,6 +4,9 @@
 //
 //   node scripts/fingering-real-scores.mjs [--dir <details dir>] <piece.json> ...
 //   --nofit   plan with the tuning as the score states it (no octave fit)
+//   --phrase FROM-TO:string=S | FROM-TO:position=P   lock noteIdx FROM..TO (melody to a string, or the hand to a position);
+//             reports the string match with the tab inside and outside the phrase, with and without the lock
+//   --find-phrase   list runs of 8+ notes the tab plays on one string at frets 5-9 (candidates for --phrase)
 //   FINGERING_SCORES_DIR=<details dir> node scripts/fingering-real-scores.mjs <piece.json> ...
 //
 // The pieces are JSON files with a MusicXML `source` field. Run from the project root.
@@ -23,11 +26,14 @@ const { fingeringOptions, fitTuningToNotes } = await import(path.join(root, 'pub
 
 const DEFAULT_DIR = '/Users/satyendra.kumar/Personal-Projects/trexsatya.github.io/db/music/western/details';
 let noFit = false;
+let phrase = null, findPhrase = false;
 let dir = process.env.FINGERING_SCORES_DIR || DEFAULT_DIR;
 const files = [];
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
-  if (argv[i] === '--dir') dir = argv[++i]; else if (argv[i] === '--nofit') noFit = true; else files.push(argv[i]);
+  if (argv[i] === '--dir') dir = argv[++i]; else if (argv[i] === '--nofit') noFit = true; else if (argv[i] === '--find-phrase') findPhrase = true;
+  else if (argv[i] === '--phrase') { const m = /^(\d+)-(\d+):(string|position)=(\d+)$/.exec(argv[++i]); if (!m) { console.error('bad --phrase'); process.exit(1); } phrase = { fromNoteIdx: +m[1], toNoteIdx: +m[2], [m[3]]: +m[4] }; }
+  else files.push(argv[i]);
 }
 if (!files.length) { console.error('usage: fingering-real-scores.mjs [--dir DIR] piece.json ...'); process.exit(1); }
 
@@ -59,6 +65,20 @@ for (const f of files) {
   const stated = notesMod.tuningFromXml ? notesMod.tuningFromXml(src) : null;
   const tuning = noFit ? stated : fitTuningToNotes(stated, bare, notesMod.octaveChangeFromXml ? notesMod.octaveChangeFromXml(src) : 0);
 
+  if (findPhrase) {
+    // runs of notes where the tab uses string 2 at frets 5-9 for all but bass notes (more than 6 semitones below the run's middle)
+    const tabFret = new Map();
+    all.filter(isTab).forEach(n => tabFret.set(n.onset + ':' + n.midi, tech(els[n.noteIdx], 'fret')));
+    const on2 = (n) => truthStr(n) === 2 && (tabFret.get(n.onset + ':' + n.midi) ?? 99) >= 5 && (tabFret.get(n.onset + ':' + n.midi) ?? 0) <= 9;
+    let start = -1, hits = 0, bass = 0;
+    const flush = (end) => { if (start >= 0 && hits >= 12) console.log(`  phrase candidate noteIdx ${notes[start].noteIdx}-${notes[end].noteIdx}: ${hits} notes on string 2 at frets 5-9, ${bass} others`); };
+    notes.forEach((n, k) => {
+      if (on2(n)) { if (start < 0) { start = k; hits = 0; bass = 0; } hits++; return; }
+      if (start >= 0 && n.midi < 60 && k + 1 < notes.length && on2(notes[k + 1])) { bass++; return; }
+      flush(k - 1); start = -1;
+    });
+    flush(notes.length - 1);
+  }
   const t0 = Date.now();
   const opts = fingeringOptions(bare, tuning ? { tuning } : {});
   const ms = Date.now() - t0;
@@ -72,5 +92,19 @@ for (const f of files) {
       const tf = truthFinger(n); if (tf != null && tf >= 0 && tf <= 4) { fN++; if (tf === a.finger) fOk++; }
     });
     console.log(`  ${o.label.padEnd(20)} effort ${Math.round(o.cost)} unplaced ${o.unplaced.length} mean fret ${(frets / (placed || 1)).toFixed(1)} | string = tab ${pct(sOk, sN)} (${sOk}/${sN}) | finger = printed ${pct(fOk, fN)} (${fOk}/${fN})`);
+  }
+  if (phrase) {
+    const inside = (n) => n.noteIdx >= phrase.fromNoteIdx && n.noteIdx <= phrase.toNoteIdx;
+    const opts0 = fingeringOptions(bare, tuning ? { tuning } : {});
+    const opts1 = fingeringOptions(bare, { ...(tuning ? { tuning } : {}), phraseLocks: [phrase] });
+    console.log(`  phrase lock ${JSON.stringify(phrase)}: before | after (string = tab; misfits)`);
+    opts0.forEach((o0) => {
+      const o1 = opts1.find(o => o.label === o0.label);
+      if (!o1) return;
+      const m = (o, sel) => { let nn = 0, ok = 0; notes.forEach(n => { const a = o.assign[n.noteIdx]; const ts = truthStr(n); if (!a || n.tieContinue || !ts || !sel(n)) return; nn++; if (ts === a.string) ok++; }); return `${ok}/${nn}`; };
+      let changedOut = 0;
+      notes.forEach(n => { if (!inside(n) && JSON.stringify(o0.assign[n.noteIdx]) !== JSON.stringify(o1.assign[n.noteIdx])) changedOut++; });
+      console.log(`  ${o0.label.padEnd(20)} inside ${m(o0, inside)} -> ${m(o1, inside)} | outside ${m(o0, n => !inside(n))} -> ${m(o1, n => !inside(n))} | outside notes changed ${changedOut} | misfits ${o1.phraseMisfits.length} | effort ${Math.round(o0.cost)} -> ${Math.round(o1.cost)}`);
+    });
   }
 }

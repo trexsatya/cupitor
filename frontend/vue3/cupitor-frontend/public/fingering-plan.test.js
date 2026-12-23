@@ -1,4 +1,4 @@
-import { planFingering, fingeringOptions, fitTuningToNotes } from './fingering-plan.js';
+import { planFingering, fingeringOptions, fitTuningToNotes, suggestPhraseLocks } from './fingering-plan.js';
 
 const SPEED_LIMIT_MS = process.env.CI ? 3000 : 1000;
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -372,5 +372,96 @@ describe('fitTuningToNotes octave tie-break', () => {
   });
   test('the notes still win over the implied shift', () => {
     expect(fitTuningToNotes(STD, notesOf(['E2', 'A2', 'E3']), -1)).toEqual(STD);
+  });
+});
+
+describe('phrase locks', () => {
+  // A over a chord: the low A rings under a repeated E4 on every beat.
+  const tremolo = () => {
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      out.push(fnote(out.length, 'A2', { onset: i * 48, end: (i + 1) * 48 }));
+      out.push(fnote(out.length, 'E4', { onset: i * 48, end: (i + 1) * 48 }));
+    }
+    return out;
+  };
+  test('a string-2 lock puts the repeated melody note at s2 f5, the bass stays open', () => {
+    const notes = tremolo();
+    const free = planFingering(notes, { anchor: 1 });
+    expect(free.assign[1]).toMatchObject({ string: 1, fret: 0 });
+    const p = planFingering(notes, { anchor: 1, phraseLocks: [{ fromNoteIdx: 0, toNoteIdx: 7, string: 2 }] });
+    for (let i = 0; i < 4; i++) {
+      expect(p.assign[i * 2 + 1]).toMatchObject({ string: 2, fret: 5 });
+      expect(p.assign[i * 2]).toMatchObject({ string: 5, fret: 0 });
+    }
+    expect(p.phraseMisfits).toEqual([]);
+    expect(free.phraseMisfits).toEqual([]);
+    checkHand(p, notes);
+  });
+  test('a position-7 lock keeps the fretted notes at frets 6-11 with finger 1 at 7', () => {
+    const notes = notesOf(['D4', 'F4', 'G4', 'A4']);
+    const p = planFingering(notes, { anchor: 1, phraseLocks: [{ fromNoteIdx: 0, toNoteIdx: 3, position: 7 }] });
+    notes.forEach(n => { const a = p.assign[n.noteIdx]; if (a.fret > 0) { expect(a.fret).toBeGreaterThanOrEqual(6); expect(a.fret).toBeLessThanOrEqual(11); } });
+    expect(p.assign[0]).toMatchObject({ fret: 7, finger: 1 });
+    expect(p.phraseMisfits).toEqual([]);
+    checkHand(p, notes);
+  });
+  test('a note that cannot obey the lock is a misfit and is planned normally', () => {
+    const notes = notesOf(['E4', 'E4', 'E4']);
+    const p = planFingering(notes, { anchor: 1, phraseLocks: [{ fromNoteIdx: 0, toNoteIdx: 2, string: 6 }] });
+    expect(p.phraseMisfits).toEqual([0, 1, 2]);
+    expect(p.assign[1]).toMatchObject({ string: 1, fret: 0 });
+  });
+  test('a bass note between the melody notes is left free and is not a misfit', () => {
+    const notes = notesOf(['E4', 'E4', 'E4', 'G3', 'E4', 'E4']);
+    const p = planFingering(notes, { anchor: 1, phraseLocks: [{ fromNoteIdx: 0, toNoteIdx: 5, string: 2 }] });
+    expect(p.phraseMisfits).toEqual([]);
+    expect(p.assign[3]).toMatchObject({ string: 3, fret: 0 });
+    expect(p.assign[4]).toMatchObject({ string: 2, fret: 5 });
+  });
+  test('a finger lock wins over a phrase lock and is not a misfit', () => {
+    const notes = notesOf(['E4', 'E4', 'E4']);
+    const p = planFingering(notes, { anchor: 1, locks: { 1: 0 }, phraseLocks: [{ fromNoteIdx: 0, toNoteIdx: 2, string: 2 }] });
+    expect(p.assign[1]).toMatchObject({ string: 1, fret: 0, finger: 0 });
+    expect(p.assign[0]).toMatchObject({ string: 2, fret: 5 });
+    expect(p.phraseMisfits).toEqual([]);
+  });
+  test('no phrase locks: the plan is the same and reports no misfits', () => {
+    const notes = notesOf(scale);
+    const p = planFingering(notes, { anchor: 1 });
+    expect(p.phraseMisfits).toEqual([]);
+    expect(p.assign).toEqual(planFingering(notes, { anchor: 1, phraseLocks: [] }).assign);
+  });
+  test('a newer lock over the same notes wins', () => {
+    const notes = tremolo();
+    const p = planFingering(notes, { anchor: 1, phraseLocks: [{ fromNoteIdx: 0, toNoteIdx: 7, string: 2 }, { fromNoteIdx: 0, toNoteIdx: 7, string: 1 }] });
+    expect(p.assign[1]).toMatchObject({ string: 1, fret: 0 });
+  });
+});
+
+describe('suggestPhraseLocks', () => {
+  const bars = () => {
+    const names = ['E4', 'G4', 'B4', 'G4', 'E4', 'G4', 'B4', 'G4', 'C5', 'B4', 'A4', 'G4', 'E4', 'D4', 'E4', 'G4'];
+    return notesOf(names);
+  };
+  test('As planned now is first, entries are distinct, at most 5', () => {
+    const notes = bars();
+    const s = suggestPhraseLocks(notes, { fromNoteIdx: 4, toNoteIdx: 11 });
+    expect(s.length).toBeGreaterThan(1);
+    expect(s.length).toBeLessThanOrEqual(5);
+    expect(s[0].label).toMatch(/^As planned now \(.*\) · effort \d+/);
+    expect(s[0].string).toBeUndefined();
+    s.slice(1).forEach(x => {
+      expect(x.label).toMatch(/^(String [1-6] · around fret \d+|Position \d+) · effort \d+ · (all notes fit|\d+ notes don't fit)$/);
+      expect(typeof x.effort).toBe('number');
+    });
+    expect(new Set(s.map(x => x.label)).size).toBe(s.length);
+    for (let i = 2; i < s.length; i++) expect(s[i].effort).toBeGreaterThanOrEqual(s[i - 1].effort);
+  });
+  test('two bars take under 300 ms', () => {
+    const notes = bars();
+    const t0 = Date.now();
+    suggestPhraseLocks(notes, { fromNoteIdx: 4, toNoteIdx: 11 });
+    expect(Date.now() - t0).toBeLessThan(300);
   });
 });
