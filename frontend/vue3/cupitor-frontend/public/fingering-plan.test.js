@@ -11,12 +11,14 @@ function fnote(i, name, over = {}) {
 }
 const notesOf = names => names.map((n, i) => fnote(i, n));
 // Checks every onset group of a plan against the hand rules.
-function checkHand(plan, notes, { ignoreHeld = false } = {}) {
+function checkHand(plan, notes) {
+  const releasedAt = {};
+  (plan.releases || []).forEach(r => { releasedAt[r.noteIdx] = r.at; });
   const placed = notes.filter(n => plan.assign[n.noteIdx] && !n.tieContinue);
   const onsets = [...new Set(placed.map(n => n.onset))];
   for (const t of onsets) {
     const fresh = placed.filter(n => n.onset === t);
-    const held = ignoreHeld ? [] : placed.filter(n => n.onset < t && (n.heldUntil ?? n.end) > t);
+    const held = placed.filter(n => n.onset < t && (n.heldUntil ?? n.end) > t && !(n.noteIdx in releasedAt && releasedAt[n.noteIdx] <= t));
     const set = fresh.concat(held).map(n => plan.assign[n.noteIdx]);
     const strings = set.map(a => a.string);
     expect(new Set(strings).size).toBe(strings.length);                 // one note per string
@@ -152,13 +154,14 @@ test('every assignment sounds the right pitch', () => {
   notes.forEach((n, i) => expect(OPEN[p.assign[i].string] + p.assign[i].fret).toBe(n.midi));
 });
 
-test('1600 notes plan in under 1000 ms', () => {
+test('1600 single notes, all three options, under 1000 ms', () => {
   const pat = ['E3', 'G3', 'A3', 'C4', 'D4', 'B3', 'G3', 'F3', 'A3', 'E4', 'C4', 'D3'];
   const notes = Array.from({ length: 1600 }, (_, i) => fnote(i, pat[i % pat.length]));
   const t = Date.now();
-  const p = planFingering(notes, { anchor: 5 });
-  expect(Date.now() - t).toBeLessThan(1000);
-  expect(Object.keys(p.assign).length).toBe(1600);
+  const opts = fingeringOptions(notes);
+  const ms = Date.now() - t;
+  expect(ms).toBeLessThan(1000);
+  expect(Object.keys(opts[0].assign).length).toBe(1600);
 });
 
 const chord = names => names.map((n, i) => fnote(i, n, { onset: 0, end: 192 }));
@@ -203,7 +206,7 @@ test('a held bass under a high melody lets go early so every melody note is plac
   for (const o of fingeringOptions(notes)) {
     expect(o.unplaced).toEqual([]);
     [1, 2, 3, 4].forEach(i => expect(o.assign[i]).toBeTruthy());
-    checkHand(o, notes, { ignoreHeld: true });
+    checkHand(o, notes);
   }
 });
 
@@ -244,4 +247,35 @@ test('1600 notes in 3-4 note chords, all three options, under 1000 ms', () => {
   const opts = fingeringOptions(notes);
   expect(Date.now() - t).toBeLessThan(1000);
   expect(opts.length).toBeGreaterThan(0);
+});
+
+test('search quality: options match a wide search on seeded random chord progressions', () => {
+  let seed = 12345;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+  const shapes = [['E2', 'B2', 'E3', 'G#3', 'B3', 'E4'], ['A2', 'E3', 'A3', 'C#4', 'E4'], ['C3', 'E3', 'G3', 'C4', 'E4'],
+    ['D3', 'A3', 'D4', 'F#4'], ['A2', 'E3', 'A3', 'C4', 'E4'], ['G2', 'B2', 'D3', 'G3', 'B3', 'G4'],
+    ['F2', 'C3', 'F3', 'A3', 'C4', 'F4'], ['B2', 'F#3', 'B3', 'D#4', 'F#4'], ['E3', 'G3', 'B3', 'E4']];
+  const ANCH = { 'Open position': 1, 'Middle of the neck': 5, 'Up the neck': 9 };
+  for (let k = 0; k < 20; k++) {
+    const notes = [];
+    for (let g = 0; g < 6; g++) {
+      shapes[Math.floor(rnd() * shapes.length)].forEach(n => notes.push(fnote(notes.length, n, { onset: g * 48, end: (g + 1) * 48 })));
+    }
+    fingeringOptions(notes).forEach(o => {
+      const wide = planFingering(notes, { anchor: ANCH[o.label], cap: 100000 });
+      expect(Math.abs(o.cost - wide.cost)).toBeLessThan(0.01);
+    });
+  }
+});
+
+test('a release is reported with the note and the tick', () => {
+  const notes = [fnote(0, 'G2', { onset: 0, end: 192, heldUntil: 192 }),
+    ...['G4', 'B4', 'D5', 'G5'].map((n, i) => fnote(i + 1, n, { onset: i * 48 }))];
+  const p = planFingering(notes, { anchor: 1 });
+  expect(p.releases.length).toBeGreaterThan(0);
+  p.releases.forEach(r => {
+    expect(p.assign[r.noteIdx]).toBeTruthy();
+    expect([0, 48, 96, 144]).toContain(r.at);
+  });
+  checkHand(p, notes);
 });

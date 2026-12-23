@@ -1,4 +1,4 @@
-// Guitar fingering planner: beam search over onset groups.
+// Guitar fingering planner: dynamic programming over onset groups (best state per state key).
 // Strings: 1 = high E ... 6 = low E. Frets 0-19. Fingers: 0 open, 1 index ... 4 pinky.
 // A "hand position" pos (1-16) is the fret under finger 1. Finger k's home fret is pos + k - 1;
 // a fretted note may take any finger within two frets of home (offHome cost), finger 1 may reach
@@ -7,8 +7,7 @@
 const OPEN_MIDI = { 1: 64, 2: 59, 3: 55, 4: 50, 5: 45, 6: 40 };
 const MAX_FRET = 19;
 const MAX_POS = 16;
-const BEAM_WIDTH = 40;
-const CHORD_BEAM_WIDTH = 4;   // chords branch far more, so keep fewer states after them
+const STATE_CAP = 500;   // safety bound on states kept per group (cheapest first); only pathological input reaches it
 const MAX_RELEASE = 3;
 const ANCHORS = [[1, 'Open position'], [5, 'Middle of the neck'], [9, 'Up the neck']];
 
@@ -26,6 +25,10 @@ const W = {
   highFret: 0.15,    // per fret above 12
   bias: 0.3,         // search bias per group per fret of |pos - anchor| (not in reported cost)
 };
+
+// Two states with the same hand position and held notes differ only in their last fingers, which
+// only matter through fingerJump in the next group that presses fingers (at most 4 of them).
+const MAX_JUMP_SAVING = 4 * W.fingerJump;
 
 function candidatesFor(midi, printedString) {
   const out = [];
@@ -85,23 +88,31 @@ function fits(sounding, finger, fret, string) {
   return barre;
 }
 
-// Enumerate every way to play `group` (array of {idx, cands, lock}) from `st`.
-// Returns children: { pos, held, last, cost, shift, picks: [[idx,string,fret,finger]] }.
-function expand(st, group, onset) {
-  const held = st.held.filter(h => h.until > onset);
+function heldKey(held) {
+  let k = '';
+  for (const h of held) k += h.idx + ',' + h.string + ',' + h.fret + ',' + h.finger + ',' + h.until + ';';
+  return k;
+}
+
+// Every way to play `group` (array of {idx, cands, lock}) from hand position pos0 with the
+// notes `held` (already filtered to those still sounding) pressed. This does not depend on the
+// previous group's fingers, so it is cached and shared by all states and all anchors.
+// Children keep only the held notes that still sound at nextOnset.
+// child = { pos, held, hk, cost, shift, picks: [[idx,string,fret,finger]], fs: [[finger,string]], last, lk }
+function build(group, pos0, held, nextOnset) {
   const heldStrings = new Set(held.map(h => h.string));
   const heldFretted = held.filter(h => h.fret > 0);
 
   let poses;
   const anyFretted = group.some(n => n.cands.some(c => c.fret > 0));
-  if (heldFretted.length || !anyFretted) poses = [st.pos];
+  if (heldFretted.length || !anyFretted) poses = [pos0];
   else {
-    const set = new Set([st.pos]);
+    const set = new Set([pos0]);
     const multi = group.length > 1;
     for (const n of group) for (const c of n.cands) {
       if (c.fret === 0) continue;
       const lo = Math.max(1, c.fret - (multi ? 4 : 3)), hi = Math.min(MAX_POS, multi ? c.fret + 1 : c.fret);
-      if (!multi && st.pos >= lo && st.pos <= hi) continue;
+      if (!multi && pos0 >= lo && pos0 <= hi) continue;
       for (let p = lo; p <= hi; p++) set.add(p);
     }
     // a hand position is useless if some note has no string it can reach from there
@@ -112,22 +123,28 @@ function expand(st, group, onset) {
 
   const children = [];
   const picks = [];
+  const heldOpen = held.filter(h => h.fret === 0).map(h => ({ finger: 0, fret: 0, string: h.string }));
   for (const pos of poses) {
-    const shift = pos === st.pos ? 0 : W.shiftBase + W.shiftPerFret * Math.abs(pos - st.pos);
+    const shift = pos === pos0 ? 0 : W.shiftBase + W.shiftPerFret * Math.abs(pos - pos0);
     const usedStrings = new Set(heldStrings);
-    const heldOpen = held.filter(h => h.fret === 0).map(h => ({ finger: 0, fret: 0, string: h.string }));
     const sounding = heldFretted.map(h => ({ finger: h.finger, fret: h.fret, string: h.string }));
     const rec = (i, cost, barreCount) => {
       if (i === group.length) {
-        const all = sounding.concat(picks.filter(p => p[2] === 0).map(p => ({ finger: 0, fret: 0, string: p[1] })),
-          heldOpen);
-        if (barreOverOpen(all)) return;
+        if (barreCount > 0) {   // only a finger-1 barre can sit over an open string
+          const all = sounding.concat(picks.filter(p => p[2] === 0).map(p => ({ finger: 0, fret: 0, string: p[1] })),
+            heldOpen);
+          if (barreOverOpen(all)) return;
+        }
         const total = cost + (barreCount > 0 ? W.barre + W.barreExtra * (barreCount - 1) : 0);
         const last = {};
-        picks.forEach(p => { if (p[3] > 0) last[p[3]] = p[1]; });
-        const newHeld = held.concat(picks.map((p, k) => ({ string: p[1], fret: p[2], finger: p[3], until: group[k].until })));
-        children.push({ pos, held: newHeld, last: picks.some(p => p[3] > 0) ? last : st.last,
-          cost: total, shift, picks: picks.map(p => p.slice()) });
+        const fs = [];
+        let lk = '';
+        picks.forEach(p => { if (p[3] > 0) { last[p[3]] = p[1]; fs.push([p[3], p[1]]); } });
+        for (const f in last) lk += f + ':' + last[f] + ';';
+        const newHeld = held.concat(picks.map((p, k) => ({ idx: p[0], string: p[1], fret: p[2], finger: p[3], until: group[k].until })))
+          .filter(h => h.until > nextOnset);
+        children.push({ pos, held: newHeld, hk: pos + '|' + heldKey(newHeld), hkOnly: heldKey(newHeld), cost: total, shift,
+          picks: picks.map(p => p.slice()), fs, last, lk });
         return;
       }
       const n = group[i];
@@ -150,10 +167,8 @@ function expand(st, group, onset) {
           if (maxOff === 1 && off === 1 && !stretch) continue;
           const fit = fits(sounding, k, c.fret, c.string);
           if (fit < 0) continue;
-          let add = W.fretted + W.offHome * off + (k === 4 ? W.pinky : 0) + (stretch ? W.stretch : 0)
+          const add = W.fretted + W.offHome * off + (k === 4 ? W.pinky : 0) + (stretch ? W.stretch : 0)
             + (c.fret > 12 ? W.highFret * (c.fret - 12) : 0);
-          const prevString = st.last[k];
-          if (prevString !== undefined && prevString !== c.string) add += W.fingerJump;
           usedStrings.add(c.string); sounding.push({ finger: k, fret: c.fret, string: c.string });
           picks.push([n.idx, c.string, c.fret, k]);
           rec(i + 1, cost + add, barreCount + fit);
@@ -166,12 +181,14 @@ function expand(st, group, onset) {
   return children;
 }
 
-function stateKey(s) {
-  let k = s.pos + '|';
-  for (const h of s.held) k += h.string + ',' + h.fret + ',' + h.finger + ',' + h.until + ';';
-  k += '|';
-  for (const f in s.last) k += f + ':' + s.last[f] + ';';
-  return k;
+const buildCache = new WeakMap();   // group array -> Map(pos|heldKey -> children)
+function childrenOf(group, pos, held, hk, nextOnset) {
+  let m = buildCache.get(group);
+  if (!m) { m = new Map(); buildCache.set(group, m); }
+  const key = pos + '|' + hk;
+  let ch = m.get(key);
+  if (!ch) { ch = build(group, pos, held, nextOnset); m.set(key, ch); }
+  return ch;
 }
 
 function buildGroups(notes, locks) {
@@ -206,57 +223,79 @@ function buildGroups(notes, locks) {
   return { groups, unplaced, droppedLocks, tieOrigin };
 }
 
-// One beam step. release = number of held notes lifted early (each costs releaseEarly).
-function step(beam, group, anchor, release = 0) {
+// One DP step: keep the cheapest state per key. release = number of held notes lifted early.
+function step(states, group, nextOnset, anchor, release, cap) {
   const best = new Map();
-  const onset = group[0].onset;
-  for (const st0 of beam) {
-    const active = st0.held.filter(h => h.until > onset);
-    const variants = release === 0 ? [{ st: st0, rel: [] }]
-      : subsets(active, release).map(rel => ({
-        st: { ...st0, held: active.filter(h => !rel.includes(h)) }, rel }));
-    for (const { st } of variants) {
+  const bucketMin = new Map();   // best score per (hand position, held notes), whatever the last fingers
+  for (const st0 of states) {
+    const variants = release === 0 ? [{ held: st0.held, hk: st0.hk, rel: null }]
+      : subsets(st0.held, release).map(rel => {
+        const held = st0.held.filter(h => !rel.includes(h));
+        return { held, hk: heldKey(held), rel };
+      });
+    const first = st0.back === null;   // the start position is free to choose
+    for (const v of variants) {
       const relCost = release * W.releaseEarly;
-      for (const ch of expand(st, group, onset)) {
-        const first = st0.path === null;   // the start position is free to choose
-        const total = st0.cost + ch.cost + relCost;
-        const bias = st0.bias + W.bias * Math.abs(ch.pos - anchor) + (first ? 0 : ch.shift);
-        const score = total + bias;
-        const key = stateKey(ch);
+      for (const ch of childrenOf(group, st0.pos, v.held, v.hk, nextOnset)) {
+        let jump = 0;
+        const fs = ch.fs;
+        for (let q = 0; q < fs.length; q++) {
+          const ls = st0.last[fs[q][0]];
+          if (ls !== undefined && ls !== fs[q][1]) jump += W.fingerJump;
+        }
+        const cost = st0.cost + ch.cost + relCost + jump + (first ? 0 : ch.shift);
+        const bias = st0.bias + W.bias * Math.abs(ch.pos - anchor);
+        const score = cost + bias;
+        const lk = ch.fs.length ? ch.lk : st0.lk;
+        const bm = bucketMin.get(ch.hk);
+        if (bm === undefined || score < bm) bucketMin.set(ch.hk, score);
+        else if (score > bm + MAX_JUMP_SAVING) continue;   // the next group can win back at most this much
+        const key = ch.hk + '#' + lk;
         const prev = best.get(key);
         if (!prev || score < prev.score) {
-          best.set(key, { pos: ch.pos, held: ch.held, last: ch.last, cost: total + (first ? 0 : ch.shift), bias, score,
-            path: { parent: st0.path, picks: ch.picks } });
+          best.set(key, { pos: ch.pos, held: ch.held, hk: ch.hkOnly, last: ch.fs.length ? ch.last : st0.last, lk,
+            cost, bias, score, bk: ch.hk, back: { parent: st0.back, picks: ch.picks, rel: v.rel, at: group[0].onset } });
         }
       }
     }
   }
-  return [...best.values()].sort((a, b) => a.score - b.score).slice(0, group.length > 1 ? CHORD_BEAM_WIDTH : BEAM_WIDTH);
+  let out = [];
+  for (const st of best.values()) if (st.score <= bucketMin.get(st.bk) + MAX_JUMP_SAVING) out.push(st);
+  if (out.length > cap) out = out.sort((a, b) => a.score - b.score).slice(0, cap);
+  return out;
 }
 
 // Play the group normally; if that fails, lift held notes early, fewest first.
-function stepOrRelease(beam, group, anchor) {
-  let next = step(beam, group, anchor);
-  for (let r = 1; !next.length && r <= MAX_RELEASE; r++) next = step(beam, group, anchor, r);
+function stepOrRelease(states, group, nextOnset, anchor, cap) {
+  let next = step(states, group, nextOnset, anchor, 0, cap);
+  for (let r = 1; !next.length && r <= MAX_RELEASE; r++) next = step(states, group, nextOnset, anchor, r, cap);
   return next;
 }
 
-export function planFingering(notes, { anchor = 1, locks = {} } = {}) {
-  const { groups, unplaced, droppedLocks, tieOrigin } = buildGroups(notes, locks);
-  let beam = [{ pos: anchor, held: [], last: {}, cost: 0, bias: 0, score: 0, path: null }];
-  for (const g of groups) {
-    let group = g;
+function prepare(notes, locks) {
+  return buildGroups(notes, locks);
+}
+
+function run(prep, notes, anchor, cap) {
+  const { groups, tieOrigin } = prep;
+  const unplaced = prep.unplaced.slice();
+  const droppedLocks = prep.droppedLocks.slice();
+  let states = [{ pos: anchor, held: [], hk: '', last: {}, lk: '', cost: 0, bias: 0, score: 0, back: null }];
+  for (let gi = 0; gi < groups.length; gi++) {
+    let group = groups[gi];
+    const nextOnset = gi + 1 < groups.length ? groups[gi + 1][0].onset : Infinity;
     let next = [];
     const locked = group.filter(n => n.lock != null);
     // drop as few locks as possible: none, then one at a time, then two ...
     for (let d = 0; d <= locked.length && !next.length; d++) {
       let bestNext = null, bestDrop = null;
       for (const drop of subsets(locked, d)) {
-        const trial = group.map(n => (drop.includes(n) ? { ...n, lock: null } : n));
-        const res = stepOrRelease(beam, trial, anchor);
-        if (res.length && (!bestNext || res[0].score < bestNext[0].score)) { bestNext = res; bestDrop = drop; }
+        const trial = d === 0 ? group : group.map(n => (drop.includes(n) ? { ...n, lock: null } : n));
+        const res = stepOrRelease(states, trial, nextOnset, anchor, cap);
+        const top = res.length ? res.reduce((a, b) => (b.score < a.score ? b : a)).score : 0;
+        if (res.length && (!bestNext || top < bestNext.top)) { bestNext = { res, top }; bestDrop = drop; }
       }
-      if (bestNext) { next = bestNext; bestDrop.forEach(n => droppedLocks.push(n.idx)); }
+      if (bestNext) { next = bestNext.res; bestDrop.forEach(n => droppedLocks.push(n.idx)); }
     }
     if (!next.length) {
       // still impossible: drop all locks and then inner notes, middle first
@@ -266,17 +305,25 @@ export function planFingering(notes, { anchor = 1, locks = {} } = {}) {
         const drop = group.length > 2 ? Math.floor((group.length - 1) / 2) : 0;
         unplaced.push(group[drop].idx);
         group = group.filter((_, i) => i !== drop);
-        next = stepOrRelease(beam, group, anchor);
+        next = stepOrRelease(states, group, nextOnset, anchor, cap);
       }
     }
-    if (!next.length) { unplaced.push(group[0].idx); continue; }
-    beam = next;
+    if (!next.length) {
+      unplaced.push(group[0].idx);
+      // nothing was played: the held notes only need trimming to what still sounds
+      states = states.map(st => ({ ...st, held: st.held.filter(h => h.until > nextOnset) , hk: heldKey(st.held.filter(h => h.until > nextOnset)) }));
+      continue;
+    }
+    states = next;
   }
-  const best = beam.reduce((a, b) => (b.score < a.score ? b : a));
+  const best = states.reduce((a, b) => (b.score < a.score ? b : a));
   const assign = {};
-  for (let p = best.path; p; p = p.parent) {
+  const releases = [];
+  for (let p = best.back; p; p = p.parent) {
     for (const [idx, string, fret, finger] of p.picks) assign[idx] = { string, fret, finger };
   }
+  // releases carry the group's onset, so walk the states' back pointers with their groups
+  collectReleases(best, releases);
   // tied-to notes copy the note they continue (notes are sorted, so origins come first)
   for (const n of notes) {
     if (!(n.noteIdx in tieOrigin)) continue;
@@ -286,14 +333,27 @@ export function planFingering(notes, { anchor = 1, locks = {} } = {}) {
     else unplaced.push(n.noteIdx);
   }
   return { assign, cost: best.cost, unplaced: unplaced.sort((a, b) => a - b),
-    droppedLocks: droppedLocks.sort((a, b) => a - b) };
+    droppedLocks: droppedLocks.sort((a, b) => a - b), releases };
 }
 
-export function fingeringOptions(notes, { locks = {} } = {}) {
+function collectReleases(best, out) {
+  for (let p = best.back; p; p = p.parent) {
+    if (p.rel) p.rel.forEach(h => out.push({ noteIdx: h.idx, at: p.at }));
+  }
+  out.sort((a, b) => a.at - b.at || a.noteIdx - b.noteIdx);
+}
+
+// `cap` is for tests that want a wider search.
+export function planFingering(notes, { anchor = 1, locks = {}, cap = STATE_CAP } = {}) {
+  return run(prepare(notes, locks), notes, anchor, cap);
+}
+
+export function fingeringOptions(notes, { locks = {}, cap = STATE_CAP } = {}) {
+  const prep = prepare(notes, locks);   // the three anchors share groups and cached hand shapes
   const seen = new Set();
   const out = [];
   for (const [anchor, label] of ANCHORS) {
-    const plan = planFingering(notes, { anchor, locks });
+    const plan = run(prep, notes, anchor, cap);
     const key = JSON.stringify(plan.assign);
     if (seen.has(key)) continue;
     seen.add(key);
