@@ -4,7 +4,7 @@
 // a fretted note may take any finger within two frets of home (offHome cost), finger 1 may reach
 // back to pos - 1 and finger 4 forward to pos + 4 (stretch cost).
 
-const STANDARD_TUNING = [64, 59, 55, 50, 45, 40];   // open-string MIDI numbers, string 1 first
+export const STANDARD_TUNING = [64, 59, 55, 50, 45, 40];   // open-string MIDI numbers, string 1 first
 const MAX_FRET = 19;
 const MAX_POS = 16;
 const STATE_CAP = 500;   // safety bound on states kept per group (cheapest first); only pathological input reaches it
@@ -44,6 +44,13 @@ function candidatesFor(midi, printedString, tuning) {
     if (only.length) return only;
   }
   return out;
+}
+
+// Is (string, fret) the lowest-fret place for its pitch in this tuning (frets 0-19)? Then the string
+// needs no mark: the player would take it anyway.
+export function stringIsObvious(tuning, string, fret) {
+  const midi = tuning[string - 1] + fret;
+  return !candidatesFor(midi, null, tuning).some(c => c.fret < fret);
 }
 
 // Can any (string, fret, pos) give this note the locked finger?

@@ -1,12 +1,14 @@
 // public/fingering-xml.js — writes fingering marks into a display copy of MusicXML.
 // Pure. The source string is never changed; a new string is returned.
 //
-// addFingeringMarks(xml, assign, { showString = true, skip })
+// addFingeringMarks(xml, assign, { showString = true, skip, tuning })
 //  - assign: { [noteIdx]: { string, fret, finger } }, noteIdx as in fingering-notes.js.
 //  - Tie-stop notes and notes on a TAB staff get no mark. Of a unison pair only the lower noteIdx is marked. Existing <fingering>/<string> of a marked note are replaced.
+//  - showString: write a <string> only on a note whose place is not the lowest-fret one for its pitch in `tuning` (open-string MIDI numbers, string 1 first; standard when absent). The finger goes on every marked note.
 //  - skip: optional Set of noteIdx that get no mark (unisonTwins of the notes the caller already parsed); without it the score is read to find them.
 //  - With an empty assign, or XML that does not parse, the input is returned as is.
 
+import { stringIsObvious, STANDARD_TUNING } from './fingering-plan.js';
 import { notesOfFirstPart, hasTieStop, tabStavesOf, staffOfNote, fingeringNotesFromXml } from './fingering-notes.js';
 
 // Children of <note> that must come after <notations> in the MusicXML schema.
@@ -45,7 +47,7 @@ export function unisonTwins(notes) {
   return twins;
 }
 
-export function addFingeringMarks(xml, assign, { showString = true, skip = null } = {}) {
+export function addFingeringMarks(xml, assign, { showString = true, skip = null, tuning = STANDARD_TUNING } = {}) {
   if (!xml || typeof xml !== 'string' || !assign || !Object.keys(assign).length) return xml;
   let doc;
   try { doc = new DOMParser().parseFromString(xml, 'application/xml'); } catch (_) { return xml; }
@@ -71,7 +73,7 @@ export function addFingeringMarks(xml, assign, { showString = true, skip = null 
       return el;
     };
     add('fingering', a.finger).setAttribute('placement', 'above');
-    if (showString) add('string', a.string);
+    if (showString && !stringIsObvious(tuning, a.string, a.fret)) add('string', a.string);
     changed = true;
   }
   return changed ? new XMLSerializer().serializeToString(doc) : xml;
