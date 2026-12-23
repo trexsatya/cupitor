@@ -920,6 +920,40 @@ async function main() {
 
     }
 
+    // Phone, Chord window on: its pinned controls stay at the bottom of the screen, above the sheet and never over it.
+    {
+      const wp = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+      wp.on('pageerror', e => errors.push(e.message));
+      wp.setDefaultTimeout(20000);
+      await wp.route('**/*', serve);
+      await wp.goto('http://127.0.0.1:3000/music.html?piece=etude');
+      await wp.locator('#osmdPreview svg').first().waitFor();
+      await wp.locator('#toolsBtn').click();
+      await wp.locator('#chordsTabBtn').click();
+      await wp.locator('#chordsTab .btn.toggle[data-for="chordWindowChk"]').click();
+      const win = () => wp.evaluate(() => {
+        const p = document.getElementById('windowPanel'), r = p.getBoundingClientRect(), d = document.getElementById('toolDrawer'), dr = d.getBoundingClientRect(), f = document.getElementById('fabPlay').getBoundingClientRect();
+        const hit = (q) => { const el = document.querySelector(q), b = el.getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return b.width > 0 && !!t && el.contains(t); };
+        return { parent: p.parentElement.id, h: r.height, top: r.top, bottom: r.bottom, sheetOpen: !d.hidden, sheetTop: d.hidden ? null : dr.top, fabBottom: f.bottom, nudge: hit('#winMoveL') && hit('#winMoveR') && hit('#winExpand') && hit('#captureWindowBtn'), toggles: d.hidden ? null : hit('#chordsTab [data-for="chordWindowChk"]') && hit('#chordsTab [data-for="globalMatchChk"]') };
+      });
+      const settle = () => wp.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 150)))));
+      await settle();
+      let w = await win();
+      assert(w.sheetOpen && w.h > 20 && w.bottom <= w.sheetTop + 1, 'sheet open on Chords: the pinned panel sits above the sheet, not over it ' + JSON.stringify(w));
+      assert.equal(w.toggles, true, 'sheet open: the Chord window and Global toggles are hit');
+      assert.equal(w.nudge, true, 'sheet open: the nudge buttons and Capture are hit');
+      assert(w.fabBottom <= w.top + 1, 'the floating Play button is above the panel ' + JSON.stringify(w));
+      await wp.locator('#toolDrawer .drawer-close').click();
+      await settle();
+      w = await win();
+      assert(!w.sheetOpen && w.h > 20 && w.bottom > 800, 'sheet closed: the panel stays pinned at the bottom ' + JSON.stringify(w));
+      assert.equal(w.nudge, true, 'sheet closed: the nudge buttons and Capture are hit');
+      assert(w.fabBottom <= w.top + 1, 'the Play button is above the panel when the sheet is closed ' + JSON.stringify(w));
+      await wp.setViewportSize({ width: 1400, height: 900 });
+      await wp.waitForFunction(() => document.getElementById('windowPanel').parentElement.id === 'chordsTab');
+      await wp.close();
+    }
+
     assert.deepEqual(errors, []);
     console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed; tool drawer overlays the sheet, becomes a bottom sheet with a Fretboard tab on a phone, tabs run the panels\' toggle effects, Escape/close/width/restore, fullscreen; Fretboard strip docked with its radios, menus and shape controls, the drawer stops above it');
   } finally { await browser.close(); }

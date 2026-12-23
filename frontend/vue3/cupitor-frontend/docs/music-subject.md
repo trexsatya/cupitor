@@ -617,7 +617,9 @@ shorter than 120 px to close it. The ✕ button, or Escape while focus is inside
 closes it too. The sheet has the same tabs as the drawer plus **🎸 Fretboard**,
 which shows the Fretboard panel in the sheet instead of the docked strip. The
 panel keeps its state when you switch tabs, so fingering marks stay on the
-sheet. The Play button moves up to sit above the sheet.
+sheet. The Play button moves up to sit above the sheet. With **Chord window** on,
+its move buttons, chord readout and Capture stay pinned at the bottom of the
+screen; while the sheet is open they sit just above it.
 
 ## Searching the music library
 

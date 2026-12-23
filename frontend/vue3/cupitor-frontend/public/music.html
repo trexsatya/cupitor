@@ -304,15 +304,17 @@
              scroll away the moment you passed it. Out of flow, so showing it shifts nothing.
              z-index below 60, so an open Motifs / Phrases / Rhythm card still layers over it.
              The floating play button lifts above it (positionFab) and the score reserves trailing room
-             (syncWindowPinnedSpace) — both measured, since chord chips change this panel's height. */
+             (syncWindowPinnedSpace) — both measured, since chord chips change this panel's height.
+             On a phone the page moves the panel out of the tool sheet (toolDrawer script) so it stays pinned
+             while the sheet is closed, and lifts it above the sheet (--sheet-lift) while the sheet is open. */
           #windowPanel {
             position: fixed;
             left: .5rem;
             right: .5rem;
-            bottom: calc(4px + env(safe-area-inset-bottom));
+            bottom: calc(4px + var(--sheet-lift, env(safe-area-inset-bottom)));   /* above the tool sheet while it is open */
             z-index: 55;
             margin: 0;
-            max-height: 38vh;
+            max-height: min(38vh, calc(100vh - var(--sheet-lift, 0px) - 6rem));
             overflow-y: auto;
             box-shadow: 0 2px 12px rgba(0, 0, 0, .2);
           }
@@ -7842,7 +7844,20 @@ Can you hear it?       &gt; ask()"></textarea>
     // travel with it). Opening the tab opens the panel, which runs the panel's own toggle behaviour.
     const phone = window.matchMedia('(max-width: 700px)');
     const strip = byId('fretboardPanel'), fbTab = byId('fbTab'), fbTabBtn = byId('fbTabBtn'), yt = byId('ytPlayer');
+    // The chord window's pinned panel belongs to the Chords tab on a wide window; on a phone it is moved out to the preview
+    // (it is fixed to the bottom of the screen) so closing or switching the sheet's tab does not hide it. While the sheet
+    // is open the panel sits above it.
+    const winPanel = byId('windowPanel'), chordsTab = byId('chordsTab'), preview = byId('musicPreview');
+    const placeWindowPanel = () => {
+      if (phone.matches && winPanel.parentElement !== preview) preview.appendChild(winPanel);
+      else if (!phone.matches && winPanel.parentElement !== chordsTab) chordsTab.insertBefore(winPanel, byId('chordWindowRow').nextSibling);
+      const sheetUp = phone.matches && !host.hidden;
+      if (sheetUp) winPanel.style.setProperty('--sheet-lift', Math.round(host.getBoundingClientRect().height + 4) + 'px');
+      else winPanel.style.removeProperty('--sheet-lift');
+      syncWindowPinnedSpace();
+    };
     const syncFretboardTab = () => {
+      placeWindowPanel();
       fbTabBtn.hidden = !phone.matches;
       const inSheet = phone.matches && drawer.current() === 'fbTab';
       if (!phone.matches && drawer.current() === 'fbTab') { drawer.open('chordsTab'); return; }
@@ -7852,7 +7867,7 @@ Can you hear it?       &gt; ask()"></textarea>
     };
     host.addEventListener('drawerchange', syncFretboardTab);
     phone.addEventListener('change', syncFretboardTab);
-    if (window.ResizeObserver) new ResizeObserver(() => positionFab()).observe(host);   // the sheet's height follows its tab
+    if (window.ResizeObserver) new ResizeObserver(placeWindowPanel).observe(host);   // the sheet's height follows its tab
     syncFretboardTab();
   })();
 </script>
