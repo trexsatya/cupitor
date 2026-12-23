@@ -5,7 +5,7 @@ import { voicingsForNotes, findPaths, findCombinations, movementSparkline, noteA
 import { renderFretboard } from './fretboard-render.js';
 import { equalNotes } from './music-reference-data.js';
 import { fingeringNotesFromXml, tuningFromXml } from './fingering-notes.js';
-import { fingeringOptions } from './fingering-plan.js';
+import { fingeringOptions, fitTuningToNotes } from './fingering-plan.js';
 import { addFingeringMarks } from './fingering-xml.js';
 
 const TICKS_PER_QUARTER = 48;
@@ -478,9 +478,12 @@ export function init(renderer, dom, hooks = {}) {
 
   function planFingeringSteps(keepIdx) {
     const xml = renderer.getSourceXml && renderer.getSourceXml();
-    if (!state.notesCache || state.notesCache.xml !== xml) state.notesCache = { xml, notes: fingeringNotesFromXml(xml), tuning: tuningFromXml(xml) };
+    if (!state.notesCache || state.notesCache.xml !== xml) {
+      const parsed = fingeringNotesFromXml(xml);
+      state.notesCache = { xml, notes: parsed, tuning: fitTuningToNotes(tuningFromXml(xml), parsed) };   // the guitar is fitted to the written octave
+    }
     const notes = state.notesCache.notes;
-    const options = notes.length ? fingeringOptions(notes, state.notesCache.tuning ? { locks: state.locks, tuning: state.notesCache.tuning } : { locks: state.locks }) : [];
+    const options = notes.length ? fingeringOptions(notes, { locks: state.locks, tuning: state.notesCache.tuning }) : [];
     // A kept fingering is the first option, offered only while the sheet is the source it was kept for.
     if (options.length && state.kept && xml === state.keptSource) options.unshift({ label: 'Kept', kept: true, assign: state.kept, cost: 0, unplaced: [], droppedLocks: [], releases: [] });
     if (!options.length) {

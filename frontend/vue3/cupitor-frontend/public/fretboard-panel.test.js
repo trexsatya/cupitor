@@ -325,3 +325,15 @@ describe('Fingering re-plan', () => {
     expect(panel.getFingering().plan.assign[0].finger).toBe(3);
   });
 });
+
+describe('Fingering tuning fit', () => {
+  const note = (step, oct) => `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`;
+  const xmlOf = (notes) => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>G</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>${notes.join('')}</measure></part></score-partwise>`;
+  test('notes written an octave above the guitar are planned with the tuning shifted up', () => {
+    const { $, panel } = makePanel({ xml: xmlOf([note('E', 5), note('G', 5), note('A', 5), note('C', 6), note('A', 5)]) });
+    $('srcF').click();
+    expect(panel._state.fingering.tuning).toEqual([76, 71, 67, 62, 57, 52]);
+    expect(panel.getFingering().plan.unplaced).toEqual([]);
+  });
+});

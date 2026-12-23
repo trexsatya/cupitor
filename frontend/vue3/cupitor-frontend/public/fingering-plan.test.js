@@ -1,4 +1,4 @@
-import { planFingering, fingeringOptions } from './fingering-plan.js';
+import { planFingering, fingeringOptions, fitTuningToNotes } from './fingering-plan.js';
 
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 function midiOf(name) {
@@ -313,5 +313,31 @@ describe('tuning, unisons and staying in position', () => {
       if (n.midi === 45) expect(o.assign[i]).toEqual({ string: 5, fret: 0, finger: 0 });
       else expect(o.assign[i]).toMatchObject({ string: 2, fret: 5 });
     });
+  });
+});
+
+describe('fitTuningToNotes', () => {
+  const STD = [64, 59, 55, 50, 45, 40];
+  const up = (tuning, k) => tuning.map(m => m + k);
+  test('a normal piece keeps the tuning', () => {
+    expect(fitTuningToNotes(STD, notesOf(['E3', 'G3', 'A3', 'C4']))).toEqual(STD);
+    expect(fitTuningToNotes(null, notesOf(['E3']))).toEqual(STD);
+  });
+  test('notes written an octave up shift the tuning +12 and sit near the nut', () => {
+    const notes = notesOf(['E5', 'G5', 'A5', 'C6', 'A5', 'G5', 'E5', 'C6', 'G5', 'E5']);   // C6 is above fret 19 on a standard guitar
+    const fitted = fitTuningToNotes(STD, notes);
+    expect(fitted).toEqual(up(STD, 12));
+    const p = planFingering(notes, { anchor: 1, tuning: fitted });
+    const frets = Object.values(p.assign).map(a => a.fret);
+    expect(p.unplaced).toEqual([]);
+    expect(frets.reduce((a, b) => a + b, 0) / frets.length).toBeLessThan(5);
+  });
+  test('a tuning stated an octave above the notes shifts -12 (Pharaon style)', () => {
+    const notes = notesOf(['E2', 'F#2', 'G2', 'A2']);
+    const E3 = up(STD, 12);
+    expect(fitTuningToNotes(E3, notes)).toEqual(STD);
+  });
+  test('no notes keep the tuning', () => {
+    expect(fitTuningToNotes(STD, [])).toEqual(STD);
   });
 });
