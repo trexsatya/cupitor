@@ -7594,7 +7594,7 @@ Can you hear it?       &gt; ask()"></textarea>
   }
 
   // Page shell: the top bar picks what the left column shows (Library or Search), the column collapses to give
-  // the sheet room, and the Practice log is a panel over the column area. Collapsing changes the sheet's width,
+  // the sheet room, and the Practice log is a third view of the column. Collapsing changes the sheet's width,
   // so the renderer lays the score out again for the new width.
   (function pageShell() {
     const KEY = 'cupitor:music:layout:leftCollapsed';
@@ -7646,7 +7646,7 @@ Can you hear it?       &gt; ask()"></textarea>
     practice.addEventListener('toggle', () => {
       const showing = document.body.dataset.leftView === 'practice';
       if (practice.open && !showing) showView('practice');
-      else if (!practice.open && showing) setView(lastView);
+      else if (!practice.open && showing) { setView(lastView); practiceBtn.focus(); }
     });
     practice.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;

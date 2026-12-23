@@ -146,6 +146,7 @@ async function main() {
     await page.locator('#practiceSection > summary').click();
     await page.waitForFunction(() => document.body.dataset.leftView === 'search');
     assert.equal(await page.locator('#practiceSection').isVisible(), false, 'the log summary closes it too');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'tbPractice', 'closing with the summary returns focus to the button');
 
     // Search, open the result: the matched notes light up in the piece area.
     await page.locator('input[name="searchMode"][value="notes"]').check();
