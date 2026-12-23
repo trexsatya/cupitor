@@ -87,14 +87,41 @@ describe('createMenu', () => {
     expect(e.defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(t);
   });
-  test('two menus: Escape closes the most recently opened one only', () => {
+  test('two menus: opening the second closes the first, and Escape closes the one with focus', () => {
     document.body.innerHTML = `<button id="b1">1</button><div id="p1"><button>x</button></div><button id="b2">2</button><div id="p2"><button>y</button></div>`;
     const m1 = createMenu({ button: document.getElementById('b1'), panel: document.getElementById('p1') });
     const m2 = createMenu({ button: document.getElementById('b2'), panel: document.getElementById('p2') });
     made.push(m1, m2);
     m1.open(); m2.open();
-    key(document.body, 'Escape');
+    expect(m1.isOpen()).toBe(false);
+    key(document.activeElement, 'Escape');
     expect(m2.isOpen()).toBe(false);
-    expect(m1.isOpen()).toBe(true);
+  });
+  test('Escape with focus outside the menu is left alone', () => {
+    const { menu } = setup();
+    const other = jest.fn();
+    document.addEventListener('keydown', other);
+    menu.open();
+    document.getElementById('outside').focus();   // focus left the menu without a click
+    menu.open();
+    key(document.getElementById('outside'), 'Escape');
+    expect(other).toHaveBeenCalled();
+    document.removeEventListener('keydown', other);
+  });
+  test('focus moving to an element outside closes the menu and does not take focus back', () => {
+    const { button, menu } = setup();
+    menu.open();
+    const outside = document.getElementById('outside');
+    outside.focus();
+    expect(menu.isOpen()).toBe(false);
+    expect(document.activeElement).toBe(outside);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+  test('focus moving between items inside the menu keeps it open', () => {
+    const { menu } = setup();
+    menu.open();
+    document.getElementById('t').focus();
+    document.getElementById('c').focus();
+    expect(menu.isOpen()).toBe(true);
   });
 });

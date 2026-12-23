@@ -469,7 +469,7 @@
         /* Practice log */
         #practiceSection{border:1px solid var(--bd-e3dcff);border-radius:8px;padding:.35rem .6rem;background:var(--bg-faf8ff)}
         #practiceSection:not([open]){display:none}
-        #practiceSection[open]{position:fixed;z-index:1150;left:.5rem;top:var(--top-bar-h,3rem);width:min(420px,calc(100vw - 1rem));
+        #practiceSection[open]{box-sizing:border-box;position:fixed;z-index:1150;left:var(--practice-left,.5rem);top:var(--top-bar-h,3rem);width:var(--practice-width,min(420px,calc(100vw - 1rem)));
           max-height:calc(100vh - var(--top-bar-h,3rem) - 1rem);overflow:auto;box-shadow:0 6px 24px rgba(0,0,0,.25)}
         #practiceSection > summary{cursor:pointer;font-weight:600}
         .pl-switch{display:flex;gap:6px;margin:.5rem 0}
@@ -911,7 +911,7 @@
     </div>
   </div>
   <!-- Combine-parts picker: merge selected parts into one concert-pitch staff (view + playback/chords/fretboard). -->
-  <div id="combinePanel" style="display:none; position:absolute; z-index:60; background:var(--bg-fff); border:1px solid var(--bd-bbb); border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.18); padding:.6rem .7rem; min-width:220px; font-size:.9rem">
+  <div id="combinePanel" style="display:none; position:absolute; z-index:100; background:var(--bg-fff); border:1px solid var(--bd-bbb); border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.18); padding:.6rem .7rem; min-width:220px; font-size:.9rem">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:.35rem">
       <strong>Combine parts</strong>
       <button id="combineCloseBtn" type="button" style="border:none;background:none;font-size:1.1rem;cursor:pointer;line-height:1">×</button>
@@ -931,11 +931,6 @@
       <button id="combineSaveBtn" type="button" style="display:none" title="Save the combined version to your library">Save…</button>
     </div>
     <div id="combineMsg" style="color:var(--fg-666); margin-top:.35rem; font-size:.82rem"></div>
-  </div>
-  <div id="beatCountLegend" class="beat-count-legend" aria-label="Beat count styles">
-    <span><b class="beat-counter downbeat" aria-hidden="true">1</b> Downbeat</span>
-    <span><b class="beat-counter strong" aria-hidden="true">3</b> Strong beat</span>
-    <span><b class="beat-counter weak" aria-hidden="true">2</b> Other beats</span>
   </div>
   <div id="beatCountEditor" class="beat-count-editor" hidden>
     <span>Click a count to edit it, or drag it into place. Counts follow the time-signature unit (6/8: 1–6).</span>
@@ -1261,15 +1256,20 @@ Can you hear it?       &gt; ask()"></textarea>
     <div id="cmpMotifs" class="cmp-motifs"></div>
     <div id="cmpPanes" class="cmp-panes"></div>
   </div>
-  <!-- What the colours on the sheet mean right now (voices, a picked rhythm, motifs, phrases, chords).
-       Rebuilt from the live state, and empty — so hidden — when nothing is colour-coded. -->
-  <div id="colorLegend" class="color-legend" aria-live="polite"></div>
   <div id="chordWhatIfScore" hidden style="margin:.4rem 0;padding:.45rem .6rem;border:1px dashed var(--bd-7e22ce);border-radius:5px;background:var(--bg-faf5ff);color:var(--fg-6b21a8)">
     <strong id="chordWhatIfScoreText"></strong>
     <button id="chordWhatIfScoreClear" type="button" class="btn" style="margin-left:.4rem">Clear preview</button>
     <div id="chordWhatIfScoreNotes" style="display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;margin:.3rem 0"></div>
     <div id="chordWhatIfScoreLegend" style="font-size:.85em"></div>
   </div>
+  <div id="beatCountLegend" class="beat-count-legend" aria-label="Beat count styles">
+    <span><b class="beat-counter downbeat" aria-hidden="true">1</b> Downbeat</span>
+    <span><b class="beat-counter strong" aria-hidden="true">3</b> Strong beat</span>
+    <span><b class="beat-counter weak" aria-hidden="true">2</b> Other beats</span>
+  </div>
+  <!-- What the colours on the sheet mean right now (voices, a picked rhythm, motifs, phrases, chords).
+       Rebuilt from the live state, and empty — so hidden — when nothing is colour-coded. -->
+  <div id="colorLegend" class="color-legend" aria-live="polite"></div>
   <div id="osmdPreview"></div>
   <details id="variationsSection" class="np-panel">
     <summary>🎨 Variations</summary>
@@ -3031,6 +3031,7 @@ Can you hear it?       &gt; ask()"></textarea>
       overlay.addEventListener('click', (e) => { if (e.target === overlay) finish('cancel'); });
       document.addEventListener('keydown', onKey);
       document.body.append(overlay);
+      row.firstChild.focus();
     });
   }
   document.getElementById('addVocabBtn').onclick = async () => {
@@ -7635,8 +7636,26 @@ Can you hear it?       &gt; ask()"></textarea>
     }
     document.getElementById('managerSection').open = true;
 
-    const syncPractice = () => practiceBtn.setAttribute('aria-pressed', String(practice.open));
+    // The log covers the left column's area only. Opening it expands a collapsed column; closing it puts the
+    // column back as it was.
+    let expandedForPractice = false;
+    const placePractice = () => {
+      const r = col.getBoundingClientRect();
+      practice.style.setProperty('--practice-left', r.left + 'px');
+      practice.style.setProperty('--practice-width', r.width + 'px');
+    };
+    const syncPractice = () => {
+      practiceBtn.setAttribute('aria-pressed', String(practice.open));
+      if (practice.open) {
+        if (col.classList.contains('collapsed')) { setCollapsed(false, { save: false }); expandedForPractice = true; }
+        placePractice();
+      } else if (expandedForPractice) {
+        expandedForPractice = false;
+        setCollapsed(true, { save: false });
+      }
+    };
     practiceBtn.addEventListener('click', () => { practice.open = !practice.open; syncPractice(); });
+    window.addEventListener('resize', () => { if (practice.open) placePractice(); });
     practice.addEventListener('toggle', syncPractice);
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || !practice.open) return;

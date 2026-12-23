@@ -67,6 +67,9 @@ async function serve(route) {
   return serveFixtures(route);
 }
 
+// True when the element at the centre of `sel` is `sel` or inside it.
+const hits = (pg, sel) => pg.evaluate((q) => { const el = document.querySelector(q); const r = el.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!top && el.contains(top); }, sel);
+
 async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'] });
   try {
@@ -160,6 +163,16 @@ async function main() {
     assert.equal(await page.evaluate(() => { const r = document.getElementById('playBtn').getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e && e.closest('#playbackBar') !== null; }), true, 'nothing covers the Play button');
     await page.evaluate(() => window.scrollTo(0, 0));
 
+    // The legends sit directly above the sheet: nothing but the other legend lies between them and it.
+    assert.equal(await page.evaluate(() => { const ids = []; for (let e = document.getElementById('beatCountLegend'); e && e.id !== 'osmdPreview'; e = e.nextElementSibling) ids.push(e.id); return ids.join(','); }), 'beatCountLegend,colorLegend', 'the legends are directly above the sheet');
+    assert.equal(await page.evaluate(() => document.getElementById('colorLegend').nextElementSibling.id), 'osmdPreview');
+
+    // The Combine panel draws over the sticky bar.
+    await page.evaluate(() => window.scrollTo(0, 300));
+    await page.evaluate(() => { const p = document.getElementById('combinePanel'), b = document.getElementById('playbackBar').getBoundingClientRect(); p.style.left = (b.left + 8) + 'px'; p.style.top = (window.scrollY + b.top + 4) + 'px'; p.style.display = 'block'; });
+    assert.equal(await hits(page, '#combineCloseBtn'), true, 'the Combine close button is not under the playback bar');
+    await page.evaluate(() => { document.getElementById('combinePanel').style.display = 'none'; window.scrollTo(0, 0); });
+
     // Collapse: the sheet gets wider, keeps its highlights and its scroll position.
     const svgWidth = () => page.evaluate(() => document.querySelector('#osmdPreview svg').getBoundingClientRect().width);
     const colWidth = () => page.evaluate(() => document.getElementById('leftCol').getBoundingClientRect().width);
@@ -226,15 +239,32 @@ async function main() {
     assert.equal(await page.locator('#noteNameChk').isChecked(), false);
     await page.locator('#tbPractice').click();
     assert.equal(await page.locator('#practiceSection').isVisible(), true);
-    await page.locator('#viewMenuBtn').focus();   // the Practice log panel can sit over the button
-    await page.keyboard.press('Enter');
-    assert.equal(await page.locator('#viewMenu').isVisible(), true, 'Enter opens the menu');
+    await page.locator('#viewMenuBtn').click();
+    assert.equal(await page.locator('#viewMenu').isVisible(), true);
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#viewMenu').isVisible(), false, 'Escape closes the open menu');
     assert.equal(await page.locator('#practiceSection').isVisible(), true, 'that Escape leaves the Practice log alone');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'viewMenuBtn', 'focus returns to the menu button');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#practiceSection').isVisible(), false);
+
+    // The Practice log covers the left column's area only: the playback bar stays reachable, collapsed or not.
+    const practiceOverColumn = async (pg, label) => {
+      await pg.locator('#tbPractice').click();
+      assert.equal(await pg.locator('#practiceSection').isVisible(), true);
+      const r = await pg.evaluate(() => { const p = document.getElementById('practiceSection').getBoundingClientRect(), c = document.getElementById('leftCol').getBoundingClientRect(); return { pl: p.left, pr: p.right, cl: c.left, cr: c.right, collapsed: document.getElementById('leftCol').classList.contains('collapsed') }; });
+      assert.equal(r.collapsed, false, label + ': the log opens the column');
+      assert(Math.abs(r.pl - r.cl) <= 1 && r.pr <= r.cr + 1, label + ': the log covers the column area only ' + JSON.stringify(r));
+      for (const sel of ['#playBtn', '#viewMenuBtn', '#segMenuBtn']) assert.equal(await hits(pg, sel), true, label + ': ' + sel + ' is not covered by the log');
+      await pg.locator('#tbPractice').click();
+    };
+    assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true);
+    await practiceOverColumn(page, '1400 collapsed');
+    assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true, 'closing the log puts the collapsed column back');
+    await page.locator('#tbCollapse').click();
+    await practiceOverColumn(page, '1400 expanded');
+    assert.equal(await page.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), false, 'an open column stays open');
+    await page.locator('#tbCollapse').click();
 
     // Media menu: its controls are reachable and keep their behaviour; typing in its fields is not captured.
     await page.locator('#mediaMenuBtn').click();
@@ -247,6 +277,18 @@ async function main() {
     await page.locator('#vocabCat').press('ArrowLeft');
     assert.equal(await page.locator('#mediaMenu').isVisible(), true);
     for (const id of ['guessBtn', 'guessSec', 'guessEndSec', 'vocabNote', 'addVocabBtn']) assert.equal(await page.locator('#' + id).isVisible(), true, id + ' is reachable in the Media menu');
+    // The Add-to-vocab chooser opened from the menu keeps its own Escape.
+    await page.locator('#addVocabBtn').click();
+    await page.waitForFunction(() => /Added/.test(document.getElementById('status').textContent + document.body.innerText));
+    if (!(await page.locator('#mediaMenu').isVisible())) await page.locator('#mediaMenuBtn').click();
+    await page.locator('#addVocabBtn').click();
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    await cancel.waitFor();
+    assert.equal(await page.locator('#mediaMenu').isVisible(), false, 'the menu closes when the chooser takes focus');
+    await page.keyboard.press('Escape');
+    await cancel.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('#practiceSection').isVisible(), false);
+    await page.locator('#mediaMenuBtn').click();
     await page.locator('#ytToggleBtn').click();
     await page.mouse.click(5, 450);
     assert.equal(await page.locator('#mediaMenu').isVisible(), false, 'a click outside closes the menu');
@@ -316,6 +358,13 @@ async function main() {
     assert.equal(await narrow.locator('#tbCollapse').getAttribute('aria-expanded'), 'true');
     await narrow.locator('#tbCollapse').click();
     assert.equal(await narrow.evaluate(() => localStorage.getItem('cupitor:music:layout:leftCollapsed')), 'false', 'toggling at 900 px leaves the wide choice alone');
+    await narrow.goto('http://127.0.0.1:3000/music.html?piece=etude');
+    await narrow.locator('#osmdPreview svg').first().waitFor();
+    await narrow.locator('#tbCollapse').click();   // open at 900 px, then collapse: the log expands it
+    await narrow.locator('#tbCollapse').click();
+    assert.equal(await narrow.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true);
+    await practiceOverColumn(narrow, '900 collapsed');
+    assert.equal(await narrow.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), true, '900 px: the column goes back to collapsed');
     await narrow.setViewportSize({ width: 1400, height: 900 });
     await narrow.reload();
     assert.equal(await narrow.evaluate(() => document.getElementById('leftCol').classList.contains('collapsed')), false, 'the saved wide choice applies at 1400 px');
