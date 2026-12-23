@@ -320,3 +320,31 @@ Spec: goal 2 (melody exception and open-string shifts) and goal 3 (tuning).
 - All existing tests pass unchanged.
 
 **Acceptance:** the real-score script, against hand-made tabs only (Ave Maria, Capricho Árabe, Recuerdos, Gnossienne No. 1) and printed fingers: no option of any piece gets worse on either metric. Report the table before and after for every option. Speed stays under the limits.
+
+### Task 10: Phrase locks with suggestions
+
+**Spec:** `docs/superpowers/specs/2026-12-23-fingering-phrase-locks-design.md`
+
+**Files:**
+- `public/fingering-plan.js` (constraints, suggestions);
+- `public/fretboard-panel.js` (Lock selection control, chips);
+- `public/music.html` (selection wiring, saving);
+- `docs/music-subject.md`;
+- their tests, plus `tests/browser/music-fingering.cjs`.
+
+**Interfaces:**
+- Planner option `phraseLocks: [{ fromNoteIdx, toNoteIdx, string?, position? }]`. Each lock is a hard preference: a candidate that breaks it is allowed only when no candidate obeys it. The plan reports `phraseMisfits: noteIdx[]`.
+- `suggestPhraseLocks(notes, { locks, phraseLocks, tuning, fromNoteIdx, toNoteIdx })` returns up to 5 `{ label, string?, position?, effort, misfits }`. The first is "As planned now".
+
+**Tests:**
+- Recuerdos-style: a melody E4 repeated over a chord, with a string-2 lock, lands at s2 f5. The bass stays open.
+- A position-7 lock puts the fretted notes at frets 6–11 with finger 1 at 7.
+- Misfits are counted when a note can't obey the lock.
+- A finger lock wins over a phrase lock.
+- Suggestions: "As planned now" is first, the list has distinct entries, and 2 bars take under 300 ms.
+- Saved shape: Keep, reload, and the phrase locks come back. Transpose clears them.
+- Real-score check: on the Recuerdos tab, a string-2 lock over the phrase the editor plays at frets 5–9 brings that phrase's string match close to the tab. Report before/after for inside and outside the phrase. Outside must be unchanged.
+- Browser:
+  - select bars, and the suggestions appear;
+  - pick one, and the marks change;
+  - a chip appears, and removing it restores the plan.
