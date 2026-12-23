@@ -1084,9 +1084,25 @@ async function main() {
       indexJson = await lp.evaluate(async ({ source, titles }) => {
         const { computeChanges } = await import('./music-index.js');
         const idx = computeChanges({ system: 'western', pieces: titles.map((t, i) => ({ id: 'p' + i, title: t, format: 'musicxml', source, key: 'C' })), currentIndex: [] }).index;
-        idx[1].tags = ['etude'];
         return idx;
       }, { source: score, titles });
+      const untagged = indexJson;
+      await lp.goto('http://127.0.0.1:3000/music.html');
+      await lp.locator('#tbLibrary').click();
+      await lp.evaluate(() => { document.getElementById('managerSection').open = true; });
+      await lp.locator('#pieceList .lib-row').first().waitFor();
+      const tag0 = `${w}px: `;
+      const topRows = () => lp.evaluate(() => new Set([...document.querySelectorAll('#managerSection > .controls, #managerSection > .lib-filters, #managerSection > #tagFilterBar')].filter(e => e.getClientRects().length).map(e => Math.round(e.getBoundingClientRect().top))).size);
+      assert.equal(await topRows(), 2, tag0 + 'with no tags the controls take exactly 2 rows');
+      assert.equal(await lp.locator('#tagFilterBar').evaluate(e => getComputedStyle(e).display), 'none', tag0 + 'the tag filter is not displayed without tags');
+      // A pending (new) piece stays on one line.
+      await lp.locator('#addTextBtn').click();
+      await lp.locator('#textInput').fill('A new pending piece with a deliberately very long title that cannot fit on one line\nC D E F');
+      await lp.locator('#textInput').blur();
+      await lp.locator('#pieceList .lib-pending').waitFor();
+      const pend = await lp.evaluate(() => { const r = document.querySelector('#pieceList .lib-pending'); const tops = [...r.querySelectorAll('.lib-main, .lib-title, small')].map(e => e.getBoundingClientRect().top); return { spread: Math.max(...tops) - Math.min(...tops), overflow: r.scrollWidth > r.clientWidth + 1 }; });
+      assert(pend.spread <= 4 && !pend.overflow, tag0 + 'a pending row is one line ' + JSON.stringify(pend));
+      indexJson = untagged.map((e, i) => i === 1 ? { ...e, tags: ['etude'] } : e);
       await lp.goto('http://127.0.0.1:3000/music.html');
       await lp.locator('#tbLibrary').click();
       await lp.evaluate(() => { document.getElementById('managerSection').open = true; });
@@ -1117,6 +1133,10 @@ async function main() {
       await box.fill('etude, scales'); await box.press('Enter');
       const row2 = lp.locator('#pieceList .lib-row').nth(1);
       await row2.locator('.tagPill', { hasText: 'scales' }).waitFor();
+      await lp.waitForFunction(() => document.activeElement.classList.contains('pieceTagsBtn'));
+      assert.equal(await lp.evaluate(() => document.activeElement.closest('.lib-row').querySelector('.sel').dataset.id), 'p1', tag + 'after a save focus is on that row\'s tag button');
+      const st = await lp.evaluate(() => { const s = document.getElementById('status').getBoundingClientRect(); const others = [...document.querySelectorAll('#managerSection .controls > button')].filter(b => b.getClientRects().length).map(b => b.getBoundingClientRect().bottom); return { top: s.top, h: s.height, buttonsBottom: Math.max(...others) }; });
+      assert(st.h > 0 && st.top >= st.buttonsBottom - 1, tag + 'the status sits on its own line under the buttons ' + JSON.stringify(st));
       assert.equal(await row2.locator('.sel').isChecked(), false, tag + 'saving tags does not toggle the row');
       assert.equal(await row2.locator('.pieceTags').isVisible(), false, tag + 'the box hides after a save');
       for (const r of await oneLine()) assert(r.spread <= 4 && !r.overflow, tag + 'after a save (not pushed) ' + r.id + ' is one line ' + JSON.stringify(r));

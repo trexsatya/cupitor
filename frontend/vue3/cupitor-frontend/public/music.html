@@ -247,6 +247,8 @@
         #managerSection { margin-bottom: 1rem; }
         #managerSection > summary { cursor: pointer; font-weight: 600; }
         #managerSection .controls { margin: .3rem 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        #managerSection .controls #status { flex-basis: 100%; font-size: .85em; }
+        #managerSection .controls #status:empty { display: none; }
         #managerSection .controls button { padding: 3px 8px; font-size: .85em; white-space: nowrap; }
         .lib-filters { margin: .3rem 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
         .lib-filters #nameFilter { width: 12em; max-width: 100%; padding: 3px 6px; border: 1px solid var(--bd-ccc); border-radius: 5px; }
@@ -3635,7 +3637,15 @@ Can you hear it?       &gt; ask()"></textarea>
   // Tag edits: commit on blur/Enter (change). Local-only — pushed later via "Push changes".
   document.getElementById('pieceList').addEventListener('change', (ev) => {
     const inp = ev.target.closest('.pieceTags');
-    if (inp) setPieceTags(inp.dataset.id, inp.value);
+    if (!inp) return;
+    const id = inp.dataset.id;
+    inp.defaultValue = inp.value; inp.hidden = true;   // later Escape or blur has nothing stale to restore
+    setPieceTags(id, inp.value).then(() => {
+      // The re-render dropped focus to <body>; hand it back to this row's tag button unless the user moved on.
+      const a = document.activeElement;
+      if (a && a !== document.body) return;
+      const btn = document.querySelector(`#pieceList .pieceTagsBtn[data-id="${CSS.escape(id)}"]`); if (btn) btn.focus();
+    });
   });
   document.getElementById('pieceNote').addEventListener('change', savePieceNote);   // commits on blur
   // Collapsing the panel commits too: typing then clicking the summary shut is an obvious "done".
