@@ -237,3 +237,37 @@ describe('Fingering chip', () => {
     expect($('msg').textContent).not.toBe('');
   });
 });
+
+describe('Fingering re-plan', () => {
+  test('capture() keeps the selected option and re-applies its marks', () => {
+    const { $, renderer, panel } = makePanel();
+    $('srcF').click();
+    $('sheet').checked = true; $('sheet').dispatchEvent(new Event('change'));
+    expect($('opts').options.length).toBeGreaterThan(1);
+    $('opts').value = '1'; $('opts').dispatchEvent(new Event('change'));
+    renderer.setSheetDecorator.mockClear();
+    return Promise.resolve().then(() => {
+      panel.capture();
+      expect($('opts').value).toBe('1');
+      expect(renderer.setSheetDecorator).toHaveBeenCalledTimes(1);
+      expect(typeof renderer.setSheetDecorator.mock.calls[0][0]).toBe('function');
+    });
+  });
+
+  test('setLocks during an in-flight reload runs one replan with the latest locks', async () => {
+    const { $, renderer, panel } = makePanel();
+    $('srcF').click();
+    let resolve;
+    renderer.setSheetDecorator.mockImplementation(() => new Promise((r) => { resolve = r; }));
+    $('sheet').checked = true; $('sheet').dispatchEvent(new Event('change'));   // reload in flight
+    renderer.getSourceXml.mockClear();
+    panel.setLocks({ 0: 2 });
+    panel.setLocks({ 0: 3 });
+    expect(renderer.getSourceXml).not.toHaveBeenCalled();
+    renderer.setSheetDecorator.mockImplementation(() => Promise.resolve());
+    resolve();
+    await Promise.resolve(); await Promise.resolve();
+    expect(renderer.getSourceXml).toHaveBeenCalledTimes(1);
+    expect(panel.getFingering().plan.assign[0].finger).toBe(3);
+  });
+});

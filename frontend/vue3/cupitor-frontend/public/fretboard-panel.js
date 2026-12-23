@@ -176,6 +176,8 @@ export function init(renderer, dom, hooks = {}) {
     stepsAreFingering: false,   // the current steps come from the fingering plan (dots show finger numbers)
     decorated: false,           // the sheet currently shows fingering marks (as far as the panel knows)
     replanning: false,          // a replanFingering/setLocks capture: keep the option and the step
+    replanPending: false,       // a replan was asked for during a reload; run it when the reload ends
+    notesCache: null,           // { xml, notes } — parsed FNote[] of the last source XML
     applying: false,            // a decorator reload is in flight (replanFingering ignores re-entry)
     stepRenderer: renderer,     // sheet whose cursor follows stepping — main renderer, or a variation's (set per capture)
   };
@@ -189,6 +191,8 @@ export function init(renderer, dom, hooks = {}) {
   }
 
   function capture() {
+    // Fingering ignores the capture toggles; a plain capture keeps the option and re-applies the marks.
+    if (state.source === 'fingering' && !state.replanning) { replanFingering(); return; }
     stopPlay();
     const opts = { includeSuppressed: state.includeSuppressed };
     let steps = [];
@@ -465,7 +469,8 @@ export function init(renderer, dom, hooks = {}) {
   // nothing to plan). keepIdx: keep the selected option when it still exists.
   function planFingeringSteps(keepIdx) {
     const xml = renderer.getSourceXml && renderer.getSourceXml();
-    const notes = fingeringNotesFromXml(xml);
+    if (!state.notesCache || state.notesCache.xml !== xml) state.notesCache = { xml, notes: fingeringNotesFromXml(xml) };
+    const notes = state.notesCache.notes;
     const options = notes.length ? fingeringOptions(notes, { locks: state.locks }) : [];
     if (!options.length) {
       state.fingering = null;
@@ -492,7 +497,10 @@ export function init(renderer, dom, hooks = {}) {
     const showString = !dom.fingerString || dom.fingerString.checked;
     state.decorated = !!on;
     state.applying = true;
-    const done = () => { state.applying = false; };
+    const done = () => {
+      state.applying = false;
+      if (state.replanPending) { state.replanPending = false; replanFingering(); }
+    };
     Promise.resolve(renderer.setSheetDecorator(on ? (xml) => addFingeringMarks(xml, plan.assign, { showString }) : null))
       .then(done, done);
   }
@@ -501,7 +509,8 @@ export function init(renderer, dom, hooks = {}) {
   // load). Keeps the selected option and the step when possible; re-applies the sheet marks, since a
   // fresh load drops them. Ignored while a decorator reload that this panel started is in flight.
   function replanFingering() {
-    if (state.source !== 'fingering' || state.applying) return;
+    if (state.source !== 'fingering') return;
+    if (state.applying) { state.replanPending = true; return; }   // run once, with the latest locks, after the reload
     state.replanning = true;
     try { capture(); } finally { state.replanning = false; }
     if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }
@@ -520,7 +529,7 @@ export function init(renderer, dom, hooks = {}) {
 
   // Wiring. Selecting a source captures immediately (there's no separate Capture button); clicking
   // the already-selected chip re-captures, so it doubles as a manual refresh.
-  function selectSource(name) { state.source = name; reflectSource(); capture(); applyDecorator(); }
+  function selectSource(name) { if (name === 'fingering' && state.source !== 'fingering') state.fingering = null; state.source = name; reflectSource(); capture(); applyDecorator(); }
   if (dom.srcGuessed) dom.srcGuessed.addEventListener('click', () => selectSource('guessed'));
   if (dom.srcWindow) dom.srcWindow.addEventListener('click', () => selectSource('window'));
   if (dom.srcMatched) dom.srcMatched.addEventListener('click', () => selectSource('matched'));
@@ -544,7 +553,7 @@ export function init(renderer, dom, hooks = {}) {
   });
   // A capture parameter changed — re-run the capture in place if the user has already captured once,
   // so toggling reflects immediately.
-  function maybeRecapture() { if (state.steps.length) capture(); }
+  function maybeRecapture() { if (state.steps.length && state.source !== 'fingering') capture(); }
   if (dom.suppressChk) dom.suppressChk.addEventListener('change', (e) => { state.includeSuppressed = e.target.checked; maybeRecapture(); });
   if (dom.octaveChk) dom.octaveChk.addEventListener('change', (e) => { state.matchOctave = e.target.checked; maybeRecapture(); });
   if (dom.playableChk) dom.playableChk.addEventListener('change', (e) => { state.requirePlayable = e.target.checked; maybeRecapture(); });
