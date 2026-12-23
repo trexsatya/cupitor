@@ -723,6 +723,48 @@ async function main() {
       }
       await gp.close();
     }
+    // A sheet shorter than the window (one bar shown): the drawer runs from the playback bar down to the strip, never across it.
+    {
+      const sh = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+      sh.setDefaultTimeout(20000);
+      sh.on('pageerror', e => { if (!/not granted/.test(e.message)) errors.push(e.message); });
+      await sh.route('**/*', serve);
+      await sh.goto('http://127.0.0.1:3000/music.html?piece=etude');
+      await sh.locator('#osmdPreview svg').first().waitFor();
+      await sh.locator('#segMenuBtn').click();
+      await sh.fill('#segFrom', '2'); await sh.fill('#segTo', '2');
+      await sh.locator('#previewSegBtn').click();
+      await sh.keyboard.press('Escape');
+      await sh.waitForFunction(() => document.querySelectorAll('#osmdPreview .measure').length > 0 || document.querySelector('#osmdPreview svg'));
+      await sh.locator('#toolsBtn').click();
+      await sh.locator('#chordsTabBtn').click();
+      const geometry = () => sh.evaluate(() => {
+        const d = document.getElementById('toolDrawer').getBoundingClientRect(), s = document.getElementById('fretboardPanel').getBoundingClientRect(), b = document.getElementById('playbackBar').getBoundingClientRect();
+        const x = d.left + d.width / 2, y = d.bottom - 3;
+        const at = document.elementFromPoint(x, y);
+        return { dt: d.top, db: d.bottom, bb: b.bottom, st: s.top, sb: s.bottom, vh: innerHeight, stripHit: !!at && document.getElementById('fretboardPanel').contains(at), drawerHit: !!at && document.getElementById('toolDrawer').contains(at) };
+      });
+      const settled = async () => { await sh.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 120))))); return geometry(); };
+      for (const open of [false, true]) {
+        if (open !== await sh.locator('#fretboardPanel').evaluate(e => e.open)) await sh.locator('#fretboardPanel > summary').click();
+        const g = await settled();
+        assert(g.st < g.vh - 40, `one-bar sheet, strip ${open ? 'open' : 'collapsed'}: the strip is not at the window bottom ${JSON.stringify(g)}`);
+        assert(g.db <= g.st + 1, `one-bar sheet, strip ${open ? 'open' : 'collapsed'}: the drawer ends above the strip ${JSON.stringify(g)}`);
+        assert(Math.abs(g.dt - g.bb) <= 1, `one-bar sheet, strip ${open ? 'open' : 'collapsed'}: the drawer starts at the bar ${JSON.stringify(g)}`);
+        assert.equal(g.drawerHit && !g.stripHit, true, `one-bar sheet, strip ${open ? 'open' : 'collapsed'}: the drawer's last rows hit-test as the drawer, not the strip`);
+      }
+      // The header grows (Piece key, Notes) or the bar wraps: the drawer top follows the bar without any scroll.
+      for (const sel of ['#pieceKeyPanel', '#pieceNotesPanel']) {
+        await sh.locator(sel + ' > summary').click();
+        const g = await settled();
+        assert(Math.abs(g.dt - g.bb) <= 1 && g.db <= g.st + 1, `${sel} open: the drawer top equals the bar bottom and it ends above the strip ${JSON.stringify(g)}`);
+        await sh.locator(sel + ' > summary').click();
+      }
+      await sh.setViewportSize({ width: 900, height: 900 });
+      const narrowG = await settled();
+      assert(Math.abs(narrowG.dt - narrowG.bb) <= 1 && narrowG.db <= narrowG.st + 1, 'a wrapped bar: the drawer top equals the bar bottom ' + JSON.stringify(narrowG));
+      await sh.close();
+    }
     // A tall window shows the Chord window row of the Chords tab in full.
     const tp = await browser.newPage({ viewport: { width: 1400, height: 1100 } });
     tp.setDefaultTimeout(20000);

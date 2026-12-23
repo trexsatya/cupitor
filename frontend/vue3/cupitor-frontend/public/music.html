@@ -174,10 +174,11 @@
         #musicPreview:fullscreen #playbackBar, #musicPreview:-webkit-full-screen #playbackBar { top: 0; }
         #musicPreview:fullscreen, #musicPreview:-webkit-full-screen { --top-bar-h: 0px; }
         /* Tool drawer: a zero-height dock that sticks under the playback bar, and a panel hanging from it over the
-           right side of the sheet. The sheet underneath is never resized. It stops above the Fretboard strip. */
+           right side of the sheet. The sheet underneath is never resized. The page sets --drawer-dy and --drawer-h (toolDrawer
+           script) from live rects: the drawer runs from the playback bar's bottom to the Fretboard strip's top or the window bottom. */
         #toolDock { position: sticky; top: calc(var(--top-bar-h, 0px) + var(--pb-h, 0px)); height: 0; z-index: 80; }
-        .tool-drawer { position: absolute; top: 0; right: 0; box-sizing: border-box; max-width: 92vw; min-height: 0;
-          height: calc(100vh - var(--dock-y, 0px) - var(--fb-strip-h, 0px));
+        .tool-drawer { position: absolute; top: var(--drawer-dy, 0px); right: 0; box-sizing: border-box; max-width: 92vw; min-height: 0;
+          height: var(--drawer-h, 60vh);
           display: flex; flex-direction: column; background: var(--bg-fff); color: var(--fg-222);
           border: 1px solid var(--bd-bbb); border-right: 0; border-radius: 8px 0 0 8px; box-shadow: -6px 0 24px rgba(0,0,0,.18); }
         .tool-drawer[hidden] { display: none; }
@@ -319,7 +320,7 @@
         }
         #fretboardPanel.fb-wrap{background:var(--bg-fff);border:1px solid var(--bd-d8dee8);border-radius:10px;padding:4px 14px 6px;margin-top:1rem}
         /* The strip sits at the bottom of the piece area and stays there while the sheet scrolls under it. The page sets
-           --fb-strip-h on #musicPreview to its live height, so the tool drawer stops above it. */
+           --fb-strip-h on #musicPreview to its live height. */
         #fretboardPanel.fb-strip{position:sticky;bottom:0;z-index:85;border-radius:10px 10px 0 0;box-shadow:0 -4px 14px rgba(0,0,0,.12)}
         #fretboardPanel summary{cursor:pointer;font-weight:600}
         #fretboardPanel:not([data-source="fingering"]) .fb-fingering-only{display:none}
@@ -7752,8 +7753,7 @@ Can you hear it?       &gt; ask()"></textarea>
     }
     refresh();
   })();
-  // Fretboard strip: the settings and "more" menus, and the strip's live height (--fb-strip-h on the preview, which the
-  // tool drawer stops above). The strip is a sticky box, so the sheet's width never depends on it.
+  // Fretboard strip: the settings and "more" menus, and the strip's live height (--fb-strip-h on the preview). The strip is a sticky box, so the sheet's width never depends on it.
   (function fretboardStrip() {
     const byId = (id) => document.getElementById(id);
     createMenu({ button: byId('fbSettingsMenuBtn'), panel: byId('fbSettingsMenu') });
@@ -7816,14 +7816,27 @@ Can you hear it?       &gt; ask()"></textarea>
     });
     restoreToolDrawer = () => drawer.restore();
     openToolPanel = (id) => drawer.open(id);
-    // The drawer reaches from where the dock is on screen down to the window bottom (above the Fretboard strip).
-    const dock = byId('toolDock'), host = byId('toolDrawer');
-    const fit = () => { if (!host.hidden) dock.style.setProperty('--dock-y', Math.max(0, Math.round(dock.getBoundingClientRect().top)) + 'px'); };
+    // The one place that sets the desktop drawer's geometry, from live rects: it starts at the playback bar's bottom and
+    // ends at the Fretboard strip's top or the window bottom, whichever is higher. It runs whenever something that moves
+    // those edges changes: the bar, the piece header, the sheet, the strip, scrolling, the window.
+    const dock = byId('toolDock'), host = byId('toolDrawer'), stripBox = byId('fretboardPanel');
+    const fit = () => {
+      if (host.hidden || getComputedStyle(host).position === 'fixed') return;   // the phone's bottom sheet sizes itself
+      const top = bar.getBoundingClientRect().bottom;
+      const strip = stripBox.getBoundingClientRect();
+      const bottom = stripBox.closest('#toolDrawer') || !strip.height ? window.innerHeight : Math.min(strip.top, window.innerHeight);
+      host.style.setProperty('--drawer-dy', Math.round(top - dock.getBoundingClientRect().top) + 'px');
+      host.style.setProperty('--drawer-h', Math.max(0, Math.round(bottom - top)) + 'px');
+    };
     let framed = 0;
     const fitSoon = () => { if (!framed) framed = requestAnimationFrame(() => { framed = 0; fit(); }); };
     host.addEventListener('drawerchange', fit);
     document.addEventListener('scroll', fitSoon, true);
     window.addEventListener('resize', fitSoon);
+    if (window.ResizeObserver) {
+      const watch = new ResizeObserver(fitSoon);
+      for (const el of [bar, stripBox, byId('musicPreview'), byId('pieceHeader'), byId('osmdPreview')]) watch.observe(el);
+    }
     // On a phone the drawer is a bottom sheet and the Fretboard strip is its "Fretboard" tab: the one #fretboardPanel is
     // moved into the tab's panel while that tab is shown and back to its place under the sheet otherwise (its listeners
     // travel with it). Opening the tab opens the panel, which runs the panel's own toggle behaviour.
