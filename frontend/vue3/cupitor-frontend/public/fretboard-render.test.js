@@ -88,3 +88,21 @@ describe('renderFretboard', () => {
     expect(labels(note)).toEqual(['C', 'E']);
   });
 });
+
+describe('renderFretboard fingering options', () => {
+  test('renderFretboard draws finger labels when fingers given (open string shows 0)', () => {
+    const svg = makeSvg();
+    const trail = [{ voicing: [{ string: 1, fret: 0 }, { string: 2, fret: 3 }], age: 0 }];
+    renderFretboard(svg, { trail, fingers: new Map([['1:0', 0], ['2:3', 4]]) });
+    const labels = [...svg.querySelectorAll('.fb-dot-label')].map((n) => n.textContent);
+    expect(labels).toEqual(['0', '4']);
+  });
+
+  test('numFrets widens the neck', () => {
+    const a = makeSvg(); const b = makeSvg();
+    renderFretboard(a, {});
+    renderFretboard(b, { numFrets: 17 });
+    expect(a.querySelectorAll('.fb-fret').length).toBe(13);
+    expect(b.querySelectorAll('.fb-fret').length).toBe(18);
+  });
+});

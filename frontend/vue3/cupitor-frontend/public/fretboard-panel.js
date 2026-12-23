@@ -4,6 +4,47 @@
 import { voicingsForNotes, findPaths, findCombinations, movementSparkline, noteAt } from './fretboard-core.js';
 import { renderFretboard } from './fretboard-render.js';
 import { equalNotes } from './music-reference-data.js';
+import { fingeringNotesFromXml } from './fingering-notes.js';
+import { fingeringOptions } from './fingering-plan.js';
+import { addFingeringMarks } from './fingering-xml.js';
+
+const TICKS_PER_QUARTER = 48;
+const MAX_DRAWN_FRETS = 19;
+const GRACE_TICKS = 12;   // sounding length given to a grace note when stepping
+
+// PURE: one step per onset group of the planned notes. A tied-to note and a note without a place in
+// `plan.assign` make no step. `measures` are SEQUENTIAL bar numbers (measureIndex + 1) — the scale
+// highlightStepMeasures shades by; the step name shows the printed bar number.
+export function fingeringSteps(notes, plan) {
+  const assign = (plan && plan.assign) || {};
+  const groups = new Map();   // onset -> FNote[]
+  (notes || []).forEach((n) => {
+    if (!assign[n.noteIdx] || n.tieContinue) return;
+    if (!groups.has(n.onset)) groups.set(n.onset, []);
+    groups.get(n.onset).push(n);
+  });
+  return [...groups.keys()].sort((a, b) => a - b).map((onset) => {
+    const ns = groups.get(onset);
+    const first = ns[0];
+    const beat = +(first.beatInMeasure + 1).toFixed(2);
+    const fingers = new Map();
+    const voicing = ns.map((n) => {
+      const a = assign[n.noteIdx];
+      fingers.set(`${a.string}:${a.fret}`, a.finger);
+      return { string: a.string, fret: a.fret };
+    });
+    const m = first.measureIndex + 1;
+    return {
+      name: `m${first.measure} · beat ${beat}`,
+      measures: [m, m],
+      notes: [], seq: [],
+      events: ns.map((n) => ({ midi: n.midi, beat: n.onset / TICKS_PER_QUARTER,
+        durBeats: (n.end > n.onset ? n.end - n.onset : GRACE_TICKS) / TICKS_PER_QUARTER })),   // a grace note has no length of its own
+      voicing, fingers,
+    };
+  });
+}
+
 
 // "string:fret" keys of positions in `voicing` whose note also appears in `prevNotes` (the previous
 // step's notes, [{name, octave}]) — the common notes to highlight when stepping. Enharmonic-aware.
@@ -109,7 +150,7 @@ export function extraKeysForVoicing(voicing, highlightMidis) {
 // page so the fretboard reuses the main player/instrument); `events` is [{midi, beat, durBeats}].
 export function init(renderer, dom, hooks = {}) {
   const state = {
-    source: 'guessed',          // 'guessed' | 'window' | 'matched' | 'phrases'
+    source: 'guessed',          // 'guessed' | 'window' | 'matched' | 'phrases' | 'fingering'
     includeSuppressed: false,
     // true → place notes at their written register; false → pitch-class (idiomatic shapes).
     // Initialised from the checkbox so the HTML default is the source of truth.
@@ -130,6 +171,12 @@ export function init(renderer, dom, hooks = {}) {
     playing: false,
     timer: null,
     speedMs: 900,
+    locks: {},                  // noteIdx -> finger, set by the page (setLocks)
+    fingering: null,            // { notes, options, optIdx, plan, numFrets } while source is 'fingering'
+    stepsAreFingering: false,   // the current steps come from the fingering plan (dots show finger numbers)
+    decorated: false,           // the sheet currently shows fingering marks (as far as the panel knows)
+    replanning: false,          // a replanFingering/setLocks capture: keep the option and the step
+    applying: false,            // a decorator reload is in flight (replanFingering ignores re-entry)
     stepRenderer: renderer,     // sheet whose cursor follows stepping — main renderer, or a variation's (set per capture)
   };
 
@@ -145,7 +192,10 @@ export function init(renderer, dom, hooks = {}) {
     stopPlay();
     const opts = { includeSuppressed: state.includeSuppressed };
     let steps = [];
-    if (state.source === 'guessed') {
+    state.stepsAreFingering = false;
+    if (state.source === 'fingering') {
+      steps = planFingeringSteps(state.replanning);
+    } else if (state.source === 'guessed') {
       steps = renderer.getGuessedChordSequence(opts) || [];
     } else if (state.source === 'matched') {
       steps = (renderer.getPatternMatchSequence && renderer.getPatternMatchSequence(opts)) || [];
@@ -158,7 +208,8 @@ export function init(renderer, dom, hooks = {}) {
     if (!steps.length) {
       if (renderer.clearStepHighlight) renderer.clearStepHighlight();
       if (renderer.hideCursor) renderer.hideCursor();   // nothing to track on the main sheet
-      setMsg(state.source === 'matched' ? 'No motifs — run Find pattern (Motifs panel) first.'
+      setMsg(state.source === 'fingering' ? 'No notes to finger — open a piece with guitar-range notes first.'
+        : state.source === 'matched' ? 'No motifs — run Find pattern (Motifs panel) first.'
         : state.source === 'phrases' ? 'No phrases with notes on the sheet — create one in the Phrases panel first.'
         : 'No chords to capture — guess chords or select a window first.');
       return;
@@ -167,6 +218,11 @@ export function init(renderer, dom, hooks = {}) {
     state.highlightMidis = new Set();   // a normal capture never rings extra notes
     state.stepRenderer = renderer;      // main-sheet sources → the cursor follows the main preview
     state.steps = steps;
+    if (state.source === 'fingering') {
+      installFingeringSteps(steps, state.replanning ? state.stepIdx : 0);
+      render();
+      return;
+    }
     // Match-octave on → place notes at their exact written register AND allow two notes on the same
     // string (show every sheet note where it sounds). Off → drop the octave so each note resolves to
     // any register, one per string (idiomatic playable shapes). `requirePlayable` gates the span filter.
@@ -190,6 +246,7 @@ export function init(renderer, dom, hooks = {}) {
   // of its ADDED notes, which get ringed on the fretboard. Mirrors capture()'s voicing/path logic.
   function captureSteps(steps, { highlightMidis, cursorRenderer } = {}) {
     stopPlay();
+    state.stepsAreFingering = false;
     state.stepRenderer = cursorRenderer || renderer;   // e.g. the variation sheet's renderer, so its cursor follows
     state.steps = steps || [];
     const opts2 = { requirePlayable: state.requirePlayable, requireDistinctStrings: !state.matchOctave };
@@ -268,8 +325,14 @@ export function init(renderer, dom, hooks = {}) {
     const extra = (state.highlightMidis && state.highlightMidis.size)
       ? extraKeysForVoicing(curVoicing, state.highlightMidis) : new Set();
     const curStep = state.steps[state.stepIdx];
+    let fingers = null, numFrets;
+    if (state.stepsAreFingering && state.fingering) {
+      fingers = new Map();   // finger numbers of every step in the trail, the latest step winning
+      for (let i = 0; i <= state.stepIdx; i++) (state.steps[i].fingers || new Map()).forEach((f, k) => fingers.set(k, f));
+      numFrets = state.fingering.numFrets;
+    }
     renderFretboard(dom.svg, { trail, highlight, arrows, extra, labelMode: state.showNoteName ? 'note' : 'fret',
-      label: curStep && curStep.name && curStep.name !== 'window' ? curStep.name : '' });
+      label: curStep && curStep.name && curStep.name !== 'window' ? curStep.name : '', fingers, numFrets });
     // Shade the sheet segment (measure band behind the notes) for the current step, tracking stepping.
     if (renderer.highlightStepMeasures) renderer.highlightStepMeasures((state.steps[state.stepIdx] || {}).measures || null);
     // Move the sheet cursor to the current step so the score follows the fretboard. `stepRenderer` is
@@ -344,15 +407,141 @@ export function init(renderer, dom, hooks = {}) {
     if (dom.srcWindow) dom.srcWindow.classList.toggle('alt', state.source !== 'window');
     if (dom.srcMatched) dom.srcMatched.classList.toggle('alt', state.source !== 'matched');
     if (dom.srcPhrases) dom.srcPhrases.classList.toggle('alt', state.source !== 'phrases');
+    if (dom.srcFingering) dom.srcFingering.classList.toggle('alt', state.source !== 'fingering');
+    const fing = state.source === 'fingering';
+    if (dom.fingerRow) dom.fingerRow.hidden = !fing;
+    [dom.pathSelect, dom.comboSelect].forEach((sel) => { if (sel && sel.parentElement) sel.parentElement.hidden = fing; });
+  }
+
+  // ---- Fingering ----
+  function fingeringStatus() {
+    const plan = state.fingering && state.fingering.plan;
+    if (!plan) return '';
+    const un = plan.unplaced.length, dl = plan.droppedLocks.length;
+    const parts = [];
+    if (un) parts.push(un === 1 ? '1 note has no fingering' : `${un} notes have no fingering`);
+    if (dl) parts.push(dl === 1 ? '1 lock dropped' : `${dl} locks dropped`);
+    return parts.join(' · ');
+  }
+
+  function populateFingerOpts() {
+    const f = state.fingering;
+    if (!dom.fingerOpts) return;
+    dom.fingerOpts.innerHTML = '';
+    f.options.forEach((o, i) => {
+      const opt = document.createElement('option');
+      opt.value = '' + i;
+      opt.textContent = `${o.label} · effort ${Math.round(o.cost)}`;
+      dom.fingerOpts.appendChild(opt);
+    });
+    dom.fingerOpts.value = '' + f.optIdx;
+  }
+
+  function selectFingerOption(idx) {
+    const f = state.fingering;
+    f.optIdx = idx;
+    f.plan = f.options[idx];
+    let hi = 12;
+    Object.values(f.plan.assign).forEach((a) => { if (a.fret > hi) hi = a.fret; });
+    f.numFrets = Math.min(MAX_DRAWN_FRETS, hi);
+    if (dom.fingerMsg) dom.fingerMsg.textContent = fingeringStatus();
+  }
+
+  // The plan fixes one voicing per step: expose them as the single "path" the diagram draws.
+  function installFingeringSteps(steps, stepIdx) {
+    state.steps = steps;
+    state.stepsAreFingering = true;
+    state.stepVoicings = steps.map((s) => [s.voicing]);
+    state.paths = [{ label: 'fingering', voicings: steps.map((s) => s.voicing), moves: [] }];
+    state.selectedPathIdx = 0;
+    state.combos = [];
+    state.selectedComboIdx = 0;
+    state.activeSource = 'path';
+    state.stepIdx = Math.max(0, Math.min(stepIdx, steps.length - 1));
+    state.overrides = new Map();
+  }
+
+  // Plan from the sheet's saved source with the current locks. Returns the steps (empty when there is
+  // nothing to plan). keepIdx: keep the selected option when it still exists.
+  function planFingeringSteps(keepIdx) {
+    const xml = renderer.getSourceXml && renderer.getSourceXml();
+    const notes = fingeringNotesFromXml(xml);
+    const options = notes.length ? fingeringOptions(notes, { locks: state.locks }) : [];
+    if (!options.length) {
+      state.fingering = null;
+      if (dom.fingerOpts) dom.fingerOpts.innerHTML = '';
+      if (dom.fingerMsg) dom.fingerMsg.textContent = '';
+      if (hooks.onFingeringChange) hooks.onFingeringChange(null);
+      return [];
+    }
+    const prev = state.fingering;
+    const optIdx = keepIdx && prev && prev.optIdx < options.length ? prev.optIdx : 0;
+    state.fingering = { notes, options, optIdx, plan: null, numFrets: 12 };
+    selectFingerOption(optIdx);
+    populateFingerOpts();
+    if (hooks.onFingeringChange) hooks.onFingeringChange({ plan: state.fingering.plan, notes });
+    return fingeringSteps(notes, state.fingering.plan);
+  }
+
+  // Put the marks on the sheet (or take them off) to match the "Fingering on sheet" switch.
+  function applyDecorator() {
+    if (!renderer.setSheetDecorator) return;
+    const on = state.source === 'fingering' && state.fingering && dom.fingerSheet && dom.fingerSheet.checked;
+    if (!on && !state.decorated) return;   // nothing to clear → avoid a pointless reload
+    const plan = on ? state.fingering.plan : null;
+    const showString = !dom.fingerString || dom.fingerString.checked;
+    state.decorated = !!on;
+    state.applying = true;
+    const done = () => { state.applying = false; };
+    Promise.resolve(renderer.setSheetDecorator(on ? (xml) => addFingeringMarks(xml, plan.assign, { showString }) : null))
+      .then(done, done);
+  }
+
+  // Re-read the saved source and re-plan with the current locks (the page calls this after every sheet
+  // load). Keeps the selected option and the step when possible; re-applies the sheet marks, since a
+  // fresh load drops them. Ignored while a decorator reload that this panel started is in flight.
+  function replanFingering() {
+    if (state.source !== 'fingering' || state.applying) return;
+    state.replanning = true;
+    try { capture(); } finally { state.replanning = false; }
+    if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }
+    else state.decorated = false;
+  }
+
+  function setLocks(locks) {
+    state.locks = locks || {};
+    replanFingering();
+  }
+
+  function getFingering() {
+    const f = state.fingering;
+    return f && f.plan ? { plan: f.plan, notes: f.notes } : null;
   }
 
   // Wiring. Selecting a source captures immediately (there's no separate Capture button); clicking
   // the already-selected chip re-captures, so it doubles as a manual refresh.
-  function selectSource(name) { state.source = name; reflectSource(); capture(); }
+  function selectSource(name) { state.source = name; reflectSource(); capture(); applyDecorator(); }
   if (dom.srcGuessed) dom.srcGuessed.addEventListener('click', () => selectSource('guessed'));
   if (dom.srcWindow) dom.srcWindow.addEventListener('click', () => selectSource('window'));
   if (dom.srcMatched) dom.srcMatched.addEventListener('click', () => selectSource('matched'));
   if (dom.srcPhrases) dom.srcPhrases.addEventListener('click', () => selectSource('phrases'));
+  if (dom.srcFingering) dom.srcFingering.addEventListener('click', () => selectSource('fingering'));
+  if (dom.fingerOpts) dom.fingerOpts.addEventListener('change', (e) => {
+    if (!state.fingering) return;
+    selectFingerOption(parseInt(e.target.value, 10) || 0);
+    installFingeringSteps(fingeringSteps(state.fingering.notes, state.fingering.plan), state.stepIdx);
+    render();
+    if (hooks.onFingeringChange) hooks.onFingeringChange({ plan: state.fingering.plan, notes: state.fingering.notes });
+    if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }
+  });
+  if (dom.fingerSheet) dom.fingerSheet.addEventListener('change', () => applyDecorator());
+  if (dom.fingerString) dom.fingerString.addEventListener('change', () => {
+    if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }
+  });
+  if (dom.fingerKeep) dom.fingerKeep.addEventListener('click', () => {
+    const f = getFingering();
+    if (f && hooks.onKeepFingering) hooks.onKeepFingering(f);
+  });
   // A capture parameter changed — re-run the capture in place if the user has already captured once,
   // so toggling reflects immediately.
   function maybeRecapture() { if (state.steps.length) capture(); }
@@ -414,7 +603,11 @@ export function init(renderer, dom, hooks = {}) {
     state.source = name;
     reflectSource();
     if (dom.panel && dom.panel.open) capture();
+    applyDecorator();
   }
 
-  return { capture, captureSteps, reset, setSource, _state: state }; // _state exposed for debugging only
+  // Page-driven: enable/disable "Keep this fingering" (e.g. only while the sheet shows the saved source).
+  function setKeepEnabled(on) { if (dom.fingerKeep) dom.fingerKeep.disabled = !on; }
+
+  return { capture, captureSteps, reset, setSource, setLocks, getFingering, replanFingering, setKeepEnabled, _state: state }; // _state exposed for debugging only
 }

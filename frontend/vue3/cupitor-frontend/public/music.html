@@ -1249,6 +1249,7 @@ Can you hear it?       &gt; ask()"></textarea>
         <button type="button" id="fbSrcWindow" class="fb-chip alt">Chord window</button>
         <button type="button" id="fbSrcMatched" class="fb-chip alt" title="Notes from the motifs' matched occurrences (run Find pattern first)">Motifs</button>
         <button type="button" id="fbSrcPhrases" class="fb-chip alt" title="Notes from all phrases (create phrases in the Phrases panel)">Phrases</button>
+        <button type="button" id="fbSrcFingering" class="fb-chip alt" title="Plan an easy guitar fingering for the whole piece">Fingering</button>
         <button type="button" class="btn toggle" data-for="fbSuppress" title="Include suppressed notes in the capture"><span class="ic">🔇</span><span class="txt">Suppressed</span></button>
         <button type="button" class="btn toggle" data-for="fbOctave" title="Place notes at their written octave (off = pitch-class shapes)"><span class="ic">🎯</span><span class="txt">Match octave</span></button>
         <button type="button" class="btn toggle" data-for="fbPlayable" title="Only physically playable voicings (fretted span ≤ 3)"><span class="ic">🖐️</span><span class="txt">Playable</span></button>
@@ -1260,6 +1261,13 @@ Can you hear it?       &gt; ask()"></textarea>
       <div class="fb-paths">
         <label>Ways to play <select id="fbPaths"></select></label>
         <label title="Mix the region shapes across chords — each chord can take its shape from a different position">Combinations <select id="fbCombos"></select></label>
+      </div>
+      <div class="fb-paths" id="fbFingerRow" hidden>
+        <label>Fingering <select id="fbFingerOpts"></select></label>
+        <label><input type="checkbox" id="fbFingerSheet"> Fingering on sheet</label>
+        <label><input type="checkbox" id="fbFingerString" checked> String numbers</label>
+        <button type="button" id="fbFingerKeep" class="fb-btn">Keep this fingering</button>
+        <span id="fbFingerMsg"></span>
       </div>
       <!-- Transport / shape controls stay above the diagram; only Prev/Next sit below it. -->
       <div class="fb-step">
@@ -1599,6 +1607,13 @@ Can you hear it?       &gt; ask()"></textarea>
         srcWindow: document.getElementById('fbSrcWindow'),
         srcMatched: document.getElementById('fbSrcMatched'),
         srcPhrases: document.getElementById('fbSrcPhrases'),
+        srcFingering: document.getElementById('fbSrcFingering'),
+        fingerRow: document.getElementById('fbFingerRow'),
+        fingerOpts: document.getElementById('fbFingerOpts'),
+        fingerSheet: document.getElementById('fbFingerSheet'),
+        fingerString: document.getElementById('fbFingerString'),
+        fingerKeep: document.getElementById('fbFingerKeep'),
+        fingerMsg: document.getElementById('fbFingerMsg'),
         suppressChk: document.getElementById('fbSuppress'),
         octaveChk: document.getElementById('fbOctave'),
         playableChk: document.getElementById('fbPlayable'),

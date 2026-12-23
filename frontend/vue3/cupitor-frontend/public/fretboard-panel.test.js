@@ -1,4 +1,7 @@
-import { buildTrail, cycleIndex, commonPositions, stringArrows, extraKeysForVoicing } from './fretboard-panel.js';
+/**
+ * @jest-environment jsdom
+ */
+import { buildTrail, cycleIndex, commonPositions, stringArrows, extraKeysForVoicing, fingeringSteps, init } from './fretboard-panel.js';
 
 describe('stringArrows', () => {
   // A string (5) fret3 = C3, fret7 = E3. Voicing stacks both on string 5.
@@ -113,5 +116,124 @@ describe('buildTrail', () => {
     const overrides = new Map([[1, 9]]);
     const trail = buildTrail(path, stepVoicings, 2, overrides);
     expect(trail[1]).toEqual({ voicing: ['v1'], age: 1 });
+  });
+});
+
+const XML = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>G</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+<note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+</measure></part></score-partwise>`;
+
+describe('fingeringSteps', () => {
+  const notes = [
+    { noteIdx: 0, midi: 64, onset: 0, end: 48, measure: '1', measureIndex: 0, beatInMeasure: 0 },
+    { noteIdx: 1, midi: 55, onset: 0, end: 96, measure: '1', measureIndex: 0, beatInMeasure: 0 },
+    { noteIdx: 2, midi: 67, onset: 96, end: 144, measure: '2', measureIndex: 1, beatInMeasure: 1.5 },
+    { noteIdx: 3, midi: 67, onset: 144, end: 192, measure: '2', measureIndex: 1, beatInMeasure: 2.5, tieContinue: true },
+    { noteIdx: 4, midi: 30, onset: 192, end: 240, measure: '2', measureIndex: 1, beatInMeasure: 3.5 },
+  ];
+  const plan = { assign: {
+    0: { string: 1, fret: 0, finger: 0 }, 1: { string: 3, fret: 0, finger: 0 },
+    2: { string: 1, fret: 3, finger: 3 }, 3: { string: 1, fret: 3, finger: 3 } } };
+
+  test('fingeringSteps groups by onset', () => {
+    const steps = fingeringSteps(notes, plan);
+    expect(steps.length).toBe(2);   // tied-to note and unplaced note make no step
+    expect(steps[0].name).toBe('m1 · beat 1');
+    expect(steps[0].voicing).toEqual([{ string: 1, fret: 0 }, { string: 3, fret: 0 }]);
+    expect(steps[0].fingers.get('1:0')).toBe(0);
+    expect(steps[0].measures).toEqual([1, 1]);
+    expect(steps[0].events).toEqual([{ midi: 64, beat: 0, durBeats: 1 }, { midi: 55, beat: 0, durBeats: 2 }]);
+    expect(steps[1].name).toBe('m2 · beat 2.5');
+    expect(steps[1].measures).toEqual([2, 2]);
+    expect(steps[1].fingers.get('1:3')).toBe(3);
+    expect(steps[1].events[0].beat).toBe(2);
+  });
+});
+
+function makePanel({ xml = XML } = {}) {
+  document.body.innerHTML = `<details id="p"><svg id="svg"></svg>
+    <button id="srcG"></button><button id="srcF"></button>
+    <label id="ways">Ways <select id="paths"></select></label><label id="combos">C <select id="combos2"></select></label>
+    <div id="frow" hidden><select id="opts"></select><input type="checkbox" id="sheet"><input type="checkbox" id="str" checked>
+    <button id="keep"></button><span id="fmsg"></span></div><span id="msg"></span></details>`;
+  const $ = (id) => document.getElementById(id);
+  const renderer = {
+    getSourceXml: jest.fn(() => xml),
+    setSheetDecorator: jest.fn(() => Promise.resolve()),
+    getGuessedChordSequence: jest.fn(() => []),
+    highlightStepMeasures: jest.fn(), clearStepHighlight: jest.fn(), hideCursor: jest.fn(), showCursorAtBeat: jest.fn(),
+  };
+  const hooks = { onFingeringChange: jest.fn() };
+  const panel = init(renderer, {
+    panel: $('p'), svg: $('svg'), srcGuessed: $('srcG'), srcFingering: $('srcF'),
+    pathSelect: $('paths'), comboSelect: $('combos2'), msg: $('msg'),
+    fingerRow: $('frow'), fingerOpts: $('opts'), fingerSheet: $('sheet'), fingerString: $('str'),
+    fingerKeep: $('keep'), fingerMsg: $('fmsg'),
+  }, hooks);
+  return { $, renderer, hooks, panel };
+}
+
+describe('Fingering chip', () => {
+  test('chip switches hide Ways to play and show the fingering row', () => {
+    const { $ } = makePanel();
+    expect($('frow').hidden).toBe(true);
+    $('srcF').click();
+    expect($('frow').hidden).toBe(false);
+    expect($('ways').hidden).toBe(true);
+    expect($('combos').hidden).toBe(true);
+    expect($('opts').options.length).toBeGreaterThan(0);
+    expect($('opts').options[0].textContent).toMatch(/ · effort \d+$/);
+    $('srcG').click();
+    expect($('frow').hidden).toBe(true);
+    expect($('ways').hidden).toBe(false);
+  });
+
+  test('selecting the chip plans and exposes getFingering + steps with fingers', () => {
+    const { $, panel, hooks } = makePanel();
+    $('srcF').click();
+    const f = panel.getFingering();
+    expect(f.notes.length).toBe(4);
+    expect(Object.keys(f.plan.assign).length).toBe(4);
+    expect(hooks.onFingeringChange).toHaveBeenCalled();
+    expect(panel._state.steps.length).toBe(3);
+    expect($('svg').querySelectorAll('.fb-dot-label').length).toBe(1);
+  });
+
+  test('sheet switch calls setSheetDecorator with marks / null', async () => {
+    const { $, renderer } = makePanel();
+    $('srcF').click();
+    expect(renderer.setSheetDecorator).not.toHaveBeenCalled();
+    $('sheet').checked = true; $('sheet').dispatchEvent(new Event('change'));
+    expect(renderer.setSheetDecorator).toHaveBeenCalledTimes(1);
+    const fn = renderer.setSheetDecorator.mock.calls[0][0];
+    expect(typeof fn).toBe('function');
+    expect(fn(XML)).toMatch(/<fingering/);
+    await Promise.resolve();
+    $('sheet').checked = false; $('sheet').dispatchEvent(new Event('change'));
+    expect(renderer.setSheetDecorator).toHaveBeenLastCalledWith(null);
+  });
+
+  test('setLocks re-plans and replanFingering keeps the option', () => {
+    const { $, panel, hooks } = makePanel();
+    $('srcF').click();
+    hooks.onFingeringChange.mockClear();
+    panel.setLocks({ 0: 2 });
+    expect(hooks.onFingeringChange).toHaveBeenCalled();
+    expect(panel.getFingering().plan.assign[0].finger).toBe(2);
+    $('opts').value = '1'; $('opts').dispatchEvent(new Event('change'));
+    const lbl = panel.getFingering().plan.label;
+    panel.replanFingering();
+    expect(panel.getFingering().plan.label).toBe(lbl);
+  });
+
+  test('no source xml shows a message and no plan', () => {
+    const { $, panel } = makePanel({ xml: null });
+    $('srcF').click();
+    expect(panel.getFingering()).toBeNull();
+    expect($('msg').textContent).not.toBe('');
   });
 });

@@ -5,7 +5,7 @@ import { noteAt } from './fretboard-core.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const NUM_FRETS = 12;          // drawn fret columns (1..12); fret 0 = the open column left of the nut
+const NUM_FRETS = 12;          // default drawn fret columns (1..12); fret 0 = the open column left of the nut
 const STRING_COUNT = 6;
 const PAD_LEFT = 44;           // room for the open column + string labels
 const PAD_TOP = 16;
@@ -52,15 +52,18 @@ const COMMON_COLOR = '#e8820c';   // note held in common with the previous step
 const ARROW_COLOR = '#5b2a86';    // movement direction when several notes share a string
 const EXTRA_COLOR = '#EAB308';    // ADDED/extra note (segment-embellishment variation) — ring outline (matches ADDED_NOTE_COLOR)
 
+// `fingers` (Map 'string:fret' -> finger 0-4) makes each dot show its finger number instead (open
+// strings show 0). `numFrets` (default 12) widens the neck for fingerings that go higher.
 // `labelMode` picks the text drawn inside each dot: 'fret' (the fret number) or 'note' (the note
 // name sounding there). `label` is the current step's chord/step name, drawn as a title above the
 // neck (empty → no title strip). `extra` is a Set of "string:fret" keys for ADDED notes of a
 // variation: they get a distinct colored ring around the dot (regardless of age) so they stand out.
-export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '' } = {}) {
+export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '', fingers = null, numFrets = NUM_FRETS } = {}) {
+  const nFrets = Math.max(1, numFrets | 0);
   while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
 
   const TITLE_H = label ? 24 : 0;   // headroom reserved for the chord-name title
-  const width = PAD_LEFT + NUM_FRETS * FRET_W + 12;
+  const width = PAD_LEFT + nFrets * FRET_W + 12;
   const height = TITLE_H + PAD_TOP + (STRING_COUNT - 1) * STRING_GAP + PAD_TOP;
   svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svgEl.setAttribute('width', width);
@@ -80,11 +83,11 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
   svgEl.appendChild(g);
 
   // Fretboard background.
-  g.appendChild(el('rect', { x: PAD_LEFT, y: PAD_TOP - 6, width: NUM_FRETS * FRET_W,
+  g.appendChild(el('rect', { x: PAD_LEFT, y: PAD_TOP - 6, width: nFrets * FRET_W,
     height: (STRING_COUNT - 1) * STRING_GAP + 12, fill: '#f3ead7', stroke: '#cbb994' }));
 
   // Nut (thick) + fret lines.
-  for (let f = 0; f <= NUM_FRETS; f++) {
+  for (let f = 0; f <= nFrets; f++) {
     const x = PAD_LEFT + f * FRET_W;
     g.appendChild(el('line', { x1: x, y1: PAD_TOP - 6, x2: x, y2: PAD_TOP - 6 + (STRING_COUNT - 1) * STRING_GAP + 12,
       stroke: f === 0 ? '#6b5836' : '#cbb994', 'stroke-width': f === 0 ? 4 : 1, class: 'fb-fret' }));
@@ -93,13 +96,13 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
   // Strings + labels.
   for (let s = 1; s <= STRING_COUNT; s++) {
     const y = stringY(s);
-    g.appendChild(el('line', { x1: PAD_LEFT, y1: y, x2: PAD_LEFT + NUM_FRETS * FRET_W, y2: y,
+    g.appendChild(el('line', { x1: PAD_LEFT, y1: y, x2: PAD_LEFT + nFrets * FRET_W, y2: y,
       stroke: '#b9a886', 'stroke-width': 1, class: 'fb-string' }));
     g.appendChild(htmlLabel({ x: 4, y: y + 4, fontSize: 11, css: 'color:var(--fb-ink,#6b5836);', text: STRING_LABELS[s - 1] }));
   }
 
   // Fret-number axis.
-  for (let f = 1; f <= NUM_FRETS; f++) {
+  for (let f = 1; f <= nFrets; f++) {
     g.appendChild(htmlLabel({ x: fretX(f), y: (height - TITLE_H) - 2, fontSize: 9, anchor: 'middle', css: 'color:#999;', text: '' + f }));
   }
 
@@ -122,7 +125,8 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
         g.appendChild(el('circle', { cx, cy, r: DOT_R + 3, fill: 'none', stroke: EXTRA_COLOR,
           'stroke-width': 2.5, class: 'fb-dot-extra' }));
       }
-      const text = labelMode === 'note' ? ((noteAt(p.string, p.fret) || {}).name || '' + p.fret) : '' + p.fret;
+      const fkey = `${p.string}:${p.fret}`;
+      const text = fingers && fingers.has(fkey) ? '' + fingers.get(fkey) : labelMode === 'note' ? ((noteAt(p.string, p.fret) || {}).name || '' + p.fret) : '' + p.fret;
       const num = htmlLabel({ x: cx, y: cy, fontSize: 9, anchor: 'middle', vAlign: 'middle',
         css: `color:#fff;font-weight:700;opacity:${opacity};`, text });
       num.setAttribute('class', 'fb-dot-label');
