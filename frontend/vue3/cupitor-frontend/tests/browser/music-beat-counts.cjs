@@ -121,7 +121,10 @@ async function verifyGuitar(browser, mobile) {
     });
     const clearance = await page.evaluate(() => {
       const bottom = Math.max(...[...document.querySelectorAll('#osmdPreview [data-counter-key]')].map(n => n.getBoundingClientRect().bottom));
-      return document.getElementById('osmdPreview').nextElementSibling.getBoundingClientRect().top - bottom;
+      // The next control after the score that takes space (the Fretboard strip is out of the page on a phone).
+      let next = document.getElementById('osmdPreview').nextElementSibling;
+      while (next && next.getBoundingClientRect().height === 0) next = next.nextElementSibling;
+      return next ? next.getBoundingClientRect().top - bottom : Infinity;
     });
     assert(clearance >= 6, 'the counter row stays clear of controls following the score');
   };

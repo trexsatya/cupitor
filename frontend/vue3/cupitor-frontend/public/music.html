@@ -194,10 +194,38 @@
         #toolDrawer .np-panel[open] > .np-body { position: static; width: auto; max-height: none !important; margin: 0 !important; transform: none !important;
           box-shadow: none; padding: .5rem .6rem; }
         #toolDrawer #variationsSection .var-body { margin-top: 0; }
-        @media (max-width: 700px) { #playbackBar { position: static; } }
+        /* The Fretboard tab and its panel exist for the phone sheet only; the page shows the tab (and moves the strip into the panel) there. */
+        #fbTabBtn[hidden], #fbTab[hidden] { display: none; }
         @media (max-width: 700px) {
-          #topBar { position: static; }   /* the preview is a full-screen dialog here and covers it */
+          body { margin: 0; }   /* the top bar's -1rem side margins assume none, or the page is wider than the screen */
+          #topBar { position: static; flex-wrap: nowrap; }   /* the preview is a full-screen dialog here and covers it */
+          #topBar .btn { flex: none; }
+          #topBar .tb-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 0; font-size: .95rem; }
+          #topBar .tb-spacer { display: none; }
           #appLayout, #appLayout.left-collapsed { display: block; }
+          /* The playback bar scrolls with the sheet: it is as tall as the transport row, so pinning it would leave no room
+             for the score. Play stays within reach through the floating button, and the piece header (below) stays pinned. */
+          #playbackBar { position: static; }
+          /* The tool drawer is a bottom sheet: full width, at most 70% of the height, with a drag handle on its top edge.
+             The floating Play button (z-index 1200) sits above it and is lifted clear of it (positionFab). */
+          #toolDock { position: static; }
+          .tool-drawer { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 1150; width: 100% !important; max-width: none;
+            height: var(--sheet-h, auto); max-height: 70vh; max-height: 70dvh; border: 1px solid var(--bd-bbb); border-bottom: 0;
+            border-radius: 14px 14px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.22); padding-bottom: env(safe-area-inset-bottom); }
+          .tool-drawer .drawer-resize { left: 0; right: 0; top: 0; bottom: auto; width: auto; height: 22px; cursor: ns-resize; z-index: 2; }
+          .tool-drawer .drawer-resize::after { content: ""; position: absolute; left: 50%; top: 7px; width: 44px; height: 5px; margin-left: -22px;
+            border-radius: 3px; background: var(--bd-bbb); }
+          .tool-drawer .drawer-resize:hover, .tool-drawer .drawer-resize:focus-visible { background: none; }
+          .tool-drawer .drawer-resize:focus-visible::after { background: #2563eb; }
+          .tool-drawer .drawer-head { padding-top: 22px; }
+          .tool-drawer .drawer-tabs { flex-wrap: nowrap; overflow-x: auto; }
+          .tool-drawer .drawer-tabs .btn { flex: none; }
+          .tool-drawer .drawer-tabs .btn .ic { display: none; }
+          .tool-drawer .drawer-tabs .btn .txt { display: inline; }
+          /* The Fretboard strip is a tab of the sheet: while it is not shown there it stays out of the way. */
+          #fretboardPanel.fb-strip { display: none; }
+          #fbTab #fretboardPanel.fb-strip { display: block; position: static; margin: 0; border-radius: 10px; box-shadow: none; }
+          #fbTab #fretboardPanel > summary { display: none; }
         }
         #results .resultRow { padding: 6px 8px; border: 1px solid var(--bd-ddd); border-radius: 6px; margin: 4px 0; cursor: pointer; }
         #results .resultRow:hover { background: var(--bg-f3f3f3); }
@@ -255,7 +283,7 @@
           /* The score can be wider than the screen; let it scroll horizontally on its own so the
              page body never has to. */
           #osmdPreview { overflow-x: auto; }
-          /* Keep the close/segment controls reachable at the top while scrolling the score. */
+          /* Keep the piece header (title, Close, Fullscreen) reachable at the top while scrolling the score. */
           #musicPreview > div:first-child {
             position: sticky;
             top: 0;
@@ -693,9 +721,9 @@
   <button id="tbCollapse" type="button" class="btn" aria-expanded="true" aria-controls="leftCol" aria-label="Library and search column" title="Show or hide the Library / Search column">☰</button>
   <strong class="tb-title">Music study — <span id="systemLabel"></span></strong>
   <span class="tb-spacer"></span>
-  <button id="tbLibrary" type="button" class="btn" aria-pressed="false">📚 Library</button>
-  <button id="tbSearch" type="button" class="btn" aria-pressed="true">🔎 Search</button>
-  <button id="tbPractice" type="button" class="btn" aria-pressed="false" aria-controls="practiceSection">🗓️ Practice log</button>
+  <button id="tbLibrary" type="button" class="btn" aria-pressed="false" aria-label="Library" title="Library"><span class="ic">📚</span><span class="txt">📚 Library</span></button>
+  <button id="tbSearch" type="button" class="btn" aria-pressed="true" aria-label="Search" title="Search"><span class="ic">🔎</span><span class="txt">🔎 Search</span></button>
+  <button id="tbPractice" type="button" class="btn" aria-pressed="false" aria-controls="practiceSection" aria-label="Practice log" title="Practice log"><span class="ic">🗓️</span><span class="txt">🗓️ Practice log</span></button>
   <button id="themeBtn" type="button" class="btn" aria-pressed="false" aria-label="Dark theme" title="Dark theme">🌙</button>
 </header>
 <div id="appLayout">
@@ -947,6 +975,9 @@
             title="Script — interactive notes that highlight and play the piece as you read them"><span class="ic">📜</span><span class="txt">📜 Script</span></button>
     <button type="button" id="variationsTabBtn" class="btn np-tab" aria-controls="variationsSection"
             title="Variations — generate and hear embellished versions of a stretch"><span class="ic">🎨</span><span class="txt">🎨 Variations</span></button>
+    <button type="button" id="fbTabBtn" class="btn np-tab" aria-controls="fbTab" hidden
+            title="Fretboard — the fretboard strip, shown in this sheet on a phone"><span class="ic">🎸</span><span class="txt">🎸 Fretboard</span></button>
+    <div id="fbTab" hidden></div>
     <div id="chordsTab">
       <div id="chordWindowRow" class="previewControls">
         <button class="btn toggle" data-for="chordWindowChk" title="Draggable chord window"><span class="ic">🔲</span><span class="txt">Chord window</span></button>
@@ -2882,7 +2913,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const size = 56, margin = 16;
     // On mobile the chord-window controls are pinned across the bottom of the screen; sit above them
     // instead of on top of them. Measured every time, because the panel grows as chord chips wrap.
-    const lift = pinnedWindowHeight();
+    const lift = pinnedWindowHeight() + openSheetHeight();
     const vv = window.visualViewport;
     if (!vv) {                          // no visualViewport → keep the CSS corner, just clear the panel
       fab.style.bottom = `calc(${margin}px + env(safe-area-inset-bottom) + ${lift}px)`;
@@ -2905,6 +2936,12 @@ Can you hear it?       &gt; ask()"></textarea>
     const cs = getComputedStyle(panel);
     if (cs.display === 'none' || cs.position !== 'fixed') return 0;
     return Math.round(panel.getBoundingClientRect().height) + 8;
+  }
+  // On-screen height of the tool drawer while it is a bottom sheet (phone), or 0; the floating button sits above it.
+  function openSheetHeight() {
+    const drawer = document.getElementById('toolDrawer');
+    if (!drawer || drawer.hidden || getComputedStyle(drawer).position !== 'fixed') return 0;
+    return Math.round(drawer.getBoundingClientRect().height) + 8;
   }
   // Let the score scroll clear of the pinned panel: reserve its height at the end of the preview, so
   // the last system can always be brought above the bar. Also re-places the FAB above it.
@@ -7724,7 +7761,7 @@ Can you hear it?       &gt; ask()"></textarea>
     // their scrollHeight and the diagram's is its viewBox scaled to the strip's width.
     const svg = byId('fbSvg');
     const bound = () => {
-      if (document.fullscreenElement === strip || !strip.open) {
+      if (document.fullscreenElement === strip || !strip.open || strip.closest('#toolDrawer')) {
         scroller.style.removeProperty('--fb-scroll-max'); svg.style.removeProperty('--fb-svg-max');
         host.style.setProperty('--fb-strip-h', strip.offsetHeight + 'px');
         return;
@@ -7766,9 +7803,11 @@ Can you hear it?       &gt; ask()"></textarea>
     const tab = (panelId, buttonId) => ({ id: panelId, label: '', button: byId(buttonId), panel: byId(panelId) });
     const drawer = createDrawer({
       host: byId('toolDrawer'), opener: byId('toolsBtn'), restore: false,
+      sheetQuery: '(max-width: 700px)',
       storageKey: 'cupitor:music:layout:drawerTab', widthKey: 'cupitor:music:layout:drawerWidth',
       tabs: [tab('chordsTab', 'chordsTabBtn'), tab('tagPanel', 'tagPanelBtn'), tab('phrasePanel', 'phrasePanelBtn'),
-        tab('rhythmPanel', 'rhythmPanelBtn'), tab('scriptPanel', 'scriptPanelBtn'), tab('variationsSection', 'variationsTabBtn')],
+        tab('rhythmPanel', 'rhythmPanelBtn'), tab('scriptPanel', 'scriptPanelBtn'), tab('variationsSection', 'variationsTabBtn'),
+        tab('fbTab', 'fbTabBtn')],
     });
     restoreToolDrawer = () => drawer.restore();
     openToolPanel = (id) => drawer.open(id);
@@ -7780,6 +7819,23 @@ Can you hear it?       &gt; ask()"></textarea>
     host.addEventListener('drawerchange', fit);
     document.addEventListener('scroll', fitSoon, true);
     window.addEventListener('resize', fitSoon);
+    // On a phone the drawer is a bottom sheet and the Fretboard strip is its "Fretboard" tab: the one #fretboardPanel is
+    // moved into the tab's panel while that tab is shown and back to its place under the sheet otherwise (its listeners
+    // travel with it). Opening the tab opens the panel, which runs the panel's own toggle behaviour.
+    const phone = window.matchMedia('(max-width: 700px)');
+    const strip = byId('fretboardPanel'), fbTab = byId('fbTab'), fbTabBtn = byId('fbTabBtn'), yt = byId('ytPlayer');
+    const syncFretboardTab = () => {
+      fbTabBtn.hidden = !phone.matches;
+      const inSheet = phone.matches && drawer.current() === 'fbTab';
+      if (!phone.matches && drawer.current() === 'fbTab') { drawer.open('chordsTab'); return; }
+      if (inSheet && strip.parentElement !== fbTab) { fbTab.appendChild(strip); strip.open = true; }
+      else if (!inSheet && strip.parentElement === fbTab) yt.parentNode.insertBefore(strip, yt);
+      positionFab();
+    };
+    host.addEventListener('drawerchange', syncFretboardTab);
+    phone.addEventListener('change', syncFretboardTab);
+    if (window.ResizeObserver) new ResizeObserver(() => positionFab()).observe(host);   // the sheet's height follows its tab
+    syncFretboardTab();
   })();
 </script>
 </body>

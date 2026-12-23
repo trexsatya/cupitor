@@ -430,7 +430,7 @@ async function main() {
     await dp.locator('#toolsBtn').click();
     assert.equal(await drawerOpen(), true, 'Tools opens the drawer');
     assert.equal(await dp.locator('#toolsBtn').getAttribute('aria-expanded'), 'true');
-    assert.deepEqual(await dp.locator('#toolDrawer [role=tab]').allTextContents().then(t => t.map(x => x.replace(/^\P{L}+/u, '').trim())), ['Chords', 'Motifs', 'Phrases', 'Rhythm', 'Script', 'Variations']);
+    assert.deepEqual(await dp.locator('#toolDrawer [role=tab]:visible').allTextContents().then(t => t.map(x => x.replace(/^\P{L}+/u, '').trim())), ['Chords', 'Motifs', 'Phrases', 'Rhythm', 'Script', 'Variations']);
     assert.equal(await dp.locator('#toolDrawer [role=tablist]').count(), 1);
     assert.equal(await dp.locator('#toolDrawer [role=tab][aria-selected=true]').count(), 1, 'one tab is selected');
     assert.equal(await drawerSvgWidth(), dsvg0, 'opening the drawer leaves the sheet width alone');
@@ -737,8 +737,131 @@ async function main() {
     assert.equal(rowFits, true, 'the Chord window row is fully visible at 1400x1100');
     await tp.close();
 
+    {
+    // Phone (390x844): the preview is full-screen, the top bar is icons, the tool drawer is a bottom sheet with a
+    // Fretboard tab, and the floating Play button stays above it.
+    const ph = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    ph.on('pageerror', e => errors.push(e.message));
+    ph.setDefaultTimeout(20000);
+    await ph.route('**/*', serve);
+    await ph.goto('http://127.0.0.1:3000/music.html');
+    await ph.locator('#topBar').waitFor();
+    for (const id of ['tbCollapse', 'tbLibrary', 'tbSearch', 'tbPractice', 'themeBtn']) {
+      const info = await ph.evaluate(q => { const b = document.getElementById(q); const r = b.getBoundingClientRect(); const txt = b.querySelector('.txt'); return { name: b.getAttribute('aria-label') || b.getAttribute('title') || '', w: r.width, textShown: !!txt && getComputedStyle(txt).display !== 'none', visible: r.width > 0 && r.height > 0 }; }, id);
+      assert(info.name.length > 2, id + ' keeps an accessible name on a phone');
+      assert(info.visible && info.w < 70 && !info.textShown, id + ' is an icon button on a phone ' + JSON.stringify(info));
+    }
+    assert(await ph.evaluate(() => document.getElementById('topBar').getBoundingClientRect().height) < 70, 'the top bar is one row of icons');
+    await ph.goto('http://127.0.0.1:3000/music.html?piece=etude');
+    await ph.locator('#osmdPreview svg').first().waitFor();
+    const full = await ph.evaluate(() => { const r = document.getElementById('musicPreview').getBoundingClientRect(); return { position: getComputedStyle(document.getElementById('musicPreview')).position, left: r.left, width: r.width, height: r.height }; });
+    assert(full.position === 'fixed' && full.left === 0 && full.width === 390 && full.height >= 0.9 * 844, 'the preview is full-screen on a phone ' + JSON.stringify(full));
+    const sheet = () => ph.evaluate(() => { const d = document.getElementById('toolDrawer'); if (d.hidden) return null; const r = d.getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom, height: r.height }; });
+    assert.equal(await sheet(), null, 'the sheet starts closed');
+    await ph.locator('#toolsBtn').click();
+    const open = await sheet();
+    assert(open && open.left === 0 && open.right === 390 && Math.abs(open.bottom - 844) <= 1 && open.height <= 0.7 * 844 + 1, 'the drawer is a bottom sheet of at most 70% height ' + JSON.stringify(open));
+    const handle = await ph.evaluate(() => { const h = document.querySelector('#toolDrawer .drawer-resize'); const r = h.getBoundingClientRect(); return { orient: h.getAttribute('aria-orientation'), wide: r.width >= 100, flat: r.height <= 40, visible: r.width > 0 && r.height > 0 }; });
+    assert.deepEqual(handle, { orient: 'horizontal', wide: true, flat: true, visible: true }, 'a drag handle sits on the sheet\'s top edge');
+    // Dragging the handle up grows the sheet (to at most 70%); dragging it down past the bottom dismisses it.
+    const hbox = await ph.locator('#toolDrawer .drawer-resize').boundingBox();
+    const hx = hbox.x + hbox.width / 2, hy = hbox.y + hbox.height / 2;
+    await ph.locator('#toolDrawer .drawer-resize').dispatchEvent('pointerdown', { clientX: hx, clientY: hy, pointerId: 1, isPrimary: true, bubbles: true });
+    await ph.locator('#toolDrawer .drawer-resize').dispatchEvent('pointermove', { clientX: hx, clientY: hy - 800, pointerId: 1, isPrimary: true, bubbles: true });
+    await ph.locator('#toolDrawer .drawer-resize').dispatchEvent('pointerup', { clientX: hx, clientY: hy - 800, pointerId: 1, isPrimary: true, bubbles: true });
+    const grown = await sheet();
+    assert(grown && grown.height > open.height && grown.height <= 0.7 * 844 + 1, 'dragging up grows the sheet within 70% ' + JSON.stringify(grown));
+    await ph.locator('#toolDrawer .drawer-resize').dispatchEvent('pointerdown', { clientX: hx, clientY: 300, pointerId: 1, isPrimary: true, bubbles: true });
+    await ph.locator('#toolDrawer .drawer-resize').dispatchEvent('pointermove', { clientX: hx, clientY: 900, pointerId: 1, isPrimary: true, bubbles: true });
+    await ph.locator('#toolDrawer .drawer-resize').dispatchEvent('pointerup', { clientX: hx, clientY: 900, pointerId: 1, isPrimary: true, bubbles: true });
+    assert.equal(await sheet(), null, 'dragging down past the bottom dismisses the sheet');
+    // The close button and Escape (focus inside) close it.
+    await ph.locator('#toolsBtn').click();
+    assert(await sheet(), 'Tools opens the sheet again');
+    await ph.locator('#toolDrawer .drawer-close').click();
+    assert.equal(await sheet(), null, 'the close button closes the sheet');
+    await ph.locator('#toolsBtn').click();
+    await ph.locator('#tagPanelBtn').focus();
+    await ph.keyboard.press('Escape');
+    assert.equal(await sheet(), null, 'Escape closes the sheet');
+    // The floating Play button is above the sheet and not covered by it.
+    await ph.locator('#toolsBtn').click();
+    await ph.locator('#chordsTabBtn').click();
+    const fabState = await ph.evaluate(() => { const f = document.getElementById('fabPlay'), r = f.getBoundingClientRect(), d = document.getElementById('toolDrawer').getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { on: f.contains(top), aboveSheet: r.bottom <= d.top + 1, inside: r.right <= 390 && r.bottom <= 844 && r.left >= 0 && r.top >= 0 }; });
+    assert.deepEqual(fabState, { on: true, aboveSheet: true, inside: true }, 'the Play button stays visible and clickable above the sheet');
+    await ph.locator('#fabPlay').click();
+    await ph.waitForFunction(() => document.getElementById('fabIcon').textContent === '⏸');
+    await ph.locator('#fabPlay').click();
+    await ph.waitForFunction(() => document.getElementById('fabIcon').textContent === '▶');
+
+    // The Fretboard tab shows the one #fretboardPanel in the sheet; the tabs keep their names and the panel keeps its toggle behaviour.
+    await ph.locator('#toolDrawer .drawer-close').click();
+    assert.equal(await ph.locator('#fbTabBtn').isVisible(), false, 'no Fretboard tab while the sheet is closed');
+    await ph.locator('#toolsBtn').click();
+    assert.equal(await ph.locator('#toolDrawer .drawer-tabs').getByRole('tab', { name: /Chords/ }).isVisible(), true, 'tabs show their names on a phone');
+    await ph.evaluate(() => { window.__fb = document.getElementById('fretboardPanel'); });
+    await ph.locator('#fbTabBtn').click();
+    await ph.waitForFunction(() => document.querySelectorAll('#fbSvg *').length > 0);
+    const inSheet = await ph.evaluate(() => { const p = document.getElementById('fretboardPanel'), d = document.getElementById('toolDrawer').getBoundingClientRect(), r = p.getBoundingClientRect(); return { same: p === window.__fb, parent: !!p.closest('#toolDrawer'), open: p.open, shown: r.width > 0 && r.height > 0, within: r.left >= d.left - 1 && r.right <= d.right + 1, svg: document.querySelectorAll('#fbSvg *').length > 0 }; });
+    assert.deepEqual(inSheet, { same: true, parent: true, open: true, shown: true, within: true, svg: true }, 'the Fretboard tab shows the same panel, open, inside the sheet');
+    assert((await sheet()).height <= 0.7 * 844 + 1, 'the Fretboard tab keeps the sheet within 70%');
+    await ph.locator('#fbSrcFingering').click();
+    await ph.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length > 0);
+    const phMarks = () => ph.evaluate(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent).join(','));
+    const phMarksBefore = await phMarks();
+    await ph.locator('#chordsTabBtn').click();
+    const back = await ph.evaluate(() => { const p = document.getElementById('fretboardPanel'); return { same: p === window.__fb, parent: p.parentElement.id, shown: p.getBoundingClientRect().height > 0 }; });
+    assert.deepEqual(back, { same: true, parent: 'musicPreview', shown: false }, 'another tab puts the panel back in its place, out of the way on a phone');
+    assert.equal(await phMarks(), phMarksBefore, 'the fingering marks stay on the sheet');
+    await ph.locator('#fbTabBtn').click();
+    assert.equal(await ph.evaluate(() => !!document.getElementById('fretboardPanel').closest('#toolDrawer')), true, 'the Fretboard tab brings it back');
+    await ph.locator('#fbSrcGuessed').click();
+    assert.equal(await ph.evaluate(() => document.getElementById('fretboardPanel').dataset.source), 'guessed', 'the source chips work in the sheet');
+    assert.equal(await phMarks(), '', 'leaving Fingering clears the marks, as in the strip');
+    await ph.locator('#fbSrcFingering').click();
+    await ph.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length > 0);
+    // Back to a wide window: the panel is the docked strip again and the Fretboard tab is gone.
+    await ph.setViewportSize({ width: 1400, height: 900 });
+    await ph.waitForFunction(() => document.getElementById('fretboardPanel').parentElement.id === 'musicPreview');
+    const wide = await ph.evaluate(() => ({ same: document.getElementById('fretboardPanel') === window.__fb, strip: getComputedStyle(document.getElementById('fretboardPanel')).position, shown: document.getElementById('fretboardPanel').getBoundingClientRect().height > 0, tab: !document.getElementById('fbTabBtn').hidden && getComputedStyle(document.getElementById('fbTabBtn')).display !== 'none', current: document.querySelector('#toolDrawer .drawer-tabs [aria-selected="true"]') ? document.querySelector('#toolDrawer .drawer-tabs [aria-selected="true"]').id : null }));
+    assert.deepEqual(wide, { same: true, strip: 'sticky', shown: true, tab: false, current: 'chordsTabBtn' }, 'at a wide window the panel is the docked strip, the Fretboard tab is gone and the drawer shows another tab');
+    assert(await phMarks(), 'the fingering marks survive the width change');
+    await ph.setViewportSize({ width: 390, height: 844 });
+
+    // Every main control is reachable at 390x844: visible, enabled, on screen, and at most 2 clicks from the piece view.
+    await ph.reload();
+    await ph.locator('#osmdPreview svg').first().waitFor();
+    const reach = [
+      // [id, clicks to open it]
+      ['previewCloseBtn'], ['previewFullscreenBtn'], ['playBtn'], ['pauseBtn'], ['tempoInput'], ['instrSel'], ['transposeKey'], ['toolsBtn'],
+      ['segFrom', 'segMenuBtn'], ['segTo', 'segMenuBtn'], ['previewFullBtn', 'segMenuBtn'],
+      ['viewMenu button.btn.toggle[data-for="chordChk"]', 'viewMenuBtn'], ['originalViewBtn', 'viewMenuBtn'],
+      ['ytToggleBtn', 'mediaMenuBtn'], ['guessBtn', 'mediaMenuBtn'], ['addVocabBtn', 'mediaMenuBtn'],
+      ['chordsTab .btn.toggle[data-for="chordWindowChk"]', 'toolsBtn', 'chordsTabBtn'],
+      ['findPatternBtn', 'toolsBtn', 'tagPanelBtn'], ['addPhraseBtn', 'toolsBtn', 'phrasePanelBtn'], ['rhythmScanBtn', 'toolsBtn', 'rhythmPanelBtn'],
+      ['scriptRunBtn', 'toolsBtn', 'scriptPanelBtn'], ['varGenerate', 'toolsBtn', 'variationsTabBtn'],
+      ['fbSrcGuessed', 'toolsBtn', 'fbTabBtn'], ['fbSettingsMenuBtn', 'toolsBtn', 'fbTabBtn'], ['fbPlay', 'toolsBtn', 'fbTabBtn'], ['fbNext', 'toolsBtn', 'fbTabBtn'],
+    ];
+    for (const [target, ...clicks] of reach) {
+      assert(clicks.length <= 2, target + ' needs at most 2 clicks');
+      for (const c of clicks) { if (c === 'toolsBtn' && await sheet()) continue; await ph.locator('#' + c).click(); }
+      const sel = '#' + target;
+      const loc = ph.locator(sel).first();
+      await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(e => { throw new Error(target + ' cannot be scrolled to: ' + e.message.split('\n')[0]); });
+      assert.equal(await loc.isVisible(), true, target + ' is visible');
+      assert.equal(await loc.isEnabled(), true, target + ' is enabled');
+      const box = await loc.boundingBox();
+      assert(box && box.x >= -1 && box.x + box.width <= 391 && box.y >= -1 && box.y + box.height <= 845, target + ' is on screen ' + JSON.stringify(box));
+      assert.equal(await ph.evaluate(q => { const el = document.querySelector(q); const r = el.getBoundingClientRect(); const top = document.elementFromPoint(Math.min(389, Math.max(1, r.left + r.width / 2)), Math.min(843, Math.max(1, r.top + r.height / 2))); return !!top && (el.contains(top) || top.contains(el) || !!top.closest('label')); }, sel), true, target + ' is not covered');
+      await ph.keyboard.press('Escape');
+      if (await sheet()) await ph.locator('#toolDrawer .drawer-close').click();
+    }
+    await ph.close();
+
+    }
+
     assert.deepEqual(errors, []);
-    console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed; tool drawer overlays the sheet, tabs run the panels\' toggle effects, Escape/close/width/restore, fullscreen; Fretboard strip docked with its radios, menus and shape controls, the drawer stops above it');
+    console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed; tool drawer overlays the sheet, becomes a bottom sheet with a Fretboard tab on a phone, tabs run the panels\' toggle effects, Escape/close/width/restore, fullscreen; Fretboard strip docked with its radios, menus and shape controls, the drawer stops above it');
   } finally { await browser.close(); }
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

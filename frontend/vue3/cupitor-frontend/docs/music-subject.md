@@ -566,6 +566,59 @@ once.
 
 In the native app, recording goes through the app's own recorder.
 
+## Where the controls are
+
+The music app (`music.html`) puts the sheet first. From top to bottom and
+left to right:
+
+- **Top bar.** The column button (☰) shows or hides the left column. **Library**,
+  **Search** and **Practice log** pick what the left column shows, and the
+  moon/sun button switches the theme. The column's state is remembered. On a
+  phone the bar is a row of icons; each keeps its name for screen readers.
+- **Left column.** One of three views: **Library** (Manage library and the piece
+  list), **Search** (Chord, Melody and Notes search and the results) or the
+  **Practice log**. At 1100 px and wider it sits beside the piece. Below that
+  it starts collapsed; ☰ and the view buttons open it.
+- **Piece header.** The title and key badge, **Piece key**, **Notes**,
+  **Fullscreen** and **Close**.
+- **Playback bar.** It stays in view under the top bar while the sheet scrolls
+  (on a phone it scrolls with the page, and the floating Play button stays on
+  screen). It holds the transport (Play, Pause, Loop segment, start delay, gap
+  between repeats, Follow, Metronome, click volume, tempo, instrument, transpose
+  and Combine) and four menus:
+  - **Bars**: the measure range (from, to, step buttons, Full, Show segment).
+  - **View**: what the sheet shows (chords, note names, beat counts and so on)
+    and **Original view**.
+  - **Media & vocab**: the YouTube link, Guess times and Add to vocab.
+  - **Tools**: opens the tool drawer.
+
+  A menu opens under its button. Escape closes it and puts focus back on the
+  button.
+- **Tool drawer.** It slides over the right side of the sheet without resizing
+  the sheet. Its tabs are **Chords**, **Motifs**, **Phrases**, **Rhythm**,
+  **Script** and **Variations**; one is open at a time and the open tab is
+  remembered. Drag its left edge to change the width (also remembered). The ✕
+  button, or Escape while focus is inside it, closes it. It stops above the
+  Fretboard strip.
+- **Fretboard strip.** It is docked under the sheet and collapses to one line.
+  It stays open next to any drawer tab. The source is one choice (Chords |
+  Window | Motifs | Phrases | Fingering). The ⚙ menu holds Suppressed, Match
+  octave, Playable, Note names and the auto-play switch; the ⋯ menu holds the
+  fingering options (String numbers, Follow the score's tab) and Reset.
+  Shape and fingering rows show only for the sources that use them.
+
+### On a phone
+
+Under 700 px wide the open piece fills the screen and a round **Play** button
+floats at the bottom right, above everything else. The tool drawer becomes a
+**bottom sheet**: full width, at most 70% of the height, with a handle on its
+top edge. Drag the handle up or down to resize the sheet, or down past the
+bottom to close it. The ✕ button, or Escape while focus is inside the sheet,
+closes it too. The sheet has the same tabs as the drawer plus **🎸 Fretboard**,
+which shows the Fretboard panel in the sheet instead of the docked strip. The
+panel keeps its state when you switch tabs, so fingering marks stay on the
+sheet. The Play button moves up to sit above the sheet.
+
 ## Searching the music library
 
 The music app (`music.html`) has three search modes: **Chord**, **Melody**

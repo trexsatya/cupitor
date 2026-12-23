@@ -6,6 +6,10 @@
 //
 // The host element receives a header (tablist and close button), the panels and a resize handle.
 // Escape closes the drawer when focus is inside it; the close button and Escape return focus to the opener.
+// Where `sheetQuery` (a media query) matches, the drawer is a bottom sheet: its handle sits on the top edge and drags
+// vertically, setting `--sheet-h` on the host (at most `sheetMaxRatio` of the window height, at least `sheetMin` px).
+// Dragging the handle below `sheetMin` closes the sheet. The handle only resizes or closes; there is no momentum.
+//
 // The host emits `drawerchange` (detail.tab: the open tab id or null) whenever the shown tab changes.
 let drawerCount = 0;
 const readStore = (key) => { try { return key ? window.localStorage.getItem(key) : null; } catch (e) { return null; } };
@@ -13,7 +17,8 @@ const writeStore = (key, value) => { try { if (key) window.localStorage.setItem(
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
 export function createDrawer({ host, tabs, storageKey = null, widthKey = null, opener = null,
-  minWidth = 280, maxWidth = 720, defaultWidth = 380, restore = true }) {
+  minWidth = 280, maxWidth = 720, defaultWidth = 380, restore = true,
+  sheetQuery = null, sheetMin = 120, sheetMaxRatio = 0.7 }) {
   const doc = host.ownerDocument;
   const uid = ++drawerCount;
   let current = null;
@@ -118,13 +123,14 @@ export function createDrawer({ host, tabs, storageKey = null, widthKey = null, o
     }
   }
   tablist.addEventListener('keydown', (ev) => {
-    const at = entries.findIndex((e) => e.button === doc.activeElement);
+    const shown = entries.filter((e) => !e.button.hidden);   // a tab that is not offered is skipped
+    const at = shown.findIndex((e) => e.button === doc.activeElement);
     if (at < 0) return;
-    const to = { ArrowRight: (at + 1) % entries.length, ArrowLeft: (at - 1 + entries.length) % entries.length,
-      Home: 0, End: entries.length - 1 }[ev.key];
+    const to = { ArrowRight: (at + 1) % shown.length, ArrowLeft: (at - 1 + shown.length) % shown.length,
+      Home: 0, End: shown.length - 1 }[ev.key];
     if (to === undefined) return;
     ev.preventDefault();
-    api.open(entries[to].id, { focus: true });
+    api.open(shown[to].id, { focus: true });
   });
   closeBtn.addEventListener('click', () => api.close({ focus: true }));
   host.addEventListener('keydown', (ev) => {
@@ -142,26 +148,52 @@ export function createDrawer({ host, tabs, storageKey = null, widthKey = null, o
     });
   }
 
-  // The left edge resizes the drawer. The width is saved when the drag or key press ends.
+  // The left edge resizes the drawer (the top edge, for a bottom sheet). The width is saved when the drag or key press ends.
+  const sheetMq = sheetQuery && doc.defaultView.matchMedia ? doc.defaultView.matchMedia(sheetQuery) : null;
+  const isSheet = () => !!sheetMq && sheetMq.matches;
+  const sheetLimit = () => Math.round((doc.defaultView.innerHeight || 800) * sheetMaxRatio);
+  const setSheet = (px) => host.style.setProperty('--sheet-h', clamp(Math.round(px), sheetMin, sheetLimit()) + 'px');
+  const heightNow = () => host.getBoundingClientRect().height;
+  const syncHandle = () => {
+    handle.setAttribute('aria-orientation', isSheet() ? 'horizontal' : 'vertical');
+    handle.setAttribute('aria-label', isSheet() ? 'Resize the tools sheet' : 'Resize the tools drawer');
+  };
+  syncHandle();
+  if (sheetMq) sheetMq.addEventListener('change', syncHandle);
   const widthLimit = () => Math.min(maxWidth, Math.max(minWidth, (doc.defaultView.innerWidth || maxWidth) - 80));
   let drag = null;
   const widthNow = () => host.getBoundingClientRect().width || parseFloat(host.style.width) || defaultWidth;
   handle.addEventListener('pointerdown', (ev) => {
-    drag = { x: ev.clientX, w: widthNow() };
+    drag = { x: ev.clientX, y: ev.clientY, w: widthNow(), h: heightNow(), sheet: isSheet() };
     try { handle.setPointerCapture(ev.pointerId); } catch (e) { /* not captured */ }
     ev.preventDefault();
   });
   handle.addEventListener('pointermove', (ev) => {
-    if (drag) host.style.width = clamp(drag.w + (drag.x - ev.clientX), minWidth, widthLimit()) + 'px';
+    if (!drag) return;
+    if (drag.sheet) drag.to = drag.h + (drag.y - ev.clientY);
+    if (drag.sheet) setSheet(drag.to);
+    else host.style.width = clamp(drag.w + (drag.x - ev.clientX), minWidth, widthLimit()) + 'px';
   });
   const endDrag = () => {
     if (!drag) return;
+    const was = drag;
     drag = null;
+    if (was.sheet) {
+      if (was.to !== undefined && was.to < sheetMin) { host.style.removeProperty('--sheet-h'); api.close({ focus: true }); }
+      return;
+    }
     writeStore(widthKey, String(Math.round(parseFloat(host.style.width))));
   };
   handle.addEventListener('pointerup', endDrag);
   handle.addEventListener('pointercancel', endDrag);
   handle.addEventListener('keydown', (ev) => {
+    if (isSheet()) {
+      const up = { ArrowUp: 24, ArrowDown: -24 }[ev.key];
+      if (!up) return;
+      ev.preventDefault();
+      setSheet(heightNow() + up);
+      return;
+    }
     const step = { ArrowLeft: 24, ArrowRight: -24 }[ev.key];
     if (!step) return;
     ev.preventDefault();

@@ -207,4 +207,59 @@ describe('createDrawer', () => {
     createDrawer({ host: document.getElementById('h'), widthKey: 'k:width', maxWidth: 640, tabs: [{ id: 'p', label: 'P', panel: document.getElementById('p') }] });
     expect(document.getElementById('h').style.width).toBe('640px');
   });
+
+  test('arrow keys skip a tab that is not offered', () => {
+    const { $, drawer, tabs } = setup();
+    tabs()[1].hidden = true;
+    drawer.open('a', { focus: true });
+    key($('aBtn'), 'ArrowRight');
+    expect(drawer.current()).toBe('c');
+    key(document.activeElement, 'ArrowLeft');
+    expect(drawer.current()).toBe('a');
+  });
+
+  describe('as a bottom sheet', () => {
+    function sheet() {
+      window.matchMedia = (q) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} });
+      Object.defineProperty(window, 'innerHeight', { value: 1000, configurable: true });
+      const made = setup({ sheetQuery: '(max-width: 700px)' });
+      const handle = made.$('host').querySelector('.drawer-resize');
+      handle.setPointerCapture = () => {};
+      handle.getBoundingClientRect = () => ({ width: 100, height: 22 });
+      made.$('host').getBoundingClientRect = () => ({ width: 390, height: parseFloat(made.$('host').style.getPropertyValue('--sheet-h')) || 300 });
+      made.drawer.open('a');
+      return { ...made, handle, host: made.$('host') };
+    }
+    const pdrag = (el, type, y) => el.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clientY: y, clientX: 0, pointerId: 1 }));
+
+    test('the handle is horizontal and dragging up sets the height, capped at 70% of the window', () => {
+      const { handle, host } = sheet();
+      expect(handle.getAttribute('aria-orientation')).toBe('horizontal');
+      pdrag(handle, 'pointerdown', 600);
+      pdrag(handle, 'pointermove', 500);
+      expect(host.style.getPropertyValue('--sheet-h')).toBe('400px');
+      pdrag(handle, 'pointermove', 0);
+      expect(host.style.getPropertyValue('--sheet-h')).toBe('700px');
+      pdrag(handle, 'pointerup', 0);
+      expect(host.hidden).toBe(false);
+    });
+
+    test('dragging the handle far down closes the sheet', () => {
+      const { handle, host, drawer } = sheet();
+      pdrag(handle, 'pointerdown', 600);
+      pdrag(handle, 'pointermove', 900);
+      pdrag(handle, 'pointerup', 900);
+      expect(drawer.current()).toBe(null);
+      expect(host.hidden).toBe(true);
+      expect(host.style.getPropertyValue('--sheet-h')).toBe('');
+    });
+
+    test('the handle resizes with the arrow keys', () => {
+      const { handle, host } = sheet();
+      key(handle, 'ArrowUp');
+      expect(host.style.getPropertyValue('--sheet-h')).toBe('324px');
+      key(handle, 'ArrowDown');
+      expect(host.style.getPropertyValue('--sheet-h')).toBe('300px');
+    });
+  });
 });
