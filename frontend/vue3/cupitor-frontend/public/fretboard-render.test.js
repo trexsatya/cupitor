@@ -106,3 +106,15 @@ describe('renderFretboard fingering options', () => {
     expect(b.querySelectorAll('.fb-fret').length).toBe(18);
   });
 });
+
+describe('renderFretboard string labels', () => {
+  const labels = (svg) => Array.from(svg.querySelectorAll('foreignObject div')).map(d => d.textContent).slice(0, 6);
+  test('standard by default; a drop-D tuning labels string 6 "D"', () => {
+    const a = makeSvg();
+    renderFretboard(a, { trail: [] });
+    expect(labels(a)).toEqual(['e', 'B', 'G', 'D', 'A', 'E']);
+    const b = makeSvg();
+    renderFretboard(b, { trail: [], tuning: [64, 59, 55, 50, 45, 38] });
+    expect(labels(b)).toEqual(['e', 'B', 'G', 'D', 'A', 'D']);
+  });
+});

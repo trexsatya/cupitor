@@ -131,4 +131,13 @@ describe('tuningFromXml', () => {
     expect(tuningFromXml(tabPiece(CLEFS, withStaff('E', 1, 1), tune(STD.slice(0, 4))))).toBeNull();
     expect(tuningFromXml('not xml')).toBeNull();
   });
+  test('a tab part after a notation part supplies the tuning; part 1 wins when it has one', () => {
+    const det = (o) => `<staff-details><staff-lines>6</staff-lines>${[['C', 2], ['G', 2], ['D', 3], ['G', 3], ['B', 3], ['E', 4]].map(([s, oct], i) =>
+      `<staff-tuning line="${i + 1}"><tuning-step>${s}</tuning-step><tuning-octave>${oct + o}</tuning-octave></staff-tuning>`).join('')}</staff-details>`;
+    const two = (d1, d2) => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"/><score-part id="P2"/></part-list>`
+      + `<part id="P1"><measure number="1"><attributes>${d1}</attributes>${n('C', 1)}</measure></part>`
+      + `<part id="P2"><measure number="1"><attributes>${d2}</attributes>${n('C', 1)}</measure></part></score-partwise>`;
+    expect(tuningFromXml(two('', det(0)))).toEqual([64, 59, 55, 50, 43, 36]);
+    expect(tuningFromXml(two(det(1), det(0)))).toEqual([76, 71, 67, 62, 55, 48]);
+  });
 });

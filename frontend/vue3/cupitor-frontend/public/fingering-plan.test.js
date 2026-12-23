@@ -305,11 +305,13 @@ describe('tuning, unisons and staying in position', () => {
     expect(p.assign[1]).toEqual(p.assign[0]);
     expect(p.droppedLocks).toEqual([]);
   });
-  test('with the hand at position 5, E4 stays on string 2 fret 5 instead of the open string', () => {
-    const names = ['A3', 'E4', 'E4', 'E4', 'A3', 'E4', 'E4', 'E4', 'A3', 'E4', 'E4', 'E4'];
-    // the printed string of A3 (s4 f7) puts the hand at position 5, like the tremolo in Recuerdos de la Alhambra
-    const notes = names.map((nm, i) => fnote(i, nm, { printedString: nm === 'A3' ? 4 : null }));
+  test('an open bass under a high hand stays open', () => {
+    // E4 on s2 f5 (printed) holds the hand at position 5; the A2 bass is not pulled off its open string
+    const notes = ['A2', 'E4', 'E4', 'A2', 'E4', 'E4'].map((nm, i) => fnote(i, nm, { printedString: nm === 'E4' ? 2 : null }));
     const [o] = fingeringOptions(notes);
-    notes.forEach((n, i) => { if (n.midi === 64) expect(o.assign[i]).toMatchObject({ string: 2, fret: 5 }); });
+    notes.forEach((n, i) => {
+      if (n.midi === 45) expect(o.assign[i]).toEqual({ string: 5, fret: 0, finger: 0 });
+      else expect(o.assign[i]).toMatchObject({ string: 2, fret: 5 });
+    });
   });
 });

@@ -77,4 +77,13 @@ describe('addFingeringMarks', () => {
     expect(tech(ns[0], 'fingering')).toEqual(['1']);
     expect(ns[1].getElementsByTagName('notations').length).toBe(0);
   });
+  test('a unison pair gets one fingering mark, on the lower noteIdx', () => {
+    const xml = piece(note('C') + '<backup><duration>1</duration></backup>' + note('C').replace('<voice>1</voice>', '<voice>2</voice>'));
+    const a = { string: 2, fret: 1, finger: 1 };
+    const out = addFingeringMarks(xml, { 0: a, 1: { ...a } });
+    const ns = notesOf(out);
+    expect(out.match(/<fingering/g).length).toBe(1);
+    expect(tech(ns[0], 'fingering')).toEqual(['1']);
+    expect(ns[1].getElementsByTagName('fingering').length).toBe(0);
+  });
 });

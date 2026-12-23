@@ -14,7 +14,8 @@ const STRING_GAP = 26;         // px between strings
 const DOT_R = 9;
 const MIN_OPACITY = 0.16;
 const FADE_STEP = 0.28;        // opacity lost per step of age
-const STRING_LABELS = ['e', 'B', 'G', 'D', 'A', 'E']; // top→bottom = string 1..6
+const STRING_LABELS = ['e', 'B', 'G', 'D', 'A', 'E']; // top→bottom = string 1..6 (standard tuning)
+const STANDARD_MIDI = [64, 59, 55, 50, 45, 40];
 
 function el(tag, attrs) {
   const n = document.createElementNS(SVG_NS, tag);
@@ -58,7 +59,9 @@ const EXTRA_COLOR = '#EAB308';    // ADDED/extra note (segment-embellishment var
 // name sounding there). `label` is the current step's chord/step name, drawn as a title above the
 // neck (empty → no title strip). `extra` is a Set of "string:fret" keys for ADDED notes of a
 // variation: they get a distinct colored ring around the dot (regardless of age) so they stand out.
-export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '', fingers = null, numFrets = NUM_FRETS } = {}) {
+export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '', fingers = null, numFrets = NUM_FRETS, tuning = null } = {}) {
+  const stringLabels = tuning && tuning.length === 6 && tuning.join() !== STANDARD_MIDI.join()
+    ? tuning.map((m, i) => { const n = noteAt(1, 0, [m, 0, 0, 0, 0, 0]).name; return i === 0 ? n.toLowerCase() : n; }) : STRING_LABELS;
   const nFrets = Math.max(1, numFrets | 0);
   while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
 
@@ -98,7 +101,7 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
     const y = stringY(s);
     g.appendChild(el('line', { x1: PAD_LEFT, y1: y, x2: PAD_LEFT + nFrets * FRET_W, y2: y,
       stroke: '#b9a886', 'stroke-width': 1, class: 'fb-string' }));
-    g.appendChild(htmlLabel({ x: 4, y: y + 4, fontSize: 11, css: 'color:var(--fb-ink,#6b5836);', text: STRING_LABELS[s - 1] }));
+    g.appendChild(htmlLabel({ x: 4, y: y + 4, fontSize: 11, css: 'color:var(--fb-ink,#6b5836);', text: stringLabels[s - 1] }));
   }
 
   // Fret-number axis.
@@ -126,7 +129,7 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
           'stroke-width': 2.5, class: 'fb-dot-extra' }));
       }
       const fkey = `${p.string}:${p.fret}`;
-      const text = fingers && fingers.has(fkey) ? '' + fingers.get(fkey) : labelMode === 'note' ? ((noteAt(p.string, p.fret) || {}).name || '' + p.fret) : '' + p.fret;
+      const text = fingers && fingers.has(fkey) ? '' + fingers.get(fkey) : labelMode === 'note' ? ((noteAt(p.string, p.fret, tuning) || {}).name || '' + p.fret) : '' + p.fret;
       const num = htmlLabel({ x: cx, y: cy, fontSize: 9, anchor: 'middle', vAlign: 'middle',
         css: `color:#fff;font-weight:700;opacity:${opacity};`, text });
       num.setAttribute('class', 'fb-dot-label');

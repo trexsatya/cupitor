@@ -36,10 +36,17 @@ export const STANDARD_TUNING = {
 
 const STRINGS = [1, 2, 3, 4, 5, 6];
 
-// The note { name, octave } sounding at a string/fret in standard tuning, or null if out of range.
-export function noteAt(string, fret) {
+const SHARP_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+// The note { name, octave } sounding at a string/fret, or null if out of range. `tuning` is the six
+// open-string MIDI numbers, string 1 first (default: standard tuning).
+export function noteAt(string, fret, tuning) {
   const names = STANDARD_TUNING.notes[string];
   if (!names || fret < 0 || fret >= names.length) return null;
+  if (tuning && tuning.length === 6) {
+    const midi = tuning[string - 1] + fret;
+    return { name: SHARP_NAMES[midi % 12], octave: '' + (Math.floor(midi / 12) - 1) };
+  }
   return { name: names[fret], octave: STANDARD_TUNING.octaves[string][fret] };
 }
 

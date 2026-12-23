@@ -249,3 +249,13 @@ describe('findPositions fret range', () => {
     expect(Math.max(...findPositions('E').map((p) => p.fret))).toBe(12);
   });
 });
+
+describe('noteAt with a tuning', () => {
+  const DROP_D = [64, 59, 55, 50, 45, 38];
+  test('drop D: open string 6 is D2, fret 2 is E2; standard tuning when none is passed', () => {
+    expect(noteAt(6, 0, DROP_D)).toEqual({ name: 'D', octave: '2' });
+    expect(noteAt(6, 2, DROP_D)).toEqual({ name: 'E', octave: '2' });
+    expect(noteAt(1, 1, DROP_D)).toEqual({ name: 'F', octave: '4' });
+    expect(noteAt(6, 0)).toEqual({ name: 'E', octave: '2' });
+  });
+});

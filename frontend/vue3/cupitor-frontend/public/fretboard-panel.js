@@ -51,11 +51,11 @@ export function fingeringSteps(notes, plan, measureNumberAt) {
 // step's notes, [{name, octave}]) — the common notes to highlight when stepping. Enharmonic-aware.
 // When `matchOctave` is true a note must match name AND octave to count as common; otherwise the
 // match is by pitch class.
-export function commonPositions(voicing, prevNotes, matchOctave) {
+export function commonPositions(voicing, prevNotes, matchOctave, tuning) {
   const keys = new Set();
   if (!voicing || !prevNotes || !prevNotes.length) return keys;
   voicing.forEach((p) => {
-    const nm = noteAt(p.string, p.fret);
+    const nm = noteAt(p.string, p.fret, tuning);
     if (!nm) return;
     const hit = prevNotes.some((x) =>
       equalNotes(x.name, nm.name) && (!matchOctave || String(x.octave) === String(nm.octave)));
@@ -90,10 +90,10 @@ export function buildTrail(path, stepVoicings, stepIdx, overrides) {
 // ordered note sequence (with repeats) [{name, octave}]; each is mapped to its position in `voicing`,
 // then per string the ordered frets are classified: 'up' (frets rise), 'down' (fall), or 'bi'
 // (reverses, e.g. n1→n2→n1). Strings with <2 sounded notes, or no fret change, yield no arrow.
-export function stringArrows(voicing, seq, matchOctave) {
+export function stringArrows(voicing, seq, matchOctave, tuning) {
   if (!voicing || !seq || seq.length < 2) return [];
   const posFor = (note) => voicing.find((p) => {
-    const nm = noteAt(p.string, p.fret);
+    const nm = noteAt(p.string, p.fret, tuning);
     return nm && equalNotes(note.name, nm.name) && (!matchOctave || String(note.octave) === String(nm.octave));
   });
   const perString = new Map();   // string → ordered frets
@@ -134,11 +134,11 @@ function midiOfNote(name, octave) {
 // (see voicingsForNotes), so pitch identity is recovered via noteAt(string,fret) → {name,octave} and
 // converted to MIDI. Matching by MIDI is register-exact and enharmonic-proof (the sheet's added-note
 // marks carry MIDI too). Empty set for a missing voicing or empty highlight set.
-export function extraKeysForVoicing(voicing, highlightMidis) {
+export function extraKeysForVoicing(voicing, highlightMidis, tuning) {
   const keys = new Set();
   if (!voicing || !highlightMidis || !highlightMidis.size) return keys;
   voicing.forEach((p) => {
-    const nm = noteAt(p.string, p.fret);
+    const nm = noteAt(p.string, p.fret, tuning);
     if (!nm) return;
     const midi = midiOfNote(nm.name, nm.octave);
     if (midi != null && highlightMidis.has(midi)) keys.add(`${p.string}:${p.fret}`);
@@ -325,14 +325,15 @@ export function init(renderer, dom, hooks = {}) {
     const prev = state.steps[state.stepIdx - 1];
     const prevNotes = prev ? (prev.notes || []) : [];
     const curVoicing = (trail[trail.length - 1] || {}).voicing;
-    const highlight = commonPositions(curVoicing, prevNotes, state.matchOctave);
+    const tuning = state.stepsAreFingering && state.fingering ? state.fingering.tuning : null;   // only a fingering plan can have a non-standard tuning
+    const highlight = commonPositions(curVoicing, prevNotes, state.matchOctave, tuning);
     // Movement arrows for strings that carry several notes (only meaningful in match-octave mode,
     // where two notes can share a string). Sheet order comes from the step's `seq`.
-    const arrows = stringArrows(curVoicing, (state.steps[state.stepIdx] || {}).seq, state.matchOctave);
+    const arrows = stringArrows(curVoicing, (state.steps[state.stepIdx] || {}).seq, state.matchOctave, tuning);
     // Ring the current voicing's ADDED notes (only for a captureSteps() with highlightMidis; empty
     // for normal captures, so the base fretboard behavior is unchanged).
     const extra = (state.highlightMidis && state.highlightMidis.size)
-      ? extraKeysForVoicing(curVoicing, state.highlightMidis) : new Set();
+      ? extraKeysForVoicing(curVoicing, state.highlightMidis, tuning) : new Set();
     const curStep = state.steps[state.stepIdx];
     let fingers = null, numFrets;
     if (state.stepsAreFingering && state.fingering) {
@@ -341,7 +342,7 @@ export function init(renderer, dom, hooks = {}) {
       numFrets = state.fingering.numFrets;
     }
     renderFretboard(dom.svg, { trail, highlight, arrows, extra, labelMode: state.showNoteName ? 'note' : 'fret',
-      label: curStep && curStep.name && curStep.name !== 'window' ? curStep.name : '', fingers, numFrets });
+      label: curStep && curStep.name && curStep.name !== 'window' ? curStep.name : '', fingers, numFrets, tuning });
     // Shade the sheet segment (measure band behind the notes) for the current step, tracking stepping.
     if (renderer.highlightStepMeasures) renderer.highlightStepMeasures((state.steps[state.stepIdx] || {}).measures || null);
     // Move the sheet cursor to the current step so the score follows the fretboard. `stepRenderer` is
@@ -500,7 +501,7 @@ export function init(renderer, dom, hooks = {}) {
       if (optIdx < 0) optIdx = 0;
     }
     state.lockChanged = false;
-    state.fingering = { notes, options, optIdx, plan: null, numFrets: 12 };
+    state.fingering = { notes, options, optIdx, plan: null, numFrets: 12, tuning: state.notesCache.tuning };
     selectFingerOption(optIdx);
     populateFingerOpts();
     if (hooks.onFingeringChange) hooks.onFingeringChange({ plan: state.fingering.plan, notes });

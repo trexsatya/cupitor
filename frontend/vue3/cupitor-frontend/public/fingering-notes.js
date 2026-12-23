@@ -81,14 +81,22 @@ export function tabStavesOf(part) {
 }
 
 // The open-string MIDI numbers (string 1 = highest first) from <staff-details><staff-tuning line=...>
-// (line 1 = the lowest string). null unless a staff gives exactly six strings.
+// (line 1 = the lowest string). null unless a staff gives exactly six strings. Part 1 is read first,
+// then the other parts in order.
 export function tuningFromXml(xml) {
   if (!xml || typeof xml !== 'string') return null;
   let doc;
   try { doc = new DOMParser().parseFromString(xml, 'application/xml'); } catch (_) { return null; }
   if (!doc || doc.getElementsByTagName('parsererror').length) return null;
-  const part = doc.getElementsByTagName('part')[0];
-  if (!part) return null;
+  // part 1's tuning wins; otherwise the first other part that states one (a tab part after a notation part)
+  for (const part of Array.from(doc.getElementsByTagName('part'))) {
+    const t = tuningOfPart(part);
+    if (t) return t;
+  }
+  return null;
+}
+
+function tuningOfPart(part) {
   for (const det of Array.from(part.getElementsByTagName('staff-details'))) {
     const lines = Array.from(det.children).filter(k => k.tagName === 'staff-tuning');
     if (lines.length !== 6) continue;

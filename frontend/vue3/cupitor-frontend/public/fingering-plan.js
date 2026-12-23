@@ -19,7 +19,6 @@ const W = {
   barre: 2,          // finger 1 laid across several strings
   barreExtra: 0.5,   // per extra string in a barre
   fretted: 0.3,      // pressing a string at all; makes open strings preferred
-  openUp: 0.5,       // an open string while the hand is above fret 3, when a fretted note is in reach
   pinky: 0.8,        // finger 4 is weak
   offHome: 0.4,      // per fret a finger is away from its home fret (pos + finger - 1)
   releaseEarly: 3,   // lifting a held note before it ends, per released note
@@ -30,8 +29,6 @@ const W = {
 // Two states with the same hand position and held notes differ only in their last fingers, which
 // only matter through fingerJump in the next group that presses fingers (at most 4 of them).
 const MAX_JUMP_SAVING = 4 * W.fingerJump;
-
-const OPEN_AREA = 3;   // the hand is "up the neck" from this position on
 
 function candidatesFor(midi, printedString, tuning) {
   const out = [];
@@ -155,10 +152,8 @@ function build(group, pos0, held, nextOnset) {
         if (usedStrings.has(c.string)) continue;
         if (c.fret === 0) {
           if (n.lock != null && n.lock !== 0) continue;
-          // up the neck, a fretted note in reach is better than leaving the hand position for an open string
-          const up = pos > OPEN_AREA && n.cands.some(o => o.fret > 0 && o.fret >= pos - 1 && o.fret <= pos + 4) ? W.openUp : 0;
           usedStrings.add(c.string); picks.push([n.idx, c.string, 0, 0]);
-          rec(i + 1, cost + up, barreCount);
+          rec(i + 1, cost, barreCount);
           picks.pop(); usedStrings.delete(c.string);
           continue;
         }

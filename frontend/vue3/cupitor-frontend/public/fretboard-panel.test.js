@@ -29,6 +29,14 @@ describe('stringArrows', () => {
   });
 });
 
+describe('commonPositions with a tuning', () => {
+  test('drop D: string 6 fret 0 is D', () => {
+    const voicing = [{ string: 6, fret: 0 }];
+    expect([...commonPositions(voicing, [{ name: 'D' }], false, [64, 59, 55, 50, 45, 38])]).toEqual(['6:0']);
+    expect([...commonPositions(voicing, [{ name: 'D' }], false)]).toEqual([]);
+  });
+});
+
 describe('commonPositions', () => {
   test('pitch-class match (matchOctave off): position whose note appears in the previous step', () => {
     // Voicing: low-E open (E2), A/fret3 (C3), D/fret2 (E3). Previous step has C & G (any octave).
