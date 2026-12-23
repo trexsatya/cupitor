@@ -1817,8 +1817,8 @@ Can you hear it?       &gt; ask()"></textarea>
     fingerLocks = {};
     const k = keptOf(detail);
     if (!fbPanel) return;
-    if (!k) { fbPanel.setKept(null, {}, '', null, []); updateKeepEnabled(); return; }
-    if (k.msg) { fbPanel.setKept(null, {}, k.msg); updateKeepEnabled(); return; }
+    if (!k) { fbPanel.setKept(null, {}, '', detail.source, []); updateKeepEnabled(); return; }
+    if (k.msg) { fbPanel.setKept(null, {}, k.msg, detail.source, []); updateKeepEnabled(); return; }
     fingerLocks = { ...k.locks };
     fbPanel.setKept(k.assign, { ...fingerLocks }, '', detail.source, k.phraseLocks);
     updateKeepEnabled();

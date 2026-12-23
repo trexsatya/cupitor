@@ -97,6 +97,15 @@ async function main() {
     assert.deepEqual(errors, [])
     await page.context().close()
 
+    // A transposed piece with no kept fingering still follows the saved tab: none of its tab notes is ignored.
+    ;({ page, errors } = await open(moved))
+    await page.selectOption('#transposeKey', { index: 3 })
+    await settle(page)
+    await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length > 3)
+    assert.doesNotMatch(await page.locator('#fbFingerMsg').textContent(), /tab note/, 'the saved tab applies to the transposed sheet')
+    assert.deepEqual(errors, [])
+    await page.context().close()
+
     // A tab note whose fret does not give its pitch is ignored and counted.
     const broken = moved.replace(/(<staff>2<\/staff>[\s\S]*?<fret>)(\d+)(<\/fret>)/, (m, a, f, c) => a + (+f + 1) + c)
     assert.notEqual(broken, moved)
