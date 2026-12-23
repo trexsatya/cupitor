@@ -130,3 +130,12 @@ export function fingeringNotesFromXml(xml) {
   });
   return out.sort((a, b) => a.onset - b.onset || a.midi - b.midi);
 }
+
+// The number of <note> elements in the first <part> (the length of the noteIdx range).
+export function noteCountOfXml(xml) {
+  if (!xml || typeof xml !== 'string') return 0;
+  let doc;
+  try { doc = new DOMParser().parseFromString(xml, 'application/xml'); } catch (_) { return 0; }
+  if (!doc || doc.getElementsByTagName('parsererror').length) return 0;
+  return notesOfFirstPart(doc).length;
+}

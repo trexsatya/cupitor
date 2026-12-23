@@ -614,3 +614,14 @@ how many pieces were left out. Press **Rebuild** in Manage library with
 nothing ticked to add the field to every such piece at once. A piece that
 cannot be read is named in the status and skipped; the others still go
 through. Rebuild keeps a piece's YouTube link, source link and instrument.
+
+## Guitar fingering
+
+The music app (music.html) can plan an easy guitar fingering for the open piece. Open the Fretboard panel and pick the **Fingering** chip. The panel then shows one step per moment of the piece, with the finger number inside each dot (0 is an open string, 1 index, 2 middle, 3 ring, 4 pinky).
+
+- **Options.** Up to three fingerings are offered, each in a different area of the neck (open position, middle, up the neck), ranked by effort. Pick one in the Fingering list. Frets 0 to 19 are used, in standard tuning.
+- **Out of range and big chords.** A note below E2 or above fret 19 on the high E string gets no fingering. In a chord too big for one hand, the highest and lowest notes are kept and the inner ones get none. The panel shows how many notes have no fingering.
+- **On the sheet.** Switch on **Fingering on sheet** to print the finger numbers (and, with **String numbers** on, circled string numbers) next to the notes. The marks are drawn on a copy of the score. The saved score is never changed, and they stay on when the sheet redraws (transpose, combine, align, shown bars).
+- **Locking a finger.** Click a mark on the sheet and choose 0 to 4 for that note, or Clear. The plan is rebuilt around the locked fingers. A lock the plan cannot keep (after a transpose, say) is dropped, and the panel says how many.
+- **Printed strings.** A string number already written in the score fixes the string.
+- **Keep this fingering.** Saves the current plan and its locks with the piece, as a local change to push later. It is the first option, named **Kept**, the next time the piece opens. Nothing is saved until you press it. Keep is available only while the sheet shows the piece as saved; after a transpose or combine it is off ("Reset the transpose and combine to keep a fingering"). If the piece's notes changed since it was kept, the kept fingering is ignored and the panel says "Kept fingering no longer matches this piece".

@@ -1,0 +1,147 @@
+// Guitar fingering on music.html: the Fingering chip plans a fingering for the open piece and the
+// Fretboard panel shows it; "Fingering on sheet" writes finger/string marks onto the sheet. A click on a
+// mark locks that note's finger; "Keep this fingering" saves the plan (and the locks) with the piece.
+// Given a scale piece: the fretboard dot of step 1 shows its finger, the sheet has one mark per note, the
+// marks survive a transpose, a mark click locks a finger, Keep is off while the sheet is transposed, and a
+// kept fingering is the first option after a reload. A kept fingering for a different note count is
+// ignored with a message. With a pickup bar (measure 0) the step band lands on the right bar.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { serveMusicApp } = require('./music-page.cjs')
+
+const note = (step, oct) => `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`
+const rest = '<note><rest/><duration>1</duration><type>quarter</type></note>'
+const attrs = '<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>'
+const wrap = measures => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list><part id="P1">${measures}</part></score-partwise>`
+// C3 D3 E3 F3 | G3 A3 B3 C4 : eight notes.
+const scale = wrap(`<measure number="1">${attrs}${['C', 'D', 'E', 'F'].map(s => note(s, 3)).join('')}</measure><measure number="2">${['G', 'A', 'B'].map(s => note(s, 3)).join('')}${note('C', 4)}</measure>`)
+const NOTES = 8
+// A one-beat pickup (measure 0), then two full bars.
+const pickup = wrap(`<measure number="0" implicit="yes">${attrs.replace('<beats>4', '<beats>4')}${note('G', 3)}</measure><measure number="1">${['C', 'D', 'E', 'F'].map(s => note(s, 3)).join('')}</measure><measure number="2">${['G', 'A', 'B'].map(s => note(s, 3)).join('')}${rest}</measure>`)
+const screenshots = process.env.SCREENSHOT_FILE || '/private/tmp/claude-502/s/932167099744/scratchpad/fingering-sheet.png'
+
+async function main() {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
+  try {
+    const open = async (xml, { fingering = null, ctx = null } = {}) => {
+      const context = ctx || await browser.newContext({ viewport: { width: 1400, height: 1100 } })
+      const page = await context.newPage()
+      const errors = []
+      page.on('pageerror', e => errors.push(e.message))
+      page.setDefaultTimeout(20000)
+      await page.route('**/*', serveMusicApp(xml))
+      if (fingering) await page.route('**/details/moon-eighths.json', r => r.fulfill({ json: { format: 'musicxml', source: xml, voices: [], meta: { id: 'moon-eighths', title: 'Eighths', tempo: 90 }, fingering } }))
+      await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
+      await page.locator('#osmdPreview svg').first().waitFor()
+      return { context, page, errors }
+    }
+    const marks = page => page.evaluate(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent))
+    const dots = page => page.evaluate(() => [...document.querySelectorAll('#fbSvg .fb-dot-label')].map(e => e.textContent))
+    const settle = page => page.waitForFunction(() => !document.querySelector('#osmdPreview.loading'))
+    const openPanel = async page => {
+      await page.locator('#fretboardPanel > summary').click()
+      await page.locator('#fbSrcFingering').click()
+      await page.locator('#fbFingerRow').waitFor({ state: 'visible' })
+      await page.locator('#fbFingerOpts option').first().waitFor({ state: 'attached' })
+    }
+
+    // The Fingering chip: step 1 (C3) shows a finger number on its dot.
+    let { context, page, errors } = await open(scale)
+    await openPanel(page)
+    assert.deepEqual(await dots(page), ['3'], 'C3 is played with the ring finger')
+    assert.equal((await marks(page)).length, 0, 'no marks on the sheet until the switch is on')
+
+    // The sheet switch: marks appear, one per note (fingering and string numbers together).
+    await page.locator('#fbFingerSheet').check()
+    await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+    const first = await marks(page)
+    assert(first.length >= NOTES, `a mark per note: ${first.length}`)
+
+    // A mark click opens the picker; picking 1 makes that note's mark 1.
+    const target = page.locator('#osmdPreview .cf-fingering').filter({ hasText: /^[0-4]$/ }).nth(2)
+    await target.click()
+    await page.locator('#fingerPicker').waitFor({ state: 'visible' })
+    assert.deepEqual(await page.locator('#fingerPicker button').allTextContents(), ['0', '1', '2', '3', '4', 'Clear'])
+    await page.locator('#fingerPicker button', { hasText: /^1$/ }).click()
+    await page.waitForFunction(() => !document.getElementById('fingerPicker') || document.getElementById('fingerPicker').hidden)
+    await page.waitForFunction(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].filter(e => /^[0-4]$/.test(e.textContent))[2]?.textContent === '1')
+    // Escape closes the picker without a change.
+    await page.locator('#osmdPreview .cf-fingering').filter({ hasText: /^[0-4]$/ }).nth(0).click()
+    await page.locator('#fingerPicker').waitFor({ state: 'visible' })
+    await page.keyboard.press('Escape')
+    assert.equal(await page.locator('#fingerPicker').isVisible(), false)
+
+    // Keep is on while the sheet is the saved source; after Keep the plan is the first option, "Kept".
+    assert.equal(await page.locator('#fbFingerKeep').isDisabled(), false)
+    await page.locator('#fbFingerKeep').click()
+    await page.waitForFunction(() => /Kept/.test(document.getElementById('fbFingerOpts').selectedOptions[0].textContent))
+    await page.screenshot({ path: screenshots, fullPage: true })
+    // A lock set while "Kept" is selected changes that note's mark too.
+    await page.locator('#osmdPreview .cf-fingering').filter({ hasText: /^[0-4]$/ }).nth(4).click()
+    await page.locator('#fingerPicker button', { hasText: /^2$/ }).click()
+    await page.waitForFunction(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].filter(e => /^[0-4]$/.test(e.textContent))[4]?.textContent === '2')
+    assert.match(await page.locator('#fbFingerOpts option:checked').textContent(), /^Kept/)
+    await page.locator('#fbFingerKeep').click()
+    await page.waitForTimeout(500)
+    await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+    const before = await marks(page)
+    assert.equal(before.filter(t => /^[0-4]$/.test(t))[4], '2')
+
+    // A transposed sheet keeps its marks and cannot be kept.
+    await page.selectOption('#transposeKey', { index: 3 })
+    await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+    assert.equal(await page.locator('#fbFingerKeep').isDisabled(), true)
+    assert.equal(await page.locator('#fbFingerKeep').getAttribute('title'), 'Reset the transpose and combine to keep a fingering')
+    assert.equal(errors.length, 0, errors.join('\n'))
+
+    // Reload: the kept fingering is the first option, the marks show, the lock is kept.
+    page = await (async () => { await page.close(); return null })() || (await (async () => {
+      const r = await open(scale, { ctx: context }); errors = r.errors; return r.page
+    })())
+    await openPanel(page)
+    assert.match(await page.locator('#fbFingerOpts option').first().textContent(), /^Kept/)
+    await page.locator('#fbFingerSheet').check()
+    await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
+    assert.deepEqual(await marks(page), before, 'the kept marks come back unchanged, with the locked finger')
+    assert.equal(await page.locator('#fbFingerKeep').isDisabled(), false)
+    await context.close()
+
+    // A kept fingering for another piece (different note count) is ignored with a message.
+    ;({ context, page, errors } = await open(scale, { fingering: { noteCount: 3, notes: [{ noteIdx: 0, string: 5, fret: 3, finger: 3, locked: true }] } }))
+    await openPanel(page)
+    assert.equal((await page.locator('#fbFingerMsg').textContent()).includes('Kept fingering no longer matches this piece'), true, await page.locator('#fbFingerMsg').textContent())
+    assert.doesNotMatch(await page.locator('#fbFingerOpts option').first().textContent(), /^Kept/)
+    assert.equal(errors.length, 0, errors.join('\n'))
+    await context.close()
+
+    // A pickup bar (printed number 0): the step band shades the bar the note is in.
+    ;({ context, page, errors } = await open(pickup))
+    await openPanel(page)
+    await page.locator('#fbFingerSheet').check()
+    await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length >= 8)
+    await page.locator('#fbNext').click()   // step 2 = C3, the first note of printed bar 1 (drawn second)
+    assert.match(await page.locator('#fbStepLabel').textContent(), /m1\b/)
+    const band = await page.evaluate(() => {
+      const r = document.querySelector('#osmdPreview .step-hl-layer')
+      const inBand = [...document.querySelectorAll('#osmdPreview .cf-fingering')].filter(m => {
+        const b = m.getBoundingClientRect(), x = r.getBoundingClientRect()
+        return b.left >= x.left - 1 && b.right <= x.right + 1 && Math.abs(b.top - x.top) < 300
+      }).map(m => m.getAttribute('data-measure-index'))
+      return { bands: document.querySelectorAll('#osmdPreview .step-hl-layer').length, inBand }
+    })
+    assert.equal(band.bands, 1)
+    assert(band.inBand.length > 0 && band.inBand.every(i => i === '1'), 'the band holds only bar 1 (second drawn bar): ' + JSON.stringify(band))
+    // A click on the 3rd note of bar 1 (E3) locks that note, not its neighbour, in a bar that starts after the pickup.
+    const m1 = page.locator('#osmdPreview .cf-fingering[data-measure-index="1"]').filter({ hasText: /^[0-4]$/ })
+    await m1.nth(2).click()
+    await page.locator('#fingerPicker button', { hasText: /^4$/ }).click()
+    await page.waitForFunction(() => [...document.querySelectorAll('#osmdPreview .cf-fingering[data-measure-index="1"]')].filter(e => /^[0-4]$/.test(e.textContent))[2]?.textContent === '4')
+    assert.equal((await m1.allTextContents())[2], '4')
+    assert.equal(errors.length, 0, errors.join('\n'))
+    await context.close()
+    console.log('music-fingering: ok')
+  } finally { await browser.close() }
+}
+main().catch(e => { console.error(e); process.exit(1) })

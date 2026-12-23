@@ -13,8 +13,8 @@ const MAX_DRAWN_FRETS = 19;
 const GRACE_TICKS = 12;   // sounding length given to a grace note when stepping
 
 // PURE: one step per onset group of the planned notes. A tied-to note and a note without a place in
-// `plan.assign` make no step. `measures` are SEQUENTIAL bar numbers (measureIndex + 1) — the scale
-// highlightStepMeasures shades by; the step name shows the printed bar number.
+// `plan.assign` make no step. `measures` is the bar number highlightStepMeasures shades by: the
+// score's own measure number (0 for a pickup bar), as the renderer reads it off the sheet.
 export function fingeringSteps(notes, plan) {
   const assign = (plan && plan.assign) || {};
   const groups = new Map();   // onset -> FNote[]
@@ -33,7 +33,8 @@ export function fingeringSteps(notes, plan) {
       fingers.set(`${a.string}:${a.fret}`, a.finger);
       return { string: a.string, fret: a.fret };
     });
-    const m = first.measureIndex + 1;
+    const printed = parseInt(first.measure, 10);
+    const m = Number.isFinite(printed) ? printed : first.measureIndex + 1;
     return {
       name: `m${first.measure} · beat ${beat}`,
       measures: [m, m],
@@ -172,6 +173,8 @@ export function init(renderer, dom, hooks = {}) {
     timer: null,
     speedMs: 900,
     locks: {},                  // noteIdx -> finger, set by the page (setLocks)
+    kept: null,                 // noteIdx -> { string, fret, finger } of the fingering saved with the piece
+    keptMsg: '',                // shown next to the options (a kept fingering that was ignored)
     fingering: null,            // { notes, options, optIdx, plan, numFrets } while source is 'fingering'
     stepsAreFingering: false,   // the current steps come from the fingering plan (dots show finger numbers)
     decorated: false,           // the sheet currently shows fingering marks (as far as the panel knows)
@@ -423,6 +426,7 @@ export function init(renderer, dom, hooks = {}) {
     if (!plan) return '';
     const un = plan.unplaced.length, dl = plan.droppedLocks.length;
     const parts = [];
+    if (state.keptMsg) parts.push(state.keptMsg);
     if (un) parts.push(un === 1 ? '1 note has no fingering' : `${un} notes have no fingering`);
     if (dl) parts.push(dl === 1 ? '1 lock dropped' : `${dl} locks dropped`);
     return parts.join(' · ');
@@ -435,7 +439,7 @@ export function init(renderer, dom, hooks = {}) {
     f.options.forEach((o, i) => {
       const opt = document.createElement('option');
       opt.value = '' + i;
-      opt.textContent = `${o.label} · effort ${Math.round(o.cost)}`;
+      opt.textContent = o.kept ? o.label : `${o.label} · effort ${Math.round(o.cost)}`;
       dom.fingerOpts.appendChild(opt);
     });
     dom.fingerOpts.value = '' + f.optIdx;
@@ -472,6 +476,8 @@ export function init(renderer, dom, hooks = {}) {
     if (!state.notesCache || state.notesCache.xml !== xml) state.notesCache = { xml, notes: fingeringNotesFromXml(xml) };
     const notes = state.notesCache.notes;
     const options = notes.length ? fingeringOptions(notes, { locks: state.locks }) : [];
+    // A kept fingering is the first option (it is the plan the user chose to save).
+    if (options.length && state.kept) options.unshift({ label: 'Kept', kept: true, assign: state.kept, cost: 0, unplaced: [], droppedLocks: [], releases: [] });
     if (!options.length) {
       state.fingering = null;
       if (dom.fingerOpts) dom.fingerOpts.innerHTML = '';
@@ -518,8 +524,27 @@ export function init(renderer, dom, hooks = {}) {
   }
 
   function setLocks(locks) {
-    state.locks = locks || {};
+    locks = locks || {};
+    // The kept option is not planned again: a newly locked finger is written into it.
+    if (state.kept) {
+      const kept = { ...state.kept };
+      Object.keys(locks).forEach((idx) => { if (kept[idx] && state.locks[idx] !== locks[idx]) kept[idx] = { ...kept[idx], finger: locks[idx] }; });
+      state.kept = kept;
+    }
+    state.locks = locks;
     replanFingering();
+  }
+
+  // The fingering saved with the piece: `kept` is { noteIdx: { string, fret, finger } } plus the locked
+  // fingers { noteIdx: finger } (both null for none). It becomes the first option and the locks load.
+  // `msg` is shown in the panel (the page passes one when it ignored a saved fingering).
+  function setKept(kept, locks, msg) {
+    state.kept = kept || null;
+    state.keptMsg = msg || '';
+    state.locks = locks || {};
+    state.fingering = null;   // a different piece or saved plan: start from the first option again
+    replanFingering();
+    if (dom.fingerMsg && !state.fingering) dom.fingerMsg.textContent = state.keptMsg;
   }
 
   function getFingering() {
@@ -529,7 +554,12 @@ export function init(renderer, dom, hooks = {}) {
 
   // Wiring. Selecting a source captures immediately (there's no separate Capture button); clicking
   // the already-selected chip re-captures, so it doubles as a manual refresh.
-  function selectSource(name) { if (name === 'fingering' && state.source !== 'fingering') state.fingering = null; state.source = name; reflectSource(); capture(); applyDecorator(); }
+  // Fingering marks the sheet itself (capture → replanFingering); the other sources only clear them.
+  function selectSource(name) {
+    if (name === 'fingering' && state.source !== 'fingering') state.fingering = null;
+    state.source = name; reflectSource(); capture();
+    if (name !== 'fingering') applyDecorator();
+  }
   if (dom.srcGuessed) dom.srcGuessed.addEventListener('click', () => selectSource('guessed'));
   if (dom.srcWindow) dom.srcWindow.addEventListener('click', () => selectSource('window'));
   if (dom.srcMatched) dom.srcMatched.addEventListener('click', () => selectSource('matched'));
@@ -609,6 +639,7 @@ export function init(renderer, dom, hooks = {}) {
   // behavior). When collapsed it only points the source — the first open then captures it.
   function setSource(name) {
     if (!name || name === state.source) return;
+    if (name === 'fingering') state.fingering = null;   // a closed panel would otherwise keep an old plan
     state.source = name;
     reflectSource();
     if (dom.panel && dom.panel.open) capture();
@@ -618,5 +649,5 @@ export function init(renderer, dom, hooks = {}) {
   // Page-driven: enable/disable "Keep this fingering" (e.g. only while the sheet shows the saved source).
   function setKeepEnabled(on) { if (dom.fingerKeep) dom.fingerKeep.disabled = !on; }
 
-  return { capture, captureSteps, reset, setSource, setLocks, getFingering, replanFingering, setKeepEnabled, _state: state }; // _state exposed for debugging only
+  return { capture, captureSteps, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, _state: state }; // _state exposed for debugging only
 }

@@ -163,6 +163,11 @@
 
         /* Native fullscreen (#previewFullscreenBtn): give the pane a solid background and let it
            scroll, since the fullscreen element otherwise renders on a black, non-scrolling backdrop. */
+        #fingerPicker { position: fixed; z-index: 1300; display: flex; gap: 4px; padding: 6px;
+          background: var(--bg-fff); border: 1px solid #999; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.3); }
+        #fingerPicker[hidden] { display: none; }
+        #fingerPicker button { min-width: 30px; padding: 4px 8px; cursor: pointer; }
+        #fingerPicker button.on { background: #1565c0; color: #fff; }
         #musicPreview:fullscreen { background: var(--bg-fff); overflow: auto; padding: 1rem; }
         #musicPreview:-webkit-full-screen { background: var(--bg-fff); overflow: auto; padding: 1rem; }
 
@@ -1307,6 +1312,7 @@ Can you hear it?       &gt; ask()"></textarea>
   import { createMusicRenderer, resolveMatchMeasures, collapsedChordSpans, groupsInsideBars, formatMeasureRanges,
     parseBarRange, renderAlignedSegments } from './music-render.js';
   import { init as initFretboard } from './fretboard-panel.js';
+  import { noteCountOfXml } from './fingering-notes.js';
   import { chordDisplayName } from './music-chords.js';
   import { parseScript, describeStep, tempoForPass, COMMANDS, renameTagInScript, renamePhraseInScript,
     parseCalls, proseCut, formatLine, ARG_UI } from './music-script.js';
@@ -1635,6 +1641,8 @@ Can you hear it?       &gt; ask()"></textarea>
         msg: document.getElementById('fbMsg'),
         svg: document.getElementById('fbSvg'),
       }, {
+        onFingeringChange: updateKeepEnabled,
+        onKeepFingering: keepFingering,
         // Sound the current step as it reads on the sheet (chords stack, melody plays in sequence),
         // through the same player/instrument as the transport. `events` is [{midi, beat, durBeats}].
         playSequence: (events) => {
@@ -1649,7 +1657,99 @@ Can you hear it?       &gt; ask()"></textarea>
         },
       });
     }
+    renderer.onFingeringClick(openFingerPicker);
     return renderer;
+  }
+
+  // ── Guitar fingering: locks, Keep ─────────────────────────────────────────────────────────────
+  // Locks (noteIdx → finger) are held here and handed to the panel, which re-plans around them.
+  let fingerLocks = {};
+  const KEEP_OFF_TITLE = 'Reset the transpose and combine to keep a fingering';
+
+  // Keep is only for the sheet as saved: the plan's noteIdx values must match the saved source.
+  function updateKeepEnabled() {
+    const btn = document.getElementById('fbFingerKeep');
+    if (!btn || !fbPanel) return;
+    const same = !!(renderer && pieceSavedDetail && renderer.getSourceXml() === pieceSavedDetail.source);
+    fbPanel.setKeepEnabled(same);
+    btn.title = same ? '' : KEEP_OFF_TITLE;
+  }
+
+  // The kept fingering of a piece that was just opened (or none).
+  function loadKeptFingering(detail) {
+    fingerLocks = {};
+    const k = detail && detail.fingering;
+    if (!fbPanel) return;
+    if (!k || !Array.isArray(k.notes)) { fbPanel.setKept(null, {}, ''); updateKeepEnabled(); return; }
+    if (k.noteCount !== noteCountOfXml(detail.source)) {
+      fbPanel.setKept(null, {}, 'Kept fingering no longer matches this piece'); updateKeepEnabled(); return;
+    }
+    const assign = {};
+    k.notes.forEach(n => {
+      assign[n.noteIdx] = { string: n.string, fret: n.fret, finger: n.finger };
+      if (n.locked) fingerLocks[n.noteIdx] = n.finger;
+    });
+    fbPanel.setKept(assign, { ...fingerLocks }, '');
+    updateKeepEnabled();
+  }
+
+  async function keepFingering({ plan, notes }) {
+    if (!currentDetail || !currentPreviewId || !renderer || renderer.getSourceXml() !== (pieceSavedDetail && pieceSavedDetail.source)) return;
+    const id = currentPreviewId, detail = currentDetail, savedSystem = system;
+    const entry = index.find(e => e.id === id);
+    if (!entry) return;
+    const kept = { noteCount: noteCountOfXml(detail.source), notes: Object.keys(plan.assign).map(Number).sort((a, b) => a - b).map(noteIdx => {
+      const a = plan.assign[noteIdx];
+      return { noteIdx, string: a.string, fret: a.fret, finger: a.finger, locked: fingerLocks[noteIdx] != null && fingerLocks[noteIdx] === a.finger };
+    }) };
+    detail.fingering = kept;
+    if (pieceSavedDetail) pieceSavedDetail.fingering = structuredClone(kept);
+    const msg = document.getElementById('fbFingerMsg');
+    try {
+      await store.putPieces(savedSystem, [{ entry, detail }]);
+      unpushedIds.add(id); render(); updatePushBtn();
+      if (currentPreviewId === id && fbPanel) loadKeptFingering(detail);
+    } catch (e) {
+      if (currentPreviewId === id && msg) msg.textContent = 'Could not keep the fingering: ' + e.message;
+    }
+  }
+
+  // A small popover beside a clicked mark: pick the finger for that note, or clear its lock.
+  let fingerPickerEl = null;
+  function closeFingerPicker() { if (fingerPickerEl) fingerPickerEl.hidden = true; }
+  function openFingerPicker({ measureIndex, midi, beats, x, y }) {
+    const f = fbPanel && fbPanel.getFingering();
+    if (!f) return;
+    // `beats` is the mark's onset from the piece start. The note of that bar and pitch with the nearest
+    // onset is the one (a unison in two voices: the lowest noteIdx).
+    const at = beats * 48;
+    const hit = f.notes.filter(n => n.measureIndex === measureIndex && n.midi === midi && !n.tieContinue)
+      .sort((a, b) => Math.abs(a.onset - at) - Math.abs(b.onset - at) || a.noteIdx - b.noteIdx)[0];
+    if (!hit) return;
+    if (!fingerPickerEl) {
+      fingerPickerEl = document.createElement('div');
+      fingerPickerEl.id = 'fingerPicker';
+      fingerPickerEl.hidden = true;
+      document.body.appendChild(fingerPickerEl);
+      document.addEventListener('pointerdown', e => { if (!fingerPickerEl.hidden && !fingerPickerEl.contains(e.target)) closeFingerPicker(); }, true);
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') closeFingerPicker(); });
+    }
+    const el = fingerPickerEl;
+    el.innerHTML = '';
+    [0, 1, 2, 3, 4, 'Clear'].forEach(v => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = '' + v;
+      if (v !== 'Clear' && fingerLocks[hit.noteIdx] === v) b.classList.add('on');
+      b.onclick = () => {
+        if (v === 'Clear') delete fingerLocks[hit.noteIdx]; else fingerLocks[hit.noteIdx] = v;
+        closeFingerPicker();
+        fbPanel.setLocks({ ...fingerLocks });
+      };
+      el.appendChild(b);
+    });
+    el.hidden = false;
+    el.style.left = Math.max(4, Math.min(x - el.offsetWidth / 2, window.innerWidth - el.offsetWidth - 4)) + 'px';
+    el.style.top = Math.max(4, Math.min(y + 14, window.innerHeight - el.offsetHeight - 4)) + 'px';
   }
 
   // ── Chord window (draggable selection over the staff) ──────────────────────────────────────
@@ -3156,6 +3256,7 @@ Can you hear it?       &gt; ask()"></textarea>
     if (player) player.setInstrument(document.getElementById('instrSel').value);
     document.getElementById('ytUrl').value = (detail.meta && detail.meta.youtube) || '';
     syncDependentControls();
+    loadKeptFingering(detail);
     document.getElementById('guessSec').value = '';
     document.getElementById('guessEndSec').value = '';
     document.getElementById('vocabNote').value = '';

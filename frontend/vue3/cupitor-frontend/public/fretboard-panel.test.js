@@ -152,6 +152,13 @@ describe('fingeringSteps', () => {
     expect(steps[1].fingers.get('1:3')).toBe(3);
     expect(steps[1].events[0].beat).toBe(2);
   });
+
+  test('a pickup bar numbered 0 shades bar 0, the next bar 1', () => {
+    const n = (noteIdx, measure, measureIndex) => ({ noteIdx, midi: 64, onset: noteIdx * 48, end: noteIdx * 48 + 48, heldUntil: noteIdx * 48 + 48,
+      measure, measureIndex, beatInMeasure: 0, grace: false, tieContinue: false });
+    const pk = fingeringSteps([n(0, '0', 0), n(1, '1', 1)], { assign: { 0: { string: 1, fret: 0, finger: 0 }, 1: { string: 1, fret: 0, finger: 0 } } });
+    expect(pk.map((s) => s.measures)).toEqual([[0, 0], [1, 1]]);
+  });
 });
 
 function makePanel({ xml = XML } = {}) {
@@ -178,6 +185,18 @@ function makePanel({ xml = XML } = {}) {
 }
 
 describe('Fingering chip', () => {
+  test('a kept fingering is the first option, loads its locks, and a message is shown', () => {
+    const { $, panel } = makePanel();
+    $('srcF').click();
+    const planned = panel.getFingering().plan.assign;
+    panel.setKept({ ...planned }, { 0: 2 }, '');
+    expect($('opts').options[0].textContent).toBe('Kept');
+    expect(panel._state.locks).toEqual({ 0: 2 });
+    panel.setKept(null, {}, 'Kept fingering no longer matches this piece');
+    expect($('opts').options[0].textContent).toMatch(/ · effort/);
+    expect($('fmsg').textContent).toContain('no longer matches');
+  });
+
   test('chip switches hide Ways to play and show the fingering row', () => {
     const { $ } = makePanel();
     expect($('frow').hidden).toBe(true);
