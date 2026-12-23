@@ -442,7 +442,7 @@ async function checkVocabInsertPositions(browser, mobile) {
     assert.equal(category.width, editor.width)
     // The formatting buttons sit right above the text box, nothing between.
     const tools = await dialog.getByRole('group', { name: 'Insert formatting' }).boundingBox()
-    const ai = await dialog.getByRole('group', { name: 'Ask AI' }).boundingBox()
+    const ai = await dialog.locator('#vocabAiMenuHost').boundingBox()
     if (process.env.SCREENSHOT_DIR) {
       fs.mkdirSync(process.env.SCREENSHOT_DIR, { recursive: true })
       await dialog.locator('..').screenshot({ path: path.join(process.env.SCREENSHOT_DIR, `add-to-vocab-${width}.png`) })
