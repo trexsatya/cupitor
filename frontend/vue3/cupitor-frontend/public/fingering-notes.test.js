@@ -1,5 +1,5 @@
 // public/fingering-notes.test.js — the notes the guitar fingering planner reads from MusicXML.
-import { fingeringNotesFromXml, tuningFromXml } from './fingering-notes.js';
+import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml } from './fingering-notes.js';
 
 const step = (name) => {
   const m = /^([A-G])([#b]?)(\d)?$/.exec(name);
@@ -139,5 +139,14 @@ describe('tuningFromXml', () => {
       + `<part id="P2"><measure number="1"><attributes>${d2}</attributes>${n('C', 1)}</measure></part></score-partwise>`;
     expect(tuningFromXml(two('', det(0)))).toEqual([64, 59, 55, 50, 43, 36]);
     expect(tuningFromXml(two(det(1), det(0)))).toEqual([76, 71, 67, 62, 55, 48]);
+  });
+});
+
+describe('octaveChangeFromXml', () => {
+  const doc = (t) => `<score-partwise><part id="P1"><measure number="1"><attributes>${t}</attributes></measure></part></score-partwise>`;
+  test('reads <transpose><octave-change>, 0 when absent', () => {
+    expect(octaveChangeFromXml(doc('<transpose><chromatic>0</chromatic><octave-change>-1</octave-change></transpose>'))).toBe(-1);
+    expect(octaveChangeFromXml(doc('<divisions>1</divisions>'))).toBe(0);
+    expect(octaveChangeFromXml(null)).toBe(0);
   });
 });

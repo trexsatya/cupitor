@@ -57,7 +57,7 @@ for (const f of files) {
   const truthFinger = (n) => tech(els[n.noteIdx], 'fingering');
   const bare = notes.map(n => ({ ...n, printedFinger: null, printedString: null }));
   const stated = notesMod.tuningFromXml ? notesMod.tuningFromXml(src) : null;
-  const tuning = noFit ? stated : fitTuningToNotes(stated, bare);
+  const tuning = noFit ? stated : fitTuningToNotes(stated, bare, notesMod.octaveChangeFromXml ? notesMod.octaveChangeFromXml(src) : 0);
 
   const t0 = Date.now();
   const opts = fingeringOptions(bare, tuning ? { tuning } : {});
@@ -71,6 +71,6 @@ for (const f of files) {
       const ts = truthStr(n); if (ts) { sN++; if (ts === a.string) sOk++; }
       const tf = truthFinger(n); if (tf != null && tf >= 0 && tf <= 4) { fN++; if (tf === a.finger) fOk++; }
     });
-    console.log(`  ${o.label.padEnd(20)} effort ${Math.round(o.cost)} unplaced ${o.unplaced.length} mean fret ${(frets / (placed || 1)).toFixed(1)} | string = tab ${pct(sOk, sN)} (${sN}) | finger = printed ${pct(fOk, fN)} (${fN})`);
+    console.log(`  ${o.label.padEnd(20)} effort ${Math.round(o.cost)} unplaced ${o.unplaced.length} mean fret ${(frets / (placed || 1)).toFixed(1)} | string = tab ${pct(sOk, sN)} (${sOk}/${sN}) | finger = printed ${pct(fOk, fN)} (${fOk}/${fN})`);
   }
 }

@@ -4,7 +4,7 @@
 import { voicingsForNotes, findPaths, findCombinations, movementSparkline, noteAt } from './fretboard-core.js';
 import { renderFretboard } from './fretboard-render.js';
 import { equalNotes } from './music-reference-data.js';
-import { fingeringNotesFromXml, tuningFromXml } from './fingering-notes.js';
+import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml } from './fingering-notes.js';
 import { fingeringOptions, fitTuningToNotes } from './fingering-plan.js';
 import { addFingeringMarks, unisonTwins } from './fingering-xml.js';
 
@@ -485,7 +485,7 @@ export function init(renderer, dom, hooks = {}) {
     if (!state.notesCache || state.notesCache.xml !== xml) {
       const parsed = fingeringNotesFromXml(xml);
       state.notesCache = { xml, notes: parsed, twins: unisonTwins(parsed), planned: null, plannedKey: null,
-        tuning: fitTuningToNotes(tuningFromXml(xml), parsed) };   // the guitar is fitted to the written octave
+        tuning: fitTuningToNotes(tuningFromXml(xml), parsed, octaveChangeFromXml(xml)) };   // the guitar is fitted to the written octave
     }
     const c = state.notesCache;
     const key = JSON.stringify(state.locks);
@@ -579,9 +579,7 @@ export function init(renderer, dom, hooks = {}) {
     const { options } = planOptionsFor(xml);
     if (!options.length) return null;
     const plan = options[pickOption(options, true)];
-    const fn = makeDecorator(plan, showStringNow());
-    state.decorated = true;
-    return fn;
+    return makeDecorator(plan, showStringNow());   // state.decorated turns true once the load shows the marks
   }
 
   // Re-read the saved source and re-plan with the current locks (the page calls this after every sheet

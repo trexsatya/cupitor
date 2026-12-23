@@ -362,3 +362,15 @@ describe('impossible chords and dropped fingers', () => {
     expect(q.droppedPrinted).toEqual([]);
   });
 });
+
+describe('fitTuningToNotes octave tie-break', () => {
+  const STD = [64, 59, 55, 50, 45, 40];
+  test('a tie goes to the shift the part implies with octave-change -1', () => {
+    const notes = notesOf(['E4', 'G4', 'A4', 'B4']);   // playable at shift 0, +12 and (almost) -12: no difference in misses
+    expect(fitTuningToNotes(STD, notes)).toEqual(STD);
+    expect(fitTuningToNotes(STD, notes, -1)).toEqual(STD.map(m => m + 12));
+  });
+  test('the notes still win over the implied shift', () => {
+    expect(fitTuningToNotes(STD, notesOf(['E2', 'A2', 'E3']), -1)).toEqual(STD);
+  });
+});

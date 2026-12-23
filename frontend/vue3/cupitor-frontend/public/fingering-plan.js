@@ -412,13 +412,15 @@ export function fingeringOptions(notes, { locks = {}, cap = STATE_CAP, tuning = 
   return out.sort((a, b) => a.cost - b.cost);
 }
 
-// The tuning shifted by -12, 0 or +12 semitones that leaves the fewest notes outside frets 0-19
-// (a tie goes to 0). Written pitch is kept as is; this fits the guitar's register to it, for parts
-// that sound an octave lower than written and for tunings stated an octave off the notes.
-export function fitTuningToNotes(tuning, notes) {
+// The tuning shifted by -12, 0 or +12 semitones that leaves the fewest notes outside frets 0-19.
+// Written pitch is kept as is; this fits the guitar's register to it, for parts that sound an octave
+// lower than written and for tunings stated an octave off the notes. A tie goes to the shift the
+// part's <octave-change> implies (-1: written an octave up, so +12), otherwise to 0.
+export function fitTuningToNotes(tuning, notes, octaveChange = 0) {
   const base = tuning && tuning.length === 6 ? tuning : STANDARD_TUNING;
+  const implied = octaveChange < 0 ? 12 : octaveChange > 0 ? -12 : 0;
   let best = 0, bestMiss = Infinity;
-  for (const shift of [0, -12, 12]) {
+  for (const shift of [...new Set([implied, 0, 12, -12])]) {
     let miss = 0;
     for (const n of notes || []) {
       if (!base.some(open => n.midi - open - shift >= 0 && n.midi - open - shift <= MAX_FRET)) miss++;

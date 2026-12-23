@@ -96,6 +96,19 @@ export function tuningFromXml(xml) {
   return null;
 }
 
+// The <transpose><octave-change> of the first part (-1: the guitar part is written an octave above
+// its sound), 0 when absent.
+export function octaveChangeFromXml(xml) {
+  if (!xml || typeof xml !== 'string') return 0;
+  let doc;
+  try { doc = new DOMParser().parseFromString(xml, 'application/xml'); } catch (_) { return 0; }
+  if (!doc || doc.getElementsByTagName('parsererror').length) return 0;
+  const part = doc.getElementsByTagName('part')[0];
+  const el = part && part.getElementsByTagName('octave-change');
+  for (const e of Array.from(el || [])) if (e.parentNode && e.parentNode.tagName === 'transpose') return parseInt(e.textContent, 10) || 0;
+  return 0;
+}
+
 function tuningOfPart(part) {
   for (const det of Array.from(part.getElementsByTagName('staff-details'))) {
     const lines = Array.from(det.children).filter(k => k.tagName === 'staff-tuning');
