@@ -370,6 +370,12 @@ export function notesInWindow(ordered, startOrder, endOrder) {
 // {measure, idx}. Exact match wins; otherwise the nearest note by measure distance, then idx
 // distance — so a window survives re-renders that scroll/zoom the anchored measures out/in.
 // Returns 0 for an empty list or a null anchor.
+// Does a measure band [from, to] cover every bar drawn (shownFrom..shownTo)? Then shading it says nothing
+// the sheet does not already show, so it is left off.
+export function bandCoversShownRange(range, shownFrom, shownTo) {
+  return !!range && range[0] <= shownFrom && range[1] >= shownTo;
+}
+
 export function clampAnchorIndex(list, anchor) {
   if (!list || !list.length || !anchor) return 0;
   let best = 0, bestKey = Infinity;
@@ -2298,7 +2304,9 @@ export function createMusicRenderer(container, opts = {}) {
     if (!svg || !measureList || !measureList.length) return;
     // Phrase blocks first, so the vocab/step bands stay readable on top of them.
     phraseBandList.forEach((b) => shadePhraseOccurrence(svg, measureList, b, PHRASE_BAND_CLASS));
-    shadeMeasureRange(svg, measureList, measureHighlight, { cls: MEASURE_HL_CLASS, fill: '#ffe9a8', opacity: '0.5' });
+    if (!bandCoversShownRange(measureHighlight, shownFrom, shownTo)) {
+      shadeMeasureRange(svg, measureList, measureHighlight, { cls: MEASURE_HL_CLASS, fill: '#ffe9a8', opacity: '0.5' });
+    }
     shadeMeasureRange(svg, measureList, stepHighlight, { cls: STEP_HL_CLASS, fill: '#1565c0', opacity: '0.18' });
   }
 

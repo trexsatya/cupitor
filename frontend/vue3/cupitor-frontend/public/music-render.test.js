@@ -10,7 +10,7 @@ import { resolveMatchMeasures } from './music-render.js';
 import { voiceColor } from './music-render.js';
 import { noteName } from './music-render.js';
 import { drawnNotesOf, paintNoteElement } from './music-render.js';
-import { notesInWindow, clampAnchorIndex } from './music-render.js';
+import { notesInWindow, clampAnchorIndex, bandCoversShownRange } from './music-render.js';
 import { suppressionKey, notesOfVoice, effectiveMuted } from './music-render.js';
 import { pitchClassFromPitch } from './music-render.js';
 import { clusterBandsByGap } from './music-render.js';
@@ -1491,5 +1491,19 @@ describe('patchStringNumbers', () => {
   it('returns false without the class', () => {
     expect(patchStringNumbers({})).toBe(false);
     expect(patchStringNumbers(null)).toBe(false);
+  });
+});
+
+describe('bandCoversShownRange', () => {
+  test('a band over exactly the drawn bars covers them', () => {
+    expect(bandCoversShownRange([8, 8], 8, 8)).toBe(true);
+    expect(bandCoversShownRange([3, 6], 3, 6)).toBe(true);
+  });
+  test('a band over part of the drawn bars does not', () => {
+    expect(bandCoversShownRange([8, 8], 1, 32)).toBe(false);
+    expect(bandCoversShownRange([3, 6], 2, 6)).toBe(false);
+  });
+  test('no band covers nothing', () => {
+    expect(bandCoversShownRange(null, 1, 4)).toBe(false);
   });
 });

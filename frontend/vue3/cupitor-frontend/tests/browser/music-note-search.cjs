@@ -82,6 +82,7 @@ async function main() {
     const lit = await page.evaluate(() => new Set([...document.querySelectorAll('#osmdPreview path[data-chord-orig]')].map(p => p.closest('.vf-notehead') || p.parentElement)).size);
     assert.equal(lit, 3, 'the three matched notes are highlighted');
     assert((await page.locator('#previewMsg').textContent()).includes('measures 1–2'));
+    assert.equal(await page.locator('#osmdPreview .measure-hl-layer').count(), 0, 'a segment shown on its own gets no background band');
 
     // Rebuild with nothing ticked adds the timeline to the old entry, then it is searched too.
     await page.evaluate(() => { document.getElementById('managerSection').open = true });

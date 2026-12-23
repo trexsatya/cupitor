@@ -40,6 +40,19 @@ async function main() {
       console.log(theme, 'tab numbers:', rows.length, JSON.stringify(rows[0]), dump.join(' '))
       await page.locator('#osmdPreview').screenshot({ path: path.join(out, theme + '-tab.png') })
       assert(rows.length > 0, 'tab numbers are drawn')
+      // A highlight band in dark mode is a dark tint the light ink stays readable on, not the light-mode yellow.
+      const band = await page.evaluate(() => {
+        const svg = document.querySelector('#osmdPreview svg')
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+        r.setAttribute('class', 'measure-hl-layer'); r.setAttribute('fill', '#ffe9a8'); r.setAttribute('opacity', '0.5')
+        svg.appendChild(r); const cs = getComputedStyle(r); const out = { fill: cs.fill, opacity: cs.opacity }; r.remove(); return out
+      })
+      if (theme === 'dark') {
+        const rgb = (band.fill.match(/[\d.]+/g) || []).slice(0, 3).map(Number), a = Number(band.opacity)
+        const mixed = rgb.map((c, i) => Math.round(c * a + [29, 33, 39][i] * (1 - a)))
+        assert(contrast([232, 234, 237], mixed) >= 7, `dark band ${band.fill} @${band.opacity} → ${mixed}, contrast ${contrast([232, 234, 237], mixed).toFixed(2)}`)
+        assert(lum(mixed) < 0.1, `dark band stays dark: ${mixed}`)
+      }
       const pageBg = theme === 'dark' ? [29, 33, 39] : [255, 255, 255]
       for (const r of rows) {
         const bg = r.bg || pageBg

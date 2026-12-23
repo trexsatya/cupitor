@@ -194,3 +194,5 @@
    mode that rect takes the score background so the number (recoloured above) stays readable. */
 :root[data-theme="dark"] :is(#osmdPreview, #varSheet, .cmp-sheet) svg :is([fill="white"], [style*="fill: white"]) { fill: var(--score-bg) !important; }
 :root[data-theme="dark"] :is(#osmdPreview, #varSheet, .cmp-sheet) svg :is([stroke="white"], [style*="stroke: white"]) { stroke: var(--score-bg) !important; }
+/* The bar band behind a highlighted range: a cool tint on the dark sheet (the light-mode yellow turns to khaki there). */
+:root[data-theme="dark"] :is(#osmdPreview, #varSheet, .cmp-sheet) svg .measure-hl-layer { fill: #5b7bb2; opacity: 0.28; }
