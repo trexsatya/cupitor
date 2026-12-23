@@ -190,3 +190,7 @@
 :root[data-theme="dark"] :is(#osmdPreview, #varSheet, .cmp-sheet) svg :is([stroke="#000000"], [style*="stroke: rgb(0, 0, 0)"]) { stroke: var(--score-ink) !important; }
 :root[data-theme="dark"] :is(#osmdPreview, #varSheet, .cmp-sheet) svg :is([fill="#d6d6d6"], [style*="fill: rgb(214, 214, 214)"]) { fill: var(--score-dim) !important; }
 :root[data-theme="dark"] :is(#osmdPreview, #varSheet, .cmp-sheet) svg :is([stroke="#d6d6d6"], [style*="stroke: rgb(214, 214, 214)"]) { stroke: var(--score-dim) !important; }
+/* VexFlow cuts the staff line behind each TAB fret number with a rect filled and stroked "white"; in dark
+   mode that rect takes the score background so the number (recoloured above) stays readable. */
+:root[data-theme="dark"] :is(#osmdPreview, #varSheet, .cmp-sheet) svg :is([fill="white"], [style*="fill: white"]) { fill: var(--score-bg) !important; }
+:root[data-theme="dark"] :is(#osmdPreview, #varSheet, .cmp-sheet) svg :is([stroke="white"], [style*="stroke: white"]) { stroke: var(--score-bg) !important; }
