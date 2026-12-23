@@ -1,0 +1,125 @@
+import { planFingering, fingeringOptions } from './fingering-plan.js';
+
+const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function midiOf(name) {
+  const m = /^([A-G])(#|b)?(-?\d)$/.exec(name);
+  return 12 * (Number(m[3]) + 1) + SEMI[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+}
+function fnote(i, name, over = {}) {
+  return { noteIdx: i, midi: midiOf(name), onset: i * 48, end: (i + 1) * 48, measure: '1', beatInMeasure: 0,
+    grace: false, tieContinue: false, printedFinger: null, printedString: null, ...over };
+}
+const notesOf = names => names.map((n, i) => fnote(i, n));
+const OPEN = { 6: 40, 5: 45, 4: 50, 3: 55, 2: 59, 1: 64 };
+
+const scale = ['C3', 'D3', 'E3', 'F3', 'G3', 'A3', 'B3', 'C4'];
+
+test('C major scale, open position = classic first position', () => {
+  const [open] = fingeringOptions(notesOf(scale));
+  expect(open.label).toBe('Open position');
+  expect(scale.map((_, i) => open.assign[i])).toEqual([
+    { string: 5, fret: 3, finger: 3 }, { string: 4, fret: 0, finger: 0 }, { string: 4, fret: 2, finger: 2 },
+    { string: 4, fret: 3, finger: 3 }, { string: 3, fret: 0, finger: 0 }, { string: 3, fret: 2, finger: 2 },
+    { string: 2, fret: 0, finger: 0 }, { string: 2, fret: 1, finger: 1 }]);
+});
+
+test('options are in different neck areas and distinct', () => {
+  const opts = fingeringOptions(notesOf(scale));
+  expect(opts.length).toBe(3);
+  expect(new Set(opts.map(o => o.label)).size).toBe(opts.length);
+  expect(opts.map(o => o.label).sort()).toEqual(['Middle of the neck', 'Open position', 'Up the neck']);
+  expect(new Set(opts.map(o => JSON.stringify(o.assign))).size).toBe(opts.length);
+  for (let i = 1; i < opts.length; i++) expect(opts[i].cost).toBeGreaterThanOrEqual(opts[i - 1].cost);
+});
+
+test('a held bass note keeps its finger: no other note uses that finger while it sounds', () => {
+  const notes = [fnote(0, 'C3', { end: 4 * 48, heldUntil: 4 * 48 }),
+    ...['E4', 'F4', 'G4', 'F4'].map((n, i) => fnote(i + 1, n, { onset: i * 48 }))];
+  notes.sort((a, b) => a.onset - b.onset || a.midi - b.midi);
+  notes.forEach((n, i) => { n.idx = i; });
+  const bassIdx = 0;
+  for (const anchor of [1, 5, 9]) {
+    const p = planFingering(notes, { anchor });
+    const bass = p.assign[bassIdx];
+    expect(bass).toBeTruthy();
+    for (let i = 1; i < 5; i++) {
+      const m = p.assign[i];
+      expect(m).toBeTruthy();
+      expect(m.string).not.toBe(bass.string);
+      if (bass.finger > 0 && m.finger === bass.finger) {
+        // only a barre (finger 1, same fret) may share a finger
+        expect(bass.finger).toBe(1);
+        expect(m.fret).toBe(bass.fret);
+      }
+    }
+  }
+});
+
+test('locked finger is honoured', () => {
+  const p = planFingering(notesOf(scale), { anchor: 1, locks: { 1: 1 } });
+  expect(p.assign[1]).toEqual({ string: 5, fret: 5, finger: 1 });
+  expect(p.droppedLocks).toEqual([]);
+});
+
+test('a lock that cannot be honoured is dropped and listed', () => {
+  const p = planFingering(notesOf(['E2', 'A2']), { anchor: 1, locks: { 0: 3 } });
+  expect(p.droppedLocks).toEqual([0]);
+  expect(p.assign[0]).toEqual({ string: 6, fret: 0, finger: 0 });
+});
+
+test('printed string fixes the string', () => {
+  const notes = [fnote(0, 'E4', { printedString: 2 })];
+  const p = planFingering(notes, { anchor: 1 });
+  expect(p.assign[0].string).toBe(2);
+  expect(p.assign[0].fret).toBe(5);
+});
+
+test('printed finger counts as a lock; explicit lock overrides it', () => {
+  const notes = [fnote(0, 'D3', { printedFinger: 1 })];
+  expect(planFingering(notes, { anchor: 1 }).assign[0].finger).toBe(1);
+  expect(planFingering(notes, { anchor: 1, locks: { 0: 2 } }).assign[0].finger).toBe(2);
+});
+
+test('note above B5 or below E2 is unplaced', () => {
+  const p = planFingering(notesOf(['D2', 'C3', 'C6']), { anchor: 1 });
+  expect(p.unplaced).toEqual([0, 2]);
+  expect(p.assign[1]).toBeTruthy();
+  expect(p.assign[0]).toBeUndefined();
+});
+
+test('7-note cluster keeps highest and lowest, inner notes unplaced', () => {
+  const names = ['C3', 'D3', 'E3', 'F3', 'G3', 'A3', 'B3'];
+  const notes = names.map((n, i) => fnote(i, n, { onset: 0, end: 48 }));
+  const p = planFingering(notes, { anchor: 1 });
+  expect(p.assign[0]).toBeTruthy();
+  expect(p.assign[6]).toBeTruthy();
+  expect(p.unplaced.length).toBeGreaterThanOrEqual(1);
+  p.unplaced.forEach(i => { expect(i).toBeGreaterThan(0); expect(i).toBeLessThan(6); });
+  expect(Object.keys(p.assign).length + p.unplaced.length).toBe(7);
+  const strings = Object.values(p.assign).map(a => a.string);
+  expect(new Set(strings).size).toBe(strings.length);
+});
+
+test('tieContinue note gets the same string/fret/finger as its start', () => {
+  const notes = [fnote(0, 'G3', { end: 96, heldUntil: 192 }), fnote(1, 'A3', { onset: 48, end: 96 }),
+    fnote(2, 'G3', { onset: 96, end: 192, tieContinue: true, heldUntil: 192 })];
+  notes.sort((a, b) => a.onset - b.onset);
+  const p = planFingering(notes, { anchor: 1 });
+  expect(p.assign[2]).toEqual(p.assign[0]);
+  expect(p.assign[2]).toBeTruthy();
+});
+
+test('every assignment sounds the right pitch', () => {
+  const notes = notesOf(['E3', 'G#3', 'B3', 'E4', 'F#4', 'A2']);
+  const p = planFingering(notes, { anchor: 5 });
+  notes.forEach((n, i) => expect(OPEN[p.assign[i].string] + p.assign[i].fret).toBe(n.midi));
+});
+
+test('1600 notes plan in under 1000 ms', () => {
+  const pat = ['E3', 'G3', 'A3', 'C4', 'D4', 'B3', 'G3', 'F3', 'A3', 'E4', 'C4', 'D3'];
+  const notes = Array.from({ length: 1600 }, (_, i) => fnote(i, pat[i % pat.length]));
+  const t = Date.now();
+  const p = planFingering(notes, { anchor: 5 });
+  expect(Date.now() - t).toBeLessThan(1000);
+  expect(Object.keys(p.assign).length).toBe(1600);
+});
