@@ -1462,6 +1462,7 @@ Can you hear it?       &gt; ask()"></textarea>
   import { splitMusicXmlPieces, defaultTitlePrefix, pieceTitle } from './music-split.js';
   import { runQuery } from './music-query.js';
   import { createMenu } from './music-menu.js';
+  import { openModal } from './music-modal.js';
   import { createDrawer } from './music-drawer.js';
   import { createMusicRenderer, resolveMatchMeasures, collapsedChordSpans, groupsInsideBars, formatMeasureRanges,
     parseBarRange, renderAlignedSegments } from './music-render.js';
@@ -3114,8 +3115,8 @@ Can you hear it?       &gt; ask()"></textarea>
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;gap:.5em;justify-content:flex-end;flex-wrap:wrap';
       let done = false;
-      const onKey = (e) => { if (e.key === 'Escape') finish('cancel'); };
-      const finish = (val) => { if (done) return; done = true; document.removeEventListener('keydown', onKey); document.body.removeChild(overlay); resolve(val); };
+      const release = openModal(overlay, { close: () => finish('cancel') });
+      const finish = (val) => { if (done) return; done = true; release(); document.body.removeChild(overlay); resolve(val); };
       const mk = (label, val, primary) => {
         const btn = document.createElement('button');
         btn.className = 'btn'; btn.textContent = label;
@@ -3126,7 +3127,6 @@ Can you hear it?       &gt; ask()"></textarea>
       row.append(mk('Cancel', 'cancel'), mk('Add as new', 'new'), mk('Update', 'update', true));
       box.append(msg, row); overlay.append(box);
       overlay.addEventListener('click', (e) => { if (e.target === overlay) finish('cancel'); });
-      document.addEventListener('keydown', onKey);
       document.body.append(overlay);
       row.firstChild.focus();
     });
@@ -5180,17 +5180,20 @@ Can you hear it?       &gt; ask()"></textarea>
         ? ' · a stretch at the end of the piece could not be padded, so its columns are its own' : '')
       + (res.zoom < 0.99 ? ` · shrunk to ${Math.round(res.zoom * 100)}% to fit` : ''));
   }
-  // The overlay is modal: focus moves into it, it handles its own Escape, and closing it returns focus to its button.
+  // The overlay is modal (music-modal.js): focus moves into it and stays there, Escape closes it wherever focus is, and
+  // closing it returns focus to its button.
+  let releaseCompare = null;
   function openCompare(on) {
     const ov = document.getElementById('cmpOverlay');
-    const hadFocus = ov.contains(document.activeElement);
     ov.style.display = on ? 'flex' : 'none';
     cmpHostMotifs(on);
+    if (releaseCompare) { releaseCompare(); releaseCompare = null; }
     if (!on) {
       document.getElementById('cmpPanes').innerHTML = ''; cmpRanges = []; cmpView = null;
-      if (hadFocus) document.getElementById('cmpOpenBtn').focus();
+      document.getElementById('cmpOpenBtn').focus();
       return;
     }
+    releaseCompare = openModal(ov, { close: () => openCompare(false) });
     ov.focus();
     document.getElementById('cmpTempo').value = document.getElementById('tempoInput').value;
     fillCmpPicker();
@@ -5233,12 +5236,6 @@ Can you hear it?       &gt; ask()"></textarea>
   };
   ['cmpA', 'cmpB'].forEach((id) => {
     document.getElementById(id).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); runCompare(); } };
-  });
-  document.getElementById('cmpOverlay').addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented) return;
-    e.preventDefault();
-    e.stopPropagation();
-    openCompare(false);
   });
   document.getElementById('autoPhraseSaveBtn').onclick = saveDetectedPhrases;
   document.getElementById('autoPhraseName').onchange = renameDetectedPhrase;

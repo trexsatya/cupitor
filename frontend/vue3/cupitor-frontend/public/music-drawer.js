@@ -118,6 +118,7 @@ export function createDrawer({ host, tabs, storageKey = null, widthKey = null, o
     e.button.addEventListener('click', () => api.open(e.id, { focus: true }));
     if (e.details) {
       e.panel.addEventListener('toggle', () => {
+        if (!body.contains(e.panel)) return;   // a panel hosted elsewhere (moved out by the page) is not the drawer's to follow
         if (e.panel.open && current !== e.id) { show(e.id); remember(); }
         else if (!e.panel.open && current === e.id) { show(null); remember(); }
       });

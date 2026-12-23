@@ -785,10 +785,24 @@ async function main() {
       await cp.locator('#cmpOpenBtn').click();
       assert.equal(await cp.locator('#cmpOverlay').isVisible(), true, 'Compare opens');
       assert.equal(await cp.evaluate(() => document.getElementById('cmpOverlay').contains(document.activeElement)), true, 'focus moves into the Compare overlay');
+      // Focus stays inside the overlay: Shift+Tab from its first control wraps to the last, Tab from the last wraps to the first.
+      const inCmp = () => cp.evaluate(() => document.getElementById('cmpOverlay').contains(document.activeElement));
+      await cp.keyboard.press('Shift+Tab');
+      assert.equal(await inCmp(), true, 'Shift+Tab stays inside Compare');
+      await cp.evaluate(() => { const o = document.getElementById('cmpOverlay'); const f = [...o.querySelectorAll('button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')].filter(e => !e.disabled && !e.closest('[hidden]') && e.getClientRects().length > 0); f[f.length - 1].focus(); window.__cmpFirst = f[0]; });
+      await cp.keyboard.press('Tab');
+      assert.equal(await cp.evaluate(() => document.activeElement === window.__cmpFirst), true, 'Tab from the last control wraps to the first');
+      // The Motifs panel hosted in the overlay does not switch the drawer, and goes back when Compare closes.
+      assert.equal(await cp.locator('#phrasePanelBtn').getAttribute('aria-selected'), 'true', 'hosting Motifs in Compare leaves the drawer on Phrases');
+      // Focus that escapes by other means: Escape still closes Compare.
+      await cp.evaluate(() => document.getElementById('phrasePanelBtn').focus());
+      assert.equal(await inCmp(), false);
       await cp.keyboard.press('Escape');
       assert.equal(await cp.locator('#cmpOverlay').isVisible(), false, 'Escape closes Compare');
       assert.equal(await cp.locator('#toolDrawer').isVisible(), true, 'that Escape leaves the drawer open');
       assert.equal(await cp.evaluate(() => document.activeElement.id), 'cmpOpenBtn', 'focus returns to the Compare button');
+      assert.equal(await cp.evaluate(() => !!document.getElementById('tagPanel').closest('#toolDrawer')), true, 'Motifs is back in the drawer after Compare closes');
+      assert.equal(await cp.locator('#phrasePanelBtn').getAttribute('aria-selected'), 'true', 'the drawer still shows Phrases after Compare closes');
       await cp.keyboard.press('Escape');
       assert.equal(await cp.locator('#toolDrawer').isVisible(), false, 'the next Escape closes the drawer');
       // Focus left behind in the drawer while a modal overlay is open: the drawer ignores Escape, the overlay's owner handles it.

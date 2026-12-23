@@ -88,6 +88,15 @@ describe('createDrawer', () => {
     expect(document.activeElement).toBe($('opener'));
   });
 
+  test('a panel moved out of the drawer by the page does not drive the drawer', async () => {
+    const { $, drawer } = setup();
+    drawer.open('a');
+    document.body.appendChild($('b'));
+    $('b').open = true;
+    await tick();
+    expect(drawer.current()).toBe('a');
+  });
+
   test('Escape pressed outside the drawer leaves it open', () => {
     const { $, drawer } = setup();
     drawer.open('a');
