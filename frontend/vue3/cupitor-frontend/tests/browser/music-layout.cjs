@@ -709,6 +709,18 @@ async function main() {
         assert.equal(await hits(gp, '#fbPlay'), true, `${w}x${h} scroll ${y}: Play is reachable`);
         assert.equal(await hits(gp, '#fbSettingsMenuBtn'), true, `${w}x${h} scroll ${y}: the gear is reachable`);
       }
+      if (h < 700) {
+        // Lock rows taller than their box: scrolling the box keeps its place, so the last option can be reached.
+        await gp.evaluate(() => { const rows = document.createElement('div'); rows.id = 'fbTestRows'; document.querySelector('#fretboardPanel .fb-scroll').appendChild(rows); rows.innerHTML = Array.from({ length: 30 }, (_, i) => `<button type="button" class="fb-lock-opt fb-chip alt" aria-pressed="false">Position ${i + 1} · effort 9 · all notes fit</button>`).join(''); });
+        await gp.evaluate(v => window.scrollTo(0, v), 100000);
+        await gp.evaluate(() => window.dispatchEvent(new Event('resize')));
+        await gp.waitForTimeout(300);
+        assert.equal(await gp.evaluate(() => { const b = document.querySelector('#fretboardPanel .fb-scroll'); return b.scrollHeight > b.clientHeight + 5; }), true, 'the lock rows overflow their box');
+        await gp.evaluate(() => { document.querySelector('#fretboardPanel .fb-scroll').scrollTop = 100000; });
+        await gp.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100)))));
+        const kept = await gp.evaluate(() => { const b = document.querySelector('#fretboardPanel .fb-scroll'), last = [...b.querySelectorAll('#fbTestRows .fb-lock-opt')].pop().getBoundingClientRect(), r = b.getBoundingClientRect(); return { top: b.scrollTop, inside: last.top >= r.top - 1 && last.bottom <= r.bottom + 1 }; });
+        assert(kept.top > 0 && kept.inside, `${w}x${h}: scrolling the rows keeps its place and shows the last option ${JSON.stringify(kept)}`);
+      }
       await gp.close();
     }
     // A tall window shows the Chord window row of the Chords tab in full.

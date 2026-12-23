@@ -7719,19 +7719,24 @@ Can you hear it?       &gt; ask()"></textarea>
     const strip = byId('fretboardPanel'), host = byId('musicPreview');
     const scroller = strip.querySelector('.fb-scroll'), drawer = byId('toolDrawer'), dock = byId('toolDock');
     // The strip takes at most 40% of the window; while the tool drawer is open it also leaves the drawer 240px below its
-    // top, so the drawer never crosses the strip. Only the strip's middle part scrolls.
+    // top, so the drawer never crosses the strip. The diagram scales (its viewBox) to the height the rows above it leave,
+    // at least 80px; the rows scroll only if they alone overflow. Nothing is unset to measure: the rows' natural height is
+    // their scrollHeight and the diagram's is its viewBox scaled to the strip's width.
     const svg = byId('fbSvg');
     const bound = () => {
+      if (document.fullscreenElement === strip || !strip.open) {
+        scroller.style.removeProperty('--fb-scroll-max'); svg.style.removeProperty('--fb-svg-max');
+        host.style.setProperty('--fb-strip-h', strip.offsetHeight + 'px');
+        return;
+      }
       const vh = window.innerHeight;
       let max = vh * 0.4;
       if (!drawer.hidden) max = Math.min(max, vh - dock.getBoundingClientRect().top - 240);
       max = Math.max(max, 130);
-      // The diagram scales (its viewBox) to the height the compact rows above it leave, at least 80px; the rows scroll only if they alone overflow.
-      scroller.style.setProperty('--fb-scroll-max', 'none');
-      svg.style.setProperty('--fb-svg-max', 'none');
-      if (document.fullscreenElement === strip || !strip.open) { host.style.setProperty('--fb-strip-h', strip.offsetHeight + 'px'); return; }
-      const rows = scroller.scrollHeight, natural = svg.getBoundingClientRect().height;
-      const chrome = strip.offsetHeight - scroller.offsetHeight - natural;
+      const vb = svg.viewBox && svg.viewBox.baseVal;
+      const natural = vb && vb.width ? vb.height * Math.min(1, scroller.clientWidth / vb.width) : svg.getBoundingClientRect().height;
+      const rows = scroller.scrollHeight;
+      const chrome = strip.offsetHeight - scroller.offsetHeight - svg.getBoundingClientRect().height;
       const diagram = Math.min(natural, Math.max(80, max - chrome - rows));
       svg.style.setProperty('--fb-svg-max', Math.round(diagram) + 'px');
       scroller.style.setProperty('--fb-scroll-max', Math.max(24, Math.round(max - chrome - diagram)) + 'px');
@@ -7742,7 +7747,10 @@ Can you hear it?       &gt; ask()"></textarea>
     bound();
     if (window.ResizeObserver) new ResizeObserver(measure).observe(strip);
     window.addEventListener('resize', measure);
-    document.addEventListener('scroll', measure, true);
+    document.addEventListener('scroll', (e) => { if (!strip.contains(e.target)) measure(); }, true);
+    // A new step redraws the diagram (a chord title makes it taller); new rows or messages change the rows' height.
+    new MutationObserver(measure).observe(svg, { childList: true, attributes: true, attributeFilter: ['viewBox'] });
+    new MutationObserver(measure).observe(scroller, { childList: true, subtree: true, characterData: true });
     drawer.addEventListener('drawerchange', measure);
     strip.addEventListener('toggle', measure);
   })();
