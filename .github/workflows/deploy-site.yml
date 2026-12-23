@@ -207,6 +207,7 @@ jobs:
             tests: |
               node tests/browser/music-beat-counts.cjs
               node tests/browser/music-fingering.cjs
+              node tests/browser/music-fingering-tab.cjs
               node tests/browser/music-dark-tab.cjs
               node tests/browser/music-suppression.cjs
               node tests/browser/music-chord-what-if.cjs

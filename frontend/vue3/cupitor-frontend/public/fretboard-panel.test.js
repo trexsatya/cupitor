@@ -179,6 +179,7 @@ function makePanel({ xml = XML } = {}) {
     <button id="srcG"></button><button id="srcF"></button>
     <label id="ways">Ways <select id="paths"></select></label><label id="combos">C <select id="combos2"></select></label>
     <div id="frow" hidden><select id="opts"></select><input type="checkbox" id="sheet"><input type="checkbox" id="str" checked>
+    <label id="tabl" hidden><input type="checkbox" id="tab"> Follow the score's tab</label>
     <button id="keep"></button><span id="fmsg"></span></div>
     <div id="lrow" hidden><span id="llabel"></span><div id="llist"></div></div><div id="lchips" hidden></div><span id="msg"></span></details>`;
   const $ = (id) => document.getElementById(id);
@@ -186,23 +187,33 @@ function makePanel({ xml = XML } = {}) {
     getSourceXml: jest.fn(() => xml),
     setSheetDecorator: jest.fn(() => Promise.resolve()),
     getGuessedChordSequence: jest.fn(() => []),
+    setChordsSuppressed: jest.fn(),
     highlightStepMeasures: jest.fn(), clearStepHighlight: jest.fn(), hideCursor: jest.fn(), showCursorAtBeat: jest.fn(),
   };
   const hooks = { onFingeringChange: jest.fn() };
   const panel = init(renderer, {
     panel: $('p'), svg: $('svg'), srcGuessed: $('srcG'), srcFingering: $('srcF'),
     pathSelect: $('paths'), comboSelect: $('combos2'), msg: $('msg'),
-    fingerRow: $('frow'), fingerOpts: $('opts'), fingerSheet: $('sheet'), fingerString: $('str'),
+    fingerRow: $('frow'), fingerOpts: $('opts'), fingerSheet: $('sheet'), fingerString: $('str'), fingerTab: $('tab'), fingerTabLabel: $('tabl'),
     fingerKeep: $('keep'), fingerMsg: $('fmsg'),
     lockRow: $('lrow'), lockLabel: $('llabel'), lockList: $('llist'), lockChips: $('lchips'),
   }, hooks);
   return { $, renderer, hooks, panel };
 }
 
+// The chip puts the marks on the sheet at once; most tests want the plain panel, so they untick and let the reload settle.
+async function chipOnly($) {
+  $('srcF').click();
+  $('sheet').checked = false;
+  $('sheet').dispatchEvent(new Event('change'));
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+}
+
+
 describe('Fingering chip', () => {
-  test('a kept fingering is the first option, loads its locks, and a message is shown', () => {
+  test('a kept fingering is the first option, loads its locks, and a message is shown', async () => {
     const { $, panel } = makePanel();
-    $('srcF').click();
+    await chipOnly($);
     const planned = panel.getFingering().plan.assign;
     panel.setKept({ ...planned }, { 0: 2 }, '', XML);
     expect($('opts').options[0].textContent).toBe('Kept');
@@ -212,9 +223,9 @@ describe('Fingering chip', () => {
     expect($('fmsg').textContent).toContain('no longer matches');
   });
 
-  test('a lock plans again: Kept stays as saved and a new plan is shown', () => {
+  test('a lock plans again: Kept stays as saved and a new plan is shown', async () => {
     const { $, panel } = makePanel();
-    $('srcF').click();
+    await chipOnly($);
     const planned = panel.getFingering().plan.assign;
     panel.setKept(JSON.parse(JSON.stringify(planned)), {}, '', XML);
     expect($('opts').selectedOptions[0].textContent).toBe('Kept');
@@ -225,9 +236,9 @@ describe('Fingering chip', () => {
     expect(panel.getFingering().plan.assign[0].finger).toBe(2);
   });
 
-  test('Kept is offered only while the sheet is the source it was kept for', () => {
+  test('Kept is offered only while the sheet is the source it was kept for', async () => {
     const { $, panel, renderer } = makePanel();
-    $('srcF').click();
+    await chipOnly($);
     panel.setKept(JSON.parse(JSON.stringify(panel.getFingering().plan.assign)), {}, '', XML);
     renderer.getSourceXml.mockReturnValue(XML.replace('<step>E</step>', '<step>F</step>'));
     panel.replanFingering();
@@ -237,10 +248,10 @@ describe('Fingering chip', () => {
     expect($('opts').options[0].textContent).toBe('Kept');
   });
 
-  test('chip switches hide Ways to play and show the fingering row', () => {
+  test('chip switches hide Ways to play and show the fingering row', async () => {
     const { $ } = makePanel();
     expect($('frow').hidden).toBe(true);
-    $('srcF').click();
+    await chipOnly($);
     expect($('frow').hidden).toBe(false);
     expect($('ways').hidden).toBe(true);
     expect($('combos').hidden).toBe(true);
@@ -251,9 +262,9 @@ describe('Fingering chip', () => {
     expect($('ways').hidden).toBe(false);
   });
 
-  test('selecting the chip plans and exposes getFingering + steps with fingers', () => {
+  test('selecting the chip plans and exposes getFingering + steps with fingers', async () => {
     const { $, panel, hooks } = makePanel();
-    $('srcF').click();
+    await chipOnly($);
     const f = panel.getFingering();
     expect(f.notes.length).toBe(4);
     expect(Object.keys(f.plan.assign).length).toBe(4);
@@ -262,23 +273,26 @@ describe('Fingering chip', () => {
     expect($('svg').querySelectorAll('.fb-dot-label').length).toBe(1);
   });
 
-  test('sheet switch calls setSheetDecorator with marks / null', async () => {
+  test('the chip puts the marks on the sheet at once; unticking takes them off and they stay off', async () => {
     const { $, renderer } = makePanel();
+    expect($('sheet').checked).toBe(false);
     $('srcF').click();
-    expect(renderer.setSheetDecorator).not.toHaveBeenCalled();
-    $('sheet').checked = true; $('sheet').dispatchEvent(new Event('change'));
+    expect($('sheet').checked).toBe(true);
     expect(renderer.setSheetDecorator).toHaveBeenCalledTimes(1);
     const fn = renderer.setSheetDecorator.mock.calls[0][0];
     expect(typeof fn).toBe('function');
     expect(fn(XML)).toMatch(/<fingering/);
-    await Promise.resolve();
+    await Promise.resolve(); await Promise.resolve();
     $('sheet').checked = false; $('sheet').dispatchEvent(new Event('change'));
     expect(renderer.setSheetDecorator).toHaveBeenLastCalledWith(null);
+    await Promise.resolve(); await Promise.resolve();
+    $('srcF').click();   // the chip again, while it is selected: a refresh, the switch stays as the user left it
+    expect($('sheet').checked).toBe(false);
   });
 
-  test('setLocks re-plans and replanFingering keeps the option', () => {
+  test('setLocks re-plans and replanFingering keeps the option', async () => {
     const { $, panel, hooks } = makePanel();
-    $('srcF').click();
+    await chipOnly($);
     hooks.onFingeringChange.mockClear();
     panel.setLocks({ 0: 2 });
     expect(hooks.onFingeringChange).toHaveBeenCalled();
@@ -289,9 +303,9 @@ describe('Fingering chip', () => {
     expect(panel.getFingering().plan.label).toBe(lbl);
   });
 
-  test('no source xml shows a message and no plan', () => {
+  test('no source xml shows a message and no plan', async () => {
     const { $, panel } = makePanel({ xml: null });
-    $('srcF').click();
+    await chipOnly($);
     expect(panel.getFingering()).toBeNull();
     expect($('msg').textContent).not.toBe('');
   });
@@ -299,9 +313,9 @@ describe('Fingering chip', () => {
 
 describe('Phrase locks', () => {
   const pick = ($, text) => { const r = [...$('llist').querySelectorAll('input')].find((i) => i.parentElement.textContent.includes(text)); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); };
-  test('a selection lists suggestions with the printed bars, picking one adds a chip, the chip removes it', () => {
+  test('a selection lists suggestions with the printed bars, picking one adds a chip, the chip removes it', async () => {
     const { $, panel } = makePanel({ xml: PHRASE_XML });
-    $('srcF').click();
+    await chipOnly($);
     expect($('lrow').hidden).toBe(true);
     panel.setSelection({ fromMeasure: 2, toMeasure: 3 });
     panel.refreshSuggestions();
@@ -338,9 +352,9 @@ describe('Phrase locks', () => {
     expect(checked()).toHaveLength(1);
     expect(checked()[0]).toMatch(/^As planned now/);
   });
-  test('As planned now adds no lock; setKept loads saved phrase locks and decoratorFor replaces them', () => {
+  test('As planned now adds no lock; setKept loads saved phrase locks and decoratorFor replaces them', async () => {
     const { $, panel } = makePanel({ xml: PHRASE_XML });
-    $('srcF').click();
+    await chipOnly($);
     panel.setSelection({ fromMeasure: 1, toMeasure: 1 });
     panel.refreshSuggestions();
     $('llist').querySelector('input').dispatchEvent(new Event('change', { bubbles: true }));
@@ -353,9 +367,9 @@ describe('Phrase locks', () => {
 });
 
 describe('Fingering re-plan', () => {
-  test('capture() keeps the selected option and re-applies its marks', () => {
+  test('capture() keeps the selected option and re-applies its marks', async () => {
     const { $, renderer, panel } = makePanel();
-    $('srcF').click();
+    await chipOnly($);
     $('sheet').checked = true; $('sheet').dispatchEvent(new Event('change'));
     expect($('opts').options.length).toBeGreaterThan(1);
     $('opts').value = '1'; $('opts').dispatchEvent(new Event('change'));
@@ -370,7 +384,7 @@ describe('Fingering re-plan', () => {
 
   test('setLocks during an in-flight reload runs one replan with the latest locks', async () => {
     const { $, renderer, panel } = makePanel();
-    $('srcF').click();
+    await chipOnly($);
     let resolve;
     renderer.setSheetDecorator.mockImplementation(() => new Promise((r) => { resolve = r; }));
     $('sheet').checked = true; $('sheet').dispatchEvent(new Event('change'));   // reload in flight
@@ -390,9 +404,9 @@ describe('Fingering tuning fit', () => {
   const note = (step, oct) => `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`;
   const xmlOf = (notes) => `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>G</part-name></score-part></part-list>
 <part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>${notes.join('')}</measure></part></score-partwise>`;
-  test('notes written an octave above the guitar are planned with the tuning shifted up', () => {
+  test('notes written an octave above the guitar are planned with the tuning shifted up', async () => {
     const { $, panel } = makePanel({ xml: xmlOf([note('E', 5), note('G', 5), note('A', 5), note('C', 6), note('A', 5)]) });
-    $('srcF').click();
+    await chipOnly($);
     expect(panel._state.fingering.tuning).toEqual([76, 71, 67, 62, 57, 52]);
     expect(panel.getFingering().plan.unplaced).toEqual([]);
   });
@@ -400,10 +414,10 @@ describe('Fingering tuning fit', () => {
 
 describe('Fingering marks in one load', () => {
   const sheetOn = ($) => { $('sheet').checked = true; };
-  test('decoratorFor takes the locks and returns the decorator only while the marks are on', () => {
+  test('decoratorFor takes the locks and returns the decorator only while the marks are on', async () => {
     const { $, panel, renderer } = makePanel();
     renderer.getSheetDecorator = jest.fn(() => null);
-    $('srcF').click();
+    await chipOnly($);
     expect(panel.decoratorFor(XML, { 2: 3 })).toBeNull();
     expect(panel._state.locks).toEqual({ 2: 3 });
     sheetOn($);
@@ -413,9 +427,9 @@ describe('Fingering marks in one load', () => {
     expect(panel.marksShown()).toBe(true);
     expect(panel.getSource()).toBe('fingering');
   });
-  test('a replan after a load that already wrote the marks does not reload the sheet', () => {
+  test('a replan after a load that already wrote the marks does not reload the sheet', async () => {
     const { $, panel, renderer } = makePanel();
-    $('srcF').click();
+    await chipOnly($);
     sheetOn($);
     let current = null;
     renderer.getSheetDecorator = jest.fn(() => current);
@@ -427,9 +441,9 @@ describe('Fingering marks in one load', () => {
     panel.capture();
     expect(renderer.setSheetDecorator).toHaveBeenCalledTimes(1);
   });
-  test('marks count as shown only for the Fingering source with the sheet switch on', () => {
+  test('marks count as shown only for the Fingering source with the sheet switch on', async () => {
     const { $, panel } = makePanel();
-    $('srcF').click();
+    await chipOnly($);
     expect(panel.marksShown()).toBe(false);
     sheetOn($);
     expect(panel.marksShown()).toBe(true);
@@ -437,12 +451,55 @@ describe('Fingering marks in one load', () => {
     expect(panel.getSource()).toBe('guessed');
     expect(panel.marksShown()).toBe(false);
   });
-  test('printed fingers that were ignored are not counted as dropped locks', () => {
+  test('printed fingers that were ignored are not counted as dropped locks', async () => {
     const e2 = XML.replace('<step>E</step><octave>4</octave></pitch>', '<step>E</step><octave>2</octave></pitch><notations><technical><fingering>2</fingering></technical></notations>');
     const { $, panel } = makePanel({ xml: e2 });
-    $('srcF').click();
+    await chipOnly($);
     expect($('fmsg').textContent).toMatch(/printed finger/);
     expect($('fmsg').textContent).not.toMatch(/lock/);
     expect(panel.getFingering().plan.droppedLocks).toEqual([]);
+  });
+});
+
+const TAB_XML = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"/></part-list><part id="P1"><measure number="1">`
+  + `<attributes><divisions>1</divisions><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>TAB</sign><line>5</line></clef></attributes>`
+  + [['E', 4, 1], ['G', 4, 1]].map(([st, o, s]) => `<note><pitch><step>${st}</step><octave>${o}</octave></pitch><duration>1</duration><staff>1</staff></note>`).join('')
+  + `<backup><duration>2</duration></backup>`
+  + `<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><staff>2</staff><notations><technical><string>2</string><fret>5</fret></technical></notations></note>`
+  + `<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><staff>2</staff><notations><technical><string>1</string><fret>9</fret></technical></notations></note>`
+  + `</measure></part></score-partwise>`;
+
+describe('the score has a TAB staff', () => {
+  test('String numbers start unchecked and the follow switch shows, checked; without a tab it is the other way round', () => {
+    const t = makePanel({ xml: TAB_XML });
+    t.$('srcF').click();
+    expect(t.$('str').checked).toBe(false);
+    expect(t.$('tab').checked).toBe(true);
+    expect(t.$('tabl').hidden).toBe(false);
+    const p = makePanel();
+    p.$('srcF').click();
+    expect(p.$('str').checked).toBe(true);
+    expect(p.$('tabl').hidden).toBe(true);
+  });
+  test('following the tab fixes the strings; the tab note on string 1 fret 9 is inconsistent (G4 is not 64+9) and counted', async () => {
+    const t = makePanel({ xml: TAB_XML });
+    await chipOnly(t.$);
+    const a = t.panel.getFingering().plan.assign;
+    expect(a[0].string).toBe(2);   // E4 at string 2 fret 5, as the tab says (the plan alone would pick the open string)
+    expect(t.$('fmsg').textContent).toContain('1 tab note');
+    t.$('tab').checked = false;
+    t.$('tab').dispatchEvent(new Event('change'));
+    expect(t.panel.getFingering().plan.assign[0].string).toBe(1);
+    expect(t.$('fmsg').textContent).not.toContain('tab note');
+  });
+  test('chord names are hidden on the sheet while the marks are on, and come back when they go off', () => {
+    const t = makePanel({ xml: TAB_XML });
+    t.$('srcF').click();
+    t.$('sheet').checked = true;
+    t.$('sheet').dispatchEvent(new Event('change'));
+    expect(t.renderer.setChordsSuppressed).toHaveBeenLastCalledWith(true);
+    t.$('sheet').checked = false;
+    t.$('sheet').dispatchEvent(new Event('change'));
+    expect(t.renderer.setChordsSuppressed).toHaveBeenLastCalledWith(false);
   });
 });

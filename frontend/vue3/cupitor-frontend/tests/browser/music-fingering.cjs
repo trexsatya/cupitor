@@ -53,10 +53,10 @@ async function main() {
     let { context, page, errors } = await open(scale)
     await openPanel(page)
     assert.deepEqual(await dots(page), ['3'], 'C3 is played with the ring finger')
-    assert.equal((await marks(page)).length, 0, 'no marks on the sheet until the switch is on')
+    // The chip turns "Fingering on sheet" on: the marks are on the sheet without ticking anything.
+    assert.equal(await page.locator('#fbFingerSheet').isChecked(), true, 'the switch is on with the chip')
 
     // The sheet switch: marks appear, one per note (fingering and string numbers together).
-    await page.locator('#fbFingerSheet').check()
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
     const first = await marks(page)
     assert(first.length >= NOTES, `a mark per note: ${first.length}`)

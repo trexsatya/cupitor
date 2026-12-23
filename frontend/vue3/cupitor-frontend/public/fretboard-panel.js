@@ -4,7 +4,7 @@
 import { voicingsForNotes, findPaths, findCombinations, movementSparkline, noteAt } from './fretboard-core.js';
 import { renderFretboard } from './fretboard-render.js';
 import { equalNotes } from './music-reference-data.js';
-import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml } from './fingering-notes.js';
+import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml, tabStringsFromXml } from './fingering-notes.js';
 import { fingeringOptions, fitTuningToNotes, suggestPhraseLocks } from './fingering-plan.js';
 import { addFingeringMarks, unisonTwins } from './fingering-xml.js';
 
@@ -191,6 +191,8 @@ export function init(renderer, dom, hooks = {}) {
     decoratorFn: null,          // the decorator this panel last gave the sheet
     decoratorAssign: null,      // the assign it writes
     decoratorString: true,      // whether it writes string numbers
+    defaultsHasTab: undefined,  // whether the piece the String numbers / Follow the tab switches were last set for has a TAB staff
+    defaultsXml: null,          // the sheet XML they were set for
     applying: false,            // a decorator reload is in flight (replanFingering ignores re-entry)
     stepRenderer: renderer,     // sheet whose cursor follows stepping — main renderer, or a variation's (set per capture)
   };
@@ -444,6 +446,8 @@ export function init(renderer, dom, hooks = {}) {
     const pm = (plan.phraseMisfits || []).length;
     if (pm) parts.push(pm === 1 ? "1 note doesn't fit a phrase lock" : `${pm} notes don't fit a phrase lock`);
     if (dp) parts.push(dp === 1 ? '1 printed finger ignored' : `${dp} printed fingers ignored`);
+    const ti = followTabNow() ? state.notesCache.tab.ignored : 0;
+    if (ti) parts.push(ti === 1 ? "1 tab note doesn't match its pitch and was ignored" : `${ti} tab notes don't match their pitch and were ignored`);
     return parts.join(' · ');
   }
 
@@ -488,17 +492,41 @@ export function init(renderer, dom, hooks = {}) {
   // nothing to plan). keepIdx: keep the selected option when it still exists.
   const measureNumberAt = (i) => (renderer.measureNumberAt ? renderer.measureNumberAt(i) : null);
 
-  // The notes of `xml` and the plan options for the current locks (memoized per source and locks).
-  function planOptionsFor(xml) {
+  // The parsed notes of `xml`, its fitted tuning and what its TAB staff says (memoized per source).
+  function cacheFor(xml) {
     if (!state.notesCache || state.notesCache.xml !== xml) {
       const parsed = fingeringNotesFromXml(xml);
-      state.notesCache = { xml, notes: parsed, twins: unisonTwins(parsed), planned: null, plannedKey: null,
-        tuning: fitTuningToNotes(tuningFromXml(xml), parsed, octaveChangeFromXml(xml)) };   // the guitar is fitted to the written octave
+      const tuning = fitTuningToNotes(tuningFromXml(xml), parsed, octaveChangeFromXml(xml));   // the guitar is fitted to the written octave
+      state.notesCache = { xml, notes: parsed, twins: unisonTwins(parsed), planned: null, plannedKey: null, tuning,
+        tab: tabStringsFromXml(xml, tuning) };
     }
-    const c = state.notesCache;
-    const key = JSON.stringify([state.locks, state.phraseLocks]);
+    return state.notesCache;
+  }
+
+  // The switches start for the piece: a score with its own TAB staff follows it and shows no string numbers
+  // (the tab has them); one without shows string numbers.
+  function setTabDefaults(xml) {
+    const hasTab = cacheFor(xml).tab.hasTab;
+    state.defaultsHasTab = hasTab; state.defaultsXml = xml;
+    if (dom.fingerString) dom.fingerString.checked = !hasTab;
+    if (dom.fingerTab) dom.fingerTab.checked = hasTab;
+    if (dom.fingerTabLabel) dom.fingerTabLabel.hidden = !hasTab;
+  }
+
+  // A first piece, or one whose kind of score (with / without a TAB staff) differs: set the switches for it.
+  function syncTabDefaults(xml) { if (xml && cacheFor(xml).tab.hasTab !== state.defaultsHasTab) setTabDefaults(xml); }
+
+  const followTabNow = () => !!(state.notesCache && state.notesCache.tab.hasTab && dom.fingerTab && dom.fingerTab.checked);
+
+  // The notes of `xml` and the plan options for the current locks (memoized per source, locks and tab setting).
+  function planOptionsFor(xml) {
+    const c = cacheFor(xml);
+    const follow = followTabNow();
+    const key = JSON.stringify([state.locks, state.phraseLocks, follow]);
     if (!c.planned || c.plannedKey !== key) {
-      c.planned = c.notes.length ? fingeringOptions(c.notes, { locks: state.locks, tuning: c.tuning, phraseLocks: state.phraseLocks }) : [];
+      // following the tab: its strings are the printed strings the planner must use (a string the score prints itself wins)
+      const planNotes = follow ? c.notes.map((n) => (n.printedString == null && c.tab.strings[n.noteIdx] ? { ...n, printedString: c.tab.strings[n.noteIdx] } : n)) : c.notes;
+      c.planned = c.notes.length ? fingeringOptions(planNotes, { locks: state.locks, tuning: c.tuning, phraseLocks: state.phraseLocks }) : [];
       c.plannedKey = key;
     }
     const options = c.planned.slice();
@@ -524,6 +552,7 @@ export function init(renderer, dom, hooks = {}) {
 
   function planFingeringSteps(keepIdx) {
     const xml = renderer.getSourceXml && renderer.getSourceXml();
+    syncTabDefaults(xml);
     const { notes, options } = planOptionsFor(xml);
     if (!options.length) {
       state.fingering = null;
@@ -550,7 +579,8 @@ export function init(renderer, dom, hooks = {}) {
   // already parsed for the plan, so the writer does not read the score again.
   function makeDecorator(plan, showString) {
     const skip = state.notesCache ? state.notesCache.twins : null;
-    const fn = (xml) => addFingeringMarks(xml, plan.assign, { showString, skip });
+    const tuning = state.notesCache ? state.notesCache.tuning : undefined;
+    const fn = (xml) => addFingeringMarks(xml, plan.assign, { showString, skip, tuning });
     state.decoratorFn = fn; state.decoratorAssign = plan.assign; state.decoratorString = showString;
     return fn;
   }
@@ -561,10 +591,15 @@ export function init(renderer, dom, hooks = {}) {
       && state.decoratorAssign === plan.assign && state.decoratorString === showString);
   }
 
+  // The chord names share the space above the notes with the marks: hidden while marks are on the sheet, and
+  // back as the page's own Show chords setting says once they are off.
+  function syncChords(marksOn) { if (renderer.setChordsSuppressed) renderer.setChordsSuppressed(marksOn); }
+
   // Put the marks on the sheet (or take them off) to match the "Fingering on sheet" switch.
   function applyDecorator() {
     if (!renderer.setSheetDecorator) return;
     const on = state.source === 'fingering' && state.fingering && dom.fingerSheet && dom.fingerSheet.checked;
+    syncChords(!!on);
     if (!on && !state.decorated) return;   // nothing to clear → avoid a pointless reload
     const plan = on ? state.fingering.plan : null;
     const showString = showStringNow();
@@ -587,9 +622,11 @@ export function init(renderer, dom, hooks = {}) {
     state.phraseLocks = (phraseLocks || []).map((l) => ({ ...l }));
     state.lockChanged = false;
     const on = state.source === 'fingering' && dom.fingerSheet && dom.fingerSheet.checked && renderer.getSheetDecorator;
-    if (!on || !xml) return null;
+    syncTabDefaults(xml);
+    if (!on || !xml) { syncChords(false); return null; }
     const { options } = planOptionsFor(xml);
-    if (!options.length) return null;
+    if (!options.length) { syncChords(false); return null; }
+    syncChords(true);
     const plan = options[pickOption(options, true)];
     return makeDecorator(plan, showStringNow());   // state.decorated turns true once the load shows the marks
   }
@@ -622,6 +659,9 @@ export function init(renderer, dom, hooks = {}) {
     state.keptMsg = msg || '';
     state.locks = locks || {};
     state.fingering = null;   // a different piece or saved plan: start from the first option again
+    const xml = renderer.getSourceXml && renderer.getSourceXml();
+    if (state.source !== 'fingering') state.defaultsHasTab = undefined;   // the switches are set when the chip is first used
+    else if (xml && xml !== state.defaultsXml) setTabDefaults(xml);       // another piece: the switches start over
     replanFingering();
     if (dom.fingerMsg && !state.fingering) dom.fingerMsg.textContent = state.keptMsg;
   }
@@ -747,7 +787,7 @@ export function init(renderer, dom, hooks = {}) {
   // the already-selected chip re-captures, so it doubles as a manual refresh.
   // Fingering marks the sheet itself (capture → replanFingering); the other sources only clear them.
   function selectSource(name) {
-    if (name === 'fingering' && state.source !== 'fingering') state.fingering = null;
+    if (name === 'fingering' && state.source !== 'fingering') { state.fingering = null; if (dom.fingerSheet) dom.fingerSheet.checked = true; }   // the marks are on the sheet at once; the user can untick
     state.source = name; reflectSource(); capture();
     if (name !== 'fingering') applyDecorator();
   }
@@ -765,6 +805,7 @@ export function init(renderer, dom, hooks = {}) {
     if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }
   });
   if (dom.fingerSheet) dom.fingerSheet.addEventListener('change', () => applyDecorator());
+  if (dom.fingerTab) dom.fingerTab.addEventListener('change', () => replanFingering());
   if (dom.fingerString) dom.fingerString.addEventListener('change', () => {
     if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }
   });
@@ -830,7 +871,7 @@ export function init(renderer, dom, hooks = {}) {
   // behavior). When collapsed it only points the source — the first open then captures it.
   function setSource(name) {
     if (!name || name === state.source) return;
-    if (name === 'fingering') state.fingering = null;   // a closed panel would otherwise keep an old plan
+    if (name === 'fingering') { state.fingering = null; if (dom.fingerSheet) dom.fingerSheet.checked = true; }   // a closed panel would otherwise keep an old plan
     state.source = name;
     reflectSource();
     if (dom.panel && dom.panel.open) capture();

@@ -1358,6 +1358,7 @@ export function createMusicRenderer(container, opts = {}) {
   const counterBarWidths = new Map();
   const counterSystemGap = osmd.rules && osmd.rules.MinSkyBottomDistBetweenSystems;
   let showChords = false;        // draw stacked chord-candidate labels above each chord area
+  let chordsSuppressed = false;  // the labels are hidden whatever showChords says (fingering marks are on the sheet)
   let dimConnectors = true;      // grey out beams/stems/slurs by default to cut visual noise
   let currentZoom = 1;           // OSMD zoom in effect; system-gap detection must scale with it
   let currentKey = null;         // piece key (e.g. 'C'), for the chord detector's power-chord fallback
@@ -2034,7 +2035,7 @@ export function createMusicRenderer(container, opts = {}) {
     // <svg>, which is the inner zoom-scaled one when OSMD nests). Appending to the outer svg while
     // positioning in overlaySvg space is what pushed the labels into the left half on mobile.
     const svg = overlaySvg();
-    if (!showChords) { container.querySelectorAll('.' + CHORD_LAYER_CLASS).forEach((n) => n.remove()); return; }
+    if (!showChords || chordsSuppressed) { container.querySelectorAll('.' + CHORD_LAYER_CLASS).forEach((n) => n.remove()); return; }
     if (!svg) return;
     let selectedNotes = [];
     // Build-then-swap: notesBySystem/elBox use getScreenCTM, which can throw/return null mid-transition
@@ -3676,6 +3677,8 @@ export function createMusicRenderer(container, opts = {}) {
     },
     // Toggle the in-score chord-candidate overlay (stacked labels above each chord area).
     setShowChords(on) { showChords = !!on; redraw(); },
+    // Hide the overlay while something else owns the space above the notes; showChords itself is kept.
+    setChordsSuppressed(on) { if (chordsSuppressed === !!on) return; chordsSuppressed = !!on; redraw(); },
     // Toggle dimming of beams/stems/slurs (reduces visual noise; noteheads stay black).
     setDimConnectors(on) { dimConnectors = !!on; redraw(); },
     // Pickup/anacrusis shift (sequential − printed); the UI shows/accepts printed measure numbers.

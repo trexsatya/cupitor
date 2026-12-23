@@ -41,11 +41,17 @@ Guitar first. Piano comes later as its own design.
 4. Up to 3 fingering options are offered, each kept in a different neck area
    (open position, middle, up the neck), ranked by effort. Options that turn
    out the same are dropped.
-5. **Sheet:** a "Fingering on sheet" switch in the Fretboard panel. When it is
-   on, the sheet shows the chosen option's finger number above each note and
-   its string number in a circle. A second switch hides the string numbers.
-   The marks are added to a display copy of the MusicXML, and the sheet
-   redraws when the option changes.
+5. **Sheet:** a "Fingering on sheet" switch in the Fretboard panel, on as soon
+   as the Fingering chip is picked (the user can untick it; it stays off while
+   the chip stays selected). When it is on, the sheet shows the chosen option's
+   finger number above each note, and the chord names are hidden (they return,
+   as the page's Show chords setting says, when the marks go off). A string
+   number in a circle is shown only on a note whose string is not obvious: its
+   (string, fret) is not the lowest-fret place for its pitch in the tuning
+   (frets 0-19). A second switch, "String numbers", hides them all; it starts
+   unchecked when the score has its own TAB staff and checked otherwise. The
+   marks are added to a display copy of the MusicXML, and the sheet redraws
+   when the option changes.
 6. **Fretboard:** a new "Fingering" chip next to the existing source chips.
    It steps through the piece note by note: notes that start together are one
    step. Each dot sits where the chosen option puts it and shows its finger
@@ -106,7 +112,13 @@ Guitar first. Piano comes later as its own design.
 - Tied notes continue: no new mark on the tied-to note.
 - Grace notes get a fingering. Cue notes do not.
 - Notes on a tablature staff are not planned and get no marks; they repeat
-  the notation staff.
+  the notation staff. The tab still gives the strings: a switch "Follow the
+  score's tab" (shown only when there is a TAB staff, checked by default) makes
+  each notation note's string the string of the first tab note with the same
+  onset and pitch. Only a consistent tab note counts: its pitch must equal the
+  open string (in the fitted tuning) plus its fret. The others are ignored and
+  the panel says how many ("12 tab notes don't match their pitch and were
+  ignored"). A string the notation note prints itself wins.
 - The same pitch at the same moment in two voices is one note on the
   guitar: both get the same string, fret and finger.
 

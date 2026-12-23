@@ -1274,6 +1274,7 @@ Can you hear it?       &gt; ask()"></textarea>
         <label>Fingering <select id="fbFingerOpts"></select></label>
         <label><input type="checkbox" id="fbFingerSheet"> Fingering on sheet</label>
         <label><input type="checkbox" id="fbFingerString" checked> String numbers</label>
+        <label id="fbFingerTabLabel" hidden><input type="checkbox" id="fbFingerTab"> Follow the score's tab</label>
         <button type="button" id="fbFingerKeep" class="fb-btn">Keep this fingering</button>
         <span id="fbFingerMsg"></span>
       </div>
@@ -1632,6 +1633,8 @@ Can you hear it?       &gt; ask()"></textarea>
         fingerOpts: document.getElementById('fbFingerOpts'),
         fingerSheet: document.getElementById('fbFingerSheet'),
         fingerString: document.getElementById('fbFingerString'),
+        fingerTab: document.getElementById('fbFingerTab'),
+        fingerTabLabel: document.getElementById('fbFingerTabLabel'),
         fingerKeep: document.getElementById('fbFingerKeep'),
         fingerMsg: document.getElementById('fbFingerMsg'),
         lockRow: document.getElementById('fbLockRow'),
