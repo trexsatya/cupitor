@@ -34,8 +34,11 @@ Guitar first. Piano comes later as its own design.
      chord does not count);
    - barres;
    - high frets, with a small extra cost.
-   Open strings are cheap.
-3. Frets 0–19, standard tuning (E A D G B E).
+   Open strings are cheap while the hand is in open position. When the hand
+   is up the neck, a fretted note within reach is preferred over an open
+   string, so the hand stays in position.
+3. Frets 0–19. The tuning is read from the score (`<staff-tuning>` in the
+   staff details, e.g. drop D). Without one, standard tuning (E A D G B E).
 4. Up to 3 fingering options are offered, each kept in a different neck area
    (open position, middle, up the neck), ranked by effort. Options that turn
    out the same are dropped.
@@ -80,7 +83,7 @@ Guitar first. Piano comes later as its own design.
 
 - Piano or any other instrument.
 - Right-hand (p i m a) fingering.
-- Other tunings, capo.
+- Capo.
 - Changing the existing chord-shape "Ways to play" and "Combinations" lists.
 - Fingering for variation sheets.
 
@@ -93,8 +96,8 @@ Guitar first. Piano comes later as its own design.
 
 ## Rules for awkward input
 
-- A note outside the guitar's range (below E2, above fret 19 on the high E
-  string) gets no mark, and the panel says how many notes have none.
+- A note outside the guitar's range (below the lowest open string, above
+  fret 19 on the highest string) gets no mark, and the panel says how many notes have none.
 - More notes at once than one hand can hold: the planner keeps the highest
   and lowest notes and drops inner notes. Dropped notes get no mark.
 - Multi-part pieces: the planner uses the staff the sheet shows (the combined
@@ -103,6 +106,10 @@ Guitar first. Piano comes later as its own design.
   fingering is planned again around its locks.
 - Tied notes continue: no new mark on the tied-to note.
 - Grace notes get a fingering. Cue notes do not.
+- Notes on a tablature staff are not planned and get no marks; they repeat
+  the notation staff.
+- The same pitch at the same moment in two voices is one note on the
+  guitar: both get the same string, fret and finger.
 
 ## Approaches considered
 

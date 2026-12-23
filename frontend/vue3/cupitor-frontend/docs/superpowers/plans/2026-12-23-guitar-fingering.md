@@ -280,3 +280,23 @@ test('1600 notes plan in under 1000 ms', () => {});
 - [ ] **Step 3: Implement** the wiring and the docs.
 - [ ] **Step 4: Run** the browser test (expect PASS), then the full check script. Expect no new failures. The known flaky test is `music-chord-editing.cjs`.
 - [ ] **Step 5: Commit** "Fingering: sheet locks, Keep, docs".
+
+### Task 8: Real-score fixes (tab staff, shared notes, tuning, staying in position)
+
+Found by running the planner on the library's tabbed pieces (Ave Maria, Capricho Árabe, Samba do Avião, Carcassi Op. 60 No. 1, Recuerdos). Spec sections: goals 2–3, rules for awkward input.
+
+**Files:** `public/fingering-notes.js`, `public/fingering-plan.js`, `public/fingering-xml.js`, `public/fretboard-panel.js` and their tests.
+
+**Interfaces:**
+- `fingeringNotesFromXml(xml)` skips notes on a staff whose clef sign is `TAB` (noteIdx numbering unchanged). It also returns `tuning` via a new `tuningFromXml(xml)` → array of 6 open-string MIDI numbers, string 1 first, from `<staff-details><staff-tuning line=…>` (line 1 = lowest string); `null` when absent.
+- `fingeringOptions(notes, { locks, tuning })`: `tuning` defaults to standard `[64,59,55,50,45,40]`.
+- Unison notes (same onset, same midi, different voices) share one assignment; neither is unplaced.
+- Cost: an open string costs more when the hand position is above the open area (pos > 3) than a fretted note in reach.
+- `addFingeringMarks` never marks notes on a TAB staff.
+
+**Tests:**
+- A two-staff part with a TAB staff gives FNotes for staff 1 only.
+- Drop-D `<staff-tuning>` gives `[64,59,55,50,45,38]`, and D2 is planned on string 6, fret 0.
+- A unison in two voices: both get the same position, and unplaced is empty.
+- A position test: an A minor arpeggio at position 5 keeps E4 on s2 f5 rather than the open s1.
+- A real-score check script (not in CI) compares strings and fingers on the 5 library pieces. It reports the numbers before and after, and the open-position string match must not drop on any piece.
