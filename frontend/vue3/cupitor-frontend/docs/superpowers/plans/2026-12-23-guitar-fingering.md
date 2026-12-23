@@ -299,3 +299,24 @@ Found by running the planner on the library's tabbed pieces (Ave Maria, Capricho
 - A unison in two voices: both get the same position, and unplaced is empty.
 - An open bass under a high hand is not penalised: an A2 open bass under E4 at s2 f5 keeps the bass open.
 - A real-score check script (not in CI) compares strings and fingers on the 5 library pieces. It reports the numbers before and after, and the open-position string match must not drop on any piece.
+
+### Task 9: Melody stays in position, open strings ease shifts, octave tie-break
+
+Spec: goal 2 (melody exception and open-string shifts) and goal 3 (tuning).
+
+**Files:** `public/fingering-plan.js`, `public/fingering-plan.test.js`, `public/fretboard-panel.js` (one flag), `scripts/fingering-real-scores.mjs` if needed.
+
+**Behaviour:**
+- **Melody:** the top voice is the highest note of each onset group, plus any note still sounding above it. When the hand position is above the open area and the melody note has a fretted candidate within the hand's reach, the open-string candidate costs more. Notes that are not the melody are unaffected.
+- **Open-string pivot:** a hand shift whose group, or whose previous group, holds an open-string note that is still sounding or just played, gets a reduced shift cost.
+- **Octave tie-break:** in `fitTuningToNotes`, when the out-of-range counts tie, prefer the shift implied by the part's `<transpose><octave-change>` (−1 means the notes are written an octave up, so shift the tuning +12). Otherwise use 0. Mood Indigo and Siete Piezas must then plan near first position.
+- **Panel flag:** `decoratorFor` marks the sheet decorated only after the load succeeds.
+
+**Tests:**
+- The Recuerdos-style case: given the hand is at position 5 and the melody E4 is repeated over a fretted chord, the melody is on s2 f5.
+- The open A2 bass under E4 at s2 f5 stays open (the existing test).
+- Fret 2 → open E → fret 7: the shift happens at the open E, and its cost is lower than the same shift without the open note.
+- The octave tie-break: notes written an octave up with `octave-change -1` and no out-of-range difference → shift +12.
+- All existing tests pass unchanged.
+
+**Acceptance:** the real-score script, against hand-made tabs only (Ave Maria, Capricho Árabe, Recuerdos, Gnossienne No. 1) and printed fingers: no option of any piece gets worse on either metric. Report the table before and after for every option. Speed stays under the limits.
