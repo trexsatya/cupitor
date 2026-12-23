@@ -10,6 +10,33 @@ function fnote(i, name, over = {}) {
     grace: false, tieContinue: false, printedFinger: null, printedString: null, ...over };
 }
 const notesOf = names => names.map((n, i) => fnote(i, n));
+// Checks every onset group of a plan against the hand rules.
+function checkHand(plan, notes, { ignoreHeld = false } = {}) {
+  const placed = notes.filter(n => plan.assign[n.noteIdx] && !n.tieContinue);
+  const onsets = [...new Set(placed.map(n => n.onset))];
+  for (const t of onsets) {
+    const fresh = placed.filter(n => n.onset === t);
+    const held = ignoreHeld ? [] : placed.filter(n => n.onset < t && (n.heldUntil ?? n.end) > t);
+    const set = fresh.concat(held).map(n => plan.assign[n.noteIdx]);
+    const strings = set.map(a => a.string);
+    expect(new Set(strings).size).toBe(strings.length);                 // one note per string
+    const fr = set.filter(a => a.fret > 0);
+    for (const a of fr) for (const b of fr) {
+      if (a === b) continue;
+      if (a.finger === b.finger) { expect(a.finger).toBe(1); expect(a.fret).toBe(b.fret); continue; }   // one fret per finger
+      if (a.finger < b.finger) {
+        expect(a.fret).toBeLessThanOrEqual(b.fret);                     // order
+        if (a.fret === b.fret) expect(b.string).toBeLessThan(a.string);
+        expect(b.fret - a.fret).toBeLessThanOrEqual(b.finger - a.finger + 1);   // reach
+      }
+    }
+    const bar = fr.filter(a => a.finger === 1);
+    if (bar.length > 1) {
+      const lo = Math.min(...bar.map(a => a.string)), hi = Math.max(...bar.map(a => a.string));
+      set.filter(a => a.fret === 0).forEach(a => expect(a.string <= lo || a.string >= hi).toBe(true));
+    }
+  }
+}
 const OPEN = { 6: 40, 5: 45, 4: 50, 3: 55, 2: 59, 1: 64 };
 
 const scale = ['C3', 'D3', 'E3', 'F3', 'G3', 'A3', 'B3', 'C4'];
@@ -21,6 +48,11 @@ test('C major scale, open position = classic first position', () => {
     { string: 5, fret: 3, finger: 3 }, { string: 4, fret: 0, finger: 0 }, { string: 4, fret: 2, finger: 2 },
     { string: 4, fret: 3, finger: 3 }, { string: 3, fret: 0, finger: 0 }, { string: 3, fret: 2, finger: 2 },
     { string: 2, fret: 0, finger: 0 }, { string: 2, fret: 1, finger: 1 }]);
+});
+
+test('every option of the scale obeys the hand rules', () => {
+  const notes = notesOf(scale);
+  fingeringOptions(notes).forEach(o => checkHand(o, notes));
 });
 
 test('options are in different neck areas and distinct', () => {
@@ -136,12 +168,14 @@ describe('chords: any finger, ordered, barre only with finger 1', () => {
   test('A minor open', () => {
     const p = planFingering(chord(['A2', 'E3', 'A3', 'C4']), { anchor: 1 });
     expect(p.unplaced).toEqual([]);
+    checkHand(p, chord(['A2', 'E3', 'A3', 'C4']));
     expect(shape(p, 4)).toEqual([{ string: 5, fret: 0, finger: 0 }, { string: 4, fret: 2, finger: 2 },
       { string: 3, fret: 2, finger: 3 }, { string: 2, fret: 1, finger: 1 }]);
   });
   test('E major open', () => {
     const p = planFingering(chord(['E2', 'B2', 'E3', 'G#3', 'B3', 'E4']), { anchor: 1 });
     expect(p.unplaced).toEqual([]);
+    checkHand(p, chord(['E2', 'B2', 'E3', 'G#3', 'B3', 'E4']));
     expect(shape(p, 6)).toEqual([{ string: 6, fret: 0, finger: 0 }, { string: 5, fret: 2, finger: 2 },
       { string: 4, fret: 2, finger: 3 }, { string: 3, fret: 1, finger: 1 },
       { string: 2, fret: 0, finger: 0 }, { string: 1, fret: 0, finger: 0 }]);
@@ -156,6 +190,7 @@ describe('chords: any finger, ordered, barre only with finger 1', () => {
   test('F barre at fret 1', () => {
     const p = planFingering(chord(['F2', 'C3', 'F3', 'A3', 'C4', 'F4']), { anchor: 1 });
     expect(p.unplaced).toEqual([]);
+    checkHand(p, chord(['F2', 'C3', 'F3', 'A3', 'C4', 'F4']));
     expect(shape(p, 6)).toEqual([{ string: 6, fret: 1, finger: 1 }, { string: 5, fret: 3, finger: 3 },
       { string: 4, fret: 3, finger: 4 }, { string: 3, fret: 2, finger: 2 },
       { string: 2, fret: 1, finger: 1 }, { string: 1, fret: 1, finger: 1 }]);
@@ -168,6 +203,7 @@ test('a held bass under a high melody lets go early so every melody note is plac
   for (const o of fingeringOptions(notes)) {
     expect(o.unplaced).toEqual([]);
     [1, 2, 3, 4].forEach(i => expect(o.assign[i]).toBeTruthy());
+    checkHand(o, notes, { ignoreHeld: true });
   }
 });
 
@@ -179,4 +215,33 @@ test('only the locks that cannot be kept are dropped', () => {
   expect(p.droppedLocks.length).toBeLessThan(3);
   expect(p.assign[0].finger).toBe(3);
   [1, 2].filter(i => !p.droppedLocks.includes(i)).forEach(i => expect(p.assign[i].finger).toBe(4));
+});
+
+test('G major as a barre at fret 3 never has an open string inside the barre', () => {
+  const notes = chord(['G2', 'D3', 'G3', 'B3', 'D4', 'G4']);
+  const opts = fingeringOptions(notes);
+  expect(opts.length).toBeGreaterThan(0);
+  opts.forEach(o => { expect(o.unplaced).toEqual([]); checkHand(o, notes); });
+  // force the barre: lock every note to finger 1 or the barre is the only way
+  const p = planFingering(notes, { anchor: 3, locks: { 0: 1, 5: 1 } });
+  checkHand(p, notes);
+});
+
+test('reach: finger 1 at fret 3 and finger 3 at fret 7 is never produced', () => {
+  const pat = ['G2', 'B2', 'D3', 'G3', 'D4', 'B4', 'G4', 'E4', 'C4'];
+  const notes = Array.from({ length: 4 }, (_, k) => pat.slice(k, k + 4).map((n, i) => fnote(k * 4 + i, n, { onset: k * 48, end: (k + 1) * 48 }))).flat();
+  fingeringOptions(notes).forEach(o => checkHand(o, notes));
+});
+
+test('1600 notes in 3-4 note chords, all three options, under 1000 ms', () => {
+  const shapes = [['E3', 'B3', 'E4'], ['A2', 'E3', 'A3', 'C4'], ['D3', 'A3', 'D4', 'F#4'], ['G2', 'D3', 'G3', 'B3'],
+    ['C3', 'G3', 'C4', 'E4'], ['F2', 'C3', 'F3', 'A3']];
+  const notes = [];
+  for (let g = 0; notes.length < 1600; g++) {
+    shapes[g % shapes.length].forEach(n => { if (notes.length < 1600) notes.push(fnote(notes.length, n, { onset: g * 48, end: (g + 1) * 48 })); });
+  }
+  const t = Date.now();
+  const opts = fingeringOptions(notes);
+  expect(Date.now() - t).toBeLessThan(1000);
+  expect(opts.length).toBeGreaterThan(0);
 });

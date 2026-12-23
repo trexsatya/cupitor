@@ -8,6 +8,7 @@ const OPEN_MIDI = { 1: 64, 2: 59, 3: 55, 4: 50, 5: 45, 6: 40 };
 const MAX_FRET = 19;
 const MAX_POS = 16;
 const BEAM_WIDTH = 40;
+const CHORD_BEAM_WIDTH = 4;   // chords branch far more, so keep fewer states after them
 const MAX_RELEASE = 3;
 const ANCHORS = [[1, 'Open position'], [5, 'Middle of the neck'], [9, 'Up the neck']];
 
@@ -59,6 +60,14 @@ function subsets(arr, r) {
 // Order rule for fretted fingers sounding together: a lower finger sits on a lower-or-equal fret;
 // on the same fret the higher finger is on the thinner string. Only finger 1 may repeat (barre).
 // Returns 0 (ok), 1 (ok, barre) or -1 (not allowed).
+// A finger-1 barre needs every string between its outermost strings fretted at or above the barre.
+function barreOverOpen(entries) {
+  let lo = 99, hi = 0, fret = 0, n = 0;
+  for (const e of entries) if (e.finger === 1) { n++; fret = e.fret; lo = Math.min(lo, e.string); hi = Math.max(hi, e.string); }
+  if (n < 2) return false;
+  return entries.some(e => e.fret === 0 && e.string > lo && e.string < hi);
+}
+
 function fits(sounding, finger, fret, string) {
   let barre = 0;
   for (const e of sounding) {
@@ -67,7 +76,11 @@ function fits(sounding, finger, fret, string) {
       barre = 1;
     } else if (e.finger < finger) {
       if (e.fret > fret || (e.fret === fret && string > e.string)) return -1;
-    } else if (fret > e.fret || (fret === e.fret && e.string > string)) return -1;
+      if (fret - e.fret > finger - e.finger + 1) return -1;   // reach
+    } else {
+      if (fret > e.fret || (fret === e.fret && e.string > string)) return -1;
+      if (e.fret - fret > e.finger - finger + 1) return -1;   // reach
+    }
   }
   return barre;
 }
@@ -91,7 +104,8 @@ function expand(st, group, onset) {
       if (!multi && st.pos >= lo && st.pos <= hi) continue;
       for (let p = lo; p <= hi; p++) set.add(p);
     }
-    poses = [...set];
+    // a hand position is useless if some note has no string it can reach from there
+    poses = [...set].filter(pos => group.every(n => n.cands.some(c => c.fret === 0 || (c.fret >= pos - 1 && c.fret <= pos + 4))));
   }
   // a lone note with a free hand takes its home finger (or a stretch); chords and held notes may bend
   const maxOff = group.length > 1 || heldFretted.length ? 2 : 1;
@@ -101,9 +115,13 @@ function expand(st, group, onset) {
   for (const pos of poses) {
     const shift = pos === st.pos ? 0 : W.shiftBase + W.shiftPerFret * Math.abs(pos - st.pos);
     const usedStrings = new Set(heldStrings);
+    const heldOpen = held.filter(h => h.fret === 0).map(h => ({ finger: 0, fret: 0, string: h.string }));
     const sounding = heldFretted.map(h => ({ finger: h.finger, fret: h.fret, string: h.string }));
     const rec = (i, cost, barreCount) => {
       if (i === group.length) {
+        const all = sounding.concat(picks.filter(p => p[2] === 0).map(p => ({ finger: 0, fret: 0, string: p[1] })),
+          heldOpen);
+        if (barreOverOpen(all)) return;
         const total = cost + (barreCount > 0 ? W.barre + W.barreExtra * (barreCount - 1) : 0);
         const last = {};
         picks.forEach(p => { if (p[3] > 0) last[p[3]] = p[1]; });
@@ -213,7 +231,7 @@ function step(beam, group, anchor, release = 0) {
       }
     }
   }
-  return [...best.values()].sort((a, b) => a.score - b.score).slice(0, BEAM_WIDTH);
+  return [...best.values()].sort((a, b) => a.score - b.score).slice(0, group.length > 1 ? CHORD_BEAM_WIDTH : BEAM_WIDTH);
 }
 
 // Play the group normally; if that fails, lift held notes early, fewest first.
