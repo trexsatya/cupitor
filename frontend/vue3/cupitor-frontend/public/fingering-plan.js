@@ -200,8 +200,8 @@ function childrenOf(group, pos, held, hk, nextOnset) {
 const median = (v) => { const a = v.slice().sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : 0; };
 
 // The notes noteIdx from..to that a string lock holds (a Set of noteIdx).
-// With several voices in the range: the notes of the voice with the highest median pitch, and any note of
-// another voice that sounds above one of them at the same moment.
+// With several voices in the range: the top note of each onset in the voice with the highest median pitch,
+// and any note that sounds above one of them at the same moment.
 // With one voice: the top note of each onset, except a bass note between them: one that is more than
 // BASS_BELOW below the median of the top notes and a leap of more than BASS_BELOW from the top note on each side.
 export function melodyOf(notes, from, to) {
@@ -215,7 +215,10 @@ export function melodyOf(notes, from, to) {
       const med = median(sel.filter(n => voiceOf(n) === v).map(n => n.midi));
       if (med > bestMed) { best = v; bestMed = med; }
     }
-    const mel = sel.filter(n => voiceOf(n) === best);
+    // within the melody voice only the top note of each onset (a chord's other notes are not melody)
+    const top = new Map();
+    for (const n of sel) if (voiceOf(n) === best) { const t = top.get(n.onset); if (!t || n.midi > t.midi) top.set(n.onset, n); }
+    const mel = [...top.values()];
     mel.forEach(n => out.add(n.noteIdx));
     for (const x of sel) {
       if (out.has(x.noteIdx)) continue;
@@ -523,22 +526,25 @@ export function suggestPhraseLocks(notes, { locks = {}, phraseLocks = [], tuning
     const frets = sub.filter(n => n.onset === t && current[n.noteIdx] && current[n.noteIdx].fret > 0).map(n => current[n.noteIdx].fret);
     if (frets.length) { anchor = Math.max(1, Math.min(MAX_POS, Math.min(...frets))); break; }
   }
-  const planWith = (extra, pins) => {
-    const plan = planFingering(sub, { anchor, locks, tuning, pinned: pins, phraseLocks: extra ? phraseLocks.concat([extra]) : phraseLocks });
+  const active = [...phraseLocks].reverse().find(l => l.fromNoteIdx === fromNoteIdx && l.toNoteIdx === toNoteIdx);
+  const planWith = (extra, pins, without) => {
+    const base0 = without ? phraseLocks.filter(l => l !== without) : phraseLocks;
+    const plan = planFingering(sub, { anchor, locks, tuning, pinned: pins, phraseLocks: extra ? base0.concat([extra]) : base0 });
     const places = melody.map(i => plan.assign[i]);
     return { plan, places: places.map(a => a && [a.string, a.fret]), key: JSON.stringify(places.map(a => a && [a.string, a.fret])), misfits: plan.phraseMisfits.filter(i => i >= fromNoteIdx && i <= toNoteIdx).length };
   };
   const effort = (r) => Math.round(r.plan.cost);
   const fretsOf = (assignOf) => melody.map(i => assignOf[i]).filter(a => a && a.fret > 0).map(a => a.fret);
-  const base = planWith(null, allPins);
-  const strs = [...new Set(melody.map(i => current[i]).filter(Boolean).map(a => a.string))].sort((a, b) => a - b);
-  const fr = median(fretsOf(current));
+  // With a lock active on this selection, the first line is the plan without it ("No lock"); else the plan as it stands.
+  const base = active ? planWith(null, contextPins, active) : planWith(null, allPins);
+  const shown = active ? base.plan.assign : current;
+  const strs = [...new Set(melody.map(i => shown[i]).filter(Boolean).map(a => a.string))].sort((a, b) => a - b);
+  const fr = median(fretsOf(shown));
   const where = strs.length === 0 ? 'no notes' : (strs.length === 1 ? `string ${strs[0]}` : `strings ${strs[0]}–${strs[strs.length - 1]}`);
   const places = (assignOf) => melody.map(i => assignOf[i] && [assignOf[i].string, assignOf[i].fret]);
-  const out = [{ label: `As planned now (${where}${fr ? `, around fret ${fr}` : ', open'}) · effort ${effort(base)}`, effort: effort(base), misfits: base.misfits, places: places(current) }];
-  const seen = new Set([JSON.stringify(places(current))]);
+  const out = [{ label: `${active ? 'No lock' : 'As planned now'} (${where}${fr ? `, around fret ${fr}` : ', open'}) · effort ${effort(base)}`, effort: effort(base), misfits: base.misfits, places: places(shown), ...(active ? { noLock: true } : {}) }];
+  const seen = new Set([JSON.stringify(places(shown))]);
   const fitText = (m) => (m ? `${m} notes don't fit` : 'all notes fit');
-  const active = [...phraseLocks].reverse().find(l => l.fromNoteIdx === fromNoteIdx && l.toNoteIdx === toNoteIdx);
   const make = (kind, v) => {
     const r = planWith({ fromNoteIdx, toNoteIdx, [kind]: v }, contextPins);
     const e = kind === 'string'

@@ -323,6 +323,13 @@ describe('Phrase locks', () => {
     const checked = () => [...$('llist').querySelectorAll('input')].filter((i) => i.checked).map((i) => i.parentElement.textContent.trim());
     expect(checked()).toHaveLength(1);
     expect(checked()[0]).toMatch(/^String 2 ·/);
+    expect($('llist').querySelector('label').textContent.trim()).toMatch(/^No lock \(/);
+    pick($, 'No lock');
+    expect(panel._state.phraseLocks).toEqual([]);
+    expect(JSON.stringify(panel.getFingering().plan.assign)).toBe(before);
+    pick($, 'String 2 ·');
+    expect(panel._state.phraseLocks).toHaveLength(1);
+    panel.refreshSuggestions();
     $('lchips').querySelector('button').click();
     expect(panel._state.phraseLocks).toEqual([]);
     expect($('lchips').hidden).toBe(true);

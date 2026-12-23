@@ -686,7 +686,7 @@ export function init(renderer, dom, hooks = {}) {
         // the line that matches the phrase lock active on this selection is checked, else "As planned now"
         const act = show ? [...state.phraseLocks].reverse().find((l) => l.fromNoteIdx === state.suggestions[0].fromNoteIdx && l.toNoteIdx === state.suggestions[0].toNoteIdx) : null;
         let on = act ? state.suggestions.findIndex((sg) => (sg.string != null && sg.string === act.string) || (sg.position != null && sg.position === act.position)) : -1;
-        if (on < 0) on = 0;
+        if (on < 0) on = act ? -1 : 0;   // a lock is active: "As planned now" is never the checked line
         if (show) state.suggestions.forEach((sg, i) => {
           const lab = document.createElement('label');
           const rb = document.createElement('input');
@@ -719,6 +719,11 @@ export function init(renderer, dom, hooks = {}) {
 
   function applySuggestion(i) {
     const sg = state.suggestions[i];
+    if (sg && sg.noLock) {   // "No lock": remove the lock active on this selection, as its chip's ✕ does
+      const at = state.phraseLocks.map((l) => l.fromNoteIdx === sg.fromNoteIdx && l.toNoteIdx === sg.toNoteIdx).lastIndexOf(true);
+      if (at >= 0) { state.phraseLocks.splice(at, 1); phraseLocksChanged(); } else renderLockUI();
+      return;
+    }
     if (!sg || (sg.string == null && sg.position == null)) { renderLockUI(); return; }   // "As planned now" adds no lock
     const lock = { fromNoteIdx: sg.fromNoteIdx, toNoteIdx: sg.toNoteIdx };
     if (sg.string != null) lock.string = sg.string; else lock.position = sg.position;

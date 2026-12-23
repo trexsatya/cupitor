@@ -490,7 +490,9 @@ describe('suggestPhraseLocks', () => {
     const locked = planFingering(notes, { phraseLocks: pl });
     const s = suggestPhraseLocks(notes, { fromNoteIdx: 4, toNoteIdx: 7, phraseLocks: pl, assign: locked.assign });
     expect(s.filter(x => x.active).map(x => x.string)).toEqual([2]);
-    expect(s[0].label).toMatch(/^As planned now \(string 2/);
+    expect(s[0].label).toMatch(/^No lock \(/);
+    expect(s[0].noLock).toBe(true);
+    expect(s.filter(x => /^As planned now/.test(x.label))).toEqual([]);
   });
 });
 
@@ -507,6 +509,19 @@ describe('melody of a selection', () => {
     expect(p.phraseMisfits).toEqual([]);
     notes.filter(n => n.voice === '1').forEach(n => expect(p.assign[n.noteIdx]).toMatchObject({ string: 2, fret: 5 }));
     notes.filter(n => n.voice === '2').forEach(n => expect(p.assign[n.noteIdx]).toMatchObject({ string: 3, fret: 0 }));
+  });
+  test('sixths in voice 1: a string-2 lock holds the upper notes only, no misfits', () => {
+    const notes = [];
+    for (let i = 0; i < 4; i++) {
+      notes.push(fnote(notes.length, 'G4', { onset: i * 48, end: i * 48 + 48, voice: '1' }));   // upper note
+      notes.push(fnote(notes.length, 'E4', { onset: i * 48, end: i * 48 + 48, voice: '1' }));   // lower note of the sixth... a third below
+      notes.push(fnote(notes.length, 'C3', { onset: i * 48, end: i * 48 + 48, voice: '2' }));
+    }
+    expect([...melodyOf(notes, 0, 11)].sort((a, b) => a - b)).toEqual([0, 3, 6, 9]);
+    const p = planFingering(notes, { phraseLocks: [{ fromNoteIdx: 0, toNoteIdx: 11, string: 2 }] });
+    expect(p.phraseMisfits).toEqual([]);
+    [0, 3, 6, 9].forEach(i => expect(p.assign[i].string).toBe(2));
+    [1, 4, 7, 10].forEach(i => expect(p.assign[i].string).not.toBe(2));
   });
   test('a note of another voice that sounds above the melody voice counts as melody', () => {
     const notes = [fnote(0, 'E4', { voice: '1', onset: 0, end: 96 }), fnote(1, 'B4', { voice: '2', onset: 48, end: 96 }), fnote(2, 'C3', { voice: '2', onset: 0, end: 48 }), fnote(3, 'C3', { voice: '2', onset: 96, end: 144 }), fnote(4, 'E4', { voice: '1', onset: 96, end: 144 })];

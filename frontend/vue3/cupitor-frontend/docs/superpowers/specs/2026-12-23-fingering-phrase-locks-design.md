@@ -13,7 +13,7 @@ Editors often play a whole phrase on one string or in one hand position for its 
 
 ## Rules
 - A string lock applies to melody notes only. Within the selection:
-  - with several voices, the melody is the notes of the voice with the highest median pitch, plus any note of another voice that sounds above one of them at the same moment;
+  - with several voices, the melody is the top note of each onset in the voice with the highest median pitch (the other notes of a chord in that voice are not melody), plus any note that sounds above one of them at the same moment;
   - with one voice, the melody is the highest note of each onset group, except a bass note between melody notes: one more than 6 semitones below the median of the top notes, with a leap of more than 6 semitones from the top note on each side. A stepwise dip is melody.
   - Basses and inner notes stay free.
 - A position lock keeps finger 1 at that fret for every fretted note in the selection (normal stretches allowed); open strings stay allowed.

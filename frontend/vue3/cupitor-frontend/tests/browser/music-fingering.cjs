@@ -212,10 +212,19 @@ async function main() {
     const checkedLine = () => page.evaluate(() => [...document.querySelectorAll('#fbLockList input')].filter(i => i.checked).map(i => i.parentElement.textContent.trim()))
     await page.waitForFunction(() => { const c = [...document.querySelectorAll('#fbLockList input')].filter(i => i.checked); return c.length === 1 && /^String 2 ·/.test(c[0].parentElement.textContent.trim()) })
     assert.equal((await checkedLine()).length, 1)
-    await page.waitForFunction(() => /^As planned now \(string 2/.test(document.querySelector('#fbLockList label')?.textContent.trim() || ''))   // the list is planned again from the new plan
+    await page.waitForFunction(() => /^No lock \(/.test(document.querySelector('#fbLockList label')?.textContent.trim() || ''))   // the list is planned again from the new plan
     assert.match((await checkedLine())[0], /^String 2 ·/)
     const lockedMarks = await marks(page)
     await page.screenshot({ path: process.env.PHRASE_SHOT_CHIP || path.join(require('node:os').tmpdir(), 'phrase-locks-chip.png'), fullPage: true })
+    // With the lock active, line 0 is the plan without it; picking it removes the lock like the chip's ✕.
+    assert.match((await page.locator('#fbLockList label').first().textContent()).trim(), /^No lock \(/)
+    await page.locator('#fbLockList label').first().locator('input').click()
+    await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
+    await page.waitForFunction(before => JSON.stringify([...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent)) === before, JSON.stringify(plain))
+    await page.waitForFunction(() => { const c = [...document.querySelectorAll('#fbLockList input')].filter(i => i.checked); return c.length === 1 && /^As planned now/.test(c[0].parentElement.textContent.trim()) })
+    await page.locator('#fbLockList label', { hasText: 'String 2 ·' }).locator('input').click()
+    await page.locator('#fbLockChips button').waitFor({ state: 'visible' })
+    await page.waitForFunction(() => /^No lock \(/.test(document.querySelector('#fbLockList label')?.textContent.trim() || ''))
     // Keep saves the phrase lock; a transposed sheet has none.
     await page.locator('#fbFingerKeep').click()
     await page.waitForFunction(async () => { const d = await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths'); return d.fingering && d.fingering.phraseLocks && d.fingering.phraseLocks.length === 1 })
