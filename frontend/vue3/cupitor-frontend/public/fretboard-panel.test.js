@@ -319,10 +319,17 @@ describe('Phrase locks', () => {
     expect(panel.getFingering().phraseLocks).toEqual([{ fromNoteIdx: 4, toNoteIdx: 11, string: 2 }]);
     expect(JSON.stringify(panel.getFingering().plan.assign)).not.toBe(before);
     expect(panel.getFingering().plan.assign[5]).toMatchObject({ string: 2, fret: 8 });
+    panel.refreshSuggestions();
+    const checked = () => [...$('llist').querySelectorAll('input')].filter((i) => i.checked).map((i) => i.parentElement.textContent.trim());
+    expect(checked()).toHaveLength(1);
+    expect(checked()[0]).toMatch(/^String 2 ·/);
     $('lchips').querySelector('button').click();
     expect(panel._state.phraseLocks).toEqual([]);
     expect($('lchips').hidden).toBe(true);
     expect(JSON.stringify(panel.getFingering().plan.assign)).toBe(before);
+    panel.refreshSuggestions();
+    expect(checked()).toHaveLength(1);
+    expect(checked()[0]).toMatch(/^As planned now/);
   });
   test('As planned now adds no lock; setKept loads saved phrase locks and decoratorFor replaces them', () => {
     const { $, panel } = makePanel({ xml: PHRASE_XML });

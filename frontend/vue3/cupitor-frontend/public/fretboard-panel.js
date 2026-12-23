@@ -683,10 +683,14 @@ export function init(renderer, dom, hooks = {}) {
       if (dom.lockLabel) dom.lockLabel.textContent = show ? `Lock selection (${state.suggestRange.text}):` : '';
       if (dom.lockList) {
         dom.lockList.innerHTML = '';
+        // the line that matches the phrase lock active on this selection is checked, else "As planned now"
+        const act = show ? [...state.phraseLocks].reverse().find((l) => l.fromNoteIdx === state.suggestions[0].fromNoteIdx && l.toNoteIdx === state.suggestions[0].toNoteIdx) : null;
+        let on = act ? state.suggestions.findIndex((sg) => (sg.string != null && sg.string === act.string) || (sg.position != null && sg.position === act.position)) : -1;
+        if (on < 0) on = 0;
         if (show) state.suggestions.forEach((sg, i) => {
           const lab = document.createElement('label');
           const rb = document.createElement('input');
-          rb.type = 'radio'; rb.name = 'fbLockPick'; rb.value = '' + i; rb.checked = i === 0;
+          rb.type = 'radio'; rb.name = 'fbLockPick'; rb.value = '' + i; rb.checked = i === on;
           lab.appendChild(rb);
           lab.appendChild(document.createTextNode(' ' + sg.label));
           dom.lockList.appendChild(lab);
@@ -715,7 +719,7 @@ export function init(renderer, dom, hooks = {}) {
 
   function applySuggestion(i) {
     const sg = state.suggestions[i];
-    if (!sg || (sg.string == null && sg.position == null)) return;   // "As planned now" adds no lock
+    if (!sg || (sg.string == null && sg.position == null)) { renderLockUI(); return; }   // "As planned now" adds no lock
     const lock = { fromNoteIdx: sg.fromNoteIdx, toNoteIdx: sg.toNoteIdx };
     if (sg.string != null) lock.string = sg.string; else lock.position = sg.position;
     // a lock that lies wholly inside the new one is replaced by it; a newer lock wins over any older one

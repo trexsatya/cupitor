@@ -201,20 +201,26 @@ async function main() {
     const plain = await marks(page)
     const plainOpts = await page.locator('#fbFingerOpts option').allTextContents()
     await page.screenshot({ path: process.env.PHRASE_SHOT || path.join(require('node:os').tmpdir(), 'phrase-locks-list.png'), fullPage: true })
-    const second = lines[1].trim().match(/^(String (\d)|Position (\d+))/)
-    const chipText = 'm1 · ' + (second[2] ? 'string ' + second[2] : 'position ' + second[3]) + ' ✕'
-    await page.locator('#fbLockList label').nth(1).locator('input').click()   // the list is drawn again from the new plan, so the clicked radio goes away
+    const stringLine = page.locator('#fbLockList label', { hasText: 'String 2 ·' })
+    assert.equal(await stringLine.count(), 1, 'String 2 is offered: ' + lines.join(' | '))
+    const chipText = 'm1 · string 2 ✕'
+    await stringLine.locator('input').click()   // the list is drawn again from the new plan
     await page.locator('#fbLockChips button').waitFor({ state: 'visible' })
     assert.equal(await page.locator('#fbLockChips button').textContent(), chipText)
     await page.waitForFunction(before => JSON.stringify([...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent)) !== before, JSON.stringify(plain))
-    await page.waitForFunction(() => document.querySelector('#fbLockList input')?.checked === true)   // the list follows the new plan
+    // after the redraw the picked line, not "As planned now", is the checked one
+    const checkedLine = () => page.evaluate(() => [...document.querySelectorAll('#fbLockList input')].filter(i => i.checked).map(i => i.parentElement.textContent.trim()))
+    await page.waitForFunction(() => { const c = [...document.querySelectorAll('#fbLockList input')].filter(i => i.checked); return c.length === 1 && /^String 2 ·/.test(c[0].parentElement.textContent.trim()) })
+    assert.equal((await checkedLine()).length, 1)
+    await page.waitForFunction(() => /^As planned now \(string 2/.test(document.querySelector('#fbLockList label')?.textContent.trim() || ''))   // the list is planned again from the new plan
+    assert.match((await checkedLine())[0], /^String 2 ·/)
     const lockedMarks = await marks(page)
     await page.screenshot({ path: process.env.PHRASE_SHOT_CHIP || path.join(require('node:os').tmpdir(), 'phrase-locks-chip.png'), fullPage: true })
     // Keep saves the phrase lock; a transposed sheet has none.
     await page.locator('#fbFingerKeep').click()
     await page.waitForFunction(async () => { const d = await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths'); return d.fingering && d.fingering.phraseLocks && d.fingering.phraseLocks.length === 1 })
     const savedLocks = await page.evaluate(async () => (await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths')).fingering.phraseLocks)
-    assert.deepEqual(savedLocks, [{ fromNoteIdx: 0, toNoteIdx: 3, ...(second[2] ? { string: +second[2] } : { position: +second[3] }) }])
+    assert.deepEqual(savedLocks, [{ fromNoteIdx: 0, toNoteIdx: 3, string: 2 }])
     await page.selectOption('#transposeKey', { index: 3 })
     await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
     await page.selectOption('#transposeKey', await page.locator('#transposeKey option', { hasText: 'original' }).getAttribute('value'))
@@ -222,6 +228,7 @@ async function main() {
     // the chip's remove button restores the plan
     await page.locator('#fbLockChips button').click()
     await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
+    await page.waitForFunction(() => { const c = [...document.querySelectorAll('#fbLockList input')].filter(i => i.checked); return c.length === 1 && /^As planned now/.test(c[0].parentElement.textContent.trim()) })
     // The plan is back to the one without the lock: the same options, and the lock's marks are gone.
     await page.waitForFunction(({ before, opts }) => JSON.stringify([...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent)) !== before
       && JSON.stringify([...document.querySelectorAll('#fbFingerOpts option')].map(o => o.textContent.replace(/^Kept$/, '')).filter(Boolean)) === opts, { before: JSON.stringify(lockedMarks), opts: JSON.stringify(plainOpts) })
