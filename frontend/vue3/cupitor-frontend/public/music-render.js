@@ -1368,6 +1368,7 @@ export function createMusicRenderer(container, opts = {}) {
   const selectedChords = new Set();   // manually-picked best-match chord names (multi-select; persisted per vocab item)
   let measureHighlight = null;   // [from,to] of a captured vocab range to shade behind the notes
   let stepHighlight = null;      // [from,to] of the current fretboard step's measures (blue band)
+  let lockBracketList = [];      // [{from,to,title,onClick}] — the bars of each fingering phrase lock, bracketed above the staff and clickable
   let phraseBandList = [];       // [{from,to,fill,opacity}] — the bars of a detected phrase's every
                                  // occurrence, shaded in the family's colour. Many ranges at once
                                  // (unlike the two single-range bands above), each with its own tint so
@@ -2311,6 +2312,49 @@ export function createMusicRenderer(container, opts = {}) {
     shadeMeasureRange(svg, measureList, stepHighlight, { cls: STEP_HL_CLASS, fill: '#1565c0', opacity: '0.18' });
   }
 
+  // A bracket above the bars of each lock in lockBracketList, one per system the lock spans. It is drawn over the
+  // notes, takes clicks (and Enter / Space) and calls its lock's onClick. Rebuilt from postRender after every render.
+  const LOCK_BRACKET_CLASS = 'lock-bracket-layer';
+  const LOCK_BRACKET_COLOR = '#d97706';
+  function applyLockBrackets() {
+    if (!container || !container.querySelectorAll) return;
+    container.querySelectorAll('.' + LOCK_BRACKET_CLASS).forEach((n) => n.remove());
+    if (!lockBracketList.length) return;
+    const svg = container.querySelector('svg');
+    const measureList = osmd.graphic && osmd.graphic.measureList;
+    if (!svg || !measureList || !measureList.length) return;
+    lockBracketList.forEach((lock) => {
+      const runs = [];
+      measureBoxesInRange(measureList, lock.from, lock.to).forEach((b) => {
+        const last = runs[runs.length - 1];
+        if (last && Math.abs(last.y1 - b.y1) < 1 && b.abs === last.lastAbs + 1) { last.x2 = Math.max(last.x2, b.x2); last.lastAbs = b.abs; }
+        else runs.push({ x1: b.x1, y1: b.y1, x2: b.x2, lastAbs: b.abs });
+      });
+      runs.forEach((r) => {
+        const x1 = r.x1 + 2, x2 = r.x2 - 2, y = Math.max(8, r.y1 - SHADE_PAD_Y - 2);
+        const g = document.createElementNS(SVG_NS, 'g');
+        g.setAttribute('class', LOCK_BRACKET_CLASS);
+        g.setAttribute('role', 'button');
+        g.setAttribute('tabindex', '0');
+        g.setAttribute('aria-label', lock.title);
+        g.style.cursor = 'pointer';
+        const title = document.createElementNS(SVG_NS, 'title');
+        title.textContent = lock.title;
+        const hit = document.createElementNS(SVG_NS, 'rect');   // a wider target than the thin line
+        hit.setAttribute('x', x1); hit.setAttribute('y', y - 6); hit.setAttribute('width', Math.max(2, x2 - x1)); hit.setAttribute('height', 14);
+        hit.setAttribute('fill', 'transparent');
+        const line = document.createElementNS(SVG_NS, 'path');
+        line.setAttribute('d', `M${x1} ${y + 5} V${y} H${x2} V${y + 5}`);
+        line.setAttribute('fill', 'none'); line.setAttribute('stroke', LOCK_BRACKET_COLOR); line.setAttribute('stroke-width', '2');
+        g.append(title, hit, line);
+        const fire = (e) => { e.stopPropagation(); e.preventDefault(); lock.onClick(); };
+        g.addEventListener('click', fire);
+        g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fire(e); });
+        svg.appendChild(g);
+      });
+    });
+  }
+
   // Grey out the beams/stems/slurs (VexFlow vf-* groups) so the noteheads stand out. Re-applied
   // after each render (osmd.render() repaints them black); a no-op when off / without a DOM svg.
   function applyDimConnectors() {
@@ -3147,6 +3191,7 @@ export function createMusicRenderer(container, opts = {}) {
     applyNoteNames();
     applyBeatCounters();
     applyMeasureHighlight();
+    applyLockBrackets();
     applyChordOverlay();
     applyChordWindow();
     // Where the suppression grey sits in the paint order is decided by the Suppress-notes toggle.
@@ -4237,6 +4282,13 @@ export function createMusicRenderer(container, opts = {}) {
     // dots), independent of the vocab-range highlight. Tracks stepping; persists across re-renders.
     highlightStepMeasures(range) { stepHighlight = (range && range.length === 2) ? [range[0], range[1]] : null; applyMeasureHighlight(); },
     clearStepHighlight() { stepHighlight = null; applyMeasureHighlight(); },
+    // Bracket the bars of each fingering phrase lock: [{ from, to, title, onClick }] (bar numbers as the step band
+    // uses). Clicking a bracket calls its onClick. Replaces the previous brackets; persists across re-renders.
+    setLockBrackets(list) {
+      lockBracketList = (list || []).filter((l) => l && Number.isFinite(l.from) && Number.isFinite(l.to) && typeof l.onClick === 'function')
+        .map((l) => ({ from: Math.min(l.from, l.to), to: Math.max(l.from, l.to), title: l.title || 'Remove this lock', onClick: l.onClick }));
+      applyLockBrackets();
+    },
     // Position the OSMD cursor at an absolute onset beat (quarter-beats from the score start — the same
     // scale as a schedule event's `beat`) and show it. Lets the sheet cursor follow fretboard stepping:
     // reset, then step forward to the first entry at/after `beat`. No-op if the cursor isn't ready yet.

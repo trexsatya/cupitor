@@ -192,41 +192,46 @@ async function main() {
     assert.equal(await page.locator('#fbLockRow').isVisible(), false, 'no suggestions without a selection')
     await openDrawerTab(page, 'chords')
     await page.locator('.btn.toggle[data-for="chordWindowChk"]').click()
-    await page.locator('#toolDrawer .drawer-close').click()   // the drawer covers the fretboard panel's right side
     await page.locator('#fbLockRow').waitFor({ state: 'visible' })
     assert.equal(await page.locator('#fbLockLabel').textContent(), 'Lock selection (m1):')
-    const lines = await page.locator('#fbLockList label').allTextContents()
-    assert.match(lines[0], /^\s*As planned now \(/)
+    const options = () => page.locator('#fbLockList button.fb-lock-opt')
+    const lines = await options().allTextContents()
+    assert.match(lines[0], /^✓ As planned now \(/)
     assert(lines.length >= 2 && lines.length <= 5, 'suggestions: ' + lines.join(' | '))
-    assert(lines.slice(1).every(l => /^\s*(String [1-6] · around fret \d+|Position \d+) · effort \d+ · (all notes fit|\d+ notes don't fit)$/.test(l)), lines.join(' | '))
-    assert.equal(await page.locator('#fbLockList input').first().isChecked(), true, 'As planned now is selected')
+    assert(lines.slice(1).every(l => /^(String [1-6] · around fret \d+|Position \d+) · effort \d+ · (all notes fit|\d+ notes don't fit)$/.test(l)), lines.join(' | '))
+    assert.equal(await options().first().getAttribute('aria-pressed'), 'true', 'As planned now is pressed')
+    assert.equal(await page.locator('#fbLockList input').count(), 0, 'the suggestions are buttons, not radios')
     const plain = await marks(page)
     const plainOpts = await page.locator('#fbFingerOpts option').allTextContents()
     await page.screenshot({ path: process.env.PHRASE_SHOT || path.join(require('node:os').tmpdir(), 'phrase-locks-list.png'), fullPage: true })
-    const stringLine = page.locator('#fbLockList label', { hasText: 'String 2 ·' })
+    const stringLine = options().filter({ hasText: 'String 2 ·' })
     assert.equal(await stringLine.count(), 1, 'String 2 is offered: ' + lines.join(' | '))
     const chipText = 'm1 · string 2 ✕'
-    await stringLine.locator('input').click()   // the list is drawn again from the new plan
-    await page.locator('#fbLockChips button').waitFor({ state: 'visible' })
+    const pressedLine = () => page.evaluate(() => [...document.querySelectorAll('#fbLockList button.fb-lock-opt[aria-pressed="true"]')].map(b => b.textContent.trim()))
+    const pick = async () => { await options().filter({ hasText: 'String 2 ·' }).click(); await page.locator('#fbLockChips button').waitFor({ state: 'visible' }) }
+    await pick()   // the list is drawn again from the new plan
     assert.equal(await page.locator('#fbLockChips button').textContent(), chipText)
     await page.waitForFunction(before => JSON.stringify([...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent)) !== before, JSON.stringify(plain))
-    // after the redraw the picked line, not "As planned now", is the checked one
-    const checkedLine = () => page.evaluate(() => [...document.querySelectorAll('#fbLockList input')].filter(i => i.checked).map(i => i.parentElement.textContent.trim()))
-    await page.waitForFunction(() => { const c = [...document.querySelectorAll('#fbLockList input')].filter(i => i.checked); return c.length === 1 && /^String 2 ·/.test(c[0].parentElement.textContent.trim()) })
-    assert.equal((await checkedLine()).length, 1)
-    await page.waitForFunction(() => /^No lock \(/.test(document.querySelector('#fbLockList label')?.textContent.trim() || ''))   // the list is planned again from the new plan
-    assert.match((await checkedLine())[0], /^String 2 ·/)
+    // after the redraw the picked line, not "As planned now", is the pressed one, with a ✕ beside it
+    await page.waitForFunction(() => { const c = [...document.querySelectorAll('#fbLockList button.fb-lock-opt[aria-pressed="true"]')]; return c.length === 1 && /^✓ String 2 ·/.test(c[0].textContent.trim()) && document.querySelectorAll('#fbLockList .fb-lock-x').length === 1 })
+    assert.equal((await pressedLine()).length, 1)
     const lockedMarks = await marks(page)
     await page.screenshot({ path: process.env.PHRASE_SHOT_CHIP || path.join(require('node:os').tmpdir(), 'phrase-locks-chip.png'), fullPage: true })
-    // With the lock active, line 0 is the plan without it; picking it removes the lock like the chip's ✕.
-    assert.match((await page.locator('#fbLockList label').first().textContent()).trim(), /^No lock \(/)
-    await page.locator('#fbLockList label').first().locator('input').click()
+    // The lock shows as a bracket over its bar on the sheet; clicking it removes the lock like the ✕.
+    assert.equal(await page.locator('#osmdPreview .lock-bracket-layer').count(), 1, 'a bracket marks the locked bar')
+    await page.locator('#osmdPreview .lock-bracket-layer').click()
     await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
     await page.waitForFunction(before => JSON.stringify([...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent)) === before, JSON.stringify(plain))
-    await page.waitForFunction(() => { const c = [...document.querySelectorAll('#fbLockList input')].filter(i => i.checked); return c.length === 1 && /^As planned now/.test(c[0].parentElement.textContent.trim()) })
-    await page.locator('#fbLockList label', { hasText: 'String 2 ·' }).locator('input').click()
-    await page.locator('#fbLockChips button').waitFor({ state: 'visible' })
-    await page.waitForFunction(() => /^No lock \(/.test(document.querySelector('#fbLockList label')?.textContent.trim() || ''))
+    assert.equal(await page.locator('#osmdPreview .lock-bracket-layer').count(), 0, 'the bracket goes with its lock')
+    await page.waitForFunction(() => { const c = [...document.querySelectorAll('#fbLockList button.fb-lock-opt[aria-pressed="true"]')]; return c.length === 1 && /^✓ As planned now/.test(c[0].textContent.trim()) })
+    // The ✕ beside the pressed line removes the lock too.
+    await pick()
+    await page.waitForFunction(() => document.querySelectorAll('#fbLockList .fb-lock-x').length === 1)
+    await page.locator('#fbLockList .fb-lock-x').click()
+    await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
+    await page.waitForFunction(before => JSON.stringify([...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent)) === before, JSON.stringify(plain))
+    await pick()
+    await page.waitForFunction(() => document.querySelectorAll('#fbLockList .fb-lock-x').length === 1)
     // Keep saves the phrase lock; a transposed sheet has none.
     await page.locator('#fbFingerKeep').click()
     await page.waitForFunction(async () => { const d = await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths'); return d.fingering && d.fingering.phraseLocks && d.fingering.phraseLocks.length === 1 })
@@ -234,12 +239,13 @@ async function main() {
     assert.deepEqual(savedLocks, [{ fromNoteIdx: 0, toNoteIdx: 3, string: 2 }])
     await page.selectOption('#transposeKey', { index: 3 })
     await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
+    assert.equal(await page.locator('#osmdPreview .lock-bracket-layer').count(), 0, 'a transposed sheet has no lock brackets')
     await page.selectOption('#transposeKey', await page.locator('#transposeKey option', { hasText: 'original' }).getAttribute('value'))
     await page.locator('#fbLockChips button').waitFor({ state: 'visible' })
     // the chip's remove button restores the plan
     await page.locator('#fbLockChips button').click()
     await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
-    await page.waitForFunction(() => { const c = [...document.querySelectorAll('#fbLockList input')].filter(i => i.checked); return c.length === 1 && /^As planned now/.test(c[0].parentElement.textContent.trim()) })
+    await page.waitForFunction(() => { const c = [...document.querySelectorAll('#fbLockList button.fb-lock-opt[aria-pressed="true"]')]; return c.length === 1 && /^✓ As planned now/.test(c[0].textContent.trim()) })
     // The plan is back to the one without the lock: the same options, and the lock's marks are gone.
     await page.waitForFunction(({ before, opts }) => JSON.stringify([...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent)) !== before
       && JSON.stringify([...document.querySelectorAll('#fbFingerOpts option')].map(o => o.textContent.replace(/^Kept$/, '')).filter(Boolean)) === opts, { before: JSON.stringify(lockedMarks), opts: JSON.stringify(plainOpts) })

@@ -7,7 +7,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { serveMusicApp } = require('./music-page.cjs')
+const { openFbMenu, serveMusicApp } = require('./music-page.cjs')
 
 const xml = fs.readFileSync(path.join(__dirname, 'fixtures/guitar-notation-tab.musicxml'), 'utf8')
 const STD = [64, 59, 55, 50, 45, 40]
@@ -61,9 +61,11 @@ async function main() {
 
     // A piece with a TAB staff.
     let { page, errors } = await open(moved)
+    await openFbMenu(page, 'More')
     assert.equal(await page.locator('#fbFingerString').isChecked(), false, 'String numbers start unchecked')
     assert.equal(await page.locator('#fbFingerTab').isVisible(), true, 'Follow the score\'s tab is shown')
     assert.equal(await page.locator('#fbFingerTab').isChecked(), true, 'and checked')
+    await page.keyboard.press('Escape')
     assert.equal(await page.locator('#fbFingerSheet').isChecked(), true, 'marks are on with the chip')
     await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length > 3)
     await settle(page)
@@ -81,7 +83,9 @@ async function main() {
     await page.screenshot({ path: process.env.SCREENSHOT_FILE || path.join(require('node:os').tmpdir(), 'fingering-tab.png') })
 
     // Follow off: the plan is made without the tab, so some strings differ.
+    await openFbMenu(page, 'More')
     await page.locator('#fbFingerTab').uncheck()
+    await page.keyboard.press('Escape')
     await settle(page)
     await page.locator('#fbFingerOpts').selectOption({ index: 1 })   // the saved plan stays first; the new plans follow it
     const free = await planned(page)
@@ -111,6 +115,7 @@ async function main() {
     assert.notEqual(broken, moved)
     ;({ page, errors } = await open(broken))
     assert.match(await page.locator('#fbFingerMsg').textContent(), /1 tab note doesn't match its pitch and was ignored/)
+    await openFbMenu(page, 'More')
     await page.locator('#fbFingerTab').uncheck()
     await page.waitForFunction(() => !/tab note/.test(document.getElementById('fbFingerMsg').textContent))
     assert.deepEqual(errors, [])

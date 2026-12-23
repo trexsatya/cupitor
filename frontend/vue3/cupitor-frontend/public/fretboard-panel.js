@@ -422,16 +422,25 @@ export function init(renderer, dom, hooks = {}) {
     }
   }
 
+  // The source chips form one radio group: the chip of the current source is checked and the only one in the tab order.
+  const SOURCE_CHIPS = [['guessed', 'srcGuessed'], ['window', 'srcWindow'], ['matched', 'srcMatched'], ['phrases', 'srcPhrases'], ['fingering', 'srcFingering']];
   function reflectSource() {
-    if (dom.srcGuessed) dom.srcGuessed.classList.toggle('alt', state.source !== 'guessed');
-    if (dom.srcWindow) dom.srcWindow.classList.toggle('alt', state.source !== 'window');
-    if (dom.srcMatched) dom.srcMatched.classList.toggle('alt', state.source !== 'matched');
-    if (dom.srcPhrases) dom.srcPhrases.classList.toggle('alt', state.source !== 'phrases');
-    if (dom.srcFingering) dom.srcFingering.classList.toggle('alt', state.source !== 'fingering');
+    SOURCE_CHIPS.forEach(([name, key]) => {
+      const chip = dom[key];
+      if (!chip) return;
+      const on = state.source === name;
+      chip.classList.toggle('alt', !on);
+      chip.setAttribute('aria-checked', String(on));
+      chip.tabIndex = on ? 0 : -1;
+    });
     const fing = state.source === 'fingering';
+    if (dom.panel && dom.panel.dataset) dom.panel.dataset.source = state.source;   // the page's CSS shows the fingering-only controls by it
     if (dom.fingerRow) dom.fingerRow.hidden = !fing;
     renderLockUI();
     [dom.pathSelect, dom.comboSelect].forEach((sel) => { if (sel && sel.parentElement) sel.parentElement.hidden = fing; });
+    // Shapes belong to chords: the other sources (motifs, phrases, a fingering) have none to cycle.
+    const shapes = dom.shapePrev && dom.shapePrev.parentElement;
+    if (shapes) shapes.hidden = state.source !== 'guessed' && state.source !== 'window';
   }
 
   // ---- Fingering ----
@@ -605,7 +614,7 @@ export function init(renderer, dom, hooks = {}) {
   // back as the page's own Show chords setting says once they are off.
   function syncChords(marksOn) { if (renderer.setChordsSuppressed) renderer.setChordsSuppressed(marksOn); }
 
-  // Put the marks on the sheet (or take them off) to match the "Fingering on sheet" switch.
+  // Put the marks on the sheet (or take them off) to match the "On sheet" switch.
   function applyDecorator() {
     if (!renderer.setSheetDecorator) return;
     const on = state.source === 'fingering' && state.fingering && dom.fingerSheet && dom.fingerSheet.checked;
@@ -733,17 +742,19 @@ export function init(renderer, dom, hooks = {}) {
       if (dom.lockLabel) dom.lockLabel.textContent = show ? `Lock selection (${state.suggestRange.text}):` : '';
       if (dom.lockList) {
         dom.lockList.innerHTML = '';
-        // the line that matches the phrase lock active on this selection is checked, else "As planned now"
+        // The suggestion that matches the phrase lock active on this selection is pressed, else "As planned now".
         const act = show ? [...state.phraseLocks].reverse().find((l) => l.fromNoteIdx === state.suggestions[0].fromNoteIdx && l.toNoteIdx === state.suggestions[0].toNoteIdx) : null;
         let on = act ? state.suggestions.findIndex((sg) => (sg.string != null && sg.string === act.string) || (sg.position != null && sg.position === act.position)) : -1;
-        if (on < 0) on = act ? -1 : 0;   // a lock is active: "As planned now" is never the checked line
+        if (on < 0) on = act ? -1 : 0;   // a lock is active: "As planned now" is never the pressed one
         if (show) state.suggestions.forEach((sg, i) => {
-          const lab = document.createElement('label');
-          const rb = document.createElement('input');
-          rb.type = 'radio'; rb.name = 'fbLockPick'; rb.value = '' + i; rb.checked = i === on;
-          lab.appendChild(rb);
-          lab.appendChild(document.createTextNode(' ' + sg.label));
-          dom.lockList.appendChild(lab);
+          if (sg.noLock) return;   // the ✕ beside the active lock removes it
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'fb-lock-opt fb-chip alt';
+          b.setAttribute('aria-pressed', String(i === on));
+          b.textContent = (i === on ? '✓ ' : '') + sg.label;
+          b.addEventListener('click', () => applySuggestion(i));
+          dom.lockList.appendChild(b);
+          if (i === on && act) dom.lockList.appendChild(lockRemoveButton(act));
         });
       }
     }
@@ -751,15 +762,41 @@ export function init(renderer, dom, hooks = {}) {
       dom.lockChips.innerHTML = '';
       const chips = fing ? state.phraseLocks : [];
       dom.lockChips.hidden = !chips.length;
-      chips.forEach((l, i) => {
+      chips.forEach((l) => {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'fb-chip alt fb-lock-chip';
         b.textContent = `${lockText(state.fingering.notes, l)} ✕`;
         b.title = 'Remove this phrase lock';
-        b.addEventListener('click', () => { state.phraseLocks.splice(i, 1); phraseLocksChanged(); });
+        b.addEventListener('click', () => removeLock(l));
         dom.lockChips.appendChild(b);
       });
     }
+    renderLockBrackets(fing);
+  }
+
+  function lockRemoveButton(lock) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'fb-lock-x';
+    b.textContent = '✕'; b.title = 'Remove this phrase lock'; b.setAttribute('aria-label', 'Remove this phrase lock');
+    b.addEventListener('click', () => removeLock(lock));
+    return b;
+  }
+  function removeLock(lock) {
+    const at = state.phraseLocks.indexOf(lock);
+    if (at < 0) return;
+    state.phraseLocks.splice(at, 1);
+    phraseLocksChanged();
+  }
+
+  // The sheet marks each lock with a bracket over its bars; the bracket removes the lock when clicked.
+  function renderLockBrackets(fing) {
+    if (!renderer.setLockBrackets) return;
+    const notes = fing ? state.fingering.notes : [];
+    const barOf = (idx) => { const n = notes.find((x) => x.noteIdx === idx); return n ? { printed: n.measure, own: measureNumberAt(n.measureIndex) ?? n.measureIndex + 1 } : null; };
+    renderer.setLockBrackets((fing ? state.phraseLocks : []).map((l) => {
+      const a = barOf(l.fromNoteIdx), b = barOf(l.toNoteIdx);
+      return a && b ? { from: a.own, to: b.own, title: `Remove the phrase lock ${lockText(notes, l)}`, onClick: () => removeLock(l) } : null;
+    }).filter(Boolean));
   }
 
   function phraseLocksChanged() {
@@ -769,11 +806,6 @@ export function init(renderer, dom, hooks = {}) {
 
   function applySuggestion(i) {
     const sg = state.suggestions[i];
-    if (sg && sg.noLock) {   // "No lock": remove the lock active on this selection, as its chip's ✕ does
-      const at = state.phraseLocks.map((l) => l.fromNoteIdx === sg.fromNoteIdx && l.toNoteIdx === sg.toNoteIdx).lastIndexOf(true);
-      if (at >= 0) { state.phraseLocks.splice(at, 1); phraseLocksChanged(); } else renderLockUI();
-      return;
-    }
     if (!sg || (sg.string == null && sg.position == null)) { renderLockUI(); return; }   // "As planned now" adds no lock
     const lock = { fromNoteIdx: sg.fromNoteIdx, toNoteIdx: sg.toNoteIdx };
     if (sg.string != null) lock.string = sg.string; else lock.position = sg.position;
@@ -781,9 +813,6 @@ export function init(renderer, dom, hooks = {}) {
     state.phraseLocks = state.phraseLocks.filter((l) => !(l.fromNoteIdx >= lock.fromNoteIdx && l.toNoteIdx <= lock.toNoteIdx)).concat([lock]);
     phraseLocksChanged();
   }
-  if (dom.lockList) dom.lockList.addEventListener('change', (e) => {
-    if (e.target && e.target.name === 'fbLockPick') applySuggestion(parseInt(e.target.value, 10));
-  });
 
   // For the page: the range of the chord window ({ fromMeasure, toMeasure, fromBeat?, toBeat? }, sequential
   // bar numbers) or null when there is none. The suggestions follow it.
@@ -806,6 +835,19 @@ export function init(renderer, dom, hooks = {}) {
   if (dom.srcMatched) dom.srcMatched.addEventListener('click', () => selectSource('matched'));
   if (dom.srcPhrases) dom.srcPhrases.addEventListener('click', () => selectSource('phrases'));
   if (dom.srcFingering) dom.srcFingering.addEventListener('click', () => selectSource('fingering'));
+  // Arrow keys move between the source chips (wrapping) and select the one they land on.
+  SOURCE_CHIPS.forEach(([, key], at) => {
+    if (!dom[key]) return;
+    dom[key].addEventListener('keydown', (e) => {
+      const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!dir) return;
+      const chips = SOURCE_CHIPS.filter(([, k]) => dom[k]);
+      const [name, k] = chips[(chips.findIndex(([, kk]) => kk === key) + dir + chips.length) % chips.length];
+      e.preventDefault();
+      selectSource(name);
+      dom[k].focus();
+    });
+  });
   if (dom.fingerOpts) dom.fingerOpts.addEventListener('change', (e) => {
     if (!state.fingering) return;
     selectFingerOption(parseInt(e.target.value, 10) || 0);

@@ -209,6 +209,13 @@ async function openMenu(page, name) {
   await page.locator('#' + name + 'Menu').waitFor({ state: 'visible' })
 }
 
+// Opens a Fretboard strip menu ('Settings' = the gear, 'More' = the dots) unless it is already open.
+async function openFbMenu(page, name) {
+  const button = page.locator('#fb' + name + 'MenuBtn')
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click()
+  await page.locator('#fb' + name + 'Menu').waitFor({ state: 'visible' })
+}
+
 // Opens a Tools drawer tab ('chords', 'motifs', 'phrases', 'rhythm', 'script', 'variations') unless it is already open.
 const DRAWER_TABS = { chords: 'chordsTabBtn', motifs: 'tagPanelBtn', phrases: 'phrasePanelBtn', rhythm: 'rhythmPanelBtn', script: 'scriptPanelBtn', variations: 'variationsTabBtn' }
 async function openDrawerTab(page, name) {
@@ -218,4 +225,4 @@ async function openDrawerTab(page, name) {
   await page.locator('#toolDrawer [role=tabpanel]:visible').first().waitFor()
 }
 
-module.exports = { openMenu, openDrawerTab, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+module.exports = { openMenu, openFbMenu, openDrawerTab, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

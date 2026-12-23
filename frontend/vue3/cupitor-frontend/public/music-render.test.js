@@ -309,6 +309,41 @@ describe('createMusicRenderer', () => {
     expect(osmd.calls.some(c => c[0] === 'render')).toBe(true);
   });
 
+  // Three bars, 100 wide, on one system (bars 1-3) and a fourth on the next.
+  const barsOsmd = () => {
+    const osmd = fakeOsmd();
+    const bar = (n, x, y) => [{ stave: { x, width: 100, y, height: 48 }, parentSourceMeasure: { MeasureNumber: n } }];
+    osmd.graphic = { measureList: [bar(1, 10, 40), bar(2, 110, 40), bar(3, 210, 40), bar(4, 10, 160)] };
+    return osmd;
+  };
+  const brackets = (box) => [...box.querySelectorAll('.lock-bracket-layer')];
+
+  test('setLockBrackets draws one clickable bracket per system a lock spans, and re-draws it after a render', () => {
+    const box = document.createElement('div');
+    box.innerHTML = '<svg></svg>';
+    const osmd = barsOsmd();
+    const r = createMusicRenderer(box, { osmdFactory: () => osmd });
+    const onClick = jest.fn();
+    r.setLockBrackets([{ from: 2, to: 4, title: 'Remove m2-m4', onClick }]);
+    expect(brackets(box)).toHaveLength(2);   // bars 2-3 on the first system, bar 4 on the second
+    expect(brackets(box)[0].getAttribute('aria-label')).toBe('Remove m2-m4');
+    brackets(box)[1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    box.querySelector('svg').innerHTML = '';   // a render wipes the svg; the next one brings the brackets back
+    osmd.render();
+    expect(brackets(box)).toHaveLength(2);
+    r.setLockBrackets([]);
+    expect(brackets(box)).toHaveLength(0);
+  });
+
+  test('setLockBrackets ignores a lock without bars or a click handler', () => {
+    const box = document.createElement('div');
+    box.innerHTML = '<svg></svg>';
+    const r = createMusicRenderer(box, { osmdFactory: () => barsOsmd() });
+    r.setLockBrackets([{ from: 1, to: 1, title: 'x' }, { from: NaN, to: 2, onClick: () => {} }]);
+    expect(brackets(box)).toHaveLength(0);
+  });
+
   test('loadDetail refuses note-text pieces', async () => {
     const osmd = fakeOsmd();
     const r = createMusicRenderer({}, { osmdFactory: () => osmd });

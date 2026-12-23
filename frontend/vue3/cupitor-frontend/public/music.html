@@ -176,7 +176,7 @@
         /* Tool drawer: a zero-height dock that sticks under the playback bar, and a panel hanging from it over the
            right side of the sheet. The sheet underneath is never resized. It stops above the Fretboard strip. */
         #toolDock { position: sticky; top: calc(var(--top-bar-h, 0px) + var(--pb-h, 0px)); height: 0; z-index: 80; }
-        .tool-drawer { position: absolute; top: 0; right: 0; box-sizing: border-box; max-width: 92vw; min-height: 10rem;
+        .tool-drawer { position: absolute; top: 0; right: 0; box-sizing: border-box; max-width: 92vw; min-height: 6rem;
           height: calc(100vh - var(--dock-y, 0px) - var(--fb-strip-h, 0px));
           display: flex; flex-direction: column; background: var(--bg-fff); color: var(--fg-222);
           border: 1px solid var(--bd-bbb); border-right: 0; border-radius: 8px 0 0 8px; box-shadow: -6px 0 24px rgba(0,0,0,.18); }
@@ -284,27 +284,36 @@
           }
           body.preview-open { overflow: hidden; }   /* lock the page behind the dialog */
         }
-        #fretboardPanel.fb-wrap{background:var(--bg-fff);border:1px solid var(--bd-d8dee8);border-radius:10px;padding:10px 14px;margin-top:1rem}
+        #fretboardPanel.fb-wrap{background:var(--bg-fff);border:1px solid var(--bd-d8dee8);border-radius:10px;padding:8px 14px;margin-top:1rem}
+        /* The strip sits at the bottom of the piece area and stays there while the sheet scrolls under it. The page sets
+           --fb-strip-h on #musicPreview to its live height, so the tool drawer stops above it. */
+        #fretboardPanel.fb-strip{position:sticky;bottom:0;z-index:85;border-radius:10px 10px 0 0;box-shadow:0 -4px 14px rgba(0,0,0,.12)}
         #fretboardPanel summary{cursor:pointer;font-weight:600}
-        /* Nested "Controls" collapsible: subtler than the panel's own summary. */
-        #fretboardPanel .fb-controls{margin:6px 0}
-        #fretboardPanel .fb-controls>summary{font-weight:500;font-size:12.5px;color:var(--fg-555);list-style:none}
-        #fretboardPanel .fb-controls>summary::-webkit-details-marker{display:none}
-        #fretboardPanel .fb-controls>summary::before{content:'▸ ';color:var(--fg-888)}
-        #fretboardPanel .fb-controls[open]>summary::before{content:'▾ '}
-        #fretboardPanel .fb-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;margin:8px 0}
+        #fretboardPanel:not([data-source="fingering"]) .fb-fingering-only{display:none}
+        #fretboardPanel .fb-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;margin:6px 0}
+        #fretboardPanel .fb-spacer{flex:1 1 auto}
         #fretboardPanel .fb-chip{border:1px solid var(--bd-1565c0);color:var(--fg-1565c0);border-radius:999px;padding:2px 10px;cursor:pointer;background:var(--bg-eef4ff)}
-        #fretboardPanel #fbLockList{display:flex;flex-direction:column;gap:2px;margin:4px 0 0 4px}
-        #fretboardPanel #fbLockList label{cursor:pointer}
+        #fretboardPanel .fb-seg{display:inline-flex;flex-wrap:wrap}
+        #fretboardPanel .fb-seg .fb-chip{border-radius:0;margin-left:-1px;padding:3px 12px}
+        #fretboardPanel .fb-seg .fb-chip:first-child{border-radius:999px 0 0 999px;margin-left:0}
+        #fretboardPanel .fb-seg .fb-chip:last-child{border-radius:0 999px 999px 0}
+        #fretboardPanel .fb-seg .fb-chip[aria-checked="true"]{background:#1565c0;color:#fff;border-color:#1565c0;position:relative}
+        #fretboardPanel .fb-menu{display:flex;flex-direction:column;gap:6px;align-items:flex-start;white-space:nowrap}
+        #fretboardPanel .fb-menu[hidden]{display:none}
+        .menu-panel.menu-up{top:auto;bottom:100%;left:auto;right:0;margin:0 0 .25rem}
+        #fretboardPanel #fbLockList{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 0 4px}
+        #fretboardPanel .fb-lock-opt[aria-pressed="true"]{background:#1565c0;color:#fff;border-color:#1565c0}
+        #fretboardPanel .fb-lock-x{border:1px solid var(--bd-bbb);background:var(--bg-fff);color:var(--fg-555);border-radius:999px;padding:1px 8px;cursor:pointer;margin-left:-4px}
         #fretboardPanel .fb-lock-chip{margin-right:6px}
         #fretboardPanel .fb-chip.alt{border-color:var(--bd-bbb);color:var(--fg-555);background:var(--bg-fff)}
         #fretboardPanel .fb-btn{border:1px solid var(--bd-1565c0);border-radius:6px;padding:3px 12px;cursor:pointer}
-        #fretboardPanel .fb-paths{margin:8px 0;font-size:13px}
-        #fretboardPanel .fb-paths select{font:12.5px monospace;padding:4px 8px;border:1px solid var(--bd-1565c0);border-radius:6px;min-width:320px}
-        #fretboardPanel .fb-step{display:flex;gap:8px;align-items:center;font-size:13px;margin:8px 0;flex-wrap:wrap}
+        #fretboardPanel .fb-paths{margin:6px 0;font-size:13px}
+        #fretboardPanel .fb-paths select{font:12.5px monospace;padding:4px 8px;border:1px solid var(--bd-1565c0);border-radius:6px;min-width:240px}
+        #fretboardPanel .fb-finger-status{font-size:12px;color:var(--fg-555);margin:0 0 4px}
         #fretboardPanel .fb-msg{color:var(--fg-c62828);font-size:12px}
-        /* Keep Prev / Step / Next together on one line even when the row wraps. */
-        #fretboardPanel .fb-nav{display:inline-flex;gap:8px;align-items:center;flex-wrap:nowrap}
+        #fretboardPanel .fb-transport #fbSpeed{vertical-align:middle;width:90px}
+        #fretboardPanel .fb-transport .fb-shapes{margin-left:8px}
+        #fretboardPanel .fb-transport .menu-wrap{margin-left:auto}
         #fretboardPanel .fb-step-lbl{white-space:nowrap}
         /* Movement arrows: dashes march toward the arrowhead (up = right, down = left); the
            bidirectional arrow pulses instead. Arrowheads pulse for visibility. */
@@ -319,7 +328,7 @@
         @media (prefers-reduced-motion: reduce){
           #fretboardPanel .fb-arrow-line,#fretboardPanel .fb-arrowhead{animation:none}
         }
-        #fbSvg{max-width:100%;overflow-x:auto;display:block}
+        #fbSvg{width:auto;height:auto;max-width:100%;max-height:26vh;overflow-x:auto;display:block}
         /* Collapsible Motifs / Phrases panels (like the fretboard panel) + shared match bar. */
         .np-panel{margin:.25rem 0;padding:.4rem .6rem;border-radius:4px}
         .np-panel>summary{cursor:pointer;font-weight:600;font-size:13.5px}
@@ -474,9 +483,8 @@
           #fretboardPanel.fb-wrap{padding:8px 10px}
           /* Smaller, tidier tap targets (the old 40px min-height looked clunky). */
           #fretboardPanel .fb-btn,#fretboardPanel .fb-chip{padding:4px 9px;font-size:12px}
-          #fretboardPanel .fb-bar .fb-btn{margin-left:0 !important}
           #fretboardPanel .fb-paths select{width:100%;min-width:0}
-          #fretboardPanel .fb-bar,#fretboardPanel .fb-step{gap:6px}
+          #fretboardPanel .fb-row{gap:6px}
           #fbSpeed{flex:1 1 120px}
           #windowNudge .win-btn{min-width:48px;height:42px;font-size:18px}
         }
@@ -1325,66 +1333,74 @@ Can you hear it?       &gt; ask()"></textarea>
        Rebuilt from the live state, and empty — so hidden — when nothing is colour-coded. -->
   <div id="colorLegend" class="color-legend" aria-live="polite"></div>
   <div id="osmdPreview"></div>
-  <details id="fretboardPanel" class="fb-wrap">
+  <!-- The Fretboard strip: docked under the sheet, one summary line when collapsed. The source is one radio group,
+       the settings sit in the gear menu, the fingering row and the lock box show only for Fingering. -->
+  <details id="fretboardPanel" class="fb-wrap fb-strip">
     <summary>🎸 Fretboard</summary>
-    <!-- All controls above the diagram collapse behind one toggle to declutter the panel. -->
-    <details class="fb-controls" open>
-      <summary>⚙️ Controls</summary>
-      <div class="fb-bar">
-        <button type="button" id="fbSrcGuessed" class="fb-chip">Guessed chords</button>
-        <button type="button" id="fbSrcWindow" class="fb-chip alt">Chord window</button>
-        <button type="button" id="fbSrcMatched" class="fb-chip alt" title="Notes from the motifs' matched occurrences (run Find pattern first)">Motifs</button>
-        <button type="button" id="fbSrcPhrases" class="fb-chip alt" title="Notes from all phrases (create phrases in the Phrases panel)">Phrases</button>
-        <button type="button" id="fbSrcFingering" class="fb-chip alt" title="Plan an easy guitar fingering for the whole piece">Fingering</button>
-        <button type="button" class="btn toggle" data-for="fbSuppress" title="Include suppressed notes in the capture"><span class="ic">🔇</span><span class="txt">Suppressed</span></button>
-        <button type="button" class="btn toggle" data-for="fbOctave" title="Place notes at their written octave (off = pitch-class shapes)"><span class="ic">🎯</span><span class="txt">Match octave</span></button>
-        <button type="button" class="btn toggle" data-for="fbPlayable" title="Only physically playable voicings (fretted span ≤ 3)"><span class="ic">🖐️</span><span class="txt">Playable</span></button>
-        <button type="button" id="fbFullscreen" class="fb-chip alt" style="margin-left:auto">⛶ Fullscreen</button>
-        <input type="checkbox" id="fbSuppress" hidden>
-        <input type="checkbox" id="fbOctave" checked hidden>
-        <input type="checkbox" id="fbPlayable" checked hidden>
+    <div class="fb-row fb-top">
+      <div class="fb-seg" role="radiogroup" aria-label="Fretboard source">
+        <button type="button" id="fbSrcGuessed" class="fb-chip" role="radio" aria-checked="true" title="Shapes for the guessed chords">Chords</button>
+        <button type="button" id="fbSrcWindow" class="fb-chip alt" role="radio" aria-checked="false" title="Shapes for the notes of the chord window">Window</button>
+        <button type="button" id="fbSrcMatched" class="fb-chip alt" role="radio" aria-checked="false" title="Notes from the motifs' matched occurrences (run Find pattern first)">Motifs</button>
+        <button type="button" id="fbSrcPhrases" class="fb-chip alt" role="radio" aria-checked="false" title="Notes from all phrases (create phrases in the Phrases panel)">Phrases</button>
+        <button type="button" id="fbSrcFingering" class="fb-chip alt" role="radio" aria-checked="false" title="Plan an easy guitar fingering for the whole piece">Fingering</button>
       </div>
-      <div class="fb-paths">
-        <label>Ways to play <select id="fbPaths"></select></label>
-        <label title="Mix the region shapes across chords — each chord can take its shape from a different position">Combinations <select id="fbCombos"></select></label>
-      </div>
-      <div class="fb-paths" id="fbFingerRow" hidden>
-        <label>Fingering <select id="fbFingerOpts"></select></label>
-        <label><input type="checkbox" id="fbFingerSheet"> Fingering on sheet</label>
-        <label><input type="checkbox" id="fbFingerString" checked> String numbers</label>
-        <label id="fbFingerTabLabel" hidden><input type="checkbox" id="fbFingerTab"> Follow the score's tab</label>
-        <button type="button" id="fbFingerKeep" class="fb-btn">Keep this fingering</button>
-        <span id="fbFingerMsg"></span>
-      </div>
-      <div class="fb-paths fb-lock-row" id="fbLockRow" hidden>
-        <b id="fbLockLabel"></b>
-        <div id="fbLockList"></div>
-      </div>
-      <div class="fb-paths" id="fbLockChips" hidden></div>
-      <!-- Transport / shape controls stay above the diagram; only Prev/Next sit below it. -->
-      <div class="fb-step">
-        <button type="button" id="fbReset" class="fb-chip alt">Reset</button>
-        <span class="fb-step-lbl">Step <b id="fbStepLabel">—</b></span>
-        <button type="button" id="fbPlay" class="fb-btn" style="margin-left:8px">▶ Play</button>
-        <input type="range" id="fbSpeed" min="200" max="1400" value="700" style="vertical-align:middle;width:90px">
-        <span style="margin-left:8px">shape
-          <button type="button" id="fbShapePrev" class="fb-chip">◀</button>
-          <b id="fbShapeLabel">0 / 0</b>
-          <button type="button" id="fbShapeNext" class="fb-chip">▶</button>
-        </span>
-      </div>
-    </details>
+      <span class="fb-spacer"></span>
+      <span class="menu-wrap">
+        <button type="button" id="fbSettingsMenuBtn" class="btn" title="Fretboard settings" aria-label="Fretboard settings">⚙</button>
+        <div id="fbSettingsMenu" class="menu-panel menu-up fb-menu" aria-label="Fretboard settings">
+          <button type="button" class="btn toggle" data-for="fbSuppress" title="Include suppressed notes in the capture"><span class="ic">🔇</span><span class="txt">Suppressed</span></button>
+          <button type="button" class="btn toggle" data-for="fbOctave" title="Place notes at their written octave (off = pitch-class shapes)"><span class="ic">🎯</span><span class="txt">Match octave</span></button>
+          <button type="button" class="btn toggle" data-for="fbPlayable" title="Only physically playable voicings (fretted span ≤ 3)"><span class="ic">🖐️</span><span class="txt">Playable</span></button>
+          <button type="button" class="btn toggle" data-for="fbNoteName" title="Label the dots with note names (off = fret numbers)"><span class="ic">🔤</span><span class="txt">Note names</span></button>
+          <button type="button" class="btn toggle" data-for="fbAutoPlayChk" title="Automatically sound each step as you move Prev/Next"><span class="ic">🎧</span><span class="txt">Auto-play</span></button>
+          <input type="checkbox" id="fbSuppress" hidden>
+          <input type="checkbox" id="fbOctave" checked hidden>
+          <input type="checkbox" id="fbPlayable" checked hidden>
+          <input type="checkbox" id="fbNoteName" hidden>
+          <input type="checkbox" id="fbAutoPlayChk" hidden>
+        </div>
+      </span>
+      <button type="button" id="fbFullscreen" class="fb-chip alt">⛶ Fullscreen</button>
+    </div>
+    <div class="fb-row fb-paths">
+      <label>Ways to play <select id="fbPaths"></select></label>
+      <label title="Mix the region shapes across chords — each chord can take its shape from a different position">Combinations <select id="fbCombos"></select></label>
+    </div>
+    <div class="fb-paths" id="fbFingerRow" hidden>
+      <label>Fingering <select id="fbFingerOpts"></select></label>
+      <label><input type="checkbox" id="fbFingerSheet"> On sheet</label>
+      <button type="button" id="fbFingerKeep" class="fb-btn">Keep this fingering</button>
+    </div>
+    <div class="fb-finger-status fb-fingering-only"><span id="fbFingerMsg"></span></div>
+    <div class="fb-paths fb-lock-row" id="fbLockRow" hidden>
+      <b id="fbLockLabel"></b>
+      <div id="fbLockList"></div>
+    </div>
+    <div class="fb-paths" id="fbLockChips" hidden></div>
     <div id="fbMsg" class="fb-msg"></div>
     <svg id="fbSvg"></svg>
-    <!-- Prev/Next step navigation sits BELOW the fretboard, under the diagram it drives. -->
-    <div class="fb-step fb-nav">
-      <button type="button" id="fbPrev" class="fb-btn">◀ Prev</button>
+    <!-- One transport row. The ⋯ menu holds what only some sources use (string numbers, following the tab) and Reset. -->
+    <div class="fb-row fb-transport">
+      <button type="button" id="fbPrev" class="fb-btn" title="Previous step">◀</button>
+      <span class="fb-step-lbl">Step <b id="fbStepLabel">—</b></span>
+      <button type="button" id="fbNext" class="fb-btn" title="Next step">▶</button>
       <button type="button" id="fbPlayStep" class="fb-btn" title="Sound the current step's notes (the highlighted sheet segment)">🔊 Play step</button>
-      <button type="button" id="fbNext" class="fb-btn">Next ▶</button>
-      <button type="button" class="btn toggle" data-for="fbAutoPlayChk" title="Automatically sound each step as you move Prev/Next"><span class="ic">🎧</span><span class="txt">Auto-play</span></button>
-      <button type="button" class="btn toggle" data-for="fbNoteName" title="Label the dots with note names (off = fret numbers)"><span class="ic">🔤</span><span class="txt">Note names</span></button>
-      <input type="checkbox" id="fbAutoPlayChk" hidden>
-      <input type="checkbox" id="fbNoteName" hidden>
+      <button type="button" id="fbPlay" class="fb-btn">▶ Play</button>
+      <input type="range" id="fbSpeed" min="200" max="1400" value="700" aria-label="Playback speed">
+      <span id="fbShapes" class="fb-shapes">shape
+        <button type="button" id="fbShapePrev" class="fb-chip" aria-label="Previous shape">◀</button>
+        <b id="fbShapeLabel">0 / 0</b>
+        <button type="button" id="fbShapeNext" class="fb-chip" aria-label="Next shape">▶</button>
+      </span>
+      <span class="menu-wrap">
+        <button type="button" id="fbMoreMenuBtn" class="btn" title="More fretboard options" aria-label="More fretboard options">⋯</button>
+        <div id="fbMoreMenu" class="menu-panel menu-up fb-menu" aria-label="More fretboard options">
+          <label id="fbFingerStringLabel" class="fb-fingering-only"><input type="checkbox" id="fbFingerString" checked> String numbers</label>
+          <label id="fbFingerTabLabel" class="fb-fingering-only" hidden><input type="checkbox" id="fbFingerTab"> Follow the score's tab</label>
+          <button type="button" id="fbReset" class="fb-chip alt">Reset</button>
+        </div>
+      </span>
     </div>
   </details>
   <div id="ytPlayer" style="display:none"></div>
@@ -7688,6 +7704,18 @@ Can you hear it?       &gt; ask()"></textarea>
       input.addEventListener('input', refresh);
     }
     refresh();
+  })();
+  // Fretboard strip: the settings and "more" menus, and the strip's live height (--fb-strip-h on the preview, which the
+  // tool drawer stops above). The strip is a sticky box, so the sheet's width never depends on it.
+  (function fretboardStrip() {
+    const byId = (id) => document.getElementById(id);
+    createMenu({ button: byId('fbSettingsMenuBtn'), panel: byId('fbSettingsMenu') });
+    createMenu({ button: byId('fbMoreMenuBtn'), panel: byId('fbMoreMenu') });
+    const strip = byId('fretboardPanel'), host = byId('musicPreview');
+    const measure = () => host.style.setProperty('--fb-strip-h', strip.offsetHeight + 'px');
+    measure();
+    if (window.ResizeObserver) new ResizeObserver(measure).observe(strip);
+    window.addEventListener('resize', measure);
   })();
   // Tool drawer: the Chords, Motifs, Phrases, Rhythm, Script and Variations panels as tabs over the sheet's right side.
   // --pb-h is the playback bar's height, which the drawer hangs below.

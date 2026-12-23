@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { serveFixtures } = require('./language-dialogs.cjs');
+const { openFbMenu } = require('./music-page.cjs');
 
 // Every id the page has once it has loaded.
 const IDS = [
@@ -56,12 +57,13 @@ const note = (name, dur, tie = '', chord = '') => `<note>${chord}<pitch><step>${
 const score = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${note('C', 4) + note('E', 4, '', '<chord/>') + note('G', 4, '', '<chord/>') + note('D', 2) + note('F', 2)}</measure>${Array.from({ length: 11 }, (_, i) => `<measure number="${i + 2}">${note('G', 2) + note('A', 2) + note('B', 2) + note('C', 2)}</measure>`).join('')}</part></score-partwise>`;
 
 let indexJson = [];
+let detailVoices = [];
 async function serve(route) {
   const url = new URL(route.request().url());
   if (url.hostname === 'code.jquery.com') return route.fulfill({ body: fs.readFileSync(require.resolve('jquery/dist/jquery.min.js')), contentType: 'application/javascript' });
   if (url.pathname.includes('/db/music/')) {
     if (url.pathname.endsWith('/index.json')) return route.fulfill({ json: indexJson });
-    if (url.pathname.includes('/details/')) return route.fulfill({ json: { format: 'musicxml', source: score, voices: [], meta: { id: 'etude', title: 'etude', key: 'C' } } });
+    if (url.pathname.includes('/details/')) return route.fulfill({ json: { format: 'musicxml', source: score, voices: detailVoices, meta: { id: 'etude', title: 'etude', key: 'C' } } });
     return route.fulfill({ json: [] });
   }
   return serveFixtures(route);
@@ -564,8 +566,124 @@ async function main() {
     }
     await dp.close();
 
+    // Fretboard strip: docked under the sheet, open beside any drawer tab; its controls, and the drawer stopping above it.
+    const sp = await browser.newPage({ viewport: { width: 1400, height: 800 } });
+    sp.setDefaultTimeout(20000);
+    sp.on('pageerror', e => { if (!/not granted/.test(e.message)) errors.push(e.message); });
+    await sp.route('**/*', serve);
+    await sp.goto('http://127.0.0.1:3000/music.html');
+    await sp.evaluate(() => { localStorage.removeItem('cupitor:music:layout:drawerTab'); });
+    detailVoices = await sp.evaluate(async (source) => (m => m.inferChords(m.encodeMusicXml(source, { key: 'C' })).voices)(await import('./music-encoding.js')), score);
+    await sp.goto('http://127.0.0.1:3000/music.html?piece=etude');
+    await sp.locator('#osmdPreview svg').first().waitFor();
+    const svgW = () => sp.evaluate(() => document.querySelector('#osmdPreview svg').getBoundingClientRect().width);
+    const stripBox = () => sp.evaluate(() => { const r = document.getElementById('fretboardPanel').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: r.height, vh: innerHeight }; });
+    const stripVar = h => sp.waitForFunction(h => Math.abs(parseFloat(document.getElementById('musicPreview').style.getPropertyValue('--fb-strip-h')) - h) <= 1, h);
+    const fbOpen = () => sp.locator('#fretboardPanel').evaluate(e => e.open);
+
+    // The strip: the last box of the piece area, under the sheet, one line when collapsed.
+    assert.equal(await sp.locator('#musicPreview > #osmdPreview + #fretboardPanel').count(), 1, 'the strip follows the sheet in the piece area');
+    const stripW0 = await svgW();
+    const closedBox = await stripBox();
+    assert(closedBox.h < 60, 'collapsed, the strip is a summary line: ' + closedBox.h);
+    await stripVar(closedBox.h);   // --fb-strip-h follows the strip
+    await sp.locator('#fretboardPanel > summary').click();
+    await sp.locator('#fbSvg circle').first().waitFor();
+    const openBox = await stripBox();
+    assert(openBox.h > 150, 'open, the strip shows its controls: ' + openBox.h);
+    await stripVar(openBox.h);
+    assert.equal(await svgW(), stripW0, 'opening the strip leaves the sheet width alone');
+    // It stays docked at the bottom of the window while the sheet scrolls.
+    const docked = async () => { const b = await stripBox(); return b.bottom <= b.vh + 1 && b.top >= 0 && Math.abs(b.bottom - b.vh) < 2; };
+    for (const y of [0, 120, 240]) { await sp.evaluate(v => window.scrollTo(0, v), y); assert(await docked(), 'the strip stays docked at scroll ' + y + ': ' + JSON.stringify(await stripBox())); }
+    await sp.evaluate(() => window.scrollTo(0, 0));
+    await sp.locator('#fretboardPanel > summary').click();
+    assert.equal(await fbOpen(), false);
+    assert.equal(await svgW(), stripW0, 'collapsing the strip leaves the sheet width alone');
+    await stripVar(closedBox.h);   // --fb-strip-h shrinks with it
+    await sp.locator('#fretboardPanel > summary').click();
+
+    // Source: one radio group, labelled, arrow keys move between the radios.
+    assert.equal(await sp.locator('#fretboardPanel [role=radiogroup]').count(), 1);
+    assert.deepEqual(await sp.locator('#fretboardPanel [role=radiogroup] [role=radio]').evaluateAll(es => es.map(e => e.id + ':' + e.textContent.trim())),
+      ['fbSrcGuessed:Chords', 'fbSrcWindow:Window', 'fbSrcMatched:Motifs', 'fbSrcPhrases:Phrases', 'fbSrcFingering:Fingering']);
+    const checked = () => sp.locator('#fretboardPanel [role=radio][aria-checked=true]').evaluateAll(es => es.map(e => e.id));
+    assert.deepEqual(await checked(), ['fbSrcGuessed']);
+    await sp.locator('#fbSrcGuessed').focus();
+    await sp.keyboard.press('ArrowRight');
+    assert.deepEqual(await checked(), ['fbSrcWindow']);
+    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSrcWindow');
+    await sp.keyboard.press('ArrowLeft'); await sp.keyboard.press('ArrowLeft');
+    assert.deepEqual(await checked(), ['fbSrcFingering'], 'the arrows wrap');
+    await sp.locator('#fbSrcGuessed').click();
+    assert.deepEqual(await checked(), ['fbSrcGuessed']);
+
+    // The shape controls belong to the chord sources.
+    const shapes = () => sp.locator('#fbShapePrev').isVisible();
+    assert.equal(await shapes(), true, 'shapes show for Chords');
+    await sp.locator('#fbSrcWindow').click(); assert.equal(await shapes(), true, 'and Window');
+    for (const id of ['fbSrcMatched', 'fbSrcPhrases', 'fbSrcFingering']) { await sp.locator('#' + id).click(); assert.equal(await shapes(), false, 'shapes are hidden for ' + id); }
+    assert.equal(await sp.locator('#fbFingerOpts').isVisible(), true);
+    for (const id of ['fbFingerSheet', 'fbFingerKeep']) assert.equal(await sp.locator('#' + id).isVisible(), true, id + ' is in the Fingering row');
+    assert.equal(await sp.locator('#fbFingerString').isVisible(), false, 'string numbers are behind the menu');
+    await sp.locator('#fbSrcGuessed').click();
+    assert.equal(await sp.locator('#fbFingerOpts').isVisible(), false);
+
+    // Transport: one row.
+    const tops = await sp.evaluate(() => ['fbPrev', 'fbStepLabel', 'fbNext', 'fbPlayStep', 'fbPlay', 'fbSpeed'].map(id => Math.round(document.getElementById(id).getBoundingClientRect().top)));
+    assert(Math.max(...tops) - Math.min(...tops) <= 8, 'one transport row: ' + tops);
+
+    // The gear menu: the five settings, Escape closes it and returns focus; a toggle still drives its checkbox.
+    await openFbMenu(sp, 'Settings');
+    assert.deepEqual(await sp.locator('#fbSettingsMenu .btn.toggle .txt').allTextContents(), ['Suppressed', 'Match octave', 'Playable', 'Note names', 'Auto-play']);
+    await sp.locator('#fbSettingsMenu [data-for=fbNoteName]').click();
+    assert.equal(await sp.locator('#fbNoteName').isChecked(), true);
+    await sp.keyboard.press('Escape');
+    assert.equal(await sp.locator('#fbSettingsMenu').isVisible(), false);
+    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSettingsMenuBtn');
+    // The dots menu opens upward from the docked strip, inside the window.
+    await openFbMenu(sp, 'More');
+    const mbox = await sp.evaluate(() => { const r = document.getElementById('fbMoreMenu').getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; });
+    assert(mbox[0] >= 0 && mbox[1] <= mbox[2], 'the menu fits the window: ' + mbox);
+    assert.equal(await sp.locator('#fbReset').isVisible(), true, 'Reset is in the dots menu');
+    await sp.keyboard.press('Escape');
+
+    // The drawer stops above the strip, and the strip follows the variation sheet (Variations tab open).
+    await sp.locator('#toolsBtn').click();
+    await sp.locator('#variationsTabBtn').click();
+    await sp.locator('#segMenuBtn').click();
+    await sp.fill('#segFrom', '1'); await sp.fill('#segTo', '2');
+    await sp.keyboard.press('Escape');
+    await sp.locator('#varGenerate').click();
+    await sp.waitForFunction(() => !document.getElementById('varFret').disabled);
+    await sp.locator('#varFret').click();
+    await sp.waitForFunction(() => /^1 \/ \d+/.test(document.getElementById('fbStepLabel').textContent));
+    assert.equal(await sp.locator('#toolDrawer').isVisible(), true, 'the Variations drawer is still open');
+    assert.equal(await sp.locator('#variationsTabBtn').getAttribute('aria-selected'), 'true');
+    assert.equal(await sp.locator('#fretboardPanel').isVisible(), true, 'the strip is visible beside it');
+    const both = await sp.evaluate(() => ({ d: document.getElementById('toolDrawer').getBoundingClientRect().bottom, s: document.getElementById('fretboardPanel').getBoundingClientRect().top }));
+    assert(both.d <= both.s + 1, 'the drawer stops above the strip: ' + JSON.stringify(both));
+    assert.equal(await hits(sp, '#fbPlay'), true, 'the strip is not covered by the drawer');
+    const varCursor = () => sp.evaluate(() => { const c = document.querySelector('#varSheet [id^="cursorImg"]'); return c ? c.style.left + '|' + c.style.display : null; });
+    await sp.waitForFunction(() => { const c = document.querySelector('#varSheet [id^="cursorImg"]'); return c && c.style.display !== 'none'; });
+    const cursor0 = await varCursor();
+    await sp.locator('#fbNext').click();
+    await sp.waitForFunction(b => { const c = document.querySelector('#varSheet [id^="cursorImg"]'); return c && (c.style.left + '|' + c.style.display) !== b; }, cursor0);
+    // Fullscreen keeps the strip docked.
+    await sp.locator('#previewFullscreenBtn').click();
+    const realFs = await sp.waitForFunction(() => !!document.fullscreenElement, null, { timeout: 2000 }).then(() => true, () => false);
+    await sp.waitForTimeout(500);
+    if (realFs) {
+      const fsBox = await stripBox();
+      assert(Math.abs(fsBox.bottom - fsBox.vh) < 2, 'the strip is docked in fullscreen: ' + JSON.stringify(fsBox));
+      await stripVar(fsBox.h);
+      await sp.locator('#previewFullscreenBtn').click();
+      await sp.waitForFunction(() => !document.fullscreenElement);
+    }
+    await sp.close();
+
     assert.deepEqual(errors, []);
-    console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed; tool drawer overlays the sheet, tabs run the panels\' toggle effects, Escape/close/width/restore, fullscreen');
+    console.log('Page shell: ids kept, top bar views, Practice log panel, collapse re-lays out the sheet and is remembered, narrow default collapsed; tool drawer overlays the sheet, tabs run the panels\' toggle effects, Escape/close/width/restore, fullscreen; Fretboard strip docked with its radios, menus and shape controls, the drawer stops above it');
   } finally { await browser.close(); }
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });

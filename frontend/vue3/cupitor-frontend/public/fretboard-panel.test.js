@@ -176,7 +176,8 @@ const PHRASE_XML = `<?xml version="1.0"?><score-partwise version="3.1"><part-lis
 
 function makePanel({ xml = XML } = {}) {
   document.body.innerHTML = `<details id="p"><svg id="svg"></svg>
-    <button id="srcG"></button><button id="srcF"></button>
+    <div id="seg" role="radiogroup"><button id="srcG" role="radio"></button><button id="srcW" role="radio"></button><button id="srcM" role="radio"></button><button id="srcP" role="radio"></button><button id="srcF" role="radio"></button></div>
+    <span id="shapes"><button id="shp"></button><b id="shl"></b><button id="shn"></button></span>
     <label id="ways">Ways <select id="paths"></select></label><label id="combos">C <select id="combos2"></select></label>
     <div id="frow" hidden><select id="opts"></select><input type="checkbox" id="sheet"><input type="checkbox" id="str" checked>
     <label id="tabl" hidden><input type="checkbox" id="tab"> Follow the score's tab</label>
@@ -186,13 +187,15 @@ function makePanel({ xml = XML } = {}) {
   const renderer = {
     getSourceXml: jest.fn(() => xml),
     setSheetDecorator: jest.fn(() => Promise.resolve()),
-    getGuessedChordSequence: jest.fn(() => []),
+    getGuessedChordSequence: jest.fn(() => []), getWindowNoteSet: jest.fn(() => null),
     setChordsSuppressed: jest.fn(),
     highlightStepMeasures: jest.fn(), clearStepHighlight: jest.fn(), hideCursor: jest.fn(), showCursorAtBeat: jest.fn(),
+    setLockBrackets: jest.fn(),
   };
   const hooks = { onFingeringChange: jest.fn() };
   const panel = init(renderer, {
-    panel: $('p'), svg: $('svg'), srcGuessed: $('srcG'), srcFingering: $('srcF'),
+    panel: $('p'), svg: $('svg'), srcGuessed: $('srcG'), srcWindow: $('srcW'), srcMatched: $('srcM'), srcPhrases: $('srcP'), srcFingering: $('srcF'),
+    shapePrev: $('shp'), shapeNext: $('shn'), shapeLabel: $('shl'),
     pathSelect: $('paths'), comboSelect: $('combos2'), msg: $('msg'),
     fingerRow: $('frow'), fingerOpts: $('opts'), fingerSheet: $('sheet'), fingerString: $('str'), fingerTab: $('tab'), fingerTabLabel: $('tabl'),
     fingerKeep: $('keep'), fingerMsg: $('fmsg'),
@@ -312,8 +315,10 @@ describe('Fingering chip', () => {
 });
 
 describe('Phrase locks', () => {
-  const pick = ($, text) => { const r = [...$('llist').querySelectorAll('input')].find((i) => i.parentElement.textContent.includes(text)); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); };
-  test('a selection lists suggestions with the printed bars, picking one adds a chip, the chip removes it', async () => {
+  const opts = ($) => [...$('llist').querySelectorAll('button.fb-lock-opt')];
+  const pick = ($, text) => opts($).find((b) => b.textContent.includes(text)).click();
+  const pressed = ($) => opts($).filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent.trim());
+  test('a selection lists suggestion buttons with their effort, picking one adds a chip, the lock box shows only with a selection', async () => {
     const { $, panel } = makePanel({ xml: PHRASE_XML });
     await chipOnly($);
     expect($('lrow').hidden).toBe(true);
@@ -321,10 +326,12 @@ describe('Phrase locks', () => {
     panel.refreshSuggestions();
     expect($('lrow').hidden).toBe(false);
     expect($('llabel').textContent).toBe('Lock selection (m11–m12):');
-    const labels = [...$('llist').querySelectorAll('label')].map((l) => l.textContent.trim());
-    expect(labels[0]).toMatch(/^As planned now \(/);
-    expect($('llist').querySelector('input').checked).toBe(true);
+    expect($('llist').querySelector('input')).toBeNull();
+    const labels = opts($).map((b) => b.textContent.trim());
+    expect(labels[0]).toMatch(/^✓ As planned now \(/);
     expect(labels.some((l) => /^String 2 · around fret 8 · effort \d+ · all notes fit$/.test(l))).toBe(true);
+    expect(pressed($)).toHaveLength(1);
+    expect(opts($)[0].getAttribute('aria-pressed')).toBe('true');
     const before = JSON.stringify(panel.getFingering().plan.assign);
     pick($, 'String 2 ·');
     expect(panel._state.phraseLocks).toHaveLength(1);
@@ -334,35 +341,107 @@ describe('Phrase locks', () => {
     expect(JSON.stringify(panel.getFingering().plan.assign)).not.toBe(before);
     expect(panel.getFingering().plan.assign[5]).toMatchObject({ string: 2, fret: 8 });
     panel.refreshSuggestions();
-    const checked = () => [...$('llist').querySelectorAll('input')].filter((i) => i.checked).map((i) => i.parentElement.textContent.trim());
-    expect(checked()).toHaveLength(1);
-    expect(checked()[0]).toMatch(/^String 2 ·/);
-    expect($('llist').querySelector('label').textContent.trim()).toMatch(/^No lock \(/);
-    pick($, 'No lock');
-    expect(panel._state.phraseLocks).toEqual([]);
-    expect(JSON.stringify(panel.getFingering().plan.assign)).toBe(before);
-    pick($, 'String 2 ·');
+    expect(pressed($)).toHaveLength(1);
+    expect(pressed($)[0]).toMatch(/^✓ String 2 ·/);
+    pick($, 'String 3 ·');
     expect(panel._state.phraseLocks).toHaveLength(1);
+    expect(panel._state.phraseLocks[0].string).toBe(3);
+    panel.setSelection(null);
+    expect($('lrow').hidden).toBe(true);
+  });
+  test('the ✕ beside the active lock removes it, as the chip does', async () => {
+    const { $, panel } = makePanel({ xml: PHRASE_XML });
+    await chipOnly($);
+    panel.setSelection({ fromMeasure: 2, toMeasure: 3 });
     panel.refreshSuggestions();
-    $('lchips').querySelector('button').click();
+    const before = JSON.stringify(panel.getFingering().plan.assign);
+    expect($('llist').querySelector('.fb-lock-x')).toBeNull();
+    pick($, 'String 2 ·');
+    panel.refreshSuggestions();
+    const x = $('llist').querySelectorAll('.fb-lock-x');
+    expect(x).toHaveLength(1);
+    expect(x[0].textContent).toBe('✕');
+    expect(x[0].previousElementSibling.getAttribute('aria-pressed')).toBe('true');
+    x[0].click();
     expect(panel._state.phraseLocks).toEqual([]);
     expect($('lchips').hidden).toBe(true);
     expect(JSON.stringify(panel.getFingering().plan.assign)).toBe(before);
     panel.refreshSuggestions();
-    expect(checked()).toHaveLength(1);
-    expect(checked()[0]).toMatch(/^As planned now/);
+    expect(pressed($)[0]).toMatch(/^✓ As planned now/);
+    pick($, 'String 2 ·');
+    panel.refreshSuggestions();
+    $('lchips').querySelector('button').click();
+    expect(panel._state.phraseLocks).toEqual([]);
   });
   test('As planned now adds no lock; setKept loads saved phrase locks and decoratorFor replaces them', async () => {
     const { $, panel } = makePanel({ xml: PHRASE_XML });
     await chipOnly($);
     panel.setSelection({ fromMeasure: 1, toMeasure: 1 });
     panel.refreshSuggestions();
-    $('llist').querySelector('input').dispatchEvent(new Event('change', { bubbles: true }));
+    opts($)[0].click();
     expect(panel._state.phraseLocks).toEqual([]);
     panel.setKept(null, {}, '', PHRASE_XML, [{ fromNoteIdx: 0, toNoteIdx: 3, position: 7 }]);
     expect($('lchips').textContent).toBe('m10 · position 7 ✕');
     panel.decoratorFor(PHRASE_XML, {}, []);
     expect(panel._state.phraseLocks).toEqual([]);
+  });
+  test('each lock is a bracket over its bars on the sheet; clicking one removes the lock', async () => {
+    const { $, renderer, panel } = makePanel({ xml: PHRASE_XML });
+    await chipOnly($);
+    expect(renderer.setLockBrackets).toHaveBeenLastCalledWith([]);
+    panel.setSelection({ fromMeasure: 2, toMeasure: 3 });
+    panel.refreshSuggestions();
+    pick($, 'String 2 ·');
+    const items = renderer.setLockBrackets.mock.calls.at(-1)[0];
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ from: 2, to: 3, title: expect.stringContaining('m11–m12 · string 2') });
+    items[0].onClick();
+    expect(panel._state.phraseLocks).toEqual([]);
+    expect(renderer.setLockBrackets.mock.calls.at(-1)[0]).toEqual([]);
+  });
+  test('brackets go when the source is not Fingering', async () => {
+    const { $, renderer, panel } = makePanel({ xml: PHRASE_XML });
+    await chipOnly($);
+    panel.setKept(null, {}, '', PHRASE_XML, [{ fromNoteIdx: 0, toNoteIdx: 3, position: 7 }]);
+    expect(renderer.setLockBrackets.mock.calls.at(-1)[0]).toHaveLength(1);
+    panel.setSource('guessed');
+    expect(renderer.setLockBrackets.mock.calls.at(-1)[0]).toEqual([]);
+  });
+});
+
+describe('Source control and shape controls', () => {
+  test('the source chips are radios: aria-checked follows the source, one is in the tab order', async () => {
+    const { $, panel } = makePanel();
+    const ids = ['srcG', 'srcW', 'srcM', 'srcP', 'srcF'];
+    const checked = () => ids.filter((i) => $(i).getAttribute('aria-checked') === 'true');
+    expect(checked()).toEqual(['srcG']);
+    panel.setSource('phrases');
+    expect(checked()).toEqual(['srcP']);
+    expect(ids.filter((i) => $(i).tabIndex === 0)).toEqual(['srcP']);
+    panel.setSource('fingering');
+    expect(checked()).toEqual(['srcF']);
+  });
+  test('arrow keys move to the next or previous source, wrapping, and select it', async () => {
+    const { $, panel } = makePanel();
+    const key = (el, k) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+    $('srcG').focus();
+    key($('srcG'), 'ArrowRight');
+    expect(panel.getSource()).toBe('window');
+    expect(document.activeElement).toBe($('srcW'));
+    key($('srcW'), 'ArrowLeft'); key($('srcG'), 'ArrowLeft');
+    expect(panel.getSource()).toBe('fingering');
+    expect(document.activeElement).toBe($('srcF'));
+    key($('srcF'), 'ArrowRight');
+    expect(panel.getSource()).toBe('guessed');
+  });
+  test('the shape controls show for Chords and Window only', async () => {
+    const { $, panel } = makePanel();
+    expect($('shapes').hidden).toBe(false);
+    panel.setSource('window'); expect($('shapes').hidden).toBe(false);
+    panel.setSource('matched'); expect($('shapes').hidden).toBe(true);
+    panel.setSource('phrases'); expect($('shapes').hidden).toBe(true);
+    panel.setSource('fingering'); expect($('shapes').hidden).toBe(true);
+    panel.setSource('guessed'); expect($('shapes').hidden).toBe(false);
   });
 });
 
