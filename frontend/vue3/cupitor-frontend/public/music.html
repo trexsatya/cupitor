@@ -1469,6 +1469,12 @@ Can you hear it?       &gt; ask()"></textarea>
     return `${detected} — ${e.keyConfidence} confidence`
       + (e.keyAmbiguous ? '; the signature is missing or disagrees with the notes, so this is a reading of the music' : '');
   }
+  // The key badge of a library entry (plus a trailing space), or '' when the piece has no detected key.
+  function keyBadgeHtml(e) {
+    if (!e || !e.guessedKey) return '';
+    const suffix = e.keyOverride ? ' · manual' : e.keyAmbiguous || (e.keyConfidence && e.keyConfidence !== 'high') ? ' ?' : '';
+    return `<span class="key-badge${e.keyOverride ? ' manual' : ''}" title="${esc(keyBadgeTitle(e))}">${esc(e.guessedKey)}${suffix}</span> `;
+  }
   let nameFilter = '';   // substring the library list is narrowed to (title or id)
   const matchesName = (e) => !nameFilter
     || String(e.title || '').toLowerCase().includes(nameFilter)
@@ -1480,7 +1486,7 @@ Can you hear it?       &gt; ask()"></textarea>
       .filter(matchesName);
     shown.forEach(e => rows.push(
       `<label style="display:block"><input type="checkbox" class="sel" data-id="${e.id}"> ${esc(e.title || e.id)} `
-      + `${e.guessedKey ? `<span class="key-badge${e.keyOverride ? ' manual' : ''}" title="${esc(keyBadgeTitle(e))}">${esc(e.guessedKey)}${e.keyOverride ? ' · manual' : e.keyAmbiguous || (e.keyConfidence && e.keyConfidence !== 'high') ? ' ?' : ''}</span> ` : ''}`
+      + keyBadgeHtml(e)
       + `<button class="previewBtn" data-id="${e.id}">Preview</button> `
       + `<input class="pieceTags" data-id="${e.id}" value="${esc((e.tags || []).join(', '))}" placeholder="tags…" style="width:10em;font-size:.85em"> `
       + `${e.pieceCount > 1 ? `<button class="pieceSplit" data-id="${e.id}" title="Split into ${e.pieceCount} separate pieces">✂️</button> ` : ''}`
@@ -7040,10 +7046,10 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!results.length) { box.innerHTML = '<em>No matches.</em>'; return; }
     box.innerHTML = '';
     results.forEach(r => {
-      const title = (index.find(e => e.id === r.pieceId) || {}).title || r.pieceId;
+      const entry = index.find(e => e.id === r.pieceId) || {};
       const row = document.createElement('div');
       row.className = 'resultRow';
-      row.innerHTML = `<strong>${title}</strong><br><small>${matchSummary(r)}</small>`;
+      row.innerHTML = `<strong>${esc(entry.title || r.pieceId)}</strong> ${keyBadgeHtml(entry)}<br><small>${matchSummary(r)}</small>`;
       row.onclick = () => openResult(r);
       box.appendChild(row);
     });

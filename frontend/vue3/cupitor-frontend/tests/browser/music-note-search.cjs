@@ -73,6 +73,8 @@ async function main() {
     assert.equal(await rows.count(), 1, 'the entry without a timeline is not searched');
     const text = await rows.first().textContent();
     assert(text.includes('across') && text.includes('bars 1–2') && text.includes('1 match'), text);
+    assert.equal(await rows.first().locator('.key-badge').count(), 1, 'the result shows the piece key');
+    assert(/^[A-G]/.test((await rows.first().locator('.key-badge').textContent()).trim()), 'the key badge names a key');
 
     // Opening it lights the three matched notes.
     await rows.first().click();
