@@ -98,6 +98,11 @@ test('7-note cluster keeps highest and lowest, inner notes unplaced', () => {
   expect(Object.keys(p.assign).length + p.unplaced.length).toBe(7);
   const strings = Object.values(p.assign).map(a => a.string);
   expect(new Set(strings).size).toBe(strings.length);
+  const fretted = Object.values(p.assign).filter(a => a.fret > 0);
+  fretted.forEach(a => {
+    const same = fretted.filter(b => b.finger === a.finger);
+    if (same.length > 1) { expect(a.finger).toBe(1); same.forEach(b => expect(b.fret).toBe(a.fret)); }
+  });
 });
 
 test('tieContinue note gets the same string/fret/finger as its start', () => {
@@ -122,4 +127,56 @@ test('1600 notes plan in under 1000 ms', () => {
   const p = planFingering(notes, { anchor: 5 });
   expect(Date.now() - t).toBeLessThan(1000);
   expect(Object.keys(p.assign).length).toBe(1600);
+});
+
+const chord = names => names.map((n, i) => fnote(i, n, { onset: 0, end: 192 }));
+const shape = (p, n) => Array.from({ length: n }, (_, i) => p.assign[i]);
+
+describe('chords: any finger, ordered, barre only with finger 1', () => {
+  test('A minor open', () => {
+    const p = planFingering(chord(['A2', 'E3', 'A3', 'C4']), { anchor: 1 });
+    expect(p.unplaced).toEqual([]);
+    expect(shape(p, 4)).toEqual([{ string: 5, fret: 0, finger: 0 }, { string: 4, fret: 2, finger: 2 },
+      { string: 3, fret: 2, finger: 3 }, { string: 2, fret: 1, finger: 1 }]);
+  });
+  test('E major open', () => {
+    const p = planFingering(chord(['E2', 'B2', 'E3', 'G#3', 'B3', 'E4']), { anchor: 1 });
+    expect(p.unplaced).toEqual([]);
+    expect(shape(p, 6)).toEqual([{ string: 6, fret: 0, finger: 0 }, { string: 5, fret: 2, finger: 2 },
+      { string: 4, fret: 2, finger: 3 }, { string: 3, fret: 1, finger: 1 },
+      { string: 2, fret: 0, finger: 0 }, { string: 1, fret: 0, finger: 0 }]);
+  });
+  test('D major', () => {
+    const p = planFingering(chord(['D3', 'A3', 'D4', 'F#4']), { anchor: 1 });
+    expect(p.unplaced).toEqual([]);
+    expect(p.assign[1]).toEqual({ string: 3, fret: 2, finger: 1 });
+    expect(p.assign[2]).toEqual({ string: 2, fret: 3, finger: 3 });
+    expect(p.assign[3]).toEqual({ string: 1, fret: 2, finger: 2 });
+  });
+  test('F barre at fret 1', () => {
+    const p = planFingering(chord(['F2', 'C3', 'F3', 'A3', 'C4', 'F4']), { anchor: 1 });
+    expect(p.unplaced).toEqual([]);
+    expect(shape(p, 6)).toEqual([{ string: 6, fret: 1, finger: 1 }, { string: 5, fret: 3, finger: 3 },
+      { string: 4, fret: 3, finger: 4 }, { string: 3, fret: 2, finger: 2 },
+      { string: 2, fret: 1, finger: 1 }, { string: 1, fret: 1, finger: 1 }]);
+  });
+});
+
+test('a held bass under a high melody lets go early so every melody note is placed', () => {
+  const notes = [fnote(0, 'G2', { onset: 0, end: 192, heldUntil: 192 }),
+    ...['G4', 'B4', 'D5', 'G5'].map((n, i) => fnote(i + 1, n, { onset: i * 48 }))];
+  for (const o of fingeringOptions(notes)) {
+    expect(o.unplaced).toEqual([]);
+    [1, 2, 3, 4].forEach(i => expect(o.assign[i]).toBeTruthy());
+  }
+});
+
+test('only the locks that cannot be kept are dropped', () => {
+  const notes = chord(['C3', 'E3', 'G3']);
+  const p = planFingering(notes, { anchor: 1, locks: { 0: 3, 1: 4, 2: 4 } });
+  expect(p.droppedLocks).not.toContain(0);
+  expect(p.droppedLocks.length).toBeGreaterThanOrEqual(1);   // E3:4 and G3:4 cannot both sit with C3:3
+  expect(p.droppedLocks.length).toBeLessThan(3);
+  expect(p.assign[0].finger).toBe(3);
+  [1, 2].filter(i => !p.droppedLocks.includes(i)).forEach(i => expect(p.assign[i].finger).toBe(4));
 });
