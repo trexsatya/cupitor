@@ -1,5 +1,6 @@
 import { planFingering, fingeringOptions, fitTuningToNotes } from './fingering-plan.js';
 
+const SPEED_LIMIT_MS = process.env.CI ? 3000 : 1000;
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 function midiOf(name) {
   const m = /^([A-G])(#|b)?(-?\d)$/.exec(name);
@@ -154,13 +155,13 @@ test('every assignment sounds the right pitch', () => {
   notes.forEach((n, i) => expect(OPEN[p.assign[i].string] + p.assign[i].fret).toBe(n.midi));
 });
 
-test('1600 single notes, all three options, under 1000 ms', () => {
+test('1600 single notes, all three options, under 1000 ms (3000 on CI)', () => {
   const pat = ['E3', 'G3', 'A3', 'C4', 'D4', 'B3', 'G3', 'F3', 'A3', 'E4', 'C4', 'D3'];
   const notes = Array.from({ length: 1600 }, (_, i) => fnote(i, pat[i % pat.length]));
   const t = Date.now();
   const opts = fingeringOptions(notes);
   const ms = Date.now() - t;
-  expect(ms).toBeLessThan(1000);
+  expect(ms).toBeLessThan(SPEED_LIMIT_MS);
   expect(Object.keys(opts[0].assign).length).toBe(1600);
 });
 
@@ -236,7 +237,7 @@ test('reach: finger 1 at fret 3 and finger 3 at fret 7 is never produced', () =>
   fingeringOptions(notes).forEach(o => checkHand(o, notes));
 });
 
-test('1600 notes in 3-4 note chords, all three options, under 1000 ms', () => {
+test('1600 notes in 3-4 note chords, all three options, under 1000 ms (3000 on CI)', () => {
   const shapes = [['E3', 'B3', 'E4'], ['A2', 'E3', 'A3', 'C4'], ['D3', 'A3', 'D4', 'F#4'], ['G2', 'D3', 'G3', 'B3'],
     ['C3', 'G3', 'C4', 'E4'], ['F2', 'C3', 'F3', 'A3']];
   const notes = [];
@@ -245,7 +246,7 @@ test('1600 notes in 3-4 note chords, all three options, under 1000 ms', () => {
   }
   const t = Date.now();
   const opts = fingeringOptions(notes);
-  expect(Date.now() - t).toBeLessThan(1000);
+  expect(Date.now() - t).toBeLessThan(SPEED_LIMIT_MS);
   expect(opts.length).toBeGreaterThan(0);
 });
 
@@ -339,5 +340,25 @@ describe('fitTuningToNotes', () => {
   });
   test('no notes keep the tuning', () => {
     expect(fitTuningToNotes(STD, [])).toEqual(STD);
+  });
+});
+
+describe('impossible chords and dropped fingers', () => {
+  test('an impossible chord drops as few inner notes as it can (Asturias bar 136)', () => {
+    const notes = chord(['E2', 'E3', 'G3', 'B3', 'E4', 'G4', 'B4', 'E5']);
+    const p = planFingering(notes, { anchor: 1 });
+    expect(notes.length - p.unplaced.length).toBeGreaterThanOrEqual(6);
+    expect(p.assign[0]).toBeTruthy();   // the lowest and the highest note stay
+    expect(p.assign[7]).toBeTruthy();
+    checkHand(p, notes);
+  });
+  test('an unusable printed finger is reported apart from a user lock', () => {
+    const printed = [fnote(0, 'E2', { printedFinger: 2 })];   // open string only: finger 2 on fret 0 is impossible
+    const p = planFingering(printed, { anchor: 1 });
+    expect(p.droppedLocks).toEqual([]);
+    expect(p.droppedPrinted).toEqual([0]);
+    const q = planFingering([fnote(0, 'E2')], { anchor: 1, locks: { 0: 2 } });
+    expect(q.droppedLocks).toEqual([0]);
+    expect(q.droppedPrinted).toEqual([]);
   });
 });

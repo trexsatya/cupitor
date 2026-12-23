@@ -9,6 +9,7 @@ const MAX_FRET = 19;
 const MAX_POS = 16;
 const STATE_CAP = 500;   // safety bound on states kept per group (cheapest first); only pathological input reaches it
 const MAX_RELEASE = 3;
+const MAX_SUBSET_GROUP = 10;   // an impossible chord of up to this many notes is searched for its largest playable subset
 const ANCHORS = [[1, 'Open position'], [5, 'Middle of the neck'], [9, 'Up the neck']];
 
 const W = {
@@ -195,6 +196,7 @@ function buildGroups(notes, locks, tuning) {
   const placeable = [];   // search notes
   const unplaced = [];
   const droppedLocks = [];
+  const droppedPrinted = [];   // printed fingers that could not be used (not locks the user made)
   const tieOrigin = {};   // tie note idx -> idx of the note it continues
   const twinOf = {};      // unison note idx -> idx of the note it shares its position with
   const byMidi = new Map();
@@ -223,11 +225,11 @@ function buildGroups(notes, locks, tuning) {
     if (!cands.length) { unplaced.push(n.noteIdx); continue; }
     // an explicit lock on any of the twins wins over a printed finger
     let lockIdx = n.noteIdx;
-    let lock = null;
+    let lock = null, printed = false;
     for (const x of all) if (locks[x.noteIdx] != null) { lock = locks[x.noteIdx]; lockIdx = x.noteIdx; break; }
-    if (lock == null) for (const x of all) if (x.printedFinger != null) { lock = x.printedFinger; lockIdx = x.noteIdx; break; }
-    if (lock != null && !lockPossible(cands, lock)) { droppedLocks.push(lockIdx); lock = null; }
-    placeable.push({ idx: n.noteIdx, lockIdx, onset: n.onset, grace: !!n.grace, cands, lock,
+    if (lock == null) for (const x of all) if (x.printedFinger != null) { lock = x.printedFinger; lockIdx = x.noteIdx; printed = true; break; }
+    if (lock != null && !lockPossible(cands, lock)) { (printed ? droppedPrinted : droppedLocks).push(lockIdx); lock = null; }
+    placeable.push({ idx: n.noteIdx, lockIdx, printed, onset: n.onset, grace: !!n.grace, cands, lock,
       until: Math.max(...all.map(x => (x.heldUntil != null ? x.heldUntil : x.end))), midi: n.midi });
   }
   const map = new Map();
@@ -237,7 +239,7 @@ function buildGroups(notes, locks, tuning) {
     map.get(key).push(n);
   }
   const groups = [...map.keys()].sort((a, b) => a - b).map(k => map.get(k).sort((a, b) => a.midi - b.midi));
-  return { groups, unplaced, droppedLocks, tieOrigin, twinOf };
+  return { groups, unplaced, droppedLocks, droppedPrinted, tieOrigin, twinOf };
 }
 
 // One DP step: keep the cheapest state per key. release = number of held notes lifted early.
@@ -289,6 +291,25 @@ function stepOrRelease(states, group, nextOnset, anchor, cap) {
   return next;
 }
 
+// An impossible chord: the smallest number of inner notes to leave out (the lowest and the highest
+// stay), trying every subset of that size and keeping the cheapest result. null when even the two
+// outer notes cannot be played together.
+function dropFewestInner(states, group, nextOnset, anchor, cap) {
+  const inner = group.slice(1, -1);
+  for (let d = 1; d <= inner.length; d++) {
+    let best = null;
+    for (const drop of subsets(inner, d)) {
+      const trial = group.filter(n => !drop.includes(n));
+      const res = stepOrRelease(states, trial, nextOnset, anchor, cap);
+      if (!res.length) continue;
+      const top = res.reduce((a, b) => (b.score < a.score ? b : a)).score;
+      if (!best || top < best.top) best = { top, next: res, group: trial, dropped: drop };
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
 function prepare(notes, locks, tuning) {
   return buildGroups(notes, locks, tuning);
 }
@@ -297,6 +318,8 @@ function run(prep, notes, anchor, cap) {
   const { groups, tieOrigin, twinOf } = prep;
   const unplaced = prep.unplaced.slice();
   const droppedLocks = prep.droppedLocks.slice();
+  const droppedPrinted = prep.droppedPrinted.slice();
+  const dropLock = (n) => (n.printed ? droppedPrinted : droppedLocks).push(n.lockIdx);
   let states = [{ pos: anchor, held: [], hk: '', last: {}, lk: '', cost: 0, bias: 0, score: 0, back: null }];
   for (let gi = 0; gi < groups.length; gi++) {
     let group = groups[gi];
@@ -312,12 +335,17 @@ function run(prep, notes, anchor, cap) {
         const top = res.length ? res.reduce((a, b) => (b.score < a.score ? b : a)).score : 0;
         if (res.length && (!bestNext || top < bestNext.top)) { bestNext = { res, top }; bestDrop = drop; }
       }
-      if (bestNext) { next = bestNext.res; bestDrop.forEach(n => droppedLocks.push(n.lockIdx)); }
+      if (bestNext) { next = bestNext.res; bestDrop.forEach(dropLock); }
     }
     if (!next.length) {
-      // still impossible: drop all locks and then inner notes, middle first
-      locked.forEach(n => droppedLocks.push(n.lockIdx));
+      // still impossible: drop all locks, then as few inner notes as possible (beyond MAX_SUBSET_GROUP notes: middle first)
+      locked.forEach(dropLock);
       group = group.map(n => ({ ...n, lock: null }));
+      const fewest = group.length <= MAX_SUBSET_GROUP ? dropFewestInner(states, group, nextOnset, anchor, cap) : null;
+      if (fewest) {
+        fewest.dropped.forEach(n => unplaced.push(n.idx));
+        group = fewest.group; next = fewest.next;
+      }
       while (!next.length && group.length > 1) {
         const drop = group.length > 2 ? Math.floor((group.length - 1) / 2) : 0;
         unplaced.push(group[drop].idx);
@@ -355,7 +383,7 @@ function run(prep, notes, anchor, cap) {
     else unplaced.push(n.noteIdx);
   }
   return { assign, cost: best.cost, unplaced: unplaced.sort((a, b) => a - b),
-    droppedLocks: droppedLocks.sort((a, b) => a - b), releases };
+    droppedLocks: droppedLocks.sort((a, b) => a - b), droppedPrinted: droppedPrinted.sort((a, b) => a - b), releases };
 }
 
 function collectReleases(best, out) {
