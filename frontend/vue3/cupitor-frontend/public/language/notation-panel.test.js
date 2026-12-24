@@ -697,7 +697,7 @@ describe('play notation on its own', () => {
     s.panel.show(s.card); await flush()
     click(s.el, '.notation-play'); await flush(); await flush()
     expect(s.fake.stop).toHaveBeenCalled()
-    expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Tap Play notation again to start the sound.')
+    expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Tap ▶ (Play notation) again to start the sound.')
     expect(s.el.querySelector('.notation-play').getAttribute('aria-label')).toBe('Play notation')
   })
 
@@ -715,7 +715,7 @@ describe('play notation on its own', () => {
       jest.advanceTimersByTime(1600)
       expect(s.fake.stop).toHaveBeenCalled()
       expect(s.el.querySelector('.notation-play').getAttribute('aria-label')).toBe('Play notation')
-      expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Tap Play notation again to start the sound.')
+      expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Tap ▶ (Play notation) again to start the sound.')
       expect(s.release).toHaveBeenCalled()
     } finally { jest.useRealTimers() }
   })
@@ -1186,6 +1186,15 @@ describe('score menu and default row', () => {
     expect(q(s, '.notation-names').checked).toBe(!was)
     expect(box.hidden).toBe(false)
   })
+  test('closing the menu from one of its items puts focus on the menu button; hiding the panel closes the menu', async () => {
+    const s = await open()
+    const menu = q(s, '.notation-menu')
+    menu.open = true; q(s, '.notation-names').focus(); q(s, '.notation-names').click()
+    expect(menu.open).toBe(false)
+    expect(document.activeElement).toBe(q(s, '.notation-menu-btn'))
+    menu.open = true; s.panel.hide()
+    expect(menu.open).toBe(false)
+  })
   test('Escape in the menu closes it and does not reach the page', async () => {
     const s = await open()
     const seen = jest.fn(); document.addEventListener('keydown', seen)
@@ -1263,9 +1272,11 @@ describe('sync bar', () => {
     const s = await open({ card: { notation: { xml, source: 'import', timing: { anchor: NaN, bpm: 120, marks: [] } } } })
     const toggle = q(s, '.notation-sync-toggle')
     expect(toggle.textContent).toBe('Sync score: not synced')
+    expect(q(s, '.notation-menu-btn').getAttribute('aria-label')).toBe('Score menu, score not synced')
     expect(toggle.classList.contains('notation-unsynced')).toBe(true)
     toggle.click(); s.time.t = 9; click(s.el, '.notation-bar1')
     expect(toggle.textContent).toBe('Sync score')
+    expect(q(s, '.notation-menu-btn').getAttribute('aria-label')).toBe('Score menu')
     expect(toggle.classList.contains('notation-unsynced')).toBe(false)
   })
   test('the player readouts show the time the here buttons use', async () => {

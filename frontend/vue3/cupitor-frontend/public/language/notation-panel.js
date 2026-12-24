@@ -25,7 +25,7 @@ const MAX_BPM = 300
 const LOAD_MSG = "Couldn't load the sheet music viewer. Check your connection."
 const RENDER_MSG = "This score couldn't be shown."
 const TONE_MSG = "Couldn't load the sound player."
-const TAP_MSG = 'Tap Play notation again to start the sound.'
+const TAP_MSG = 'Tap ▶ (Play notation) again to start the sound.'
 const METRONOME_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l4 18H5z"/><path d="M12 17l5-11"/><path d="M7 14h10"/></svg>'
 const EMPTY_MSG = 'This score has no notes to play.'
 const FILL_NO_ANCHOR = 'Set bar 1 first.'
@@ -667,9 +667,12 @@ export function createNotationPanel(el, {
   // Where the browser has popovers the list shows in the top layer, above every other box of the page.
   const popover = typeof menuList.showPopover === 'function'
   if (popover) menuList.setAttribute('popover', 'manual')
+  // Focus on an item goes back to the button, so the keyboard stays in the panel.
   const closeMenu = () => {
+    const focusBack = menu.open && menuList.contains(doc.activeElement)
     if (popover) { try { if (menuList.matches(':popover-open')) menuList.hidePopover() } catch (_) {} }
     menu.open = false
+    if (focusBack) menuBtn.focus()
   }
   const win0 = doc.defaultView
   // A width of 0 (panel hidden) keeps the current state.
@@ -733,7 +736,7 @@ export function createNotationPanel(el, {
     render()
   }
 
-  function hide() { el.hidden = true; setSyncOpen(false, { redraw: false }); endTake(); closeFill(); stopPlayback(); stopMetro(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
+  function hide() { el.hidden = true; closeMenu(); setSyncOpen(false, { redraw: false }); endTake(); closeFill(); stopPlayback(); stopMetro(); if (renderer) { try { renderer.hideCursor() } catch (_) {} } lastKey = null }
 
   function followScroll() {
     const host = cache.get(xml) && cache.get(xml).host
@@ -805,6 +808,7 @@ export function createNotationPanel(el, {
     const unsynced = !Number.isFinite(timing && timing.anchor)
     syncToggle.textContent = unsynced ? 'Sync score: not synced' : 'Sync score'
     syncToggle.classList.toggle('notation-unsynced', unsynced)
+    menuBtn.setAttribute('aria-label', unsynced && !syncToggle.hidden ? 'Score menu, score not synced' : 'Score menu')
   }
   function resetSync() {
     syncTyped = false; passChosen = false
@@ -1064,7 +1068,11 @@ export function createNotationPanel(el, {
   }
   menuBtn.addEventListener('click', (e) => { e.preventDefault(); if (menu.open) closeMenu(); else openMenu() })
   // The button moves when something scrolls or the window changes size; the list follows it.
-  const moved = () => { if (menu.open) placeMenu() }
+  // A list the page took out of the top layer (the panel was moved in the page) is closed.
+  const moved = () => {
+    if (!menu.open) return
+    if (popover && !menuList.matches(':popover-open')) closeMenu(); else placeMenu()
+  }
   win0.addEventListener('scroll', moved, true)
   win0.addEventListener('resize', moved)
   menu.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu.open) { e.preventDefault(); e.stopPropagation(); closeMenu(); menuBtn.focus() } })

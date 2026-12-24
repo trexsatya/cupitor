@@ -29035,7 +29035,7 @@ $(document).on('keydown', function (e) {
     typing: !!(target && (target.isContentEditable || $(target).closest('input,textarea,select,audio,video,[role="textbox"],[role="combobox"],[role="slider"],[role="separator"],.ck').length)),
     searchFocused: target === $('#searchText')[0],
     dialogOpen: $('.ui-dialog:visible').not('.behind-study-view').length > 0,
-    buttonFocused: !!(target && $(target).closest('button,a,[role="button"]').length),
+    buttonFocused: !!(target && $(target).closest('button,a,summary,[role="button"]').length),
     searchAvailable: $('#searchText').is(':visible')
   })
   if (!action) return
