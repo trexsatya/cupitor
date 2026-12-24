@@ -627,3 +627,77 @@ describe('Follow the score\'s tab while Kept is selected', () => {
   });
 });
 
+
+describe('Arrow keys step in fullscreen', () => {
+  const fullscreen = (el) => Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => el });
+  const press = (key, target = document.body, init = {}) => {
+    const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(e);
+    return e;
+  };
+  afterEach(() => { delete document.fullscreenElement; });
+
+  test('Right and Left step forward and back while the panel is fullscreen', async () => {
+    const { $, panel } = makePanel();
+    await chipOnly($);
+    expect(panel._state.steps.length).toBeGreaterThan(2);
+    fullscreen($('p'));
+    expect(press('ArrowRight').defaultPrevented).toBe(true);
+    expect(panel._state.stepIdx).toBe(1);
+    press('ArrowRight');
+    expect(panel._state.stepIdx).toBe(2);
+    press('ArrowLeft');
+    expect(panel._state.stepIdx).toBe(1);
+  });
+
+  test('the keys do nothing when the panel is not fullscreen', async () => {
+    const { $, panel } = makePanel();
+    await chipOnly($);
+    expect(press('ArrowRight').defaultPrevented).toBe(false);
+    expect(panel._state.stepIdx).toBe(0);
+    fullscreen(document.body);   // something else is fullscreen
+    press('ArrowRight');
+    expect(panel._state.stepIdx).toBe(0);
+  });
+
+  test('a list and a slider keep their arrows, and a key with a modifier does not step', async () => {
+    const { $, panel } = makePanel();
+    await chipOnly($);
+    fullscreen($('p'));
+    expect(press('ArrowRight', $('opts')).defaultPrevented).toBe(false);
+    expect(panel._state.stepIdx).toBe(0);
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    $('p').appendChild(slider);
+    expect(press('ArrowRight', slider).defaultPrevented).toBe(false);   // the slider moves instead
+    expect(panel._state.stepIdx).toBe(0);
+    press('ArrowRight', $('p'), { altKey: true });
+    expect(panel._state.stepIdx).toBe(0);
+  });
+
+  test('on a source chip Left and Right step; Up and Down still move between the chips', async () => {
+    const { $, panel } = makePanel();
+    await chipOnly($);
+    fullscreen($('p'));
+    press('ArrowRight', $('srcF'));
+    expect(panel._state.source).toBe('fingering');
+    expect(panel._state.stepIdx).toBe(1);
+    press('ArrowUp', $('srcF'));
+    expect(panel._state.source).toBe('phrases');
+  });
+
+  test('out of fullscreen Left on a source chip moves to the chip before it', async () => {
+    const { $, panel } = makePanel();
+    await chipOnly($);
+    press('ArrowLeft', $('srcF'));
+    expect(panel._state.source).toBe('phrases');
+  });
+
+  test('a tick box does not swallow the keys', async () => {
+    const { $, panel } = makePanel();
+    await chipOnly($);
+    fullscreen($('p'));
+    press('ArrowRight', $('str'));
+    expect(panel._state.stepIdx).toBe(1);
+  });
+});

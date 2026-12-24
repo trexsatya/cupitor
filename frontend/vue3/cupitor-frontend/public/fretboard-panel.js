@@ -907,11 +907,13 @@ export function init(renderer, dom, hooks = {}) {
   if (dom.srcPhrases) dom.srcPhrases.addEventListener('click', () => selectSource('phrases'));
   if (dom.srcFingering) dom.srcFingering.addEventListener('click', () => selectSource('fingering'));
   // Arrow keys move between the source chips (wrapping) and select the one they land on.
+  // While the panel is fullscreen, Left and Right step instead; Up and Down still move between the chips.
   SOURCE_CHIPS.forEach(([, key], at) => {
     if (!dom[key]) return;
     dom[key].addEventListener('keydown', (e) => {
       const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
       if (!dir) return;
+      if (document.fullscreenElement === dom.panel && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) return;
       const chips = SOURCE_CHIPS.filter(([, k]) => dom[k]);
       const [name, k] = chips[(chips.findIndex(([, kk]) => kk === key) + dir + chips.length) % chips.length];
       e.preventDefault();
@@ -951,6 +953,20 @@ export function init(renderer, dom, hooks = {}) {
       dom.fullscreenBtn.textContent = document.fullscreenElement === dom.panel ? 'Exit fullscreen' : '⛶ Fullscreen';
     });
   }
+  // While the panel is fullscreen, Left and Right step like the Prev and Next buttons. A control
+  // that uses the arrows itself (a list, a slider, a text box) keeps them.
+  document.addEventListener('keydown', (e) => {
+    if (!dom.panel || document.fullscreenElement !== dom.panel) return;
+    const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!dir || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const t = e.target;
+    const tag = t && t.tagName;
+    if (tag === 'SELECT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
+    if (tag === 'INPUT' && !['checkbox', 'button'].includes(t.type)) return;
+    e.preventDefault();
+    stopPlay();
+    step(dir);
+  });
   if (dom.pathSelect) dom.pathSelect.addEventListener('change', (e) => {
     state.activeSource = 'path'; state.selectedPathIdx = parseInt(e.target.value, 10) || 0; state.overrides = new Map(); render();
   });

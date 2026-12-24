@@ -5,6 +5,7 @@
 // marks survive a transpose, a mark click locks a finger, Keep is off while the sheet is transposed, and a
 // kept fingering is the first option after a reload. A kept fingering for a different note count is
 // ignored with a message. With a pickup bar (measure 0) the step band lands on the right bar.
+// With the Fretboard panel fullscreen, the Left and Right keys step through the fingering.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -50,6 +51,30 @@ async function main() {
       await page.locator('#fbSrcFingering').click()
       await page.locator('#fbFingerRow').waitFor({ state: 'visible' })
       await page.locator('#fbFingerOpts option').first().waitFor({ state: 'attached' })
+    }
+
+    // Fullscreen: Right and Left step like Next and Prev; out of fullscreen the keys leave the step alone.
+    {
+      const { context, page, errors } = await open(scale)
+      await openPanel(page)
+      const label = () => page.locator('#fbStepLabel').textContent()
+      await page.waitForFunction(() => /^1 \/ 8 /.test(document.getElementById('fbStepLabel').textContent))
+      await page.locator('#fbFullscreen').focus()   // where the focus is after a click on the button
+      await page.keyboard.press('ArrowRight')
+      assert.match(await label(), /^1 \/ 8 /, 'not fullscreen: the key does not step')
+      // A headless browser does not grant fullscreen, so the page is told the panel is the fullscreen element.
+      await page.evaluate(() => Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => document.getElementById('fretboardPanel') }))
+      await page.keyboard.press('ArrowRight')
+      await page.keyboard.press('ArrowRight')
+      assert.match(await label(), /^3 \/ 8 /)
+      await page.keyboard.press('ArrowLeft')
+      assert.match(await label(), /^2 \/ 8 /)
+      if (process.env.FULLSCREEN_SCREENSHOT_FILE) await page.screenshot({ path: process.env.FULLSCREEN_SCREENSHOT_FILE })
+      await page.evaluate(() => { delete document.fullscreenElement })
+      await page.keyboard.press('ArrowRight')
+      assert.match(await label(), /^2 \/ 8 /, 'out of fullscreen again: the key does not step')
+      assert.equal(errors.length, 0, errors.join('\n'))
+      await context.close()
     }
 
     // The Fingering chip: step 1 (C3) shows a finger number on its dot.
