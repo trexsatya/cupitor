@@ -973,6 +973,8 @@ export function init(renderer, dom, hooks = {}) {
   if (dom.comboSelect) dom.comboSelect.addEventListener('change', (e) => {
     state.activeSource = 'combo'; state.selectedComboIdx = parseInt(e.target.value, 10) || 0; state.overrides = new Map(); render();
   });
+  // Back to the first step. The shapes chosen per step stay; Reset clears those too.
+  if (dom.firstBtn) dom.firstBtn.addEventListener('click', () => { stopPlay(); step(-state.steps.length); });
   if (dom.prevBtn) dom.prevBtn.addEventListener('click', () => { stopPlay(); step(-1); });
   if (dom.nextBtn) dom.nextBtn.addEventListener('click', () => { stopPlay(); step(+1); });
   if (dom.playStepBtn) dom.playStepBtn.addEventListener('click', playStep);

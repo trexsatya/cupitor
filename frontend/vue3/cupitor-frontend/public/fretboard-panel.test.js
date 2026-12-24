@@ -179,6 +179,7 @@ function makePanel({ xml = XML } = {}) {
     <div id="seg" role="radiogroup"><button id="srcG" role="radio"></button><button id="srcW" role="radio"></button><button id="srcM" role="radio"></button><button id="srcP" role="radio"></button><button id="srcF" role="radio"></button></div>
     <span id="shapes"><button id="shp"></button><b id="shl"></b><button id="shn"></button></span>
     <label id="ways">Ways <select id="paths"></select></label><label id="combos">C <select id="combos2"></select></label>
+    <button id="first"></button><button id="next"></button>
     <div id="frow" hidden><select id="opts"></select><input type="checkbox" id="sheet"><input type="checkbox" id="str" checked>
     <label id="tabl" hidden><input type="checkbox" id="tab"> Follow the score's tab</label>
     <button id="keep"></button><span id="fmsg"></span></div>
@@ -194,7 +195,7 @@ function makePanel({ xml = XML } = {}) {
   };
   const hooks = { onFingeringChange: jest.fn() };
   const panel = init(renderer, {
-    panel: $('p'), svg: $('svg'), srcGuessed: $('srcG'), srcWindow: $('srcW'), srcMatched: $('srcM'), srcPhrases: $('srcP'), srcFingering: $('srcF'),
+    panel: $('p'), svg: $('svg'), firstBtn: $('first'), nextBtn: $('next'), srcGuessed: $('srcG'), srcWindow: $('srcW'), srcMatched: $('srcM'), srcPhrases: $('srcP'), srcFingering: $('srcF'),
     shapePrev: $('shp'), shapeNext: $('shn'), shapeLabel: $('shl'),
     pathSelect: $('paths'), comboSelect: $('combos2'), msg: $('msg'),
     fingerRow: $('frow'), fingerOpts: $('opts'), fingerSheet: $('sheet'), fingerString: $('str'), fingerTab: $('tab'), fingerTabLabel: $('tabl'),
@@ -699,5 +700,34 @@ describe('Arrow keys step in fullscreen', () => {
     fullscreen($('p'));
     press('ArrowRight', $('str'));
     expect(panel._state.stepIdx).toBe(1);
+  });
+});
+
+describe('Back to the first step', () => {
+  test('the button goes to step 1 and keeps the chosen shapes', async () => {
+    const { $, panel } = makePanel();
+    await chipOnly($);
+    $('next').click(); $('next').click();
+    expect(panel._state.stepIdx).toBe(2);
+    panel._state.overrides.set(1, 0);
+    $('first').click();
+    expect(panel._state.stepIdx).toBe(0);
+    expect(panel._state.overrides.size).toBe(1);
+    $('first').click();   // already there: stays
+    expect(panel._state.stepIdx).toBe(0);
+  });
+
+  test('it stops a running play', async () => {
+    jest.useFakeTimers();
+    try {
+      const { $, panel } = makePanel();
+      await chipOnly($);
+      $('next').click();
+      panel._state.playing = true;
+      panel._state.timer = setInterval(() => {}, 1000);
+      $('first').click();
+      expect(panel._state.playing).toBe(false);
+      expect(panel._state.stepIdx).toBe(0);
+    } finally { jest.useRealTimers(); }
   });
 });

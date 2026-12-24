@@ -5,7 +5,8 @@
 // marks survive a transpose, a mark click locks a finger, Keep is off while the sheet is transposed, and a
 // kept fingering is the first option after a reload. A kept fingering for a different note count is
 // ignored with a message. With a pickup bar (measure 0) the step band lands on the right bar.
-// With the Fretboard panel fullscreen, the Left and Right keys step through the fingering.
+// With the Fretboard panel fullscreen, the Left and Right keys step through the fingering and the
+// settings menu opens below its button. The first-step button goes back to step 1.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -69,7 +70,16 @@ async function main() {
       assert.match(await label(), /^3 \/ 8 /)
       await page.keyboard.press('ArrowLeft')
       assert.match(await label(), /^2 \/ 8 /)
+      // The settings menu opens below its button, inside the window. (:fullscreen cannot match here, so the rule is read from the style sheet.)
+      const menuRule = await page.evaluate(() => [...document.styleSheets].flatMap(sh => { try { return [...sh.cssRules] } catch (_) { return [] } })
+        .filter(r => r.selectorText === '#fretboardPanel:fullscreen #fbSettingsMenu').map(r => [r.style.top, r.style.bottom]))
+      assert.deepEqual(menuRule, [['100%', 'auto']])
       if (process.env.FULLSCREEN_SCREENSHOT_FILE) await page.screenshot({ path: process.env.FULLSCREEN_SCREENSHOT_FILE })
+      // The first-step button goes back to step 1.
+      await page.locator('#fbFirst').click()
+      assert.match(await label(), /^1 \/ 8 /)
+      await page.keyboard.press('ArrowRight')
+      assert.match(await label(), /^2 \/ 8 /)
       await page.evaluate(() => { delete document.fullscreenElement })
       await page.keyboard.press('ArrowRight')
       assert.match(await label(), /^2 \/ 8 /, 'out of fullscreen again: the key does not step')

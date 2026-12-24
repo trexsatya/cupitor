@@ -525,6 +525,8 @@
         #fretboardPanel:fullscreen{background:var(--bg-fff);overflow:auto;padding:24px}
         #fretboardPanel:fullscreen #fbSvg{width:100%;height:auto;max-width:none;max-height:none}
         #fretboardPanel:fullscreen .fb-scroll{max-height:none;overflow:visible}
+        /* The settings button is in the top row: in fullscreen there is nothing above it, so its menu opens below. */
+        #fretboardPanel:fullscreen #fbSettingsMenu{top:100%;bottom:auto;margin:.25rem 0 0}
         /* Colour legend: names every colour currently painted on the sheet. Hidden when empty. */
         .color-legend{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:.3rem 0;font-size:12px;color:var(--fg-555)}
         .color-legend:empty{display:none}
@@ -1447,6 +1449,7 @@ Can you hear it?       &gt; ask()"></textarea>
     <svg id="fbSvg"></svg>
     <!-- One transport row. The ⋯ menu holds what only some sources use (string numbers, following the tab) and Reset. -->
     <div class="fb-row fb-transport">
+      <button type="button" id="fbFirst" class="fb-btn" title="Back to the first step" aria-label="Back to the first step">⏮</button>
       <button type="button" id="fbPrev" class="fb-btn" title="Previous step">◀</button>
       <span class="fb-step-lbl">Step <b id="fbStepLabel">—</b></span>
       <button type="button" id="fbNext" class="fb-btn" title="Next step">▶</button>
@@ -1816,6 +1819,7 @@ Can you hear it?       &gt; ask()"></textarea>
         playableChk: document.getElementById('fbPlayable'),
         noteNameChk: document.getElementById('fbNoteName'),
         resetBtn: document.getElementById('fbReset'),
+        firstBtn: document.getElementById('fbFirst'),
         fullscreenBtn: document.getElementById('fbFullscreen'),
         pathSelect: document.getElementById('fbPaths'),
         comboSelect: document.getElementById('fbCombos'),
