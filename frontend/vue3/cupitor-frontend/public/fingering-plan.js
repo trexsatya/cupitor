@@ -3,6 +3,9 @@
 // A "hand position" pos (1-16) is the fret under finger 1. Finger k's home fret is pos + k - 1;
 // a fretted note may take any finger within two frets of home (offHome cost), finger 1 may reach
 // back to pos - 1 and finger 4 forward to pos + 4 (stretch cost).
+// Which shapes are allowed is counted in frets. What a shape costs is measured along the neck: each
+// fret is 2^(-1/12) as wide as the one below it, so the same fret gap is a smaller stretch higher up.
+// The unit of neck length is the width of fret 1.
 
 export const STANDARD_TUNING = [64, 59, 55, 50, 45, 40];   // open-string MIDI numbers, string 1 first
 const MAX_FRET = 19;
@@ -16,13 +19,15 @@ const ANCHORS = [[1, 'Open position'], [5, 'Middle of the neck'], [9, 'Up the ne
 const W = {
   shiftBase: 1,      // any hand shift costs this much
   shiftPerFret: 0.7, // a bigger shift costs more per fret moved
-  stretch: 2,        // finger 4 forward or finger 1 back
-  fingerJump: 1,     // same finger lands on a different string than in the previous group
-  barre: 2,          // finger 1 laid across several strings
-  barreExtra: 0.5,   // per extra string in a barre
+  stretch: 2,        // finger 4 forward or finger 1 back, per unit of neck length reached
+  span: 4,           // two fingers spread wider than is comfortable, per unit of neck length beyond comfort
+  fingerJump: 1,     // a finger lands on none of the strings it pressed in the previous group that pressed fingers
+  barre: 1,          // finger 1 laid across several strings
+  barreExtra: 0.75,  // per note of a barre beyond the second
+  barreOpen: 2,      // per open string on the thin side of a barre: the finger has to arch clear of it
   fretted: 0.3,      // pressing a string at all; makes open strings preferred
   pinky: 0.8,        // finger 4 is weak
-  offHome: 0.4,      // per fret a finger is away from its home fret (pos + finger - 1)
+  offHome: 0.4,      // per unit of neck length a finger is away from its home fret (pos + finger - 1)
   releaseEarly: 3,   // lifting a held note before it ends, per released note
   highFret: 0.15,    // per fret above 12
   phraseBreak: 100000, // a note that breaks a phrase lock: any candidate that obeys wins, whatever the rest costs (not in reported cost)
@@ -30,8 +35,33 @@ const W = {
 };
 
 // Two states with the same hand position and held notes differ only in their last fingers, which
-// only matter through fingerJump in the next group that presses fingers (at most 4 of them).
+// only matter through fingerJump in the next group that presses fingers (one jump per finger, so at most 4).
 const MAX_JUMP_SAVING = 4 * W.fingerJump;
+
+// FRET_X[n]: how far fret n is from the nut, in widths of fret 1.
+const FRET_X = Array.from({ length: MAX_FRET + 8 }, (_, n) => (1 - Math.pow(2, -n / 12)) / (1 - Math.pow(2, -1 / 12)));
+const neckDist = (a, b) => Math.abs(FRET_X[a] - FRET_X[b]);
+// How far apart neighbouring fingers sit without effort: [unused, index-middle, middle-ring, ring-pinky].
+// One finger per fret is inside this everywhere on the neck; the index spreads furthest.
+const COMFORT = [0, 1.25, 0.95, 0.95];
+
+// Stretch cost of the fretted fingers sounding together: each finger against the next one in use.
+function spanCost(sounding) {
+  const fretOf = [0, 0, 0, 0, 0];
+  for (const e of sounding) fretOf[e.finger] = e.fret;
+  let cost = 0, prev = 0;
+  for (let k = 1; k <= 4; k++) {
+    if (!fretOf[k]) continue;
+    if (prev) {
+      let comfort = 0;
+      for (let g = prev; g < k; g++) comfort += COMFORT[g];
+      const over = neckDist(fretOf[k], fretOf[prev]) - comfort;
+      if (over > 0) cost += W.span * over;
+    }
+    prev = k;
+  }
+  return cost;
+}
 
 function candidatesFor(midi, printedString, tuning) {
   const out = [];
@@ -70,17 +100,26 @@ function subsets(arr, r) {
   return out;
 }
 
-// Order rule for fretted fingers sounding together: a lower finger sits on a lower-or-equal fret;
-// on the same fret the higher finger is on the thinner string. Only finger 1 may repeat (barre).
-// Returns 0 (ok), 1 (ok, barre) or -1 (not allowed).
-// A finger-1 barre needs every string between its outermost strings fretted at or above the barre.
-function barreOverOpen(entries) {
-  let lo = 99, hi = 0, fret = 0, n = 0;
-  for (const e of entries) if (e.finger === 1) { n++; fret = e.fret; lo = Math.min(lo, e.string); hi = Math.max(hi, e.string); }
-  if (n < 2) return false;
-  return entries.some(e => e.fret === 0 && e.string > lo && e.string < hi);
+// No open string can sound between the outermost strings of a finger-1 barre.
+// Returns -1 when an open string sounds inside the barre, otherwise the number of open strings
+// sounding on its thin side (0 without a barre).
+function barreOpens(entries) {
+  let lo = 99, hi = 0, n = 0;
+  for (const e of entries) if (e.finger === 1) { n++; lo = Math.min(lo, e.string); hi = Math.max(hi, e.string); }
+  if (n < 2) return 0;
+  let thin = 0;
+  for (const e of entries) {
+    if (e.fret !== 0) continue;
+    if (e.string > lo && e.string < hi) return -1;
+    if (e.string < lo) thin++;
+  }
+  return thin;
 }
 
+// Order rule for fretted fingers sounding together: a lower finger sits on a lower-or-equal fret;
+// on the same fret the higher finger is on the thinner string. Only finger 1 may repeat (barre).
+// Two fingers are never more than (finger gap + 1) frets apart.
+// Returns 0 (ok), 1 (ok, barre) or -1 (not allowed).
 function fits(sounding, finger, fret, string) {
   let barre = 0;
   for (const e of sounding) {
@@ -108,7 +147,8 @@ function heldKey(held) {
 // notes `held` (already filtered to those still sounding) pressed. This does not depend on the
 // previous group's fingers, so it is cached and shared by all states and all anchors.
 // Children keep only the held notes that still sound at nextOnset.
-// child = { pos, held, hk, cost, shift, picks: [[idx,string,fret,finger]], fs: [[finger,string]], last, lk }
+// child = { pos, held, hk, cost, shift, picks: [[idx,string,fret,finger]], fs: [[finger,strings]], last, lk }
+// where strings is a bit mask of the strings the finger is on after the group (several for a barre) and last maps finger -> strings.
 function build(group, pos0, held, nextOnset) {
   const heldStrings = new Set(held.map(h => h.string));
   const heldFretted = held.filter(h => h.fret > 0);
@@ -135,23 +175,29 @@ function build(group, pos0, held, nextOnset) {
   const children = [];
   const picks = [];
   const heldOpen = held.filter(h => h.fret === 0).map(h => ({ finger: 0, fret: 0, string: h.string }));
+  // what the held shape costs on its own; a group pays only for what it adds to that
+  const heldSpan = spanCost(heldFretted);
+  const heldOpens = Math.max(0, barreOpens(heldFretted.concat(heldOpen)));
+  const heldBarre = heldFretted.filter(h => h.finger === 1).length > 1;   // a barre is already down
   for (const pos of poses) {
     const shift = pos === pos0 ? 0 : W.shiftBase + W.shiftPerFret * Math.abs(pos - pos0);
     const usedStrings = new Set(heldStrings);
     const sounding = heldFretted.map(h => ({ finger: h.finger, fret: h.fret, string: h.string }));
     const rec = (i, cost, barreCount) => {
       if (i === group.length) {
-        if (barreCount > 0) {   // only a finger-1 barre can sit over an open string
-          const all = sounding.concat(picks.filter(p => p[2] === 0).map(p => ({ finger: 0, fret: 0, string: p[1] })),
-            heldOpen);
-          if (barreOverOpen(all)) return;
-        }
-        const total = cost + (barreCount > 0 ? W.barre + W.barreExtra * (barreCount - 1) : 0);
+        // open strings only matter under a barre, and a stretch needs two fretted fingers
+        const opens = barreCount > 0 || heldBarre
+          ? barreOpens(sounding.concat(picks.filter(p => p[2] === 0).map(p => ({ finger: 0, fret: 0, string: p[1] })), heldOpen)) : 0;
+        if (opens < 0) return;
+        const span = sounding.length > 1 ? spanCost(sounding) - heldSpan : 0;
+        const barreCost = barreCount === 0 ? 0 : heldBarre ? W.barreExtra * barreCount : W.barre + W.barreExtra * (barreCount - 1);
+        const total = cost + barreCost + W.barreOpen * (opens - heldOpens) + span;
         const last = {};
         const fs = [];
         let lk = '';
-        picks.forEach(p => { if (p[3] > 0) { last[p[3]] = p[1]; fs.push([p[3], p[1]]); } });
-        for (const f in last) lk += f + ':' + last[f] + ';';
+        picks.forEach(p => { if (p[3] > 0) last[p[3]] = (last[p[3]] || 0) | (1 << p[1]); });
+        for (const h of heldFretted) if (last[h.finger]) last[h.finger] |= 1 << h.string;   // a held barre that this group adds to
+        for (const f in last) { fs.push([Number(f), last[f]]); lk += f + ':' + last[f] + ';'; }
         const newHeld = held.concat(picks.map((p, k) => ({ idx: p[0], string: p[1], fret: p[2], finger: p[3], until: group[k].until })))
           .filter(h => h.until > nextOnset);
         children.push({ pos, held: newHeld, hk: pos + '|' + heldKey(newHeld), hkOnly: heldKey(newHeld), cost: total, shift,
@@ -179,7 +225,9 @@ function build(group, pos0, held, nextOnset) {
           if (maxOff === 1 && off === 1 && !stretch) continue;
           const fit = fits(sounding, k, c.fret, c.string);
           if (fit < 0) continue;
-          const add = W.fretted + W.offHome * off + (k === 4 ? W.pinky : 0) + (stretch ? W.stretch : 0)
+          const home = pos + k - 1;
+          const add = W.fretted + W.offHome * neckDist(c.fret, home) + (k === 4 ? W.pinky : 0)
+            + (stretch ? W.stretch * neckDist(c.fret, k === 1 ? pos : pos + 3) : 0)
             + (c.fret > 12 ? W.highFret * (c.fret - 12) : 0);
           const broke = !!(n.ph && ((n.ph.string != null && c.string !== n.ph.string) || (n.ph.position != null && pos !== n.ph.position)));
           usedStrings.add(c.string); sounding.push({ finger: k, fret: c.fret, string: c.string });
@@ -335,7 +383,7 @@ function step(states, group, nextOnset, anchor, release, cap) {
         const fs = ch.fs;
         for (let q = 0; q < fs.length; q++) {
           const ls = st0.last[fs[q][0]];
-          if (ls !== undefined && ls !== fs[q][1]) jump += W.fingerJump;
+          if (ls !== undefined && (ls & fs[q][1]) === 0) jump += W.fingerJump;
         }
         const cost = st0.cost + ch.cost + relCost + jump + (first ? 0 : ch.shift);
         const bias = st0.bias + W.bias * Math.abs(ch.pos - anchor);

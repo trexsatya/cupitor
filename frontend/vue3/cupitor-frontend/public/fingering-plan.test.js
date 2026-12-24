@@ -551,3 +551,123 @@ describe('melody of a selection', () => {
     expect([...melodyOf(trem, 0, 5)].sort()).toEqual([1, 2, 3, 5]);
   });
 });
+
+describe('stretch is measured on the neck, small barres are cheap', () => {
+  const fingersOf = (p, n) => shape(p, n).map(a => a.finger);
+  // no finger sits two or more frets above the finger next to it
+  const noWideNeighbours = (as) => {
+    const fr = as.filter(a => a.fret > 0);
+    for (const a of fr) for (const b of fr) if (b.finger - a.finger === 1) expect(b.fret - a.fret).toBeLessThan(2);
+  };
+  test('Sor op. 6 no. 10, bar 55 last beat (C3 G3 A#3 E4): the ring is not stretched a whole tone above the middle finger', () => {
+    const notes = chord(['C3', 'G3', 'A#3', 'E4']);
+    const p = planFingering(notes, { anchor: 1 });
+    expect(p.unplaced).toEqual([]);
+    checkHand(p, notes);
+    expect(shape(p, 4)).toEqual([{ string: 5, fret: 3, finger: 1 }, { string: 4, fret: 5, finger: 4 },
+      { string: 3, fret: 3, finger: 2 }, { string: 1, fret: 0, finger: 0 }]);
+  });
+  test('the whole of bar 55: no chord has neighbouring fingers two frets apart', () => {
+    const beats = [[0, ['C3', 'E3', 'A#3', 'G4']], [48, ['C3']], [72, ['F3', 'A3', 'F4']], [96, ['C3', 'G3', 'A#3', 'E4']]];
+    let i = 0;
+    const notes = beats.flatMap(([onset, names], b) => names.map(n => fnote(i++, n, { onset, end: b + 1 < beats.length ? beats[b + 1][0] : 144 })));
+    for (const o of fingeringOptions(notes)) {
+      expect(o.unplaced).toEqual([]);
+      checkHand(o, notes);
+      beats.forEach(([onset]) => noWideNeighbours(notes.filter(n => n.onset === onset).map(n => o.assign[n.noteIdx])));
+    }
+  });
+  test('the small barre for that chord (1-3-1-4) costs less than ring above middle (1-3-2-0)', () => {
+    const on = (strings, fingers) => planFingering(chord(['C3', 'G3', 'A#3', 'E4']).map((n, k) => ({ ...n, printedString: strings[k] })),
+      { anchor: 1, locks: Object.fromEntries(fingers.map((f, k) => [k, f])) });
+    const barre = on([5, 4, 3, 2], [1, 3, 1, 4]);
+    const wide = on([5, 4, 3, 1], [1, 3, 2, 0]);
+    expect(barre.droppedLocks).toEqual([]);
+    expect(wide.droppedLocks).toEqual([]);
+    expect(barre.cost).toBeLessThan(wide.cost);
+  });
+  // middle and ring a whole tone apart on strings 3 and 4
+  const wholeTone = (low, high) => planFingering([fnote(0, low, { onset: 0, end: 192, printedString: 4 }), fnote(1, high, { onset: 0, end: 192, printedString: 3 })],
+    { anchor: 1, locks: { 0: 3, 1: 2 } });
+  test('two neighbouring fingers two frets apart cost more near the nut than at fret 12', () => {
+    const low = wholeTone('G3', 'A#3');    // frets 5 and 3
+    const high = wholeTone('E4', 'G4');    // frets 14 and 12
+    expect(fingersOf(low, 2)).toEqual([3, 2]);
+    expect(fingersOf(high, 2)).toEqual([3, 2]);
+    expect(low.assign[0].fret - low.assign[1].fret).toBe(2);
+    expect(high.assign[0].fret - high.assign[1].fret).toBe(2);
+    expect(low.cost).toBeGreaterThan(high.cost + 1.5);
+  });
+  test('one finger per fret costs no stretch anywhere', () => {
+    const at = (names) => planFingering(names.map((n, i) => fnote(i, n, { onset: 0, end: 192, printedString: 4 - i })), { anchor: 1, locks: { 0: 1, 1: 2, 2: 3 } });
+    const nut = at(['D#3', 'A3', 'D4']);     // frets 1, 2, 3 on strings 4, 3, 2
+    const mid = at(['A3', 'D#4', 'G#4']);    // frets 7, 8, 9
+    expect(nut.cost).toBeCloseTo(mid.cost, 5);
+  });
+  test('a two-note index barre costs 1 on top of pressing its two notes', () => {
+    const barre = planFingering(chord(['C3', 'A#3']).map((n, i) => ({ ...n, printedString: [5, 3][i] })), { anchor: 1, locks: { 0: 1, 1: 1 } });
+    expect(shape(barre, 2)).toEqual([{ string: 5, fret: 3, finger: 1 }, { string: 3, fret: 3, finger: 1 }]);
+    expect(barre.cost).toBeCloseTo(0.3 + 0.3 + 1, 5);
+  });
+  // strings and fingers are fixed, so the cost is the cost of exactly this shape
+  const fixed = (specs) => planFingering(specs.map(([name, string, , onset = 0, end = 192], i) => fnote(i, name, { onset, end, heldUntil: end, printedString: string })),
+    { anchor: 3, locks: Object.fromEntries(specs.map(([, , finger], i) => [i, finger])) });
+  test('a shape finished while its first notes are held costs the same as the shape pressed at once', () => {
+    // index on string 5 fret 3, ring on string 4 fret 5, middle on string 3 fret 3: the middle-ring stretch
+    const atOnce = fixed([['C3', 5, 1], ['G3', 4, 3], ['A#3', 3, 2]]);
+    const oneByOne = fixed([['C3', 5, 1, 0, 192], ['G3', 4, 3, 0, 192], ['A#3', 3, 2, 96, 192]]);
+    expect(oneByOne.droppedLocks).toEqual([]);
+    expect(oneByOne.releases || []).toEqual([]);
+    expect(oneByOne.cost).toBeCloseTo(atOnce.cost, 5);
+    // a note on another string while the stretched shape is held adds only its own cost
+    const plusOpen = fixed([['C3', 5, 1, 0, 192], ['G3', 4, 3, 0, 192], ['A#3', 3, 2, 0, 192], ['E4', 1, 0, 96, 192]]);
+    expect(plusOpen.cost).toBeCloseTo(atOnce.cost, 5);
+  });
+  test('a third note added to a held barre costs the same as the barre pressed at once', () => {
+    // index across strings 5, 3 and 2 at fret 3
+    const atOnce = fixed([['C3', 5, 1], ['A#3', 3, 1], ['D4', 2, 1]]);
+    const oneByOne = fixed([['C3', 5, 1, 0, 192], ['A#3', 3, 1, 0, 192], ['D4', 2, 1, 96, 192]]);
+    expect(oneByOne.droppedLocks).toEqual([]);
+    expect(oneByOne.releases || []).toEqual([]);
+    expect(atOnce.cost).toBeCloseTo(0.9 + 1 + 0.75, 5);
+    expect(oneByOne.cost).toBeCloseTo(atOnce.cost, 5);
+  });
+  test('the same barre chord played again and again costs the same each time: the index has not jumped', () => {
+    const names = ['F3', 'A3', 'C4', 'F4'];   // xx3211
+    const times = (k) => planFingering(Array.from({ length: k }, (_, r) => names.map((n, i) => fnote(r * 4 + i, n, { onset: r * 48, end: (r + 1) * 48, printedString: 4 - i }))).flat(),
+      { anchor: 1, locks: Object.fromEntries(Array.from({ length: k }, (_, r) => [3, 2, 1, 1].map((f, i) => [r * 4 + i, f])).flat()) });
+    const once = times(1), twice = times(2), thrice = times(3);
+    expect(thrice.droppedLocks).toEqual([]);
+    expect(thrice.cost - twice.cost).toBeCloseTo(twice.cost - once.cost, 5);
+    expect(twice.cost).toBeCloseTo(2 * once.cost, 5);
+  });
+  test('a finger that moves to a string its barre did not cover has jumped', () => {
+    // index barre on strings 2 and 1 at fret 1, then the index alone: on string 1 (covered), or on string 3 (not covered)
+    const then = (name, string) => planFingering([fnote(0, 'C4', { onset: 0, end: 48, printedString: 2 }), fnote(1, 'F4', { onset: 0, end: 48, printedString: 1 }),
+      fnote(2, name, { onset: 48, end: 96, printedString: string })], { anchor: 1, locks: { 0: 1, 1: 1, 2: 1 } });
+    const covered = then('F4', 1), away = then('G#3', 3);
+    expect(covered.droppedLocks).toEqual([]);
+    expect(away.droppedLocks).toEqual([]);
+    expect(away.cost - covered.cost).toBeCloseTo(1, 5);
+  });
+  test('an open string on the thick side of a barre is free; on the thin side it costs 2', () => {
+    const barre = fixed([['C3', 5, 1], ['A#3', 3, 1]]);
+    expect(fixed([['E2', 6, 0], ['C3', 5, 1], ['A#3', 3, 1]]).cost).toBeCloseTo(barre.cost, 5);
+    expect(fixed([['C3', 5, 1], ['A#3', 3, 1], ['E4', 1, 0]]).cost).toBeCloseTo(barre.cost + 2, 5);
+  });
+  test('an open string never sounds inside a barre that is already held', () => {
+    // the barre on strings 5 and 3 is held; D3 can only be the open string 4, which lies inside it
+    const notes = [fnote(0, 'C3', { onset: 0, end: 192, heldUntil: 192, printedString: 5 }), fnote(1, 'A#3', { onset: 0, end: 192, heldUntil: 192, printedString: 3 }),
+      fnote(2, 'D3', { onset: 96, end: 192, heldUntil: 192, printedString: 4 })];
+    const p = planFingering(notes, { anchor: 1, locks: { 0: 1, 1: 1 } });
+    checkHand(p, notes);
+    const open = p.assign[2] && p.assign[2].fret === 0;
+    const barreHeld = !(p.releases || []).length && p.assign[0].finger === 1 && p.assign[1].finger === 1;
+    expect(open && barreHeld).toBe(false);
+  });
+  test('an open string on the thin side of a barre is avoided when the note can be fretted', () => {
+    const notes = chord(['C3', 'A#3', 'E4']).map((n, i) => ({ ...n, printedString: [5, 3, null][i] }));
+    const p = planFingering(notes, { anchor: 1, locks: { 0: 1, 1: 1 } });
+    expect(p.assign[2]).toMatchObject({ string: 2, fret: 5 });
+  });
+});
