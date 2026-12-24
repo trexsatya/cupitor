@@ -5,7 +5,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, openSyncBar, openScoreMenu, assertSyncFits, openChordEdit } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, openSyncBar, openScoreMenu, clickInScoreMenu, assertSyncFits, openChordEdit } = require('./music-page.cjs')
 
 const DIR = 'db/language/music/srts/'
 const hex8 = stem => crypto.createHash('sha256').update(stem.normalize('NFC').toLowerCase()).digest('hex').slice(0, 8)
@@ -87,7 +87,7 @@ async function desktop(browser, shots) {
   await seedScoredSong(page, 'Blue Bossa')
   await pick(page, [wav('Blue Bossa.wav', 20)], 'local:Blue Bossa')
   const panel = page.locator('#songNotationPanel')
-  await panel.locator('.notation-sync-toggle').waitFor({ state: 'visible' })
+  await panel.locator('.notation-menu-btn').waitFor({ state: 'visible' })
   await page.waitForTimeout(500)
   await shots(page, '1280-default')
   await openScoreMenu(page, panel)
@@ -108,7 +108,7 @@ async function desktop(browser, shots) {
   await openSyncBar(page, panel)
   assert.equal(await vidH(), '70vh')
   await pick(page, [wav('Blue Bossa.wav', 20)], 'local:Blue Bossa')
-  await panel.locator('.notation-sync-toggle').waitFor({ state: 'visible' })
+  await panel.locator('.notation-menu-btn').waitFor({ state: 'visible' })
   await openSyncBar(page, panel)
   assert.equal(await vidH(), '70vh', 'the sync bar makes room again after the song was played again')
   await page.locator('#songNotationPanel .notation-sync-done').click()
@@ -135,9 +135,9 @@ async function desktop(browser, shots) {
   if (await stop.count()) await stop.click()
 
   // Note names draw in the score and go away.
-  await panel.locator('.notation-names').click()
+  await clickInScoreMenu(page, panel, '.notation-names')
   await panel.locator('.note-name-layer').first().waitFor({ state: 'attached' })
-  await panel.locator('.notation-names').click()
+  await clickInScoreMenu(page, panel, '.notation-names')
   await page.waitForFunction(() => !document.querySelector('#songNotationPanel .note-name-layer'))
 
   // Metadata not loaded (duration NaN): Fill offers the chords, unclamped.
@@ -169,10 +169,10 @@ async function phone(browser, shots) {
   assert.equal(await page.locator('#songNotationPanel').isVisible(), false, 'phone: the score waits for the Score button')
   await shots(page, '390-player')
   await page.locator('#songScoreBtn').tap()
-  await page.locator('#songNotationPanel .notation-sync-toggle').waitFor({ state: 'visible' })
+  await page.locator('#songNotationPanel .notation-menu-btn').waitFor({ state: 'visible' })
   await page.waitForTimeout(500)
   assert.equal(await page.locator('#songNotationPanel .notation-more').count(), 0, 'phone: there is no More button')
-  for (const c of ['.notation-play', '.notation-metro', '.notation-mute', '.notation-names', '.notation-sync-toggle', '.notation-menu-btn']) {
+  for (const c of ['.notation-play', '.notation-metro', '.notation-mute', '.notation-menu-btn']) {
     assert.equal(await inView(page, '#songNotationPanel ' + c), true, `phone: ${c} is in view`)
   }
   assert.equal(await inView(page, '#songScoreBtn'), true, 'phone: Score stays in view')
@@ -188,7 +188,7 @@ async function phone(browser, shots) {
   await shots(page, '390-default')
   await openScoreMenu(page, '#songNotationPanel')
   await shots(page, '390-menu')
-  for (const c of ['.notation-fill', '.notation-change']) assert.equal(await inView(page, '#songNotationPanel ' + c), true, `phone: ${c} is in the menu, in view`)
+  for (const c of ['.notation-names', '.notation-sync-toggle', '.notation-fill', '.notation-change']) assert.equal(await inView(page, '#songNotationPanel ' + c), true, `phone: ${c} is in the menu, in view`)
   await page.locator('#songNotationPanel .notation-menu-btn').tap()
   await openSyncBar(page, '#songNotationPanel')
   await shots(page, '390-sync')

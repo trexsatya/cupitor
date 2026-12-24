@@ -597,7 +597,8 @@ describe('play notation on its own', () => {
     expect(s.fake.setSchedule).toHaveBeenCalled()
     expect(s.fake.play).toHaveBeenCalled()
     expect(s.opts.getCursor()).toBe(s.r.osmd.cursor)
-    expect(s.el.querySelector('.notation-play').textContent).toBe('Stop')
+    expect(s.el.querySelector('.notation-play').getAttribute('aria-label')).toBe('Stop')
+    expect(s.el.querySelector('.notation-play').textContent).toBe('⏹')
   })
 
   test('while playing, the cursor also steps on every counted beat between notes', async () => {
@@ -619,7 +620,8 @@ describe('play notation on its own', () => {
     click(s.el, '.notation-play')
     expect(s.fake.stop).toHaveBeenCalled()
     expect(s.r.showCursorBetween).toHaveBeenCalled()
-    expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
+    expect(s.el.querySelector('.notation-play').getAttribute('aria-label')).toBe('Play notation')
+    expect(s.el.querySelector('.notation-play').textContent).toBe('▶')
   })
 
   test('the natural end gives control back to tick', async () => {
@@ -672,7 +674,7 @@ describe('play notation on its own', () => {
     click(s.el, '.notation-play'); await flush()   // Play again
     resolveFirst(); await flush()
     expect(s.fake.stop).toHaveBeenCalledTimes(1)
-    expect(s.el.querySelector('.notation-play').textContent).toBe('Stop')
+    expect(s.el.querySelector('.notation-play').getAttribute('aria-label')).toBe('Stop')
   })
 
   test('showing a different card stops playback', async () => {
@@ -696,7 +698,7 @@ describe('play notation on its own', () => {
     click(s.el, '.notation-play'); await flush(); await flush()
     expect(s.fake.stop).toHaveBeenCalled()
     expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Tap Play notation again to start the sound.')
-    expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
+    expect(s.el.querySelector('.notation-play').getAttribute('aria-label')).toBe('Play notation')
   })
 
   test('a play() that never returns is undone after the check delay', async () => {
@@ -709,10 +711,10 @@ describe('play notation on its own', () => {
       for (let i = 0; i < 20; i++) await Promise.resolve()
       s.el.querySelector('.notation-play').click()
       for (let i = 0; i < 20; i++) await Promise.resolve()
-      expect(s.el.querySelector('.notation-play').textContent).toBe('Stop')
+      expect(s.el.querySelector('.notation-play').getAttribute('aria-label')).toBe('Stop')
       jest.advanceTimersByTime(1600)
       expect(s.fake.stop).toHaveBeenCalled()
-      expect(s.el.querySelector('.notation-play').textContent).toBe('Play notation')
+      expect(s.el.querySelector('.notation-play').getAttribute('aria-label')).toBe('Play notation')
       expect(s.el.querySelector('.notation-msg-text').textContent).toBe('Tap Play notation again to start the sound.')
       expect(s.release).toHaveBeenCalled()
     } finally { jest.useRealTimers() }
@@ -878,11 +880,11 @@ describe('Note names', () => {
   beforeEach(() => localStorage.removeItem(KEY))
   const names = (s) => s.el.querySelector('.notation-names')
 
-  test('off by default; the checkbox sits next to Mute video and toggling calls setNoteNames and is remembered', async () => {
+  test('off by default; the checkbox is the first item of the score menu and toggling calls setNoteNames and is remembered', async () => {
     const s = setup({ renderer: fakeRenderer() }); s.panel.show(s.card); await flush()
     expect(names(s).checked).toBe(false)
     expect(s.r.setNoteNames).not.toHaveBeenCalled()
-    expect(s.el.querySelector('.notation-mute-label').nextElementSibling.classList.contains('notation-names-label')).toBe(true)
+    expect(s.el.querySelector('.notation-menu-list').firstElementChild.classList.contains('notation-names-label')).toBe(true)
     names(s).click()
     expect(s.r.setNoteNames).toHaveBeenLastCalledWith(true)
     expect(localStorage.getItem(KEY)).toBe('1')
@@ -1144,11 +1146,16 @@ test('the panel is marked narrow below 640 px of score and keeps the mark while 
 describe('score menu and default row', () => {
   const q = (s, c) => s.el.querySelector(c)
   async function open(opts) { const s = setup(opts); s.panel.show(s.card); await flush(); return s }
-  test('the default row holds Play, Metronome, Mute video and Note names; there is no More button', async () => {
+  test('the default row holds Play, Metronome, Mute video and the menu, as icons with their names', async () => {
     const s = await open()
-    expect(q(s, '.notation-more')).toBeNull()
-    const row = q(s, '.notation-row')
-    for (const c of ['.notation-play', '.notation-metro', '.notation-mute', '.notation-names']) expect(row.querySelector(c)).not.toBeNull()
+    expect([...q(s, '.notation-row').children].map((c) => c.className.split(' ')[0])).toEqual(['notation-play', 'notation-metro-label', 'notation-metro-vol-label', 'notation-mute-label', 'notation-menu'])
+    expect(q(s, '.notation-play').textContent).toBe('▶')
+    expect(q(s, '.notation-play').getAttribute('aria-label')).toBe('Play notation')
+    expect(q(s, '.notation-metro').getAttribute('aria-label')).toBe('Metronome')
+    expect(q(s, '.notation-mute').getAttribute('aria-label')).toBe('Mute video')
+    expect(q(s, '.notation-metro-label').textContent.trim()).toBe('')
+    expect(q(s, '.notation-metro-label svg')).not.toBeNull()
+    for (const c of ['.notation-metro-label', '.notation-mute-label']) expect(q(s, c).title).toBeTruthy()
   })
   test('click volume shows only while the metronome is on', async () => {
     const s = await open()
@@ -1159,9 +1166,9 @@ describe('score menu and default row', () => {
     box.checked = false; box.dispatchEvent(new Event('change'))
     expect(vol.hidden).toBe(true)
   })
-  test('the score menu holds Change, Fill chords, Open in score and Remove', async () => {
+  test('the score menu holds Note names, Clip bars only, Sync score, Change, Fill chords, Open in score and Remove', async () => {
     const s = await open()
-    expect([...q(s, '.notation-menu-list').children].map((c) => c.className)).toEqual(['notation-change', 'notation-fill', 'notation-open-score', 'notation-remove'])
+    expect([...q(s, '.notation-menu-list').children].map((c) => c.className)).toEqual(['notation-names-label', 'notation-clip-bars-label', 'notation-sync-toggle', 'notation-change', 'notation-fill', 'notation-open-score', 'notation-remove'])
     expect(q(s, '.notation-menu-btn').getAttribute('aria-label')).toBe('Score menu')
     expect(q(s, '.notation-menu-btn').textContent).toBe('⋯')
   })
@@ -1174,6 +1181,9 @@ describe('score menu and default row', () => {
     expect(menu.open).toBe(false)
     menu.open = true; click(s.el, '.notation-change')
     expect(menu.open).toBe(false)
+    const was = q(s, '.notation-names').checked; menu.open = true; q(s, '.notation-names').click()
+    expect(menu.open).toBe(false)
+    expect(q(s, '.notation-names').checked).toBe(!was)
     expect(box.hidden).toBe(false)
   })
   test('Escape in the menu closes it and does not reach the page', async () => {
@@ -1184,22 +1194,23 @@ describe('score menu and default row', () => {
     document.removeEventListener('keydown', seen)
     expect(menu.open).toBe(false); expect(seen).not.toHaveBeenCalled()
   })
-  test('the readouts start at player at — and the toggle controls the sync bar; Done focuses the toggle', async () => {
+  test('the readouts start at player at — and the toggle controls the sync bar; Done focuses the menu button', async () => {
     const s = await open()
     expect([...s.el.querySelectorAll('.notation-now')].map((n) => n.textContent)).toEqual(['player at —', 'player at —'])
     const t = q(s, '.notation-sync-toggle')
     expect(t.getAttribute('aria-controls')).toBe(q(s, '.notation-syncbar').id)
     expect(q(s, '.notation-syncbar').id).toBeTruthy()
     t.click(); click(s.el, '.notation-sync-done')
-    expect(document.activeElement).toBe(t)
+    expect(document.activeElement).toBe(q(s, '.notation-menu-btn'))
   })
-  test("a panel that can't edit has no Change, Fill or Remove in the menu", async () => {
+  test("a panel that can't edit has no Sync score, Change, Fill or Remove in the menu; Note names stays", async () => {
     const el = document.createElement('div'); document.body.appendChild(el)
     const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn() }
     createNotationPanel(el, { getVideoTime: () => 0, canEdit: () => false, getChordFloor: () => 0, saveChordLines: () => true, loadLibrary: () => Promise.resolve(), loadTone: () => Promise.resolve(), makeRenderer: () => r }).show(cardOf(xml))
     await flush()
-    for (const c of ['.notation-change', '.notation-fill', '.notation-remove']) expect(el.querySelector(c).hidden).toBe(true)
-    expect(el.querySelector('.notation-menu').hidden).toBe(true)
+    for (const c of ['.notation-sync-toggle', '.notation-change', '.notation-fill', '.notation-remove']) expect(el.querySelector(c).hidden).toBe(true)
+    expect(el.querySelector('.notation-menu').hidden).toBe(false)
+    expect(el.querySelector('.notation-names-label').hidden).toBe(false)
   })
 })
 
@@ -1561,13 +1572,13 @@ describe('Clip bars only', () => {
     const s = await make({ extra: { buildSchedule: () => [{ midi: 60, time: 0, duration: 1, beat: 4 }], makePlayer: () => fake, pauseVideo: jest.fn(), now: () => 0 } })
     const play = s.el.querySelector('.notation-play')
     play.click(); await flush()
-    expect(play.textContent).toBe('Stop')
+    expect(play.getAttribute('aria-label')).toBe('Stop')
     s.el.querySelector('.notation-sync-toggle').click()
-    expect(play.textContent).toBe('Play notation')
+    expect(play.getAttribute('aria-label')).toBe('Play notation')
     play.click(); await flush()
-    expect(play.textContent).toBe('Stop')
+    expect(play.getAttribute('aria-label')).toBe('Stop')
     s.el.querySelector('.notation-sync-done').click()
-    expect(play.textContent).toBe('Play notation')
+    expect(play.getAttribute('aria-label')).toBe('Play notation')
   })
   test('hiding the panel or switching cards while syncing draws the score once, for what is shown next', async () => {
     const s = await make()

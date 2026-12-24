@@ -10,7 +10,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { openMenu, openMusicPage, openMusicClipPractice, fakeScoreRepo, serveMusicApp } = require('./music-page.cjs')
+const { openMenu, openMusicPage, openMusicClipPractice, fakeScoreRepo, serveMusicApp, openScoreMenu, clickInScoreMenu } = require('./music-page.cjs')
 
 const eighths = fs.readFileSync(path.join(__dirname, 'fixtures/moon-river-eighths.musicxml'), 'utf8')
 // 48 bars of a real solo: lines of half and quarter notes, and lines of eighth-note runs.
@@ -86,7 +86,8 @@ async function practiceAt(browser, width, xml, { height } = {}) {
   const { page, errors } = await openMusicPage(browser, { width, height: height || (mobile ? 844 : 720), mobile })
   await wholeScorePractice(page, xml)
   const click = s => mobile ? page.locator(s).tap() : page.locator(s).click()
-  // Note names is in the default row at every width.
+  // Note names is in the ⋯ menu at every width.
+  await openScoreMenu(page, PRACTICE)
   assert.equal(await page.locator(`${PRACTICE} .notation-names`).isVisible(), true, 'Note names is shown')
   await click(`${PRACTICE} .notation-names`)
   await page.locator(`${PRACTICE} .note-name-layer foreignObject`).first().waitFor({ state: 'attached' })
@@ -220,7 +221,7 @@ async function main() {
     await step('20 drags of the Practice divider on the long score each take under 30 ms', async () => {
       const { page, errors } = await openMusicPage(timedPage(browser), { width: 1280, height: 720 })
       await wholeScorePractice(page, long)
-      await page.locator(`${PRACTICE} .notation-names`).click()
+      await clickInScoreMenu(page, PRACTICE, '.notation-names')
       await page.locator(`${PRACTICE} .note-name-layer foreignObject`).first().waitFor({ state: 'attached' })
       await page.waitForTimeout(800)
       await page.evaluate(() => { window.__roMs = []; window.__long = []; new PerformanceObserver(l => l.getEntries().forEach(e => window.__long.push(e.duration))).observe({ type: 'longtask' }) })
@@ -246,8 +247,7 @@ async function main() {
       await fakeScoreRepo(page, { [file]: JSON.stringify({ source: null, xml: eighths, timing: { anchor: 1, bpm: 60, marks: [] } }, null, 1) + '\n' })
       await page.evaluate(() => { window.prompt = () => 'https://www.youtube.com/watch?v=testVideo01'; window.addSongFromLink() })
       const panel = page.locator('#songNotationPanel')
-      await panel.locator('.notation-names').waitFor({ state: 'visible' })
-      await panel.locator('.notation-names').click()
+      await clickInScoreMenu(page, panel, '.notation-names')
       await panel.locator('.note-name-layer foreignObject').first().waitFor({ state: 'attached' })
       await page.waitForTimeout(600)
       check(await measure(page, '#songNotationPanel'), 'song panel')

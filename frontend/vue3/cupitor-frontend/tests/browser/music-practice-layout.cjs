@@ -3,7 +3,7 @@
 // reaches under the speak-over bar. Real pointer input only.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, openMusicClipPractice, openSyncBar, openScoreMenu } = require('./music-page.cjs')
+const { openMusicPage, openMusicClipPractice, openSyncBar, openScoreMenu, clickInScoreMenu } = require('./music-page.cjs')
 
 async function check(browser, width, height) {
   const { page, errors } = await openMusicPage(browser, { width, height })
@@ -24,7 +24,7 @@ async function check(browser, width, height) {
     assert(m.card.h >= 50 && m.card.y >= m.panel.b - 1 && m.card.b <= m.bar.y + 1, `${at}: the clip card is visible between the panel and the bar: ${JSON.stringify(m.card)}`)
     assert.equal(m.panelScrolls, false, `${at}: the score scrolls inside its own box, not the panel`)
     // Every control is the element a real click would reach.
-    const targets = await page.locator('#practiceMode .practice-notation .notation-controls button, #practiceMode .practice-notation .notation-controls input, #practiceMode .practice-rec-bar button').evaluateAll(nodes =>
+    const targets = await page.locator('#practiceMode .practice-notation .notation-controls button, #practiceMode .practice-notation .notation-controls input, #practiceMode .practice-notation .notation-menu-btn, #practiceMode .practice-rec-bar button').evaluateAll(nodes =>
       nodes.filter(n => n.getClientRects().length).map(n => {
         const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
         return { name: n.className || n.tagName, inside: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, hit: hit === n || n.contains(hit) }
@@ -39,10 +39,34 @@ async function check(browser, width, height) {
     await page.locator('#practiceMode .notation-fill').click()
     assert.equal(await page.evaluate(() => window.__clicks), 1, `${at}: a real click reaches Tap bar`)
     // Note names work in Practice's panel too.
-    await page.locator('#practiceMode .notation-names').click()
+    await clickInScoreMenu(page, '#practiceMode .practice-notation', '.notation-names')
     await page.locator('#practiceMode .note-name-layer').first().waitFor({ state: 'attached' })
-    await page.locator('#practiceMode .notation-names').click()
+    await clickInScoreMenu(page, '#practiceMode .practice-notation', '.notation-names')
     await page.waitForFunction(() => !document.querySelector('#practiceMode .note-name-layer'))
+    assert.deepEqual(errors, [])
+  } finally { await page.close() }
+}
+
+// On a narrow phone the open ⋯ menu stays inside the window and nothing covers its items.
+async function menuFits(browser, width, height) {
+  const at = `${width}x${height}`
+  const { page, errors } = await openMusicPage(browser, { width, height })
+  try {
+    await openMusicClipPractice(page)
+    await page.locator('#practiceMode .practice-notation .notation-score svg').first().waitFor()
+    await page.waitForTimeout(1000)
+    await openScoreMenu(page, '#practiceMode .practice-notation')
+    const m = await page.evaluate(() => {
+      const list = document.querySelector('#practiceMode .practice-notation .notation-menu-list'), r = list.getBoundingClientRect()
+      const items = [...list.children].filter(n => n.getClientRects().length).map(n => {
+        const b = n.getBoundingClientRect()
+        return { name: n.className, hit: document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === n }
+      })
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: innerWidth, vh: innerHeight, items }
+    })
+    assert(m.left >= 0 && m.right <= m.vw && m.top >= 0 && m.bottom <= m.vh, `${at}: the menu is inside the window ${JSON.stringify(m)}`)
+    assert(m.items.length >= 3, `${at}: the menu has its items ${JSON.stringify(m.items)}`)
+    for (const i of m.items) assert.equal(i.hit, true, `${at}: nothing covers ${i.name}`)
     assert.deepEqual(errors, [])
   } finally { await page.close() }
 }
@@ -52,6 +76,7 @@ async function main() {
   try {
     await check(browser, 1641, 941)
     await check(browser, 1280, 720)
+    await menuFits(browser, 420, 900)
     console.log('Music practice: notation panel, clip card and speak-over bar all fit and answer real clicks')
   } finally { await browser.close() }
 }

@@ -7,7 +7,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, stubYoutube, openSyncBar, openScoreMenu, openMusicClipPractice } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, stubYoutube, openSyncBar, openScoreMenu, clickInScoreMenu, openMusicClipPractice } = require('./music-page.cjs')
 
 const STEM = 'Moon River - practice'
 const LINK = 'local:' + STEM
@@ -414,6 +414,7 @@ async function clipBarsOnly(browser, shots) {
   const toggle = page.locator(`${P} .notation-clip-bars`)
   await page.evaluate(() => localStorage.removeItem('cupitor:notationClipBars'))
   await openMusicClipPractice(page)
+  await openScoreMenu(page, P)
   await toggle.waitFor({ state: 'visible' })
   assert.equal(await toggle.isChecked(), true, 'Clip bars only is on by default')
   assert.match(await page.locator(`${P} .notation-clip-bars-label`).innerText(), /Clip bars only/)
@@ -421,6 +422,7 @@ async function clipBarsOnly(browser, shots) {
   assert.equal(await bars(), 2, 'only the two bars of the clip are drawn')
   await page.waitForTimeout(400)
   await shots(page, 'clip-bars-on')
+  await openScoreMenu(page, P)
   await toggle.uncheck()
   await settled('all')
   await page.waitForTimeout(400)
@@ -432,9 +434,11 @@ async function clipBarsOnly(browser, shots) {
   await page.evaluate(async () => Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]))
   await stubYoutube(page)
   await openMusicClipPractice(page)
+  await openScoreMenu(page, P)
   await toggle.waitFor({ state: 'visible' })
   assert.equal(await toggle.isChecked(), false, 'the choice is remembered after a reload')
   await settled('all')
+  await openScoreMenu(page, P)
   await toggle.check()
   await settled('few')
   // Not synced: no checkbox, the whole score.
@@ -445,6 +449,8 @@ async function clipBarsOnly(browser, shots) {
   await stubYoutube(page)
   await openMusicClipPractice(page, undefined, { anchor: null, bpm: 60, marks: [] })
   await settled('all')
+  await openScoreMenu(page, P)
+  assert.equal(await page.locator(`${P} .notation-names`).isVisible(), true, 'the menu is open')
   assert.equal(await page.locator(`${P} .notation-clip-bars-label`).isVisible(), false, 'no checkbox before bar 1 is set')
   assert.deepEqual(errors, [])
   await page.close()

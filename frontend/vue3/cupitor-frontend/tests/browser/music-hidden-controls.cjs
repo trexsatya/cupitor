@@ -2,7 +2,7 @@
 // word forms and reveal/flip, in every view; other subjects keep them.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, openMusicClipPractice } = require('./music-page.cjs')
+const { openMusicPage, openMusicClipPractice, openScoreMenu } = require('./music-page.cjs')
 const { serveFixtures } = require('./language-dialogs.cjs')
 
 const visible = (page, selector) => page.locator(selector).evaluateAll(n => n.some(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'))
@@ -53,7 +53,10 @@ async function main() {
     // Practice and the playlist Player
     await openMusicClipPractice(page)
     await expectHidden(page, 'practice', ['#practiceMode .practice-search', '#practiceMode .practice-unflip'])
-    await expectShown(page, 'practice', ['#practiceMode .practice-speed', '#practiceMode .practice-play', '#practiceMode .prec-toggle', '#practiceMode .notation-sync-toggle'])
+    await expectShown(page, 'practice', ['#practiceMode .practice-speed', '#practiceMode .practice-play', '#practiceMode .prec-toggle', '#practiceMode .notation-menu-btn'])
+    await openScoreMenu(page, '#practiceMode .practice-notation')
+    await expectShown(page, 'practice score menu', ['#practiceMode .notation-sync-toggle'])
+    await page.locator('#practiceMode .notation-menu-btn').click()
     await page.locator('#practiceMode .practice-settings').click()
     await expectHidden(page, 'practice settings', ['#practiceMode label:has(> .practice-reveal-select)', '#practiceMode label:has(> .practice-speakover-mode)'])
     await expectShown(page, 'practice settings', ['#practiceMode .practice-speeds-input', '#practiceMode .practice-speakover-toggle'])

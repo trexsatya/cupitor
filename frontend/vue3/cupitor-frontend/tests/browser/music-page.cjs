@@ -68,7 +68,7 @@ async function openMusicClipPractice(page, xmlOverride, timing = { anchor: 1, bp
     const queue = rec.items.Manual.Card.map((it, i) => ({ ...it, _recName: 'Songs', _st: 'Manual', _w: 'Card', _idx: i }))
     window.openPracticeMode({ resumeQueue: { queue, pos: 0 }, single: true })
   }, [xmlOverride || scoreXml, timing])
-  await page.locator('#practiceMode .practice-notation .notation-sync-toggle').waitFor()
+  await page.locator('#practiceMode .practice-notation .notation-menu-btn').waitFor()
 }
 
 // A fake GitHub for a song's files (score, chord track, index.json): reads
@@ -146,14 +146,18 @@ function serveMusicApp(xml) {
   }
 }
 
-// The score panel: its sync bar and its ⋯ menu are closed until opened. `panel` is a selector or a locator.
+// The score panel: its sync bar and its ⋯ menu are closed until opened; Sync score is an item of the menu. `panel` is a selector or a locator.
 const inPanel = (page, panel) => (typeof panel === 'string' ? page.locator(panel) : panel)
 async function openSyncBar(page, panel) {
   const p = inPanel(page, panel)
   const bar = p.locator('.notation-syncbar')
-  await p.locator('.notation-sync-toggle').waitFor({ state: 'visible' })
-  if (!(await bar.isVisible())) await p.locator('.notation-sync-toggle').click()
+  if (!(await bar.isVisible())) await clickInScoreMenu(page, panel, '.notation-sync-toggle')
   await bar.waitFor({ state: 'visible' })
+}
+// Sync score, Note names and Clip bars only are items of the ⋯ menu: open it, then click the item (the menu closes).
+async function clickInScoreMenu(page, panel, item) {
+  await openScoreMenu(page, panel)
+  await inPanel(page, panel).locator(item).click()
 }
 async function openScoreMenu(page, panel) {
   const p = inPanel(page, panel)
@@ -225,4 +229,4 @@ async function openDrawerTab(page, name) {
   await page.locator('#toolDrawer [role=tabpanel]:visible').first().waitFor()
 }
 
-module.exports = { openMenu, openFbMenu, openDrawerTab, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+module.exports = { openMenu, openFbMenu, openDrawerTab, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, clickInScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

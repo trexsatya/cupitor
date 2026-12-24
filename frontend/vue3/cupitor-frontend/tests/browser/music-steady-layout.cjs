@@ -37,7 +37,7 @@ async function steady(browser, width, height, mobile) {
   }
   if (!mobile) {
     await page.locator('#songNotationPanel .notation-score svg').first().waitFor()
-    await measure('the player or the score controls', ['#mediaChordRow', '#localMedia .mejs__container', '#chordClearBtn', '#songNotationPanel .notation-sync-toggle', '#songNotationPanel .notation-play', '#songNotationPanel .notation-score'])
+    await measure('the player or the score controls', ['#mediaChordRow', '#localMedia .mejs__container', '#chordClearBtn', '#songNotationPanel .notation-menu-btn', '#songNotationPanel .notation-play', '#songNotationPanel .notation-score'])
   } else await measure('the player', ['#mediaChordRow', '#localMedia .mejs__container', '#chordClearBtn'])
   assert.deepEqual(errors, [])
   await page.close()

@@ -16,6 +16,8 @@ async function main() {
       document.addEventListener('click', e => { const b = e.target.closest('.practice-notation button'); if (b) { const k = b.classList[0]; window.__clicks[k] = (window.__clicks[k] || 0) + 1 } }, true)
     })
     await page.waitForFunction(() => document.body.classList.contains('study-controls-hidden'), null, { timeout: 8000 })
+    await page.locator('#practiceMode .practice-notation .notation-menu-btn').click()
+    assert.equal(await page.locator('#practiceMode .practice-notation .notation-menu-list').isVisible(), true, 'the ⋯ menu opens on the first press after the idle fade')
     for (const cls of ['notation-sync-toggle', 'notation-tap', 'notation-clear']) {
       await page.locator('#practiceMode .practice-notation .' + cls).click()
       assert.equal(await page.evaluate(c => window.__clicks[c] || 0, cls), 1, cls + ' gets its click on the first press after the idle fade')

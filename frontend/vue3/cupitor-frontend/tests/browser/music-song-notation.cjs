@@ -4,7 +4,7 @@
 // works anywhere in the song.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMusicPage, scoreXml, fakeScoreRepo, chordSrt, openSyncBar, openScoreMenu } = require('./music-page.cjs')
+const { openMusicPage, scoreXml, fakeScoreRepo, chordSrt, openSyncBar, openScoreMenu, clickInScoreMenu } = require('./music-page.cjs')
 
 const stored = { source: { kind: 'file', name: 'study.musicxml' }, xml: scoreXml, timing: { anchor: 10, bpm: 60, marks: [] } }
 
@@ -34,11 +34,11 @@ async function main() {
     // Note names: off by default, a real click draws them in the score, another removes them.
     const labels = panel.locator('.note-name-layer')
     assert.equal(await labels.count(), 0, 'note names start off')
-    await panel.locator('.notation-names').click()
+    await clickInScoreMenu(page, panel, '.notation-names')
     await panel.locator('.note-name-layer').first().waitFor({ state: 'attached' })
     assert.match(await labels.first().textContent(), /[A-G]/, 'note names are drawn in the score')
     assert.equal(await page.evaluate(() => localStorage.getItem('cupitor:notationNoteNames')), '1')
-    await panel.locator('.notation-names').click()
+    await clickInScoreMenu(page, panel, '.notation-names')
     await page.waitForFunction(() => !document.querySelector('#songNotationPanel .note-name-layer'))
 
     // Real clicks work at once (no wake-tap trap). Score changes write nothing until Save changes.

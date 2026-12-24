@@ -26,6 +26,7 @@ const LOAD_MSG = "Couldn't load the sheet music viewer. Check your connection."
 const RENDER_MSG = "This score couldn't be shown."
 const TONE_MSG = "Couldn't load the sound player."
 const TAP_MSG = 'Tap Play notation again to start the sound.'
+const METRONOME_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l4 18H5z"/><path d="M12 17l5-11"/><path d="M7 14h10"/></svg>'
 const EMPTY_MSG = 'This score has no notes to play.'
 const FILL_NO_ANCHOR = 'Set bar 1 first.'
 const FILL_TOO_EARLY = 'This clip starts before the last chord. Chords are only added after it.'
@@ -156,10 +157,22 @@ export function createNotationPanel(el, {
   const tempo = doc.createElement('input'); tempo.type = 'number'; tempo.className = 'notation-tempo'
   tempo.min = '20'; tempo.max = '300'; tempo.step = 'any'
   tempoLabel.append(tempo)
-  const playBtn = button(doc, 'notation-play', 'Play notation', 'Play the score by itself, from its start, at its own tempo')
-  const muteLabel = doc.createElement('label'); muteLabel.className = 'notation-mute-label'
-  const muteBox = doc.createElement('input'); muteBox.type = 'checkbox'; muteBox.className = 'notation-mute'
-  muteLabel.append(muteBox, ' Mute video')
+  // Play, Metronome and Mute video show an icon; their name is the tooltip and the name read aloud.
+  const playBtn = button(doc, 'notation-play', '')
+  const showPlay = (on) => {
+    playBtn.textContent = on ? '⏹' : '▶'
+    playBtn.setAttribute('aria-label', on ? 'Stop' : 'Play notation')
+    playBtn.title = on ? 'Stop' : 'Play notation: the score by itself, from its start, at its own tempo'
+  }
+  showPlay(false)
+  const iconToggle = (cls, name, title, iconHtml) => {
+    const label = doc.createElement('label'); label.className = `${cls}-label notation-icon-toggle`; label.title = title
+    const box = doc.createElement('input'); box.type = 'checkbox'; box.className = cls; box.setAttribute('aria-label', name)
+    const icon = doc.createElement('span'); icon.className = 'notation-icon'; icon.setAttribute('aria-hidden', 'true'); icon.innerHTML = iconHtml
+    label.append(box, icon)
+    return [label, box]
+  }
+  const [muteLabel, muteBox] = iconToggle('notation-mute', 'Mute video', 'Mute video while the notation plays', '')
   const namesLabel = doc.createElement('label'); namesLabel.className = 'notation-names-label'
   const namesBox = doc.createElement('input'); namesBox.type = 'checkbox'; namesBox.className = 'notation-names'
   namesLabel.append(namesBox, ' Note names')
@@ -171,9 +184,7 @@ export function createNotationPanel(el, {
   const noteSyncBox = doc.createElement('input'); noteSyncBox.type = 'checkbox'; noteSyncBox.className = 'notation-note-sync'
   noteSyncLabel.title = 'Click a note in the score: that note is heard now'
   noteSyncLabel.append(noteSyncBox, ' Sync on note click')
-  const metroLabel = doc.createElement('label'); metroLabel.className = 'notation-metro-label'
-  const metroBox = doc.createElement('input'); metroBox.type = 'checkbox'; metroBox.className = 'notation-metro'
-  metroLabel.append(metroBox, ' Metronome')
+  const [metroLabel, metroBox] = iconToggle('notation-metro', 'Metronome', 'Metronome', METRONOME_ICON)
   const metroVolLabel = doc.createElement('label'); metroVolLabel.className = 'notation-metro-vol-label'
   const metroVol = doc.createElement('input'); metroVol.type = 'range'; metroVol.className = 'notation-metro-vol'
   metroVol.min = '0'; metroVol.max = '100'; metroVol.step = '1'; metroVol.value = String(loadMetronomeVolume())
@@ -185,18 +196,18 @@ export function createNotationPanel(el, {
   const fillNote = doc.createElement('span'); fillNote.className = 'notation-fill-note'; fillNote.hidden = true
   const openScore = doc.createElement('a'); openScore.className = 'notation-open-score'; openScore.textContent = 'Open in score'
   openScore.target = '_blank'; openScore.rel = 'noopener'; openScore.hidden = true
-  // The row under the score: what is used while practising. Score management is in the menu.
+  // The row under the score: what is used while practising. View choices, syncing and score management are in the menu.
   const row = doc.createElement('div'); row.className = 'notation-row'
   metroVolLabel.hidden = true
   const menu = doc.createElement('details'); menu.className = 'notation-menu'
   const menuBtn = doc.createElement('summary'); menuBtn.className = 'notation-menu-btn'
   menuBtn.textContent = '⋯'; menuBtn.setAttribute('aria-label', 'Score menu')
   const menuList = doc.createElement('div'); menuList.className = 'notation-menu-list'
-  menuList.append(change, fillBtn, openScore, remove)
-  menu.append(menuBtn, menuList)
   const syncToggle = button(doc, 'notation-sync-toggle', 'Sync score', 'Set when the bars of the score are heard')
   syncToggle.setAttribute('aria-expanded', 'false')
-  row.append(playBtn, metroLabel, metroVolLabel, muteLabel, namesLabel, clipLabel, syncToggle, menu)
+  menuList.append(namesLabel, clipLabel, syncToggle, change, fillBtn, openScore, remove)
+  menu.append(menuBtn, menuList)
+  row.append(playBtn, metroLabel, metroVolLabel, muteLabel, menu)
   // The sync bar: the steps of syncing in the order they are done.
   const syncbar = doc.createElement('div'); syncbar.className = 'notation-syncbar'; syncbar.hidden = true
   syncbar.id = `notation-syncbar-${++_panelSeq}`; syncToggle.setAttribute('aria-controls', syncbar.id)
@@ -456,7 +467,7 @@ export function createNotationPanel(el, {
     playing = false; pending = false; lastKey = null; playAudible = false
     if (metro) { try { metro.stop() } catch (_) {} }
     startMetroTimer()
-    playBtn.textContent = 'Play notation'
+    showPlay(false)
     setMute()
     tick()
   }
@@ -497,7 +508,7 @@ export function createNotationPanel(el, {
       }
       player.setSchedule(schedule)
       playStartBeat = schedule[0].beat || 0
-      playing = true; playBtn.textContent = 'Stop'
+      playing = true; showPlay(true)
       setMute()
       // play() waits for the audio context to start and never returns if it
       // is not allowed to, so the check starts before it, not after.
@@ -653,9 +664,14 @@ export function createNotationPanel(el, {
     show(c)
   }
 
-  const closeMenu = () => { menu.open = false }
-  // The menu is shown only when it has an item to show.
-  const updateMenu = () => { menu.hidden = [change, fillBtn, openScore, remove].every((n) => n.hidden) }
+  // Where the browser has popovers the list shows in the top layer, above every other box of the page.
+  const popover = typeof menuList.showPopover === 'function'
+  if (popover) menuList.setAttribute('popover', 'manual')
+  const closeMenu = () => {
+    if (popover) { try { if (menuList.matches(':popover-open')) menuList.hidePopover() } catch (_) {} }
+    menu.open = false
+  }
+  const win0 = doc.defaultView
   // A width of 0 (panel hidden) keeps the current state.
   function syncNarrow() {
     const w = score.clientWidth || score.getBoundingClientRect().width
@@ -679,7 +695,6 @@ export function createNotationPanel(el, {
     for (const node of [syncToggle, bar1, syncBox, nudgeBox, noteSyncLabel, tap, undo, clear, tempoLabel, change, remove, sources]) node.hidden = !editable
     if (!editable) noteSyncBox.checked = false
     fillBtn.hidden = !(getChordFloor && saveChordLines && editable)
-    updateMenu()
     if (!editable) { changeBox.hidden = true; syncNote.hidden = true }
     const n = card && card.notation
     openScore.hidden = true
@@ -694,7 +709,6 @@ export function createNotationPanel(el, {
     const href = openInScoreUrl(n.source)
     openScore.hidden = !href
     if (href) openScore.href = href
-    updateMenu()
     const base = n.timing || {}
     if (base !== own || n.xml !== xml) endTake()
     const scoreBpm = readTempo(n.xml)
@@ -984,7 +998,7 @@ export function createNotationPanel(el, {
   }
 
   syncToggle.addEventListener('click', () => setSyncOpen(!syncOpen))
-  syncDone.addEventListener('click', () => { setSyncOpen(false); syncToggle.focus() })
+  syncDone.addEventListener('click', () => { setSyncOpen(false); menuBtn.focus() })
   bar1.addEventListener('click', setAnchor)
   back.addEventListener('click', () => nudge(-NUDGE))
   fwd.addEventListener('click', () => nudge(NUDGE))
@@ -1034,6 +1048,25 @@ export function createNotationPanel(el, {
   fillCancel.addEventListener('click', () => { if (!saving) closeFill() })
   const outside = (e) => { if (menu.open && !menu.contains(e.target)) closeMenu() }
   doc.addEventListener('click', outside)
+  // The list is fixed to the window, so no scrolling box cuts it: under its button, or above it when
+  // there is no room below, and always inside the window.
+  function openMenu() {
+    menu.open = true
+    if (popover) { try { menuList.showPopover() } catch (_) {} }
+    placeMenu()
+  }
+  function placeMenu() {
+    const b = menuBtn.getBoundingClientRect()
+    const w = menuList.offsetWidth, h = menuList.offsetHeight, vw = doc.documentElement.clientWidth, vh = win0.innerHeight, gap = 4, edge = 6
+    const below = b.bottom + gap + h <= vh - edge
+    menuList.style.left = `${Math.max(edge, Math.min(b.right - w, vw - w - edge))}px`
+    menuList.style.top = `${below ? b.bottom + gap : Math.max(edge, b.top - gap - h)}px`
+  }
+  menuBtn.addEventListener('click', (e) => { e.preventDefault(); if (menu.open) closeMenu(); else openMenu() })
+  // The button moves when something scrolls or the window changes size; the list follows it.
+  const moved = () => { if (menu.open) placeMenu() }
+  win0.addEventListener('scroll', moved, true)
+  win0.addEventListener('resize', moved)
   menu.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu.open) { e.preventDefault(); e.stopPropagation(); closeMenu(); menuBtn.focus() } })
   menuList.addEventListener('click', closeMenu)
   change.addEventListener('click', () => { changeBox.hidden = !changeBox.hidden })
@@ -1048,6 +1081,8 @@ export function createNotationPanel(el, {
     destroyed = true; token++; fillSeq++
     setSyncOpen(false, { redraw: false })
     doc.removeEventListener('click', outside)
+    win0.removeEventListener('scroll', moved, true)
+    win0.removeEventListener('resize', moved)
     stopPlayback(); metroOff()
     if (metro) { try { metro.dispose() } catch (_) {} }
     if (ro) ro.disconnect()

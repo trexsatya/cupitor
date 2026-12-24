@@ -7481,21 +7481,35 @@ body.music-subject :is(
 .notation-panel button.notation-mark:disabled { cursor: default; opacity: .85; }
 .notation-panel .notation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .notation-panel .notation-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
-.notation-panel .notation-menu { position: relative; }
+.notation-panel .notation-menu { margin-left: auto; }
+.notation-panel .notation-menu-btn { position: relative; }
+.notation-panel .notation-menu:has(.notation-sync-toggle.notation-unsynced:not([hidden])) .notation-menu-btn::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #e0a53a; }
 .notation-panel .notation-menu[hidden] { display: none; }
 .notation-panel .notation-menu-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 40px; min-height: 32px; padding: 4px 11px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 8px; color: #eee; background: rgba(255, 255, 255, .07); font-size: 16px; line-height: 1; cursor: pointer; list-style: none; user-select: none; }
 .notation-panel .notation-menu-btn::-webkit-details-marker { display: none; }
 .notation-panel .notation-menu-btn:hover, .notation-panel .notation-menu[open] .notation-menu-btn { background: rgba(255, 255, 255, .16); }
 .notation-panel .notation-menu:not([open]) .notation-menu-list { display: none; }
-.notation-panel .notation-menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column; gap: 2px; min-width: 200px; padding: 6px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 10px; background: #222; box-shadow: 0 6px 20px rgba(0, 0, 0, .5); }
+/* Fixed to the window, at a place the panel sets when it opens, so no scrolling box cuts it. A popover where the browser has them, so no other box covers it. */
+.notation-panel .notation-menu-list { position: fixed; inset: auto; margin: 0; overflow-x: hidden; z-index: 20; display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; min-width: 200px; max-width: calc(100vw - 12px); max-height: calc(100vh - 12px); overflow-y: auto; padding: 6px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 10px; background: #222; box-shadow: 0 6px 20px rgba(0, 0, 0, .5); }
 .notation-panel .notation-menu-list > * { display: block; box-sizing: border-box; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: #eee; font-size: 13px; text-align: left; text-decoration: none; }
 .notation-panel .notation-menu-list > *[hidden] { display: none; }
-.notation-panel .notation-menu-list > button:hover:not(:disabled), .notation-panel .notation-menu-list > a:hover { background: rgba(255, 255, 255, .12); }
+.notation-panel .notation-menu-list > label { display: flex; cursor: pointer; }
+.notation-panel .notation-menu-list > label[hidden] { display: none; }
+.notation-panel .notation-menu-list > button { min-height: 0; }
+.notation-panel .notation-menu-list > button:hover:not(:disabled), .notation-panel .notation-menu-list > label:hover, .notation-panel .notation-menu-list > a:hover { background: rgba(255, 255, 255, .12); }
 .notation-panel .notation-menu-list > .notation-open-score::after { content: ' ↗'; }
-.notation-panel .notation-sync-toggle { margin-left: auto; }
-.notation-panel .notation-sync-toggle[hidden] { display: none; }
-.notation-panel button.notation-sync-toggle.notation-sync-on { background: #2a3e55; border-color: #5b8bc4; }
-.notation-panel button.notation-sync-toggle.notation-unsynced { color: #ffd98a; background: #4a3510; border-color: #b8862b; }
+.notation-panel .notation-menu-list > button.notation-sync-toggle.notation-sync-on { background: #2a3e55; }
+.notation-panel .notation-menu-list > button.notation-sync-toggle.notation-unsynced { color: #ffd98a; }
+/* Icon toggles: the checkbox covers its icon, unseen, so a click or the keyboard still reaches it. */
+.notation-panel .notation-controls label.notation-icon-toggle { position: relative; justify-content: center; box-sizing: border-box; min-width: 40px; min-height: 32px; padding: 4px 9px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: 16px; line-height: 1; cursor: pointer; }
+.notation-panel .notation-icon-toggle > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.notation-panel .notation-icon-toggle .notation-icon { display: inline-flex; }
+.notation-panel .notation-icon-toggle:hover { background: rgba(255, 255, 255, .16); }
+.notation-panel .notation-controls label.notation-icon-toggle:has(> input:checked) { background: #2a3e55; border-color: #5b8bc4; }
+.notation-panel .notation-icon-toggle:has(> input:focus-visible) { outline: 2px solid #8fc7ff; outline-offset: 1px; }
+.notation-panel .notation-mute-label .notation-icon::before { content: '🔊'; }
+.notation-panel .notation-mute-label:has(> input:checked) .notation-icon::before { content: '🔇'; }
+.notation-panel button.notation-play { min-width: 44px; font-size: 15px; }
 .notation-panel .notation-syncbar { box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px solid #2f5a7a; border-radius: 10px; background: #0f1a24; }
 .notation-panel .notation-syncbar[hidden] { display: none; }
 .notation-panel .notation-step { display: grid; grid-template-columns: 92px 1fr; gap: 6px; align-items: start; }

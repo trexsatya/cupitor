@@ -18,7 +18,7 @@ async function song(browser, width, height, mobile) {
   await page.waitForFunction(() => document.body.classList.contains('youtube-media-mode'))
   const panel = page.locator('#songNotationPanel')
   if (mobile) { await page.waitForTimeout(800); await page.locator('#songScoreBtn').tap() }
-  await panel.locator('.notation-sync-toggle').waitFor({ state: 'visible' })
+  await panel.locator('.notation-menu-btn').waitFor({ state: 'visible' })
   assert.equal(await panel.locator('.notation-sync').isVisible(), false, at + ': Sync here waits for the sync bar')
   if (mobile) await page.waitForTimeout(800)
   await openSyncBar(page, panel)

@@ -8,7 +8,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
-const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, stubYoutube, openSyncBar } = require('./music-page.cjs')
+const { openMusicPage, fakeScoreRepo, makeWav, scoreXml, stubYoutube, openSyncBar, openScoreMenu } = require('./music-page.cjs')
 
 const STEM = 'Moon River - practice'
 const LINK = 'local:' + STEM
@@ -179,6 +179,7 @@ async function desktop(browser, shots) {
   const stop = panel.getByRole('button', { name: 'Stop' })
   if (await stop.count()) await stop.click()
   await page.waitForFunction(sel => !document.querySelector(sel).muted, AUDIO)
+  await openScoreMenu(page, panel)
   await panel.locator('.notation-names').check()
   await panel.locator('.note-name-layer foreignObject').first().waitFor()
 

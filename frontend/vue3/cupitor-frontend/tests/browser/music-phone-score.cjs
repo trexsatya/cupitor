@@ -21,12 +21,14 @@ async function score(browser, width, height) {
     await page.waitForTimeout(800)
     assert.equal(await page.locator('#songNotationPanel').isVisible(), false, at + ': the score starts hidden on a phone')
     await page.locator('#songScoreBtn').tap()
-    await page.locator('#songNotationPanel .notation-sync-toggle').waitFor({ state: 'visible' })
+    await page.locator('#songNotationPanel .notation-menu-btn').waitFor({ state: 'visible' })
     await page.waitForTimeout(800)
     const video = await page.locator('#youtubePlayer').boundingBox()
     assert(video.height >= height * 0.35 - 1, `${at}: the video keeps a third of the screen (${video.height})`)
     assert.equal(await page.locator('#songNotationPanel .notation-more').count(), 0, `${at}: there is no More button`)
-    for (const c of ['.notation-play', '.notation-metro', '.notation-mute', '.notation-names', '.notation-sync-toggle', '.notation-menu-btn']) assert.equal(await inView(page, '#songNotationPanel ' + c), true, `${at}: ${c} is in view without scrolling`)
+    for (const c of ['.notation-play', '.notation-metro', '.notation-mute', '.notation-menu-btn']) assert.equal(await inView(page, '#songNotationPanel ' + c), true, `${at}: ${c} is in view without scrolling`)
+    await openScoreMenu(page, '#songNotationPanel')
+    for (const c of ['.notation-names', '.notation-sync-toggle']) assert.equal(await inView(page, '#songNotationPanel ' + c), true, `${at}: ${c} is in the menu, in view`)
     await openSyncBar(page, '#songNotationPanel')
     // The open sync bar scrolls on a small phone: each control can be brought into view.
     for (const c of ['.notation-bar1', '.notation-tap', '.notation-clear', '.notation-sync-done']) {
