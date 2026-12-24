@@ -505,7 +505,9 @@ export function init(renderer, dom, hooks = {}) {
     f.options.forEach((o, i) => {
       const opt = document.createElement('option');
       opt.value = '' + i;
-      opt.textContent = o.kept ? o.label : `${o.label} · effort ${Math.round(o.cost)}`;
+      // the plan that lifts notes early also says how many
+      const lifted = o.lift ? ` (${o.releases.length})` : '';
+      opt.textContent = o.kept ? o.label : `${o.label}${lifted} · effort ${Math.round(o.cost)}`;
       dom.fingerOpts.appendChild(opt);
     });
     dom.fingerOpts.value = '' + f.optIdx;
@@ -655,8 +657,9 @@ export function init(renderer, dom, hooks = {}) {
       const label = prev.options[prev.optIdx] && prev.options[prev.optIdx].label;
       const same = options.findIndex((o) => o.label === label);
       // A lock change plans again: Kept stays as saved, so when it was selected the cheapest new plan is shown.
-      if (state.lockChanged && label === 'Kept') optIdx = options.findIndex((o) => !o.kept);
-      else if (same >= 0) optIdx = same;
+      // So it is when the selected plan is no longer offered (the plan that lifts notes early comes and goes).
+      if (same < 0 || (state.lockChanged && label === 'Kept')) optIdx = options.findIndex((o) => !o.kept);
+      else optIdx = same;
       if (optIdx < 0) optIdx = 0;
     }
     return optIdx;

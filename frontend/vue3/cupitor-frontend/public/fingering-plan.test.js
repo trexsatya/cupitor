@@ -671,3 +671,82 @@ describe('stretch is measured on the neck, small barres are cheap', () => {
     expect(p.assign[2]).toMatchObject({ string: 2, fret: 5 });
   });
 });
+
+// Sor op. 6 No. 10, bars 47-61 (3/4), as "midi.onset.length" in eighths of a beat. Bar 47 beat 1 is
+// C#3-A3-E4-G4 with the A a half note; on the "and" of beat 2 come D4 and F4. In second position (C#
+// finger 3, A finger 1, E finger 4, G finger 2) the F needs finger 1, so the A is lifted an eighth early.
+describe('the plan that may lift held notes early', () => {
+  const SOR_47_61 = '49.0.4 57.0.8 64.0.6 67.0.6 45.4.8 62.6.2 65.6.2 57.8.4 61.8.4 64.8.4 50.12.8 62.12.4 65.12.4 57.16.4 '
+    + '62.16.4 65.16.4 48.20.4 56.20.4 62.20.4 65.20.4 55.24.8 62.24.6 65.24.6 60.30.2 64.30.2 55.32.4 59.32.4 62.32.4 '
+    + '48.36.4 60.36.4 64.36.4 55.38.2 48.40.4 57.40.2 65.40.2 55.42.2 64.42.2 48.44.4 53.44.2 62.44.2 52.46.2 60.46.2 '
+    + '48.48.8 60.48.6 64.48.6 55.50.2 60.52.2 59.54.2 65.54.2 48.56.2 67.56.4 48.58.2 53.60.3 57.60.3 65.60.3 69.60.3 '
+    + '53.63.1 57.63.1 62.63.1 65.63.1 55.64.4 60.64.4 64.64.4 43.68.4 53.68.4 59.68.4 62.68.4 64.68.0 48.72.4 52.72.8 '
+    + '55.72.8 60.72.8 48.76.4 48.80.4 49.84.12 53.84.12 58.84.12 67.84.4 67.88.4 67.92.4 48.96.4 52.96.6 58.96.6 67.96.6 '
+    + '48.100.2 53.102.2 57.102.2 65.102.2 48.104.4 55.104.4 58.104.4 64.104.4 48.108.4 53.108.4 57.108.4 65.108.4 65.112.4 65.116.4 '
+    + '48.120.4 56.120.4 62.120.6 65.120.6 47.124.2 55.124.8 48.126.2 64.126.2 50.128.4 62.128.4 44.132.4 59.132.4 62.132.4 64.132.4 '
+    + '45.136.8 57.136.4 60.136.2 65.136.2 64.138.2 59.140.2 62.140.2 57.142.2 60.142.2 43.144.6 58.144.6 61.144.6 64.144.6 41.150.2 '
+    + '57.150.2 62.150.2 65.150.2 40.152.4 55.152.4 64.152.4 67.152.4 41.156.4 53.156.3 62.156.3 69.156.3 57.159.1 62.159.1 65.159.1 '
+    + '43.160.4 55.160.4 60.160.4 64.160.4 40.164.4 53.164.4 59.164.4 62.164.4 48.168.8 52.168.8 55.168.8 60.168.8';
+  const bars = SOR_47_61.split(' ').map((t, i) => {
+    const [midi, onset, len] = t.split('.').map(Number);
+    return { ...fnote(i, 'C4'), midi, onset: onset * 12, end: (onset + len) * 12, grace: len === 0 };
+  });
+  const LIFT = /lift/i;
+
+  test('is the last Fingering choice, after the plans that hold every note', () => {
+    const opts = fingeringOptions(bars);
+    const lift = opts[opts.length - 1];
+    expect(lift.label).toBe('Easier, lifts notes early');
+    expect(lift.lift).toBe(true);
+    expect(lift.releases.length).toBeGreaterThan(0);
+    const held = opts.slice(0, -1);
+    held.forEach(o => { expect(o.label).not.toMatch(LIFT); expect(o.releases).toEqual([]); });
+    expect(held.map(o => o.cost)).toEqual(held.map(o => o.cost).sort((x, y) => x - y));
+    expect(lift.cost).toBeLessThan(opts[0].cost);
+    const plain = bars.filter(n => !n.grace);   // checkHand reads an onset as one chord; a grace note comes before its beat
+    opts.forEach(o => checkHand(o, plain));
+  });
+  test('bar 47 takes second position and lifts the A when the F needs its finger, not before', () => {
+    const opts = fingeringOptions(bars);
+    const lift = opts[opts.length - 1];
+    expect([0, 1, 2, 3].map(i => lift.assign[i])).toEqual([{ string: 5, fret: 4, finger: 3 }, { string: 3, fret: 2, finger: 1 },
+      { string: 2, fret: 5, finger: 4 }, { string: 1, fret: 3, finger: 2 }]);
+    expect(lift.releases[0]).toEqual({ noteIdx: 1, at: 72 });   // the D and F start at 72; the A is written to 96
+    expect(opts[0].assign[1]).toEqual({ string: 4, fret: 7, finger: 3 });   // the plan that holds the A stretches for it
+  });
+  const tiny = rows => rows.map(([midi, onset, end], i) => ({ ...fnote(i, 'C4'), midi, onset: onset * 12, end: end * 12 }));
+  test('keeps its name when a lock changes how many notes it lifts, so the choice can stay selected', () => {
+    const counts = new Set();
+    for (const locks of [{}, { 4: 0 }, { 10: 2 }, { 20: 0 }]) {
+      const opts = fingeringOptions(bars, { locks });
+      const lift = opts[opts.length - 1];
+      if (!lift.lift) continue;
+      expect(lift.label).toBe('Easier, lifts notes early');
+      counts.add(lift.releases.length);
+    }
+    expect(counts.size).toBeGreaterThan(0);
+  });
+  test('the plans that hold every note are the same with or without it, also where they must lift a note', () => {
+    const notes = tiny([[70, 0, 3], [60, 0, 3], [64, 1, 3], [54, 1, 2], [46, 2, 3], [54, 2, 4]]);
+    const opts = fingeringOptions(notes);
+    const held = opts.filter(o => !o.lift);
+    expect(held.map(o => o.label)).toEqual(['Middle of the neck', 'Open position']);
+    expect(held[0]).toEqual({ ...planFingering(notes, { anchor: 5 }), label: 'Middle of the neck' });
+    expect(held[1]).toEqual({ ...planFingering(notes, { anchor: 1 }), label: 'Open position' });
+    expect(held.map(o => o.releases.map(r => r.noteIdx))).toEqual([[2], [0]]);   // each had to lift one note
+    expect(held.map(o => o.assign[4].finger)).toEqual([3, 4]);
+    expect(opts[opts.length - 1].lift).toBe(true);
+  });
+  test('is offered when it is cheaper, also when it lifts fewer notes than the plan that had to lift some', () => {
+    const notes = tiny([[55, 0, 1], [57, 0, 3], [71, 1, 3], [67, 1, 4], [74, 1, 4], [48, 2, 3]]);
+    const opts = fingeringOptions(notes);
+    const lift = opts[opts.length - 1];
+    expect(lift.lift).toBe(true);
+    expect(lift.cost).toBeLessThan(opts[0].cost);
+    expect(lift.releases.length).toBeLessThan(opts[0].releases.length);
+  });
+  test('is not offered when lifting a note makes nothing easier', () => {
+    const scale = notesOf(['C4', 'D4', 'E4', 'F4', 'G4']);
+    fingeringOptions(scale).forEach(o => expect(o.label).not.toMatch(LIFT));
+  });
+});

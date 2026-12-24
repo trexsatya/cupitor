@@ -29,6 +29,7 @@ const W = {
   pinky: 0.8,        // finger 4 is weak
   offHome: 0.4,      // per unit of neck length a finger is away from its home fret (pos + finger - 1)
   releaseEarly: 3,   // lifting a held note before it ends, per released note
+  releaseCut: 0.5,   // the plan that may lift notes early: per released note, times the share of its length that is cut, so a lift comes as late as it can
   highFret: 0.15,    // per fret above 12
   phraseBreak: 100000, // a note that breaks a phrase lock: any candidate that obeys wins, whatever the rest costs (not in reported cost)
   bias: 0.3,         // search bias per group per fret of |pos - anchor| (not in reported cost)
@@ -147,6 +148,7 @@ function heldKey(held) {
 // notes `held` (already filtered to those still sounding) pressed. This does not depend on the
 // previous group's fingers, so it is cached and shared by all states and all anchors.
 // Children keep only the held notes that still sound at nextOnset.
+// A held note is { idx, string, fret, finger, from, until }: it sounds from `from` until `until`.
 // child = { pos, held, hk, cost, shift, picks: [[idx,string,fret,finger]], fs: [[finger,strings]], last, lk }
 // where strings is a bit mask of the strings the finger is on after the group (several for a barre) and last maps finger -> strings.
 function build(group, pos0, held, nextOnset) {
@@ -198,7 +200,7 @@ function build(group, pos0, held, nextOnset) {
         picks.forEach(p => { if (p[3] > 0) last[p[3]] = (last[p[3]] || 0) | (1 << p[1]); });
         for (const h of heldFretted) if (last[h.finger]) last[h.finger] |= 1 << h.string;   // a held barre that this group adds to
         for (const f in last) { fs.push([Number(f), last[f]]); lk += f + ':' + last[f] + ';'; }
-        const newHeld = held.concat(picks.map((p, k) => ({ idx: p[0], string: p[1], fret: p[2], finger: p[3], until: group[k].until })))
+        const newHeld = held.concat(picks.map((p, k) => ({ idx: p[0], string: p[1], fret: p[2], finger: p[3], from: group[k].onset, until: group[k].until })))
           .filter(h => h.until > nextOnset);
         children.push({ pos, held: newHeld, hk: pos + '|' + heldKey(newHeld), hkOnly: heldKey(newHeld), cost: total, shift,
           picks: picks.map(p => p.slice()), fs, last, lk });
@@ -366,7 +368,7 @@ function buildGroups(notes, locks, tuning, phraseLocks, pinned, noSplit) {
 }
 
 // One DP step: keep the cheapest state per key. release = number of held notes lifted early.
-function step(states, group, nextOnset, anchor, release, cap) {
+function step(states, group, nextOnset, anchor, release, cap, lift) {
   const best = new Map();
   const bucketMin = new Map();   // best score per (hand position, held notes), whatever the last fingers
   for (const st0 of states) {
@@ -377,7 +379,8 @@ function step(states, group, nextOnset, anchor, release, cap) {
       });
     const first = st0.back === null;   // the start position is free to choose
     for (const v of variants) {
-      const relCost = release * W.releaseEarly;
+      let relCost = release * W.releaseEarly;
+      if (lift && v.rel) for (const h of v.rel) relCost += W.releaseCut * (h.until - group[0].onset) / (h.until - h.from);
       for (const ch of childrenOf(group, st0.pos, v.held, v.hk, nextOnset)) {
         let jump = 0;
         const fs = ch.fs;
@@ -408,22 +411,34 @@ function step(states, group, nextOnset, anchor, release, cap) {
 }
 
 // Play the group normally; if that fails, lift held notes early, fewest first.
-function stepOrRelease(states, group, nextOnset, anchor, cap) {
+// With `lift`, lifting one held note early is also weighed against playing the group normally, so an
+// easier shape that cannot keep a note to its full length stays in the search.
+function stepOrRelease(states, group, nextOnset, anchor, cap, lift) {
   let next = step(states, group, nextOnset, anchor, 0, cap);
-  for (let r = 1; !next.length && r <= MAX_RELEASE; r++) next = step(states, group, nextOnset, anchor, r, cap);
+  if (lift && next.length && states.some(st => st.held.length)) {
+    const byKey = new Map();
+    for (const st of next.concat(step(states, group, nextOnset, anchor, 1, cap, lift))) {
+      const key = st.bk + '#' + st.lk;
+      const prev = byKey.get(key);
+      if (!prev || st.score < prev.score) byKey.set(key, st);
+    }
+    next = [...byKey.values()];
+    return next.length > cap ? next.sort((a, b) => a.score - b.score).slice(0, cap) : next;
+  }
+  for (let r = 1; !next.length && r <= MAX_RELEASE; r++) next = step(states, group, nextOnset, anchor, r, cap, lift);
   return next;
 }
 
 // An impossible chord: the smallest number of inner notes to leave out (the lowest and the highest
 // stay), trying every subset of that size and keeping the cheapest result. null when even the two
 // outer notes cannot be played together.
-function dropFewestInner(states, group, nextOnset, anchor, cap) {
+function dropFewestInner(states, group, nextOnset, anchor, cap, lift) {
   const inner = group.slice(1, -1);
   for (let d = 1; d <= inner.length; d++) {
     let best = null;
     for (const drop of subsets(inner, d)) {
       const trial = group.filter(n => !drop.includes(n));
-      const res = stepOrRelease(states, trial, nextOnset, anchor, cap);
+      const res = stepOrRelease(states, trial, nextOnset, anchor, cap, lift);
       if (!res.length) continue;
       const top = res.reduce((a, b) => (b.score < a.score ? b : a)).score;
       if (!best || top < best.top) best = { top, next: res, group: trial, dropped: drop };
@@ -452,7 +467,7 @@ function withSplitFallback(args, runAll) {
   }
 }
 
-function run(prep, notes, anchor, cap) {
+function run(prep, notes, anchor, cap, lift = false) {
   const { groups, tieOrigin, twinOf } = prep;
   const unplaced = prep.unplaced.slice();
   const droppedLocks = prep.droppedLocks.slice();
@@ -469,7 +484,7 @@ function run(prep, notes, anchor, cap) {
       let bestNext = null, bestDrop = null;
       for (const drop of subsets(locked, d)) {
         const trial = d === 0 ? group : group.map(n => (drop.includes(n) ? { ...n, lock: null } : n));
-        const res = stepOrRelease(states, trial, nextOnset, anchor, cap);
+        const res = stepOrRelease(states, trial, nextOnset, anchor, cap, lift);
         const top = res.length ? res.reduce((a, b) => (b.score < a.score ? b : a)).score : 0;
         if (res.length && (!bestNext || top < bestNext.top)) { bestNext = { res, top }; bestDrop = drop; }
       }
@@ -479,7 +494,7 @@ function run(prep, notes, anchor, cap) {
       // still impossible: drop all locks, then as few inner notes as possible (beyond MAX_SUBSET_GROUP notes: middle first)
       locked.forEach(dropLock);
       group = group.map(n => ({ ...n, lock: null }));
-      const fewest = group.length <= MAX_SUBSET_GROUP ? dropFewestInner(states, group, nextOnset, anchor, cap) : null;
+      const fewest = group.length <= MAX_SUBSET_GROUP ? dropFewestInner(states, group, nextOnset, anchor, cap, lift) : null;
       if (fewest) {
         fewest.dropped.forEach(n => unplaced.push(n.idx));
         group = fewest.group; next = fewest.next;
@@ -488,7 +503,7 @@ function run(prep, notes, anchor, cap) {
         const drop = group.length > 2 ? Math.floor((group.length - 1) / 2) : 0;
         unplaced.push(group[drop].idx);
         group = group.filter((_, i) => i !== drop);
-        next = stepOrRelease(states, group, nextOnset, anchor, cap);
+        next = stepOrRelease(states, group, nextOnset, anchor, cap, lift);
       }
     }
     if (!next.length) {
@@ -539,18 +554,40 @@ export function planFingering(notes, { anchor = 1, locks = {}, cap = STATE_CAP, 
   return withSplitFallback([notes, locks, tuning, phraseLocks, pinned], (prep) => run(prep, notes, anchor, cap));
 }
 
+// The plans offered for a piece: one per anchor (those that differ), cheapest first. They hold every
+// note to its full length wherever the hand can. Last may come one more plan, marked `lift`, that may
+// also lift a held note early when that gives an easier shape. It is offered when it lifts a note, is a
+// fingering of its own, beats every other plan (fewer notes that break a phrase lock, or as many and a
+// lower cost), and leaves no more notes unplaced and no more locks dropped than the first plan.
+export const LIFT_LABEL = 'Easier, lifts notes early';
 export function fingeringOptions(notes, { locks = {}, cap = STATE_CAP, tuning = STANDARD_TUNING, phraseLocks = [] } = {}) {
-  const plans = withSplitFallback([notes, locks, tuning, phraseLocks, null], (prep) => ANCHORS.map(([anchor]) => run(prep, notes, anchor, cap)));   // the three anchors share groups and cached hand shapes
+  const args = [notes, locks, tuning, phraseLocks, null];
+  let shared = null;
+  const plans = withSplitFallback(args, (prep) => { shared = prep; return ANCHORS.map(([anchor]) => run(prep, notes, anchor, cap)); });   // the three anchors share groups and cached hand shapes
   const seen = new Set();
   const out = [];
-  ANCHORS.forEach(([, label], i) => {
+  ANCHORS.forEach(([anchor, label], i) => {
     const plan = plans[i];
     const key = JSON.stringify(plan.assign);
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ ...plan, label });
+    out.push({ ...plan, label, anchor });
   });
-  return out.sort((a, b) => a.cost - b.cost);
+  out.sort((a, b) => a.cost - b.cost);
+  const first = out[0];
+  const list = out.map(({ anchor, ...plan }) => plan);
+  // nothing is held into a later onset: there is no note to lift, so the plan could only repeat one above
+  const groups = shared.groups;
+  if (!groups.some((g, i) => i + 1 < groups.length && g.some(n => n.until > groups[i + 1][0].onset))) return list;
+  // it shares their groups and hand shapes too, unless it alone cannot hold a unison on two strings
+  let lift = run(shared, notes, first.anchor, cap, true);
+  if (lift.unplaced.some(i => shared.splitKey[i])) lift = withSplitFallback(args, (prep) => run(prep, notes, first.anchor, cap, true));
+  const beats = (p) => lift.phraseMisfits.length < p.phraseMisfits.length
+    || (lift.phraseMisfits.length === p.phraseMisfits.length && lift.cost < p.cost);
+  const offered = lift.releases.length > 0 && !seen.has(JSON.stringify(lift.assign)) && out.every(beats)
+    && lift.unplaced.length <= first.unplaced.length && lift.droppedLocks.length <= first.droppedLocks.length;
+  if (offered) list.push({ ...lift, label: LIFT_LABEL, lift: true });
+  return list;
 }
 
 // The tuning shifted by -12, 0 or +12 semitones that leaves the fewest notes outside frets 0-19.

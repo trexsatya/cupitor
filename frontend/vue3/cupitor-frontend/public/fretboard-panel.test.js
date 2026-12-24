@@ -240,6 +240,19 @@ describe('Fingering chip', () => {
     expect(panel.getFingering().plan.assign[0].finger).toBe(2);
   });
 
+  test('a lock that takes the selected plan off the list shows the cheapest new plan, not Kept', async () => {
+    const { $, panel } = makePanel();
+    await chipOnly($);
+    panel.setKept(JSON.parse(JSON.stringify(panel.getFingering().plan.assign)), {}, '', XML);
+    const f = panel._state.fingering;
+    f.optIdx = f.options.length - 1;
+    f.options[f.optIdx].label = 'Easier, lifts notes early';   // a plan this piece will not offer again
+    panel.setLocks({ 0: 2 });
+    expect($('opts').options[0].textContent).toBe('Kept');
+    expect($('opts').selectedIndex).toBe(1);
+    expect(panel.getFingering().plan.assign[0].finger).toBe(2);
+  });
+
   test('Kept is offered only while the sheet is the source it was kept for', async () => {
     const { $, panel, renderer } = makePanel();
     await chipOnly($);
