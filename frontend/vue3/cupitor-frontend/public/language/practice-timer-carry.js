@@ -28,3 +28,9 @@ export function carryOfferLabel(remainingMs) {
   const total = Math.ceil(remainingMs / 1000)
   return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0') + ' left from your last session'
 }
+
+// The time left that carrying over leftoverMs gives now: the leftover, at most
+// the full budget, less the active time used since the open.
+export function carriedMs(leftoverMs, fullMs, remainingMs) {
+  return Math.min(fullMs, leftoverMs) - (fullMs - remainingMs)
+}

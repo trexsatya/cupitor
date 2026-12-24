@@ -71,7 +71,7 @@ import { cardCanUseTts, cardTtsText, ttsFaceSequence, speakTts, speakTtsSequence
 import { createPracticeVideoCues } from './practice-video.js';
 import { createRecordingVideoAttempt, confirmRecordingSeek, getYoutubeVideoId, isYoutubeAdPlaying, VIDEO_RECOVERY_MS, VIDEO_STALL_RETRY_MS, VIDEO_AD_WAIT_MS } from './recording-video.js';
 import { createAppLifecycleClock } from './app-lifecycle.js';
-import { takeLeftover, saveLeftover, carryOfferLabel } from './practice-timer-carry.js';
+import { takeLeftover, saveLeftover, carryOfferLabel, carriedMs } from './practice-timer-carry.js';
 import { DEFAULT_STUDY_TIMEOUT_MINUTES, createStudySessionTimeout, studyTimeoutMinutes, sessionTimeLeftLabel } from './study-session-timeout.js';
 import { createStudyTimeoutPrompt } from './study-timeout-prompt.js';
 import { installStudyDivider } from './study-divider.js';
@@ -902,6 +902,8 @@ const _practiceSessionTimeout = createStudySessionTimeout(() => {
       }
     }
   }
+  _practiceCarryLeftover = 0
+  _renderPracticeCarryOffer()
   _practiceTimeoutPrompt.show()
 }, {
   canStart: () => !_practiceTimeoutPrompt.blocked,
@@ -25867,6 +25869,8 @@ function openPracticeMode(opts) {
   // shuffled, and it leaves the playlist's saved resume order and position —
   // and the reopen-after-restart marker — alone. Set here, past every early
   // return, so a refused open cannot change the flag of the one on screen.
+  // Opening again without closing ends the session on screen.
+  if (window._practiceActive) _savePracticeLeftover()
   window._practiceSingle = !!opts.single
   window._practiceActive = true
   _endTapModeForStudy()
@@ -26199,10 +26203,9 @@ var _practiceSwipe = null
 
 function closePracticeMode() {
   if (_practiceSwipe) { _practiceSwipe.kill(); _practiceSwipe = null }
-  // The time left goes with the close time; a single card is not a session.
-  const left = _practiceSessionTimeout.status()
-  if (!window._practiceSingle && left && !left.expired) saveLeftover(sessionStorage, _practiceCarryKey(), left.remainingMs)
+  _savePracticeLeftover()
   _practiceCarryLeftover = 0
+  _stopPracticeCarryTimer()
   _practiceSessionTimeout.cancel()
   _renderPracticePause()
   if (window._practiceTemporary) window._practiceCards = []
@@ -26373,6 +26376,7 @@ function minimizePracticeMode() {
   try { _stopManualAudioPreview() } catch (_) {}
   if (!window._practiceActive) return
   window._practiceMinimized = true
+  _stopPracticeCarryTimer()
   window._lastMinimizedStudyView = 'practice'
   hideMediaRelatedContainer()
   $('#practiceMode').addClass('minimized')
@@ -26419,6 +26423,7 @@ function restorePracticeMode() {
   hideMediaRelatedContainer()
   window._practiceMinimized = false
   $('#practiceMode').removeClass('minimized')
+  _renderPracticeCarryOffer()
   $('body').addClass('practice-mode')
   // The overlay is back over anything that was opened while it was parked.
   _coverOpenDialogsForStudy()
@@ -26698,8 +26703,29 @@ function _renderPracticePause() {
 // the navigation, and the card ends above it (--pcarry-h) so nothing is covered.
 let _practiceCarryLeftover = 0
 const _practiceCarryKey = () => _scopedKey('cupitor:practiceTimerLeftover')
+// The time left goes with the close time, and an expired session leaves
+// nothing to carry. A single card is not a session; the timeout being off
+// leaves what is saved alone.
+function _savePracticeLeftover() {
+  const left = _practiceSessionTimeout.status()
+  if (window._practiceSingle || !left) return
+  saveLeftover(sessionStorage, _practiceCarryKey(), left.expired ? 0 : left.remainingMs)
+}
+// What Carry over would give right now, so the label and the click agree.
+function _practiceCarriedMs() {
+  const status = _practiceSessionTimeout.status()
+  if (!status || status.expired) return 0
+  const full = studyTimeoutMinutes(window._appSettings.studySessionTimeoutMinutes) * 60000
+  return carriedMs(_practiceCarryLeftover, full, status.remainingMs)
+}
+let _practiceCarryTimer = null
+function _stopPracticeCarryTimer() {
+  clearInterval(_practiceCarryTimer)
+  _practiceCarryTimer = null
+}
 function _renderPracticeCarryOffer() {
   const $offer = $('#practiceMode .practice-carry-offer')
+  if (!$offer.length) { _stopPracticeCarryTimer(); return }
   if (!$offer[0]._sizeWatched && typeof ResizeObserver === 'function') {
     $offer[0]._sizeWatched = true
     new ResizeObserver(() => {
@@ -26708,15 +26734,21 @@ function _renderPracticeCarryOffer() {
       else $offer[0].parentElement.style.removeProperty('--pcarry-h')
     }).observe($offer[0])
   }
-  if (_practiceCarryLeftover > 0 && !_practiceSessionTimeout.status()?.expired) {
-    $offer.find('.practice-carry-text').text(carryOfferLabel(_practiceCarryLeftover))
+  const carried = _practiceCarryLeftover > 0 ? _practiceCarriedMs() : 0
+  if (carried > 0) {
+    $offer.find('.practice-carry-text').text(carryOfferLabel(carried))
     $offer.css('display', 'flex')
+    // Minimized Practice does not tick; restoring renders again.
+    if (window._practiceMinimized) _stopPracticeCarryTimer()
+    else if (!_practiceCarryTimer) _practiceCarryTimer = setInterval(_renderPracticeCarryOffer, 1000)
   } else {
+    _practiceCarryLeftover = 0
+    _stopPracticeCarryTimer()
     $offer.hide()
   }
 }
 function _answerPracticeCarryOffer(carry) {
-  if (carry && _practiceCarryLeftover > 0) {
+  if (carry && _practiceCarriedMs() > 0) {
     _practiceSessionTimeout.carryOver(_practiceCarryLeftover)
     const $el = $('#practiceMode .practice-info-panel:visible .practice-info-timeout')
     if ($el.length) $el.text(sessionTimeLeftLabel(_practiceSessionTimeout.status()))

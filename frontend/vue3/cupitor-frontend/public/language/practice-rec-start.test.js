@@ -24,7 +24,7 @@ function fixture(options = {}) {
     _practiceVideoCues:{releaseMute(){}}, _updatePracticeRestoreCount(){},
     console:{warn(){}}, alert:message=>alerts.push(message),
     _practiceSpeakOverShown:()=>true, _pracRecNow:()=>10,
-    _pracRecTakeOverPlayhead(){}, _pracRecPauseVideo(){}, _practiceSessionTimeout:{ensure(){}},
+    _pracRecTakeOverPlayhead(){}, _pracRecPauseVideo(){}, _practiceSessionTimeout:{ensure(){}}, _stopPracticeCarryTimer(){},
     _pracRecLoopClearAudio(){}, _pracRecLoopStop(){},
     _musicRecording:()=>false, _musicHeadphonesHint:()=>null, _musicHeadphonesHintShown(){},
     _renderPracticeRecBar:note=>notes.push({phase:context._pracRec?.phase,note}),

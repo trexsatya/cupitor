@@ -28,6 +28,7 @@ test('minimize pauses Practice speech and restore resumes the same task', () => 
     _stopPracticeAudio() {}, _stopManualAudioPreview() {}, spotifyClips: () => [],
     _newPracticeVideoRequest: jest.fn(), _practiceVideoCues: { releaseMute() {} },
     _updatePracticeRestoreCount() {}, _coverOpenDialogsForStudy() {}, _pracRec: null,
+    _stopPracticeCarryTimer() {}, _renderPracticeCarryOffer() {},
   };
   vm.createContext(context);
   vm.runInContext(['minimizePracticeMode', 'restorePracticeMode'].map(functionCode).join('\n'), context);

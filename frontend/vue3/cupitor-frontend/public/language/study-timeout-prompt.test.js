@@ -100,7 +100,7 @@ test('a face audio download already in flight cannot start after expiry', async 
     window: { _practiceActive: true, _practiceMinimized: true, _practiceClipToken: 1,
       _appSettings: { studySessionTimeoutMinutes: 1 } },
     _pracRec: null, _practiceTimeoutPrompt: prompt, createStudySessionTimeout,
-    _stopPracticeTts: jest.fn(), loadManualAudioData: () => pending,
+    _stopPracticeTts: jest.fn(), loadManualAudioData: () => pending, _renderPracticeCarryOffer() {},
     _practiceAudioEl: () => ({ play }), setTimeout, clearTimeout,
   }
   vm.createContext(context)

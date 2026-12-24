@@ -1,4 +1,4 @@
-import { CARRY_MAX_AGE_MS, saveLeftover, takeLeftover, carryOfferLabel } from './practice-timer-carry.js'
+import { CARRY_MAX_AGE_MS, saveLeftover, takeLeftover, carryOfferLabel, carriedMs } from './practice-timer-carry.js'
 
 const memory = () => {
   const data = new Map()
@@ -49,5 +49,17 @@ describe('offer label', () => {
     expect(carryOfferLabel(90000)).toBe('1:30 left from your last session')
     expect(carryOfferLabel(59001)).toBe('1:00 left from your last session')
     expect(carryOfferLabel(5000)).toBe('0:05 left from your last session')
+  })
+})
+
+describe('carried time', () => {
+  test('given 20s used of a 60s budget, then 40s carry over as 20s', () => {
+    expect(carriedMs(40000, 60000, 40000)).toBe(20000)
+  })
+  test('given a leftover above the budget, then the budget is the limit', () => {
+    expect(carriedMs(5 * 60000, 60000, 50000)).toBe(50000)
+  })
+  test('given more time used than leftover, then it is 0 or less', () => {
+    expect(carriedMs(10000, 60000, 40000)).toBeLessThanOrEqual(0)
   })
 })

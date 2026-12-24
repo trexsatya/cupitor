@@ -49,6 +49,7 @@ async function check(browser, mobile) {
     assert.equal(await offer.isHidden(), true, 'no offer on the first open')
     await pass(20)
     await close()
+    const storageKey = await page.evaluate(() => Object.keys(sessionStorage).find(k => k.startsWith('cupitor:practiceTimerLeftover')))
     let s = await saved()
     assert.equal(s.remainingMs, 40000, 'the time left is saved')
     assert.equal(typeof s.at, 'number')
@@ -73,6 +74,7 @@ async function check(browser, mobile) {
     await info()
     await pass(10)
     assert.equal(await timer.textContent(), 'Session time left: 0:50')
+    assert.equal(await offer.locator('.practice-carry-text').textContent(), '0:30 left from your last session', 'the label shows what Carry over gives now')
     await info()
     await yes.focus()
     await page.keyboard.press('Enter')
@@ -90,6 +92,7 @@ async function check(browser, mobile) {
     await offer.waitFor({ state: 'visible' })
     assert.equal(await offer.locator('.practice-carry-text').textContent(), '0:20 left from your last session')
     await pass(10)
+    assert.equal(await offer.locator('.practice-carry-text').textContent(), '0:10 left from your last session')
     await no.click()
     assert.equal(await offer.isHidden(), true)
     await info()
@@ -120,18 +123,68 @@ async function check(browser, mobile) {
     await close()
     assert.equal((await saved()).remainingMs, 60000)
 
-    // Timeout off: no offer, nothing saved.
+    // Timeout off: no offer, and what is saved is left alone.
+    const seed = ms => page.evaluate(([ms, key]) => {
+      sessionStorage.setItem(key, JSON.stringify({ remainingMs: ms, at: Date.now() }))
+    }, [ms, storageKey])
+    await seed(25000)
     await page.evaluate(() => { window._appSettings.studySessionTimeoutMinutes = 0 })
     await open(false, 'carry-6')
     await page.locator('#practiceMode').waitFor({ state: 'visible' })
     assert.equal(await offer.isHidden(), true)
     await close()
+    assert.equal((await saved()).remainingMs, 25000, 'the timeout being off leaves the saved time alone')
     await page.evaluate(() => { window._appSettings.studySessionTimeoutMinutes = 1 })
 
-    // An expired session leaves nothing to carry.
-    await page.evaluate(() => { for (const k of Object.keys(sessionStorage)) if (k.startsWith('cupitor:practiceTimerLeftover')) sessionStorage.removeItem(k) })
+    // The label counts down, and the offer goes when nothing would be left.
+    await seed(20000)
+    await open(false, 'carry-8')
+    await offer.waitFor({ state: 'visible' })
+    assert.equal(await offer.locator('.practice-carry-text').textContent(), '0:20 left from your last session')
+    await pass(10)
+    assert.equal(await offer.locator('.practice-carry-text').textContent(), '0:10 left from your last session')
+    await pass(10)
+    assert.equal(await offer.isHidden(), true, 'the offer goes when the carried time is used up')
+    assert.equal(await saved(), null)
+    await close()
+
+    // Minimizing stops the countdown being shown; restoring shows the current value.
+    await seed(30000)
+    await open(false, 'carry-9')
+    await offer.waitFor({ state: 'visible' })
+    await page.evaluate(() => window.minimizePracticeMode())
+    await page.clock.runFor(10000)
+    await page.evaluate(() => window.restorePracticeMode())
+    await offer.waitFor({ state: 'visible' })
+    assert.equal(await offer.locator('.practice-carry-text').textContent(), '0:20 left from your last session')
+    await close()
+
+    // Opening Practice again without closing it keeps the time left, and offers it.
+    await seed(0)
+    await open(false, 'carry-10')
+    await page.locator('#practiceMode').waitFor({ state: 'visible' })
+    await pass(20)
+    await page.evaluate(() => window.minimizePracticeMode())
+    await open(false, 'carry-11')
+    await offer.waitFor({ state: 'visible' })
+    assert.equal(await offer.locator('.practice-carry-text').textContent(), '0:40 left from your last session')
+    await close()
+
+    // The offer goes when the session times out.
+    await seed(60000)
+    await open(false, 'carry-12')
+    await offer.waitFor({ state: 'visible' })
+    await pass(70)
+    await page.getByRole('alertdialog', { name: 'Practice session timed out' }).waitFor({ state: 'visible' })
+    assert.equal(await offer.isHidden(), true)
+    await page.getByRole('alertdialog', { name: 'Practice session timed out' }).getByRole('button', { name: 'Close' }).click()
+    await page.evaluate(() => window.closePracticeMode())
+
+    // An expired session leaves nothing to carry, and clears an older leftover.
+    await seed(0)
     await open(false, 'carry-7')
     await page.locator('#practiceMode').waitFor({ state: 'visible' })
+    await seed(25000)
     await pass(70)
     await page.getByRole('alertdialog', { name: 'Practice session timed out' }).waitFor({ state: 'visible' })
     await page.evaluate(() => window.closePracticeMode())
