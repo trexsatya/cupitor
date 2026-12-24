@@ -26044,9 +26044,9 @@ function openPracticeMode(opts) {
       _renderPracticeRecBar()
     })
     // Pointer-down dismisses on touch as well as mouse, including the start
-    // of a card scroll/swipe. Keep the event intact for the card's own action;
+    // of a scroll/swipe, on the card and on the score. Keep the event intact for their own action;
     // click also covers keyboard activation and programmatic card clicks.
-    $p.on('pointerdown click', '.practice-card', _closePracticePanels)
+    $p.on('pointerdown click', '.practice-card, .practice-notation', _closePracticePanels)
     $p.on('change', '.practice-reveal-select', function () {
       const v = String($(this).val() || 'flip')
       if (['flip', 'both', 'hide'].indexOf(v) < 0) return

@@ -31,6 +31,15 @@ async function check(browser, width, height) {
       }))
     assert(targets.length >= 8, `${at}: notation and recording controls are present (${targets.length})`)
     for (const t of targets) assert(t.inside && t.hit, `${at}: ${t.name} is fully visible and gets the click`)
+    // The score takes most of the room in a music playlist: a press on it closes the info panel, as a press on the card does.
+    for (const where of ['.notation-score', '.notation-row']) {
+      await page.locator('#practiceMode .practice-info').click()
+      await page.locator('#practiceMode .practice-info-panel').waitFor({ state: 'visible' })
+      const r = await page.locator(`#practiceMode .practice-notation ${where}`).boundingBox()
+      await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2)
+      await page.locator('#practiceMode .practice-info-panel').waitFor({ state: 'hidden' })
+      await page.waitForTimeout(800) // past the time a press that wakes the controls takes the next click
+    }
     await page.evaluate(() => { window.__clicks = 0; document.addEventListener('click', e => { if (e.target.closest('.notation-tap')) window.__clicks++ }, true) })
     await openSyncBar(page, '#practiceMode .practice-notation')
     await page.locator('#practiceMode .notation-tap').click()
