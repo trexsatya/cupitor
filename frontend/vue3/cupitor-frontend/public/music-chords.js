@@ -141,15 +141,57 @@ export function stackChord(colNotes, dict = allChords) {
   return scored[0].m;
 }
 
+// How long after a stack a note may start and still finish that stack's chord, in quarter beats: the
+// tail ends before the next beat.
+const TAIL_BEATS = 1;
+const BEAT_EPS = 1e-6;   // two beat positions closer than this are the same position
+
+// Pure: the chord a stack spells together with its TAIL — the notes that start after the stack, less
+// than TAIL_BEATS later, and before the next stack `next`. A broken chord is often written so: two
+// tones on the beat and the third right after. Deliberately narrow, so a passing note never invents a
+// chord:
+//   • the stack holds at least two different pitch classes (a unison or an octave is not a stack);
+//   • the chord is a triad with a third (major, minor, diminished or augmented), spelled exactly by the
+//     stack and its tail — no note of either is left over;
+//   • notes of `notes` that began earlier and are still held when the stack sounds count as part of
+//     it, so a held bass or a held melody note is never ignored;
+//   • its root is the lowest note sounding with the stack.
+// null when the notes carry no beat (`onsetBeats`), the tail is empty, or no such chord exists.
+function tailChord(stack, next, notes, dict) {
+  if (stack.notes.some((n) => n.onsetBeats == null)) return null;
+  if (new Set(stack.notes.map((n) => pcOf(n.name))).size < 2) return null;
+  const tail = (notes || []).filter((n) => n.onsetBeats != null && n.onsetBeats > stack.onset + BEAT_EPS
+    && n.onsetBeats < stack.onset + TAIL_BEATS - BEAT_EPS && (!next || n.onsetBeats < next.onset - BEAT_EPS));
+  if (!tail.length) return null;
+  const held = (notes || []).filter((n) => n.onsetBeats != null && n.onsetBeats < stack.onset - BEAT_EPS
+    && n.onsetBeats + (n.durBeats || 0) > stack.onset + BEAT_EPS);
+  const sounding = stack.notes.concat(held);
+  const bass = sounding.reduce((low, n) => (n.midi != null && (low == null || n.midi < low.midi) ? n : low), null);
+  if (!bass) return null;
+  const bassPC = pcOf(bass.name);
+  const all = sounding.concat(tail);
+  const pcs = new Set(all.map((n) => pcOf(n.name)));
+  const fits = matchingChords(all, dict).filter((m) => {
+    const tonePcs = new Set(m.chordTones.map(pcOf));
+    const hasThird = tonePcs.has((bassPC + 3) % 12) || tonePcs.has((bassPC + 4) % 12);
+    return tonePcs.size === 3 && hasThird && pcOf(m.chordTones[0]) === bassPC && [...pcs].every((p) => tonePcs.has(p));
+  });
+  fits.sort((a, b) => writtenScore(b, all) - writtenScore(a, all) || a.name.localeCompare(b.name));
+  return fits[0] || null;
+}
+
 // Pure: every chord that is fully SOUNDING in a vertical stack, in left-to-right order:
 // [{ name, notes, chordTones, onset }]. This is the guarantee the UI needs — if three or more notes
 // share a beat (are printed vertically) and they spell a chord, that chord is reported, whatever the
 // surrounding melody does. Consecutive columns spelling the same chord collapse to the first (a bar
 // of four repeated C chords is one "C", not four), but a real change (C … G … C) keeps every step.
-export function verticalChords(notes, dict = allChords, { collapseRepeats = true } = {}) {
+// With `tails`, a stack of two or more notes that spells no chord by itself may be finished by the
+// notes that follow it (see tailChord), and is reported where the stack sounds.
+export function verticalChords(notes, dict = allChords, { collapseRepeats = true, tails = false } = {}) {
   const out = [];
-  verticalStacks(notes, { minNotes: 3 }).forEach((s) => {
-    const m = stackChord(s.notes, dict);
+  const stacks = verticalStacks(notes, { minNotes: tails ? 2 : 3 });
+  stacks.forEach((s, i) => {
+    const m = (s.notes.length >= 3 ? stackChord(s.notes, dict) : null) || (tails ? tailChord(s, stacks[i + 1], notes, dict) : null);
     if (!m) return;
     const last = out[out.length - 1];
     if (collapseRepeats && last && last.name === m.name) { last.notes = last.notes.concat(m.notes); return; }

@@ -1998,8 +1998,10 @@ export function createMusicRenderer(container, opts = {}) {
       if (mn.length < 2) return;
       // Printed chords first: every beat whose stack spells a chord gets its OWN label, anchored at
       // that beat (a bar reading C then G shows both, where each sounds — chord-chart convention).
-      const stacked = verticalChords(mn);
-      if (stacked.length) {
+      // In such a bar a stack that spells nothing by itself is finished by the notes right after it
+      // (two tones on the beat, the third an eighth later), so it gets its label too.
+      if (verticalChords(mn).length) {
+        const stacked = verticalChords(mn, undefined, { tails: true });
         stacked.forEach((c) => out.push({
           x: c.x != null ? c.x : Math.min(...mn.map((n) => n.left)), top: 0, measure: m,
           chords: [{ name: c.name, notes: c.notes, chordTones: c.chordTones }],

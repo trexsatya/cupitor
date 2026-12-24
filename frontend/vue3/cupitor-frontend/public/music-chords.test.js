@@ -41,6 +41,79 @@ describe('vertical (same-beat) chords', () => {
     expect(verticalStacks(notes).length).toBe(1);
     expect(verticalChords(notes, DICT).map((c) => c.name)).toEqual(['Cmaj']);
   });
+  // Sor op. 6 No. 10, bar 50: C and E sound on beat 1 over a low C, the G follows an eighth later, and
+  // beat 2 stacks C-A-F.
+  describe('a stack finished by the notes that follow it (tails)', () => {
+    const D = { ...DICT, Fmaj: { notes: ['F', 'A', 'C'] }, Amin: { notes: ['A', 'C', 'E'] } };
+    const n = (name, midi, onsetBeats) => ({ name, midi, onsetBeats, left: onsetBeats * 20 });
+    const beat1 = [n('C', 48, 0), n('C', 60, 0), n('E', 64, 0)];
+    const beat2 = [n('C', 48, 1), n('A', 57, 1), n('F', 65, 1)];
+    const rest = [n('E', 64, 1.5), n('G', 55, 1.5), n('D', 62, 2), n('F', 53, 2), n('C', 48, 2), n('C', 60, 2.5), n('E', 52, 2.5)];
+    const bar50 = [...beat1, n('G', 55, 0.5), ...beat2, ...rest];
+
+    test('the stack and its tail name the chord where the stack sounds', () => {
+      const found = verticalChords(bar50, D, { tails: true });
+      expect(found.map((c) => c.name)).toEqual(['Cmaj', 'Fmaj']);
+      expect(found[0].onset).toBe(0);
+      expect(verticalChords(bar50, D).map((c) => c.name)).toEqual(['Fmaj']);   // off unless asked for
+    });
+    test('a note after the next stack, or after the beat, is not part of the tail', () => {
+      expect(verticalChords([...beat1, ...beat2, n('G', 55, 1.5)], D, { tails: true }).map((c) => c.name)).toEqual(['Fmaj']);
+      expect(verticalChords([...beat1, n('G', 55, 1.5)], D, { tails: true })).toEqual([]);
+    });
+    test('the chord must be rooted on the lowest note of the stack (C-E then A is not A minor)', () => {
+      expect(verticalChords([...beat1, n('A', 57, 0.5)], D, { tails: true })).toEqual([]);
+    });
+    // Sor op. 6 No. 12, bar 16: D# and F# on the beat, then B, then a passing A# on the next beat.
+    test('a tail note that is not in the chord, or that starts on the next beat, finishes nothing', () => {
+      const Dm = { ...D, 'D#min': { notes: ['D#', 'F#', 'A#'] } };
+      const stack = [n('D#', 51, 0), n('F#', 66, 0)];
+      expect(verticalChords([...stack, n('A#', 58, 1)], Dm, { tails: true })).toEqual([]);
+      expect(verticalChords([...stack, n('B', 59, 0.5), n('A#', 58, 0.75)], Dm, { tails: true })).toEqual([]);
+      expect(verticalChords([...stack, n('A#', 58, 0.5)], Dm, { tails: true }).map((c) => c.name)).toEqual(['D#min']);
+    });
+    // These use the full chord dictionary, which also holds 6, +9 and sus4 chords.
+    describe('with the full chord dictionary', () => {
+      const G = [n('G', 55, 1), n('B', 59, 1), n('D', 62, 1)];   // a printed chord on beat 2
+      const names = (notes) => verticalChords(notes, undefined, { tails: true }).map((c) => c.name);
+      test('bar 50 reads C then F', () => {
+        expect(names(bar50)).toEqual(['Cmaj', 'Fmaj']);
+      });
+      test('a passing note in the tail does not turn the chord into a 6 or an added 9', () => {
+        expect(names([n('C', 48, 0), n('E', 64, 0), n('D', 62, 0.25), n('G', 67, 0.5), ...G])).toEqual(['Gmaj']);
+        expect(names([n('C', 48, 0), n('E', 64, 0), n('G', 67, 0.25), n('A', 69, 0.5), ...G])).toEqual(['Gmaj']);
+      });
+      test('a bare fifth with a fourth after it is not named (no third sounds)', () => {
+        expect(names([n('C', 48, 0), n('G', 55, 0), n('F', 65, 0.5), ...G])).toEqual(['Gmaj']);
+      });
+      test('two voices on the same pitch are not a stack', () => {
+        expect(names([n('A', 57, 0), n('A', 57, 0), n('C', 60, 0.25), n('E', 64, 0.5), ...G])).toEqual(['Gmaj']);
+      });
+      test('a lower note still held under the stack is the real bass, so the stack is not named from its own lowest note', () => {
+        const held = { ...n('G', 43, 0), durBeats: 3 };
+        const top = [n('G', 55, 0), n('B', 59, 0), n('D', 62, 0)];
+        expect(names([held, ...top, n('B', 59, 1), n('D', 62, 1), n('F', 65, 1.5)])).toEqual(['Gmaj']);
+      });
+      test('a note held over the stack from above counts too (G held over B-D then F is not B diminished)', () => {
+        const held = { ...n('G', 67, 0), durBeats: 3 };
+        const top = [n('G', 55, 2), n('B', 59, 2), n('D', 62, 2)];
+        expect(names([held, n('B', 59, 1), n('D', 62, 1), n('F', 65, 1.5), ...top])).toEqual(['Gmaj']);
+      });
+      test('a held note that belongs to the chord keeps the name (low C held under C-E then G)', () => {
+        const held = { ...n('C', 36, 0), durBeats: 3 };
+        const top = [n('G', 55, 2), n('B', 59, 2), n('D', 62, 2)];
+        expect(names([held, n('C', 60, 1), n('E', 64, 1), n('G', 67, 1.5), ...top])).toEqual(['Cmaj', 'Gmaj']);
+      });
+      test('a note exactly one beat later is outside the tail, also at a triplet position', () => {
+        const at = 5 / 3, later = 8 / 3;   // later - at is a hair under 1 in floating point
+        expect(names([n('C', 48, at), n('E', 64, at), n('G', 55, later), n('G', 55, 0), n('B', 59, 0), n('D', 62, 0)])).toEqual(['Gmaj']);
+      });
+    });
+    test('a stack that spells a chord by itself keeps that name', () => {
+      const full = [n('E', 52, 0), n('G', 55, 0), n('B', 59, 0), n('C', 60, 0.5)];
+      expect(verticalChords(full, D, { tails: true }).map((c) => c.name)).toEqual(['Em']);
+    });
+  });
   test('fewer than three pitch classes spells nothing (an octave or a bare fifth is not a chord)', () => {
     expect(stackChord(col(['C', 'C'], 0), DICT)).toBe(null);
     expect(verticalChords([...col(['C', 'G'], 0)], DICT)).toEqual([]);
