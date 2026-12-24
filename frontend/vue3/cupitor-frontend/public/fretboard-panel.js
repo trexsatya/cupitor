@@ -361,8 +361,14 @@ export function init(renderer, dom, hooks = {}) {
       for (let i = 0; i <= state.stepIdx && i < state.steps.length; i++) (state.steps[i].fingers || new Map()).forEach((f, k) => fingers.set(k, f));
       numFrets = state.fingering.numFrets;
     }
+    let label = curStep && curStep.name && curStep.name !== 'window' ? curStep.name : '';
+    // Fullscreen hides the sheet, so a fingering step (named by bar and beat) also names its chord.
+    if (label && state.stepsAreFingering && dom.panel && document.fullscreenElement === dom.panel) {
+      const chord = chordNameOf(curStep);
+      if (chord) label = `${chord} — ${label}`;
+    }
     renderFretboard(dom.svg, { trail, highlight, arrows, extra, labelMode: state.showNoteName ? 'note' : 'fret',
-      label: curStep && curStep.name && curStep.name !== 'window' ? curStep.name : '', fingers, numFrets, tuning });
+      label, fingers, numFrets, tuning });
     // Shade the sheet segment (measure band behind the notes) for the current step, tracking stepping.
     if (renderer.highlightStepMeasures) renderer.highlightStepMeasures((state.steps[state.stepIdx] || {}).measures || null);
     // Move the sheet cursor to the current step so the score follows the fretboard. `stepRenderer` is
@@ -384,6 +390,23 @@ export function init(renderer, dom, hooks = {}) {
     // Strict octave can leave a chord with no reachable shape — say so, and point at the toggle.
     if (dom.msg) setMsg(vs.length ? '' :
       `No playable shape for ${step ? step.name : 'this chord'} at its written octave — uncheck "match octave" for more shapes.`);
+  }
+
+  // The chord the sheet names where this step sounds: the last chord of the step's bar that starts at or
+  // before the step, or the bar's first chord when the step comes before it. '' when the bar has none.
+  // The sheet's chord names are read once per set of steps.
+  function chordNameOf(step) {
+    if (state.chordLabelsFor !== state.steps) {
+      state.chordLabels = renderer.getChordLabels ? renderer.getChordLabels() || [] : [];
+      state.chordLabelsFor = state.steps;
+    }
+    const bar = (step.measures || [])[0];
+    const inBar = state.chordLabels.filter((c) => c.measure === bar);
+    if (!inBar.length) return '';
+    const beat = step.events && step.events.length ? Math.min(...step.events.map((e) => e.beat)) : 0;
+    let pick = inBar[0];
+    inBar.forEach((c) => { if (c.beat != null && c.beat <= beat + 1e-6) pick = c; });
+    return pick.name || '';
   }
 
   function step(dir) {
@@ -953,6 +976,11 @@ export function init(renderer, dom, hooks = {}) {
       dom.fullscreenBtn.textContent = document.fullscreenElement === dom.panel ? 'Exit fullscreen' : '⛶ Fullscreen';
     });
   }
+  // The title names the chord only in fullscreen, so it is drawn again on the way in and out.
+  document.addEventListener('fullscreenchange', () => {
+    state.chordLabelsFor = null;   // the sheet may have changed since the last time
+    if (state.stepsAreFingering && state.steps.length) render();
+  });
   // While the panel is fullscreen, Left and Right step like the Prev and Next buttons. A control
   // that uses the arrows itself (a list, a slider, a text box) keeps them.
   document.addEventListener('keydown', (e) => {

@@ -7,6 +7,7 @@
 // ignored with a message. With a pickup bar (measure 0) the step band lands on the right bar.
 // With the Fretboard panel fullscreen, the Left and Right keys step through the fingering and the
 // settings menu opens below its button. The first-step button goes back to step 1.
+// In fullscreen the title of a step also names the chord the sheet shows there.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -27,6 +28,9 @@ const pickup = wrap(`<measure number="0" implicit="yes">${attrs.replace('<beats>
 // Thirty bars of G3 A3 B3 C4, long enough to run past the window's height, then a bar of rests.
 const long = wrap(Array.from({ length: 30 }, (_, i) => `<measure number="${i + 1}">${i === 0 ? attrs : ''}${['G', 'A', 'B'].map(s => note(s, 3)).join('')}${note('C', 4)}</measure>`).join('')
   + `<measure number="31">${rest.repeat(4)}</measure>`)
+// C major and G major for two beats each, then A minor for a bar.
+const stack = (names, dur, type) => names.map(([s, o], i) => `<note>${i ? '<chord/>' : ''}<pitch><step>${s}</step><octave>${o}</octave></pitch><duration>${dur}</duration><type>${type}</type></note>`).join('')
+const chords = wrap(`<measure number="1">${attrs}${stack([['C', 3], ['E', 3], ['G', 3]], 2, 'half')}${stack([['G', 2], ['B', 2], ['D', 3]], 2, 'half')}</measure><measure number="2">${stack([['A', 2], ['C', 3], ['E', 3]], 4, 'whole')}</measure>`)
 const screenshots = process.env.SCREENSHOT_FILE || path.join(require('node:os').tmpdir(), 'fingering-sheet.png')
 
 async function main() {
@@ -83,6 +87,31 @@ async function main() {
       await page.evaluate(() => { delete document.fullscreenElement })
       await page.keyboard.press('ArrowRight')
       assert.match(await label(), /^2 \/ 8 /, 'out of fullscreen again: the key does not step')
+      assert.equal(errors.length, 0, errors.join('\n'))
+      await context.close()
+    }
+
+    // Fullscreen hides the sheet, so the title of a step also names the chord the sheet shows there.
+    {
+      const { context, page, errors } = await open(chords)
+      await openPanel(page)
+      const title = () => page.locator('#fbSvg .fb-title').textContent()
+      const fullscreen = on => page.evaluate(on => {
+        if (on) Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => document.getElementById('fretboardPanel') })
+        else delete document.fullscreenElement
+        document.dispatchEvent(new Event('fullscreenchange'))
+      }, on)
+      await page.waitForFunction(() => /^1 \/ 3 /.test(document.getElementById('fbStepLabel').textContent))
+      assert.equal(await title(), 'm1 · beat 1', 'with the sheet in view the title is the bar and beat')
+      await fullscreen(true)
+      assert.equal(await title(), 'C — m1 · beat 1')
+      await page.locator('#fbNext').click()
+      assert.equal(await title(), 'G — m1 · beat 3')
+      await page.locator('#fbNext').click()
+      assert.equal(await title(), 'Amin — m2 · beat 1')
+      if (process.env.CHORD_SCREENSHOT_FILE) await page.screenshot({ path: process.env.CHORD_SCREENSHOT_FILE })
+      await fullscreen(false)
+      assert.equal(await title(), 'm2 · beat 1')
       assert.equal(errors.length, 0, errors.join('\n'))
       await context.close()
     }

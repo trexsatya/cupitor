@@ -731,3 +731,47 @@ describe('Back to the first step', () => {
     } finally { jest.useRealTimers(); }
   });
 });
+
+describe('Chord name in fullscreen', () => {
+  const setFullscreen = (el) => {
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => el });
+    document.dispatchEvent(new Event('fullscreenchange'));
+  };
+  const title = ($) => { const t = $('svg').querySelector('.fb-title'); return t ? t.textContent : ''; };
+  afterEach(() => { delete document.fullscreenElement; });
+
+  // XML: bar 1 is E4 (beat 1), G4 (beat 2), C4+E4 (beat 3)
+  test('a fingering step shows the chord the sheet names at that beat, only while the panel is fullscreen', async () => {
+    const { $, renderer, panel } = makePanel();
+    renderer.getChordLabels = jest.fn(() => [{ measure: 1, beat: 0, name: 'Em' }, { measure: 1, beat: 2, name: 'C' }]);
+    await chipOnly($);
+    expect(title($)).toBe('m1 · beat 1');
+    setFullscreen($('p'));
+    expect(title($)).toBe('Em — m1 · beat 1');
+    $('next').click();
+    expect(title($)).toBe('Em — m1 · beat 2');   // the chord lasts until the next one in the bar
+    $('next').click();
+    expect(title($)).toBe('C — m1 · beat 3');
+    setFullscreen(null);
+    expect(title($)).toBe('m1 · beat 3');
+    expect(panel._state.stepIdx).toBe(2);
+  });
+
+  test('a step before the first chord of its bar takes that chord; a bar with no chord shows the step name alone', async () => {
+    const { $, renderer } = makePanel();
+    renderer.getChordLabels = jest.fn(() => [{ measure: 1, beat: 2, name: 'C' }]);
+    await chipOnly($);
+    setFullscreen($('p'));
+    expect(title($)).toBe('C — m1 · beat 1');
+    renderer.getChordLabels = jest.fn(() => [{ measure: 7, beat: 0, name: 'G' }]);
+    setFullscreen($('p'));
+    expect(title($)).toBe('m1 · beat 1');
+  });
+
+  test('a sheet that names no chords leaves the title as it is', async () => {
+    const { $ } = makePanel();   // the renderer has no getChordLabels
+    await chipOnly($);
+    setFullscreen($('p'));
+    expect(title($)).toBe('m1 · beat 1');
+  });
+});

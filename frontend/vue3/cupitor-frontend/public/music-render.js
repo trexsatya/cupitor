@@ -3461,6 +3461,20 @@ export function createMusicRenderer(container, opts = {}) {
     return steps;
   }
 
+  // Read-only: the chord named over each place on the sheet, as [{ measure, beat, name }] in sheet order.
+  // `beat` is where the chord's first note starts (quarter beats from the start of the piece); `name` is as shown.
+  function getChordLabels({ includeSuppressed = false } = {}) {
+    const { groups } = notesBySystem({ includeSuppressed });
+    const out = [];
+    groups.forEach((notes) => measureChordAreas(notes).forEach((area) => {
+      const chord = area.chords && area.chords[0];
+      if (!chord) return;
+      const beats = (chord.notes || []).map((n) => n.onsetBeats).filter(Number.isFinite);
+      out.push({ measure: area.measure, beat: beats.length ? Math.min(...beats) : null, name: chord.displayName || chordDisplayName(chord.name) });
+    }));
+    return out.sort((a, b) => a.measure - b.measure || (a.beat == null ? 0 : a.beat) - (b.beat == null ? 0 : b.beat));
+  }
+
   // Read-only: the current chord-window selection as one note-set, or null when no window is active.
   function getWindowNoteSet({ includeSuppressed = false } = {}) {
     if (!chordWindow.active) return null;
@@ -3576,6 +3590,7 @@ export function createMusicRenderer(container, opts = {}) {
   return {
     osmd,
     getGuessedChordSequence,
+    getChordLabels,
     getWindowNoteSet,
     // opts.decorator: fn(xml) → xml applied in this same load (fingering marks), so the sheet is not loaded twice.
     async loadDetail(detail, opts = {}) {
