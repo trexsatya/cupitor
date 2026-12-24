@@ -73,6 +73,7 @@ jobs:
             --use-source-filename "$MP3_URL" output/audio.mp3)"
           printf 'audio_path=%s\n' "$audio_path" >> "$GITHUB_OUTPUT"
       - name: Transcribe to SRT
+        id: transcribe
         shell: bash
         env:
           AUDIO_PATH: ${{ steps.download.outputs.audio_path }}
@@ -81,6 +82,21 @@ jobs:
           python -u frontend/vue3/cupitor-frontend/tools/language/make-srt.py \
             "$AUDIO_PATH" -l "$TRANSCRIPTION_LANGUAGE"
           test -s "${AUDIO_PATH%.*}.srt" || { echo "::error::No subtitle content was generated."; exit 1; }
+          printf 'srt_path=%s\n' "${AUDIO_PATH%.*}.srt" >> "$GITHUB_OUTPUT"
+      - name: Upload subtitles only
+        id: upload-srt
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.transcribe.outputs.srt_path }}
+          archive: false
+          retention-days: 7
+      - name: Link to the subtitles
+        env:
+          SRT_URL: ${{ steps.upload-srt.outputs.artifact-url }}
+          SRT_PATH: ${{ steps.transcribe.outputs.srt_path }}
+        run: |
+          echo "Download the subtitles: $SRT_URL"
+          printf '### Subtitles\n\n[Download %s](%s)\n' "$(basename "$SRT_PATH")" "$SRT_URL" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload audio and subtitles
         if: always()
         uses: actions/upload-artifact@v4
