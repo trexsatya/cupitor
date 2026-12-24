@@ -1192,6 +1192,11 @@ describe('score menu and default row', () => {
     menu.open = true; q(s, '.notation-names').focus(); q(s, '.notation-names').click()
     expect(menu.open).toBe(false)
     expect(document.activeElement).toBe(q(s, '.notation-menu-btn'))
+    // Chosen with the mouse: focus is left to the page, so its keys work.
+    menu.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    menu.open = true; q(s, '.notation-names').focus(); q(s, '.notation-names').click()
+    expect(menu.open).toBe(false)
+    expect(menu.contains(document.activeElement)).toBe(false)
     menu.open = true; s.panel.hide()
     expect(menu.open).toBe(false)
   })

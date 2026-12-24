@@ -667,12 +667,17 @@ export function createNotationPanel(el, {
   // Where the browser has popovers the list shows in the top layer, above every other box of the page.
   const popover = typeof menuList.showPopover === 'function'
   if (popover) menuList.setAttribute('popover', 'manual')
-  // Focus on an item goes back to the button, so the keyboard stays in the panel.
+  // After a choice made by keyboard, focus goes back to the button, so the keyboard stays in the panel.
+  // After a press of the mouse or a finger it is left to the page, whose keys (Space plays) then work.
+  let menuByPointer = false
+  menu.addEventListener('pointerdown', () => { menuByPointer = true })
+  menu.addEventListener('keydown', () => { menuByPointer = false })
   const closeMenu = () => {
-    const focusBack = menu.open && menuList.contains(doc.activeElement)
+    const focusBack = menu.open && !menuByPointer && menuList.contains(doc.activeElement)
     if (popover) { try { if (menuList.matches(':popover-open')) menuList.hidePopover() } catch (_) {} }
     menu.open = false
     if (focusBack) menuBtn.focus()
+    else if (menuByPointer && menu.contains(doc.activeElement)) doc.activeElement.blur()
   }
   const win0 = doc.defaultView
   // A width of 0 (panel hidden) keeps the current state.
