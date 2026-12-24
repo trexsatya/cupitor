@@ -3700,6 +3700,14 @@ export function createMusicRenderer(container, opts = {}) {
       clearPlayStart();
       redraw();
     },
+    // The written bars drawn now, by place (0 = the first bar), as OSMD resolved them at the last
+    // render: { first, last }. Places, not printed numbers, so a pickup bar cannot shift it.
+    drawnBarIndexes() {
+      const r = osmd.rules, n = totalMeasures || 0;
+      const first = r && Number.isFinite(r.MinMeasureToDrawIndex) ? Math.max(0, r.MinMeasureToDrawIndex) : 0;
+      const last = r && Number.isFinite(r.MaxMeasureToDrawIndex) ? Math.min(r.MaxMeasureToDrawIndex, Math.max(0, n - 1)) : Math.max(0, n - 1);
+      return { first, last };
+    },
     // The currently drawn measure window (1-based). from===1 && to>=totalMeasures means the whole piece.
     getShownRange() { return { from: shownFrom, to: shownTo, total: totalMeasures }; },
     setZoom,
@@ -4305,7 +4313,9 @@ export function createMusicRenderer(container, opts = {}) {
     // mobile (it is the fixed, overflow:auto dialog) or the page itself on desktop. Returns true only
     // when it moved something, so callers can tell "followed" from "already visible". Silent on any
     // failure — this runs inside the playback draw callback and must never break it.
-    scrollCursorIntoView() {
+    // `top`/`bottom`: pixels of the window covered by fixed or sticky bars (page scrolling only), so the
+    // cursor is kept in the part of the window that shows.
+    scrollCursorIntoView({ top = 0, bottom = 0 } = {}) {
       let el = null;
       try {
         const c = osmd.cursor;
@@ -4335,8 +4345,8 @@ export function createMusicRenderer(container, opts = {}) {
       const y = window.scrollY || 0;
       const doc = document.documentElement;
       const next = followScrollTop({
-        cursorTop: r.top + y, cursorBottom: r.bottom + y, scrollTop: y,
-        viewHeight: window.innerHeight, contentHeight: doc ? doc.scrollHeight : 0,
+        cursorTop: r.top + y - top, cursorBottom: r.bottom + y - top, scrollTop: y,
+        viewHeight: window.innerHeight - top - bottom, contentHeight: doc ? doc.scrollHeight - top - bottom : 0,
       });
       if (next == null) return false;
       try { window.scrollTo({ top: next, behavior: 'smooth' }); } catch (_) { window.scrollTo(0, next); }

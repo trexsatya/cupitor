@@ -38,6 +38,7 @@ export function fingeringSteps(notes, plan, measureNumberAt) {
     return {
       name: `m${first.measure} · beat ${beat}`,
       measures: [m, m],
+      measureIndex: first.measureIndex,   // the bar's place (0 = first), for keeping only the drawn bars
       notes: [], seq: [],
       events: ns.map((n) => ({ midi: n.midi, beat: n.onset / TICKS_PER_QUARTER,
         durBeats: (n.end > n.onset ? n.end - n.onset : GRACE_TICKS) / TICKS_PER_QUARTER })),   // a grace note has no length of its own
@@ -209,11 +210,14 @@ export function init(renderer, dom, hooks = {}) {
     // Fingering ignores the capture toggles; a plain capture keeps the option and re-applies the marks.
     if (state.source === 'fingering' && !state.replanning) { replanFingering(); return; }
     stopPlay();
+    state.directSteps = false;
+    state.stepsVersion = (state.stepsVersion || 0) + 1;
+    state.drawnKey = drawnKey();   // the bars these steps are cut for; syncDrawnBars compares against it
     const opts = { includeSuppressed: state.includeSuppressed };
     let steps = [];
     state.stepsAreFingering = false;
     if (state.source === 'fingering') {
-      steps = planFingeringSteps(state.replanning);
+      steps = drawnOnly(planFingeringSteps(state.replanning));
     } else if (state.source === 'guessed') {
       steps = renderer.getGuessedChordSequence(opts) || [];
     } else if (state.source === 'matched') {
@@ -227,6 +231,7 @@ export function init(renderer, dom, hooks = {}) {
     if (!steps.length) {
       if (renderer.clearStepHighlight) renderer.clearStepHighlight();
       if (renderer.hideCursor) renderer.hideCursor();   // nothing to track on the main sheet
+      if (state.source === 'fingering' && state.fingering) { showNoDrawnFingering(); return; }   // a plan, but no note of it in the drawn bars
       setMsg(state.source === 'fingering' ? 'No notes to finger — open a piece with guitar-range notes first.'
         : state.source === 'matched' ? 'No motifs — run Find pattern (Motifs panel) first.'
         : state.source === 'phrases' ? 'No phrases with notes on the sheet — create one in the Phrases panel first.'
@@ -238,7 +243,9 @@ export function init(renderer, dom, hooks = {}) {
     state.stepRenderer = renderer;      // main-sheet sources → the cursor follows the main preview
     state.steps = steps;
     if (state.source === 'fingering') {
-      installFingeringSteps(steps, state.replanning ? state.stepIdx : 0);
+      // A replan keeps the step, but only on the same sheet: a new piece (or transpose) starts at step 1.
+      const sameNotes = state.replanning && state.stepNotes === state.fingering.notes;
+      installFingeringSteps(steps, sameNotes ? state.stepIdx : 0);
       render();
       return;
     }
@@ -265,6 +272,8 @@ export function init(renderer, dom, hooks = {}) {
   // of its ADDED notes, which get ringed on the fretboard. Mirrors capture()'s voicing/path logic.
   function captureSteps(steps, { highlightMidis, cursorRenderer } = {}) {
     stopPlay();
+    state.stepsVersion = (state.stepsVersion || 0) + 1;
+    state.directSteps = true;   // not cut from the main sheet's drawn bars, so changing them leaves these alone
     state.stepsAreFingering = false;
     state.stepRenderer = cursorRenderer || renderer;   // e.g. the variation sheet's renderer, so its cursor follows
     state.steps = steps || [];
@@ -328,6 +337,7 @@ export function init(renderer, dom, hooks = {}) {
   }
 
   function render() {
+    if (state.stepsAreFingering && !state.steps.length) return;   // showNoDrawnFingering drew the empty neck
     const path = currentPath();
     const trail = buildTrail(path, state.stepVoicings, state.stepIdx, state.overrides);
     // Highlight notes held in common with the previous step (current voicing is the age-0 entry).
@@ -348,7 +358,7 @@ export function init(renderer, dom, hooks = {}) {
     let fingers = null, numFrets;
     if (state.stepsAreFingering && state.fingering) {
       fingers = new Map();   // finger numbers of every step in the trail, the latest step winning
-      for (let i = 0; i <= state.stepIdx; i++) (state.steps[i].fingers || new Map()).forEach((f, k) => fingers.set(k, f));
+      for (let i = 0; i <= state.stepIdx && i < state.steps.length; i++) (state.steps[i].fingers || new Map()).forEach((f, k) => fingers.set(k, f));
       numFrets = state.fingering.numFrets;
     }
     renderFretboard(dom.svg, { trail, highlight, arrows, extra, labelMode: state.showNoteName ? 'note' : 'fret',
@@ -360,6 +370,10 @@ export function init(renderer, dom, hooks = {}) {
     // beat is its absolute onset; a step without events just leaves the cursor put.
     if (state.stepRenderer && state.stepRenderer.showCursorAtBeat && curStep && curStep.events && curStep.events.length) {
       state.stepRenderer.showCursorAtBeat(Math.min(...curStep.events.map((e) => e.beat)));
+      // Keep it in the part of the window that shows — only when the step changed, so a redraw (a
+      // resize, a sheet reload, a toggle) never pulls the page away from where you are reading.
+      const shownKey = state.stepsVersion + ':' + state.stepIdx;
+      if (hooks.followStepCursor && shownKey !== state.followedKey && dom.panel && dom.panel.open) { state.followedKey = shownKey; hooks.followStepCursor(state.stepRenderer); }
     }
     const step = state.steps[state.stepIdx];
     if (dom.stepLabel) dom.stepLabel.textContent =
@@ -485,7 +499,63 @@ export function init(renderer, dom, hooks = {}) {
   }
 
   // The plan fixes one voicing per step: expose them as the single "path" the diagram draws.
+  // The fingering plans the whole piece; the fretboard steps only the bars the sheet draws, so the
+  // step and the sheet cursor always agree.
+  function drawnOnly(steps) {
+    const d = renderer.drawnBarIndexes && renderer.drawnBarIndexes();
+    return d ? steps.filter((s) => s.measureIndex >= d.first && s.measureIndex <= d.last) : steps;
+  }
+
+  const drawnKey = () => { const d = renderer.drawnBarIndexes && renderer.drawnBarIndexes(); return d ? d.first + '-' + d.last : ''; };
+
+  // A plan with no note in the drawn bars: an empty fretboard that says so.
+  function showNoDrawnFingering() {
+    stopPlay();
+    installFingeringSteps([], 0);
+    if (renderer.clearStepHighlight) renderer.clearStepHighlight();
+    if (renderer.hideCursor) renderer.hideCursor();
+    renderFretboard(dom.svg, { tuning: state.fingering ? state.fingering.tuning : null });   // an empty neck (render() needs a step)
+    if (dom.stepLabel) dom.stepLabel.textContent = '—';
+    if (dom.shapeLabel) dom.shapeLabel.textContent = '0 / 0';
+    setMsg('No fingered notes in the shown bars.');
+  }
+
+  // Cut the current plan's steps to the drawn bars and show them, staying on the same note when it is
+  // still drawn. Every path that installs fingering steps after planning comes through here.
+  function showDrawnFingering() {
+    const f = state.fingering;
+    const onset = (s) => (s && s.events && s.events.length ? Math.min(...s.events.map((e) => e.beat)) : null);
+    const at = state.stepNotes === f.notes ? onset(state.steps[state.stepIdx]) : null;   // same sheet: stay on the note
+    const steps = drawnOnly(fingeringSteps(f.notes, f.plan, measureNumberAt));
+    state.stepRenderer = renderer;
+    state.drawnKey = drawnKey();
+    if (!steps.length) { showNoDrawnFingering(); return; }
+    setMsg('');
+    const keep = at == null ? -1 : steps.findIndex((s) => onset(s) === at);
+    installFingeringSteps(steps, keep < 0 ? 0 : keep);
+    render();
+  }
+
+  // After every draw of the main sheet (the page passes it the renderer's after-render callback): when
+  // it now draws other bars than the steps were cut for, cut them again. Fingering keeps its plan; the
+  // other sources read the drawn notes, so they capture again. Steps handed in directly (a variation's)
+  // belong to another sheet and stay. A closed panel catches up when it opens.
+  function syncDrawnBars() {
+    if (state.directSteps || !dom.panel || !dom.panel.open) return;
+    const key = drawnKey();
+    if (key === state.drawnKey) return;
+    if (state.source === 'fingering') {
+      if (state.fingering && state.fingering.plan) showDrawnFingering();
+      return;
+    }
+    if (state.steps.length) capture();
+    else state.drawnKey = key;
+  }
+
   function installFingeringSteps(steps, stepIdx) {
+    state.stepsVersion = (state.stepsVersion || 0) + 1;
+    state.directSteps = false;   // cut from the main sheet's plan
+    state.stepNotes = state.fingering ? state.fingering.notes : null;   // the sheet these steps belong to
     state.steps = steps;
     state.stepsAreFingering = true;
     state.stepVoicings = steps.map((s) => [s.voicing]);
@@ -628,6 +698,7 @@ export function init(renderer, dom, hooks = {}) {
     const done = () => {
       state.applying = false;
       if (state.replanPending) { state.replanPending = false; replanFingering(); }
+      else if (state.steps.length && dom.panel && dom.panel.open) render();   // the reload dropped the step band and cursor
     };
     Promise.resolve(renderer.setSheetDecorator(on ? makeDecorator(plan, showString) : null))
       .then(done, done);
@@ -851,8 +922,7 @@ export function init(renderer, dom, hooks = {}) {
   if (dom.fingerOpts) dom.fingerOpts.addEventListener('change', (e) => {
     if (!state.fingering) return;
     selectFingerOption(parseInt(e.target.value, 10) || 0);
-    installFingeringSteps(fingeringSteps(state.fingering.notes, state.fingering.plan, measureNumberAt), state.stepIdx);
-    render();
+    showDrawnFingering();
     if (hooks.onFingeringChange) hooks.onFingeringChange({ plan: state.fingering.plan, notes: state.fingering.notes });
     if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }
   });
@@ -900,7 +970,11 @@ export function init(renderer, dom, hooks = {}) {
       if (renderer.clearStepHighlight) renderer.clearStepHighlight();
       if (state.stepRenderer && state.stepRenderer.hideCursor) state.stepRenderer.hideCursor();   // stop tracking the sheet cursor
     }
-    else if (state.steps.length) render();   // re-apply the step band + cursor when re-opened
+    else if (state.steps.length || state.fingering) {   // re-opened: catch up with the drawn bars, then re-apply the band + cursor
+      const before = state.stepsVersion;
+      syncDrawnBars();
+      if (state.stepsVersion === before && state.steps.length) render();
+    }
     else capture();                          // first open (nothing captured yet) → capture current source
   });
 
@@ -937,5 +1011,5 @@ export function init(renderer, dom, hooks = {}) {
   function marksShown() { return state.source === 'fingering' && !!(dom.fingerSheet && dom.fingerSheet.checked); }
   function getSource() { return state.source; }
 
-  return { capture, captureSteps, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, decoratorFor, setSelection, refreshSuggestions, marksShown, getSource, _state: state }; // _state exposed for debugging only
+  return { capture, captureSteps, syncDrawnBars, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, decoratorFor, setSelection, refreshSuggestions, marksShown, getSource, _state: state }; // _state exposed for debugging only
 }

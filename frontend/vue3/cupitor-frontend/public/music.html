@@ -1790,7 +1790,8 @@ Can you hear it?       &gt; ask()"></textarea>
           onRhythmGroupsChange: onRhythmGroupsChange, onSeek: onSeek,
           onBeatCountersChange, onBeatCounterSelect,
           // The compare panes wear the sheet's colours; a repaint of the sheet is a repaint of theirs.
-          onAfterRender: cmpRecolor });
+          // The fretboard steps only the drawn bars: after a draw it checks whether they changed.
+          onAfterRender: () => { cmpRecolor(); if (fbPanel) fbPanel.syncDrawnBars(); } });
       fbPanel = initFretboard(renderer, {
         panel: document.getElementById('fretboardPanel'),
         srcGuessed: document.getElementById('fbSrcGuessed'),
@@ -1833,6 +1834,14 @@ Can you hear it?       &gt; ask()"></textarea>
       }, {
         onFingeringChange: updateKeepEnabled,
         onKeepFingering: keepFingering,
+        // Stepping scrolls the sheet so its cursor stays between the sticky playback bar and the docked strip.
+        followStepCursor: (r) => {
+          if (!r || !r.scrollCursorIntoView) return;
+          const bar = document.getElementById('playbackBar'), strip = document.getElementById('fretboardPanel');
+          const top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+          const stripTop = strip ? strip.getBoundingClientRect().top : window.innerHeight;
+          r.scrollCursorIntoView({ top, bottom: Math.max(0, window.innerHeight - Math.min(window.innerHeight, stripTop)) });
+        },
         // Sound the current step as it reads on the sheet (chords stack, melody plays in sequence),
         // through the same player/instrument as the transport. `events` is [{midi, beat, durBeats}].
         playSequence: (events) => {

@@ -22,6 +22,9 @@ const NOTES = 8
 const phrases = wrap([1, 2, 3].map(m => `<measure number="${m}">${m === 1 ? attrs : ''}${['E', 'G', 'E', 'G'].map(s => note(s, 4)).join('')}</measure>`).join(''))
 // A one-beat pickup (measure 0), then two full bars.
 const pickup = wrap(`<measure number="0" implicit="yes">${attrs.replace('<beats>4', '<beats>4')}${note('G', 3)}</measure><measure number="1">${['C', 'D', 'E', 'F'].map(s => note(s, 3)).join('')}</measure><measure number="2">${['G', 'A', 'B'].map(s => note(s, 3)).join('')}${rest}</measure>`)
+// Thirty bars of G3 A3 B3 C4, long enough to run past the window's height, then a bar of rests.
+const long = wrap(Array.from({ length: 30 }, (_, i) => `<measure number="${i + 1}">${i === 0 ? attrs : ''}${['G', 'A', 'B'].map(s => note(s, 3)).join('')}${note('C', 4)}</measure>`).join('')
+  + `<measure number="31">${rest.repeat(4)}</measure>`)
 const screenshots = process.env.SCREENSHOT_FILE || path.join(require('node:os').tmpdir(), 'fingering-sheet.png')
 
 async function main() {
@@ -286,6 +289,78 @@ async function main() {
     await page.locator('#fingerPicker button', { hasText: /^4$/ }).click()
     await page.waitForFunction(() => [...document.querySelectorAll('#osmdPreview .cf-fingering[data-measure-index="1"]')].filter(e => /^[0-4]$/.test(e.textContent))[2]?.textContent === '4')
     assert.equal((await m1.allTextContents())[2], '4')
+    assert.equal(errors.length, 0, errors.join('\n'))
+    await context.close()
+    // Stepping follows on the sheet. Given a long piece with bars 5-6 shown, the fingering steps those
+    // bars only, from step 1, and the sheet cursor sits on each step's note. Full brings every bar back,
+    // and stepping far down scrolls the page so the cursor stays above the docked strip.
+    ;({ context, page, errors } = await open(long))
+    const cursor = () => page.evaluate(() => {
+      const c = document.querySelector('#osmdPreview [id^="cursorImg"]'), r = c && c.getBoundingClientRect()
+      const strip = document.getElementById('fretboardPanel').getBoundingClientRect(), bar = document.getElementById('playbackBar').getBoundingClientRect()
+      return { shown: !!c && c.style.display !== 'none' && r.height > 0, top: r && r.top, bottom: r && r.bottom, x: r && Math.round(r.left), stripTop: strip.top, barBottom: bar.bottom }
+    })
+    await page.locator('#segMenuBtn').click()
+    await page.fill('#segFrom', '5'); await page.fill('#segTo', '6')
+    await page.locator('#previewSegBtn').click()
+    await page.keyboard.press('Escape')
+    await settle(page)
+    await openPanel(page)
+    await page.waitForFunction(() => /^1 \/ 8 — m5 · beat 1$/.test(document.getElementById('fbStepLabel').textContent))
+    // Step 1 has its cursor too, after the reload that writes the marks on the sheet.
+    await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length >= 8)
+    await settle(page)
+    await page.waitForFunction(() => { const c = document.querySelector('#osmdPreview [id^="cursorImg"]'); return c && c.style.display !== 'none' })
+    const xs = [(await cursor()).x]
+    const labels = []
+    for (let i = 1; i < 8; i++) {
+      await page.locator('#fbNext').click()
+      labels.push((await page.locator('#fbStepLabel').textContent()).replace(/^\d+ \/ \d+ — /, ''))
+      await page.waitForFunction(x => Math.round(document.querySelector('#osmdPreview [id^="cursorImg"]').getBoundingClientRect().left) !== x, xs[xs.length - 1])
+      xs.push((await cursor()).x)
+    }
+    assert.deepEqual(labels, ['m5 · beat 2', 'm5 · beat 3', 'm5 · beat 4', 'm6 · beat 1', 'm6 · beat 2', 'm6 · beat 3', 'm6 · beat 4'])
+    assert.equal(new Set(xs).size, 8, 'the cursor moves to a new note on every step: ' + JSON.stringify(xs))
+    await page.locator('#segMenuBtn').click()
+    await page.locator('#previewFullBtn').click()
+    await page.keyboard.press('Escape')
+    await settle(page)
+    // Full keeps the note you were on.
+    await page.waitForFunction(() => /^24 \/ 120 — m6 · beat 4$/.test(document.getElementById('fbStepLabel').textContent))
+    for (let i = 24; i < 100; i++) await page.locator('#fbNext').click()
+    assert.match(await page.locator('#fbStepLabel').textContent(), /^100 \/ 120 — m25 · beat 4$/)
+    await page.waitForFunction(() => {
+      const r = document.querySelector('#osmdPreview [id^="cursorImg"]').getBoundingClientRect()
+      return r.top >= document.getElementById('playbackBar').getBoundingClientRect().bottom && r.bottom <= document.getElementById('fretboardPanel').getBoundingClientRect().top
+    }, null, { timeout: 5000 }).catch(async () => assert.fail('the cursor is between the bar and the strip: ' + JSON.stringify(await cursor())))
+    // Given bars 5-6 again: picking another fingering option, or closing the strip, changing the bars and
+    // opening it again, still steps the drawn bars only.
+    const showBars = async (from, to) => {
+      await page.locator('#segMenuBtn').click()
+      await page.fill('#segFrom', String(from)); await page.fill('#segTo', String(to))
+      await page.locator('#previewSegBtn').click()
+      await page.keyboard.press('Escape')
+      await settle(page)
+    }
+    await showBars(5, 6)
+    await page.waitForFunction(() => / \/ 8 — m[56] · /.test(document.getElementById('fbStepLabel').textContent))
+    const optCount = await page.locator('#fbFingerOpts option').count()
+    if (optCount > 1) {
+      await page.selectOption('#fbFingerOpts', '1')
+      await page.waitForFunction(() => / \/ 8 — m[56] · /.test(document.getElementById('fbStepLabel').textContent))
+    } else console.log('SKIPPED: one fingering option only (option-change check)')
+    await page.locator('#fretboardPanel > summary').click()
+    await showBars(9, 9)
+    await page.locator('#fretboardPanel > summary').click()
+    await page.waitForFunction(() => /^1 \/ 4 — m9 · beat 1$/.test(document.getElementById('fbStepLabel').textContent))
+    await page.waitForFunction(() => { const c = document.querySelector('#osmdPreview [id^="cursorImg"]'); return c && c.style.display !== 'none' })
+    // A bar with nothing to finger: the strip says so, with no step and no cursor; stepping does nothing.
+    await showBars(31, 31)
+    await page.waitForFunction(() => document.getElementById('fbMsg').textContent === 'No fingered notes in the shown bars.')
+    assert.equal(await page.locator('#fbStepLabel').textContent(), '—')
+    await page.locator('#fbNext').click()
+    assert.equal(await page.locator('#fbStepLabel').textContent(), '—')
+    assert.equal(await page.evaluate(() => { const c = document.querySelector('#osmdPreview [id^="cursorImg"]'); return !c || c.style.display === 'none' }), true)
     assert.equal(errors.length, 0, errors.join('\n'))
     await context.close()
     console.log('music-fingering: ok')
