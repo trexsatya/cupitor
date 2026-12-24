@@ -3699,6 +3699,44 @@ body.practice-mode #mediaContainer #youtubePlayer iframe {
     border-radius: 16px;
     cursor: pointer;
 }
+/* The offer to carry over the last session's time: a dark strip above the
+   navigation and the speak-over bar (the card ends above it), readable on
+   either page theme, with 44px touch targets. */
+#practiceMode .practice-carry-offer {
+    position: fixed;
+    bottom: max(64px, calc(60px + var(--prec-bar-h, 0px) + 6px));
+    left: 8px;
+    right: 8px;
+    max-width: 520px;
+    margin: 0 auto;
+    box-sizing: border-box;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: rgba(33, 33, 33, 0.94);
+    color: #f5f5f5;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    font-size: 14px;
+    z-index: 100004;
+    pointer-events: auto;
+}
+#practiceMode .practice-carry-offer button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid #80cbc4;
+    border-radius: 22px;
+    background: transparent;
+    color: #80cbc4;
+    font-size: 14px;
+    cursor: pointer;
+}
+#practiceMode .practice-carry-offer .practice-carry-yes { background: #80cbc4; color: #102a27; }
+#practiceMode .practice-carry-offer button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#practiceMode.minimized .practice-carry-offer { display: none !important; }
 #practiceMode.minimized .practice-info-panel,
 #practiceMode.minimized .practice-settings-panel { display: none !important; }
 /* Shadowing bar — Rec / Keep / discard for takes spoken over a clip. Sits
@@ -3943,7 +3981,7 @@ body.practice-manual #practiceMode {
        within the card when it overflows. The shadowing bar, when shown, is
        pinned at bottom:60px over the card's foot — end above it instead
        (--prec-bar-h, set by _renderPracticeRecBar). */
-    bottom: max(64px, calc(60px + var(--prec-bar-h, 0px) + 6px));
+    bottom: calc(max(64px, calc(60px + var(--prec-bar-h, 0px) + 6px)) + var(--pcarry-h, 0px));
     left: 50%;
     transform: translateX(-50%);
     /* Let the browser scroll vertically but hand horizontal gestures to the

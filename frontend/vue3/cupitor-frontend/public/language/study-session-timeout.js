@@ -105,8 +105,19 @@ export function createStudySessionTimeout(onExpire, { canStart = () => true, idl
     check()
   }
 
+  // Makes the time left remainingMs, less the active time already counted
+  // since start(), and never more than the full budget. Works while paused.
+  // Returns false when no session is running.
+  function carryOver(remainingMs) {
+    if (budget == null) return false
+    budget = Math.min(budget, Math.max(0, remainingMs))
+    check()
+    return true
+  }
+
   return {
     start,
+    carryOver,
     pause,
     resume,
     cancel,

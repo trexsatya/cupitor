@@ -197,3 +197,67 @@ describe('manual pause', () => {
     expect(timeout.status().counting).toBe(true)
   })
 })
+
+describe('carrying over time left', () => {
+  test('given 20s counted since start, when 90s are carried over, then 70s are left', () => {
+    const timeout = createStudySessionTimeout(() => {}, { idleAfterMs: 60000 })
+    timeout.start(2)
+    jest.advanceTimersByTime(20000)
+    expect(timeout.carryOver(90000)).toBe(true)
+    expect(timeout.status()).toEqual({ remainingMs: 70000, counting: true })
+  })
+
+  test('given more than the full budget, then the budget is the limit', () => {
+    const timeout = createStudySessionTimeout(() => {})
+    timeout.start(1)
+    jest.advanceTimersByTime(10000)
+    timeout.carryOver(5 * 60000)
+    expect(timeout.status().remainingMs).toBe(50000)
+  })
+
+  test('given a carried amount, then it expires on time and not before', () => {
+    const onExpire = jest.fn()
+    const timeout = createStudySessionTimeout(onExpire)
+    timeout.start(5)
+    timeout.carryOver(30000)
+    jest.advanceTimersByTime(29000)
+    expect(onExpire).not.toHaveBeenCalled()
+    jest.advanceTimersByTime(1000)
+    expect(onExpire).toHaveBeenCalledTimes(1)
+    expect(timeout.expired).toBe(true)
+  })
+
+  test('given less counted time than carried, or 0 carried, then it never goes below 0 and 0 expires', () => {
+    const onExpire = jest.fn()
+    const timeout = createStudySessionTimeout(onExpire)
+    timeout.start(5)
+    jest.advanceTimersByTime(40000)
+    timeout.carryOver(30000)
+    expect(onExpire).toHaveBeenCalledTimes(1)
+    expect(timeout.expired).toBe(true)
+    timeout.start(5)
+    timeout.carryOver(-5)
+    expect(onExpire).toHaveBeenCalledTimes(2)
+  })
+
+  test('given a paused session, then the carried time stays put until resume', () => {
+    const timeout = createStudySessionTimeout(() => {})
+    timeout.start(5)
+    jest.advanceTimersByTime(10000)
+    timeout.pause()
+    timeout.carryOver(60000)
+    jest.advanceTimersByTime(120000)
+    expect(timeout.status()).toEqual({ remainingMs: 50000, counting: false, paused: true })
+    timeout.resume()
+    jest.advanceTimersByTime(20000)
+    expect(timeout.status().remainingMs).toBe(30000)
+  })
+
+  test('given no running session, then nothing is carried', () => {
+    const timeout = createStudySessionTimeout(() => {})
+    expect(timeout.carryOver(60000)).toBe(false)
+    timeout.start(0)
+    expect(timeout.carryOver(60000)).toBe(false)
+    expect(timeout.status()).toBeNull()
+  })
+})

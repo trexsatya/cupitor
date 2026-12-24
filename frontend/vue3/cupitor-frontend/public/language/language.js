@@ -71,6 +71,7 @@ import { cardCanUseTts, cardTtsText, ttsFaceSequence, speakTts, speakTtsSequence
 import { createPracticeVideoCues } from './practice-video.js';
 import { createRecordingVideoAttempt, confirmRecordingSeek, getYoutubeVideoId, isYoutubeAdPlaying, VIDEO_RECOVERY_MS, VIDEO_STALL_RETRY_MS, VIDEO_AD_WAIT_MS } from './recording-video.js';
 import { createAppLifecycleClock } from './app-lifecycle.js';
+import { takeLeftover, saveLeftover, carryOfferLabel } from './practice-timer-carry.js';
 import { DEFAULT_STUDY_TIMEOUT_MINUTES, createStudySessionTimeout, studyTimeoutMinutes, sessionTimeLeftLabel } from './study-session-timeout.js';
 import { createStudyTimeoutPrompt } from './study-timeout-prompt.js';
 import { installStudyDivider } from './study-divider.js';
@@ -25870,6 +25871,9 @@ function openPracticeMode(opts) {
   window._practiceActive = true
   _endTapModeForStudy()
   _practiceSessionTimeout.start(window._appSettings.studySessionTimeoutMinutes)
+  // The time left from the last close is offered once, and only to a session.
+  _practiceCarryLeftover = !opts.single && _practiceSessionTimeout.status()
+    ? takeLeftover(sessionStorage, _practiceCarryKey()) : 0
   _renderPracticePause()
   _setOpenView('practice')
   // Any dialog left open before this covered the screen would be behind it.
@@ -25898,6 +25902,11 @@ function openPracticeMode(opts) {
         <button type="button" class="practice-minimize" aria-label="Minimize" title="Minimize">⌄</button>
         <button type="button" class="practice-close" aria-label="Close practice" title="Close">✕</button>
         <button type="button" class="practice-player-btn" aria-label="Switch to Player" title="Play this item">${_studyControlIcon('player', 'Player')}</button>
+      </div>
+      <div class="practice-carry-offer" role="group" aria-label="Session timer" style="display:none;">
+        <span class="practice-carry-text" role="status"></span>
+        <button type="button" class="practice-carry-yes">Carry over</button>
+        <button type="button" class="practice-carry-no">Start new</button>
       </div>
       <div class="practice-chords" style="display:none;"><span class="practice-chord-now"></span><span class="practice-chord-next"></span></div>
       <div class="practice-info-panel" style="display:none;">
@@ -26017,6 +26026,8 @@ function openPracticeMode(opts) {
     $p.on('click', '.practice-info', _togglePracticeInfoPanel)
     $p.on('click', '.practice-shuffle', _togglePracticeShuffle)
     $p.on('click', '.practice-pause-btn, .practice-paused-chip', _togglePracticePause)
+    $p.on('click', '.practice-carry-yes', () => _answerPracticeCarryOffer(true))
+    $p.on('click', '.practice-carry-no', () => _answerPracticeCarryOffer(false))
     $p.on('click', '.practice-settings', _togglePracticeSettingsPanel)
     $p.on('click', '.practice-playback-settings', () => openSettingsDialog('playback'))
     $p.on('change', '.practice-speakover-toggle', function () {
@@ -26159,6 +26170,7 @@ function openPracticeMode(opts) {
   // Without this, re-entering practice mode (e.g. Review → Practice) would
   // re-pin the YT player but leave the topbar/card/nav hidden.
   $p.removeClass('minimized')
+  _renderPracticeCarryOffer()
   // Reflect current shuffle state on the top-bar button.
   _refreshPracticeShuffleBtn()
   // Listen for keyboard show/hide on mobile so we can lift the card above it.
@@ -26187,6 +26199,10 @@ var _practiceSwipe = null
 
 function closePracticeMode() {
   if (_practiceSwipe) { _practiceSwipe.kill(); _practiceSwipe = null }
+  // The time left goes with the close time; a single card is not a session.
+  const left = _practiceSessionTimeout.status()
+  if (!window._practiceSingle && left && !left.expired) saveLeftover(sessionStorage, _practiceCarryKey(), left.remainingMs)
+  _practiceCarryLeftover = 0
   _practiceSessionTimeout.cancel()
   _renderPracticePause()
   if (window._practiceTemporary) window._practiceCards = []
@@ -26677,6 +26693,36 @@ function _renderPracticePause() {
     .attr({ 'aria-pressed': paused ? 'true' : 'false', title: paused ? 'Resume the session timer' : 'Pause the session timer' })
   $p.find('.practice-paused-chip').toggle(paused)
   $p.toggleClass('practice-timer-paused', paused)
+}
+// The offer to carry over the time left from the last session. It sits above
+// the navigation, and the card ends above it (--pcarry-h) so nothing is covered.
+let _practiceCarryLeftover = 0
+const _practiceCarryKey = () => _scopedKey('cupitor:practiceTimerLeftover')
+function _renderPracticeCarryOffer() {
+  const $offer = $('#practiceMode .practice-carry-offer')
+  if (!$offer[0]._sizeWatched && typeof ResizeObserver === 'function') {
+    $offer[0]._sizeWatched = true
+    new ResizeObserver(() => {
+      const h = $offer[0].offsetHeight
+      if (h > 0) $offer[0].parentElement.style.setProperty('--pcarry-h', h + 6 + 'px')
+      else $offer[0].parentElement.style.removeProperty('--pcarry-h')
+    }).observe($offer[0])
+  }
+  if (_practiceCarryLeftover > 0 && !_practiceSessionTimeout.status()?.expired) {
+    $offer.find('.practice-carry-text').text(carryOfferLabel(_practiceCarryLeftover))
+    $offer.css('display', 'flex')
+  } else {
+    $offer.hide()
+  }
+}
+function _answerPracticeCarryOffer(carry) {
+  if (carry && _practiceCarryLeftover > 0) {
+    _practiceSessionTimeout.carryOver(_practiceCarryLeftover)
+    const $el = $('#practiceMode .practice-info-panel:visible .practice-info-timeout')
+    if ($el.length) $el.text(sessionTimeLeftLabel(_practiceSessionTimeout.status()))
+  }
+  _practiceCarryLeftover = 0
+  _renderPracticeCarryOffer()
 }
 function _togglePracticePause() {
   if (_practiceSessionTimeout.isPaused()) _practiceSessionTimeout.resume()
