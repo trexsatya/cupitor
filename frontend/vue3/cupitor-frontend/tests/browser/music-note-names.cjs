@@ -239,8 +239,8 @@ async function main() {
       assert(Math.max(...t.ro) < 30, `each re-check takes under 30 ms (max ${Math.max(...t.ro).toFixed(1)} ms)`)
       // Slow work on a drag shows as a long task on most of the 20 steps. A shared test machine can
       // pause the browser once on its own, so one short pause is allowed.
-      const long = t.long.map(Math.round)
-      assert(long.length <= 1 && long.every(ms => ms < 100), `no long tasks while dragging (${long.join(', ')} ms)`)
+      const pauses = t.long.map(Math.round)
+      assert(pauses.length <= 1 && pauses.every(ms => ms < 100), `no long tasks while dragging (${pauses.join(', ')} ms)`)
       assert.deepEqual(errors, []); await page.close()
     })
     await step('the song panel', async () => {
