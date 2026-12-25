@@ -44,7 +44,7 @@ const IDS = [
   "scriptPrevBtn", "scriptRunBtn", "scriptSay", "scriptStage", "scriptStopBtn", "scriptText", "searchBtn", "searchMode", "searchMsg",
   "searchPanel", "searchView", "segFrom", "segTo", "sheetZoom", "sheetZoomInBtn", "sheetZoomOutBtn", "sheetZoomResetBtn", "srcSel", "startDelaySec", "startNextBtn", "startPrevBtn", "status",
   "strictExt", "suppressHint", "suppressModeChk", "suppressPanel", "systemLabel", "tagCheckAllBtn", "tagFilterBar", "tagInput",
-  "tagList", "tagModeChk", "tagOptions", "tagPanel", "tagPanelBtn", "tagVisBtn", "tempoInput", "textInput", "themeBtn",
+  "tagList", "tagModeChk", "tagOptions", "tagPanel", "tagPanelBtn", "tagVisBtn", "tbTimer", "tempoInput", "textInput", "themeBtn",
   "transport", "transposeInv", "transposeKey", "varAddNotes", "varEmpty", "varFret", "varGenerate", "varHearAll", "varPicker",
   "varPlay", "varRegister", "varRegisterWrap", "varSaveVocab", "varSelect", "varSheet", "varShuffle", "varShuffleWrap",
   "varSilence", "varSilenceHint", "varStyle", "varTechs", "varVoice", "varWarn", "variationsSection", "viewOptions", "vocabCat",

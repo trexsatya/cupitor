@@ -758,6 +758,7 @@
   <button id="tbLibrary" type="button" class="btn" aria-pressed="false" aria-label="Library" title="Library"><span class="ic">📚</span><span class="txt">📚 Library</span></button>
   <button id="tbSearch" type="button" class="btn" aria-pressed="true" aria-label="Search" title="Search"><span class="ic">🔎</span><span class="txt">🔎 Search</span></button>
   <button id="tbPractice" type="button" class="btn" aria-pressed="false" aria-controls="practiceSection" aria-label="Practice log" title="Practice log"><span class="ic">🗓️</span><span class="txt">🗓️ Practice log</span></button>
+  <button id="tbTimer" type="button" class="btn" aria-expanded="false" aria-label="Practice timer" title="Practice timer"><span aria-hidden="true">⏱</span><span class="tb-timer-left" hidden></span></button>
   <button id="themeBtn" type="button" class="btn" aria-pressed="false" aria-label="Dark theme" title="Dark theme">🌙</button>
 </header>
 <div id="appLayout">
@@ -1492,6 +1493,7 @@ Can you hear it?       &gt; ask()"></textarea>
   import { runQuery } from './music-query.js';
   import { createMenu } from './music-menu.js';
   import { openModal } from './music-modal.js';
+  import { initPracticeTimer } from './music-timer.js';
   import { createDrawer } from './music-drawer.js';
   import { createMusicRenderer, resolveMatchMeasures, collapsedChordSpans, groupsInsideBars, formatMeasureRanges,
     parseBarRange, renderAlignedSegments, clampSheetZoom, stepSheetZoom, readSheetZoom, writeSheetZoom, wheelZoomSteps,
@@ -1798,6 +1800,9 @@ Can you hear it?       &gt; ask()"></textarea>
   let currentOffset = 0;
   const toPrintedMeasure = (seq) => (Number.isFinite(seq) ? seq - currentOffset : seq);
   const toSeqMeasure = (printed) => (Number.isFinite(printed) ? printed + currentOffset : printed);
+  // Practice timer: a countdown behind the ⏱ button of the top bar (see music-timer.js).
+  const practiceTimer = initPracticeTimer({ button: document.getElementById('tbTimer'), openModal,
+    storage: (() => { try { return window.localStorage; } catch (_) { return null; } })() });
   // Sheet zoom: one level for this device, on top of the size that fits the sheet's width. The −, 100%
   // and + buttons in the piece header change it, and so does a wheel over the sheet with Ctrl or Cmd held.
   const sheetZoomStore = () => { try { return window.localStorage; } catch (_) { return null; } };
@@ -7254,6 +7259,7 @@ Can you hear it?       &gt; ask()"></textarea>
     stopScript();
     currentPreviewId = null; currentVocabEntry = null; openedVocabId = null;
     syncOpenUrl();   // nothing is open — a refresh should land on the library, not reopen the piece
+    practiceTimer.askIfRunning();   // a practice timer still running: continue or stop?
   };
   // Toggle native fullscreen on the preview pane (webkit fallback for Safari).
   document.getElementById('previewFullscreenBtn').onclick = () => {

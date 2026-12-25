@@ -74,6 +74,23 @@
    margin-right: 5px;
 }
 
+/* Practice timer: its top-bar button, the panel under it, and its popups. */
+#tbTimer .tb-timer-left { margin-left:.35em; font-variant-numeric:tabular-nums; font-weight:600; }
+#tbTimer.timer-running { border-color:#2563eb; }
+.timer-panel { position:fixed; z-index:1200; box-sizing:border-box; max-width:calc(100vw - 12px); padding:.6rem .7rem; border:1px solid var(--bd-ddd);
+  border-radius:10px; background:var(--bg-fff); box-shadow:0 8px 24px rgba(0,0,0,.25); }
+.timer-panel[hidden], .timer-row[hidden] { display:none; }
+.timer-row { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
+.timer-panel #timerMinutes { width:4.5em; }
+.timer-panel .timer-left { font-variant-numeric:tabular-nums; font-weight:600; min-width:5.5em; }
+.timer-panel .timer-note:not(:empty) { margin-top:.4rem; font-size:.85em; color:var(--fg-c62828); }
+.timer-popup { position:fixed; inset:0; z-index:12000; display:flex; align-items:center; justify-content:center; padding:1em; background:rgba(0,0,0,.45); }
+.timer-popup-box { box-sizing:border-box; width:24em; max-width:100%; padding:1.2em; border-radius:10px; background:var(--bg-fff); box-shadow:0 8px 32px rgba(0,0,0,.3); }
+.timer-popup-box h2 { margin:0 0 .5em; font-size:1.15rem; }
+.timer-popup-box p { margin:0 0 1em; line-height:1.45; }
+.timer-popup-buttons { display:flex; gap:.5em; justify-content:flex-end; flex-wrap:wrap; }
+.timer-popup .btn.timer-primary, .timer-popup .btn.timer-primary:hover, .timer-popup .btn.timer-primary:active { background:#1565c0; color:#fff; border-color:var(--bd-1565c0); }
+
 /* Sheet zoom in the piece header: smaller, the level (click for 100%), larger. */
 .sheet-zoom { display:inline-flex; align-items:center; gap:2px; }
 .sheet-zoom .btn { min-width:2em; justify-content:center; }
