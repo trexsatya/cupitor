@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { splitMusicXmlPieces, detectPieceBoundaries, defaultTitlePrefix, pieceTitle, countPieces } from './music-split.js';
+import { splitMusicXmlPieces, detectPieceBoundaries, defaultTitlePrefix, pieceTitle, countPieces, numberUnnumberedBars } from './music-split.js';
 
 // Two "pieces" in one part. Piece 1 states a clef; piece 2 does NOT (it inherits it in the source
 // file) — the splitter must carry the clef forward so piece 2 renders correctly on its own. Each
@@ -178,5 +178,55 @@ describe('splitMusicXmlPieces', () => {
     const noTitle = TWO_PIECES.replace('<work><work-title>Test Book</work-title></work>', '');
     const { pieces } = splitMusicXmlPieces(noTitle, { fallbackTitle: 'sor_op6' });
     expect(pieces[0].title).toBe('sor_op6 — No. 1 (Allegro moderato)');
+  });
+});
+
+describe('numberUnnumberedBars', () => {
+  const bar = (n, extra = '') => `<measure${extra} number="${n}"><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note></measure>`;
+  const score = (...parts) => `<?xml version="1.0"?><score-partwise><part-list/>${parts.map((bars, i) => `<part id="P${i + 1}">${bars.join('')}</part>`).join('')}</score-partwise>`;
+  const numbersOf = (xml) => [...xml.matchAll(/<measure\s[^>]*\bnumber="([^"]*)"/g)].map((m) => m[1]);
+
+  test('bars that all carry the same number are numbered 1, 2, 3… and the file is then one piece', () => {
+    const xml = score([bar(0, ' implicit="no"'), bar(0, ' implicit="no"'), bar(0, ' implicit="no"')]);
+    expect(countPieces(xml)).toBe(3);
+    const out = numberUnnumberedBars(xml);
+    expect(numbersOf(out)).toEqual(['1', '2', '3']);
+    expect(out).toContain('<measure implicit="no" number="1">');
+    expect(countPieces(out)).toBe(1);
+    expect(splitMusicXmlPieces(out).pieces).toHaveLength(1);
+  });
+
+  test('every part is numbered from 1', () => {
+    const out = numberUnnumberedBars(score([bar(0), bar(0)], [bar(0), bar(0)]));
+    expect(numbersOf(out)).toEqual(['1', '2', '1', '2']);
+  });
+
+  test('nothing but the bar numbers changes', () => {
+    const xml = score([bar(7), bar(7)]);
+    expect(numberUnnumberedBars(xml).replace(/number="\d+"/g, 'number="7"')).toBe(xml);
+  });
+
+  test('a numbered file, a book of pieces and a one-bar file are returned as they are', () => {
+    expect(numberUnnumberedBars(SINGLE_PIECE)).toBe(SINGLE_PIECE);
+    expect(numberUnnumberedBars(TWO_PIECES)).toBe(TWO_PIECES);
+    const oneBar = score([bar(0)]);
+    expect(numberUnnumberedBars(oneBar)).toBe(oneBar);
+    expect(numberUnnumberedBars('plain text')).toBe('plain text');
+  });
+
+  test('tags whose names only start with "measure" or "part" are not bars or parts', () => {
+    const styled = (n) => `<measure number="${n}"><print><measure-numbering>system</measure-numbering></print><attributes><measure-style number="1"><slash type="start"/></measure-style></attributes></measure>`;
+    const xml = `<score-partwise><part-list><score-part id="P1"><part-name x-number="0">G</part-name></score-part></part-list><part id="P1">${styled(1)}${styled(1)}</part></score-partwise>`;
+    const out = numberUnnumberedBars(xml);
+    expect(numbersOf(out)).toEqual(['1', '2']);
+    expect(out.match(/<measure-style number="1">/g)).toHaveLength(2);
+    expect(out).toContain('x-number="0"');
+  });
+
+  test('a file where only some bars repeat a number is left alone', () => {
+    const mixed = score([bar(1), bar(1), bar(2)]);
+    expect(numberUnnumberedBars(mixed)).toBe(mixed);
+    const onePartNumbered = score([bar(0), bar(0)], [bar(1), bar(2)]);
+    expect(numberUnnumberedBars(onePartNumbered)).toBe(onePartNumbered);
   });
 });

@@ -41,6 +41,30 @@ export function countPieces(xmlString) {
   return detectPieceBoundaries(numbers).length;
 }
 
+// Some writers (music21 on a stream without bar numbers) give every bar the same number, usually 0.
+// Such a file has no numbering to read, and every bar would look like the start of a piece. When
+// each part repeats one number over two or more bars, number that part's bars 1, 2, 3… Any other
+// file is returned as it is.
+const MEASURE_TAG = /<measure(?=[\s/>])[^>]*>/g;   // not <measure-style>, <measure-numbering>…
+const NUMBER_ATTR = /(\snumber=")([^"]*)(")/;
+const PART_BLOCK = /<part(?=[\s>])[^>]*>[\s\S]*?<\/part>/g;   // not <part-list>, <part-name>…
+export function numberUnnumberedBars(xmlString) {
+  const xml = String(xmlString || '');
+  const parts = xml.match(PART_BLOCK) || [];
+  let bars = 0;
+  for (const part of parts) {
+    const tags = part.match(MEASURE_TAG) || [];
+    const numbers = tags.map((t) => { const m = NUMBER_ATTR.exec(t); return m ? m[2].trim() : null; });
+    if (numbers.some((n) => n === null || n !== numbers[0])) return xmlString;
+    bars = Math.max(bars, tags.length);
+  }
+  if (bars < 2) return xmlString;
+  return xml.replace(PART_BLOCK, (part) => {
+    let n = 0;
+    return part.replace(MEASURE_TAG, (tag) => tag.replace(NUMBER_ATTR, (_, a, __, c) => `${a}${++n}${c}`));
+  });
+}
+
 function text(node) { return node ? (node.textContent || '').trim() : ''; }
 
 // A sensible default title prefix from a file name or title: drop music extensions, then take the

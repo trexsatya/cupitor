@@ -1483,7 +1483,7 @@ Can you hear it?       &gt; ask()"></textarea>
 
 <script type="module">
   import { getSystemFromUrl, getMusicResourceUrl, loadLibrary, loadIndex, computeChanges, idsNeedingNoteTimeline, pushPending, filterByTags, removePieceFromLibrary } from './music-index.js';
-  import { splitMusicXmlPieces, defaultTitlePrefix, pieceTitle } from './music-split.js';
+  import { splitMusicXmlPieces, defaultTitlePrefix, pieceTitle, numberUnnumberedBars } from './music-split.js';
   import { runQuery } from './music-query.js';
   import { createMenu } from './music-menu.js';
   import { openModal } from './music-modal.js';
@@ -1695,7 +1695,10 @@ Can you hear it?       &gt; ask()"></textarea>
     const files = [...ev.target.files];
     ev.target.value = '';   // let the same file be picked again later
     for (const file of files) {
-      const source = await file.text();
+      // A file whose bars all carry one number gets its bars numbered 1, 2, 3… before anything reads it.
+      const raw = await file.text();
+      const source = numberUnnumberedBars(raw);
+      if (source !== raw) setStatus(`"${file.name}" had no bar numbers; its bars are now numbered from 1.`);
       const base = idFromName(file.name);
       // A file may pack several pieces (e.g. a book of etudes). Detect boundaries; if it's a
       // collection, let the user confirm which pieces to add. Otherwise add it as one piece.
