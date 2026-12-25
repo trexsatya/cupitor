@@ -846,6 +846,17 @@ async function main() {
     await ph.locator('#osmdPreview svg').first().waitFor();
     const full = await ph.evaluate(() => { const r = document.getElementById('musicPreview').getBoundingClientRect(); return { position: getComputedStyle(document.getElementById('musicPreview')).position, left: r.left, width: r.width, height: r.height }; });
     assert(full.position === 'fixed' && full.left === 0 && full.width === 390 && full.height >= 0.9 * 844, 'the preview is full-screen on a phone ' + JSON.stringify(full));
+    {
+      // A small phone (360 px): nothing, the Search panel's chord chip included, makes the page wider than the screen.
+      const sm = await browser.newPage({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+      await sm.route('**/*', serve);
+      await sm.goto('http://127.0.0.1:3000/music.html?piece=etude');
+      await sm.locator('#osmdPreview svg').first().waitFor();
+      await sm.locator('#chips .chordChip').first().waitFor({ state: 'attached' });
+      const wide = await sm.evaluate(() => ({ page: document.documentElement.scrollWidth, inner: innerWidth }));
+      assert.deepEqual(wide, { page: 360, inner: 360 }, 'the page is as wide as a 360 px phone');
+      await sm.close();
+    }
     const sheet = () => ph.evaluate(() => { const d = document.getElementById('toolDrawer'); if (d.hidden) return null; const r = d.getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom, height: r.height }; });
     assert.equal(await sheet(), null, 'the sheet starts closed');
     await ph.locator('#toolsBtn').click();
