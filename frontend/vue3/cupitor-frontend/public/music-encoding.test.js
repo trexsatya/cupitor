@@ -10,6 +10,11 @@ describe('pitch helpers', () => {
     expect(nameToMidi('C', 4)).toBe(60);
     expect(nameToMidi('A', 4)).toBe(69);
     expect(nameToMidi('C#', 5)).toBe(73);
+    expect(nameToMidi('Cb', 4)).toBe(59);   // a spelling keeps its written octave
+    expect(nameToMidi('B#', 3)).toBe(60);
+    expect(nameToMidi('E#', 4)).toBe(65);
+    expect(nameToMidi('Fb', 4)).toBe(64);
+    expect(nameToMidi('H', 4)).toBeNull();
     expect(nameToMidi('Db', 5)).toBe(73); // enharmonic
   });
 

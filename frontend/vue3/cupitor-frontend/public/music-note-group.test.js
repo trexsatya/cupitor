@@ -60,7 +60,7 @@ describe('timeline encoding', () => {
     const x = require('fs').readFileSync(require('path').join(__dirname, '../tests/browser/fixtures/alice-solo-48-bars.musicxml'), 'utf8');
     const str = noteTimelineOf(encodeMusicXml(x, { id: 'a' }));
     console.log('noteTimeline bytes for the 48-bar fixture:', str.length);
-    expect(str.length).toBeLessThan(1454);
+    expect(str.length).toBeLessThan(1500);
   });
   test('the bar offset (pickup) is stored', () => {
     expect(timelineOf(piece([n('C', 1), n('D', 4)], { pickup: true })).offset).toBe(1);
@@ -412,5 +412,136 @@ describe('window anchoring and speed', () => {
       expect(m.count).toBeGreaterThan(0);
       expect(ms).toBeLessThan(200);
     }
+  });
+});
+
+describe('octaves: the timeline keeps each note\'s pitch, and a query with octave numbers matches exact pitches', () => {
+  const chord = (names, dur) => names.map((nm, i) => n(nm, dur, { chord: i > 0 })).join('');
+  // bar 1: A#2 C3 G3 together; bar 2: the same names an octave higher; bar 3: A#2 C3 with G4 on top
+  const xml = piece([chord(['A#2', 'C3', 'G3'], 4), chord(['A#3', 'C4', 'G4'], 4), chord(['A#2', 'C3', 'G4'], 4)]);
+
+  test('round trip: every note carries its MIDI pitch, and the timeline says it has octaves', () => {
+    const tl = timelineOf(xml);
+    expect(tl.slice(0, 3).map(x => [x.pc, x.midi])).toEqual([[0, 48], [7, 55], [10, 46]]);
+    expect(tl.hasOctaves).toBe(true);
+  });
+  test('a timeline stored without octaves still reads, and says so', () => {
+    const tl = parseNoteTimeline('rs,0:0,5c|00.5c 40.5c 70.5c');
+    expect(tl.map(x => x.pc)).toEqual([0, 4, 7]);
+    expect(tl.every(x => x.midi === undefined)).toBe(true);
+    expect(tl.hasOctaves).toBe(false);
+    expect(parseNoteTimeline('rs,0:0|').hasOctaves).toBe(true);   // no notes: nothing is missing
+  });
+  test('a note below C0 and a high note keep their pitch', () => {
+    const tl = timelineOf(piece([n('C0', 2) + n('B9', 2)]));
+    expect(tl.map(x => x.midi)).toEqual([12, 131]);
+  });
+
+  test('validate: octaves on every note or on none; two different pitches are enough', () => {
+    expect(validateQuery({ type: 'notes', notes: ['A#2', 'C3', 'G3'] })).toEqual({ ok: true });
+    expect(validateQuery({ type: 'notes', notes: ['c3', 'c4'] })).toEqual({ ok: true });   // one name, two pitches
+    expect(validateQuery({ type: 'notes', notes: ['C3', 'C3'] }).ok).toBe(false);
+    expect(validateQuery({ type: 'notes', notes: ['C3', 'G'] })).toEqual({ ok: false, error: 'Give an octave for every note, or for none' });
+    expect(validateQuery({ type: 'notes', notes: ['C3', 'H2'] })).toEqual({ ok: false, error: 'unrecognised note token' });
+    expect(validateQuery({ type: 'notes', notes: ['C3', 'G33'] })).toEqual({ ok: false, error: 'unrecognised note token' });
+  });
+  test('parse: the pitches of a query with octaves, sorted; none without', () => {
+    expect(parseQuery({ type: 'notes', notes: ['G3', 'A#2', 'C3'] }).pitches).toEqual([46, 48, 55]);
+    expect(parseQuery({ type: 'notes', notes: ['G3', 'A#2', 'C3'] }).pcs).toEqual([0, 7, 10]);
+    expect(parseQuery({ type: 'notes', notes: ['G', 'A#', 'C'] }).pitches).toBeNull();
+    expect(parseQuery({ type: 'notes', notes: ['Bb2', 'C3'] }).pitches).toEqual([46, 48]);
+  });
+
+  test('A#2 C3 G3 finds only the bar with those exact pitches; the names alone find all three', () => {
+    const exact = find(xml, ['A#2', 'C3', 'G3']);
+    expect(exact.count).toBe(1);
+    expect([exact.first.measureStart, exact.first.measureEnd]).toEqual([1, 1]);
+    expect(exact.first.notes.map(x => x.midi).sort((a, b) => a - b)).toEqual([46, 48, 55]);
+    expect(find(xml, ['A#3', 'C4', 'G4']).first.measureStart).toBe(2);
+    expect(find(xml, ['A#2', 'C3', 'G4']).first.measureStart).toBe(3);
+    expect(find(xml, ['A#2', 'C3', 'G5'])).toBeNull();
+    expect(find(xml, ['A#', 'C', 'G']).count).toBe(3);
+  });
+  test('"no other notes" with octaves: an extra pitch breaks the match, the same pitch twice does not', () => {
+    const extra = piece([chord(['A#2', 'C3', 'G3', 'G4'], 4), chord(['A#2', 'C3', 'G3'], 4) + back(4) + n('G3', 4, { voice: 2 })]);
+    expect(find(extra, ['A#2', 'C3', 'G3']).count).toBe(2);
+    const m = find(extra, ['A#2', 'C3', 'G3'], { exact: true });
+    expect(m.count).toBe(1);
+    expect(m.first.measureStart).toBe(2);
+  });
+  test('"any key" with octaves: the same shape moved up or down, never a different spacing', () => {
+    expect(find(xml, ['A#2', 'C3', 'G3'], { any_key: true }).count).toBe(2);   // bars 1 and 2 (an octave up)
+    expect(find(xml, ['B4', 'C#5', 'G#5'], { any_key: true }).count).toBe(2);
+    expect(find(xml, ['A#2', 'C3', 'G4'], { any_key: true }).count).toBe(1);   // only bar 3 is spaced so
+  });
+  test('"within a beat" with octaves', () => {
+    // each bar: a note held for a beat, the next one joining a quarter of a beat later
+    const arp = piece([n('C3', 4) + back(3) + n('E3', 3, { voice: 2 }) + r(12), n('C4', 4) + back(3) + n('E4', 3, { voice: 2 }) + r(12)], { divisions: 4 });
+    expect(find(arp, ['C3', 'E3'], { together: 'beat' }).first.measureStart).toBe(1);
+    expect(find(arp, ['C4', 'E4'], { together: 'beat' }).first.measureStart).toBe(2);
+    expect(find(arp, ['C3', 'E4'], { together: 'beat' })).toBeNull();
+  });
+
+  test('runQuery: a piece indexed without octaves is skipped for an octave query, and searched for a plain one', () => {
+    const entry = buildIndexEntry(encodeMusicXml(xml, { id: 'new' }), xml);
+    const old = { ...entry, id: 'old', search: { ...entry.search, noteTimeline: entry.search.noteTimeline.replace(/(\.[0-9a-z]+)\.[0-9a-z]+(?= |$)/g, '$1') } };
+    expect(parseNoteTimeline(old.search.noteTimeline).hasOctaves).toBe(false);
+    const withOct = runQuery(buildNotesQuery(['A#2', 'C3', 'G3']), [entry, old]);
+    expect(withOct.map(x => x.pieceId)).toEqual(['new']);
+    expect(withOct.skipped).toBe(1);
+    const plain = runQuery(buildNotesQuery(['A#', 'C', 'G']), [entry, old]);
+    expect(plain.map(x => x.pieceId).sort()).toEqual(['new', 'old']);
+    expect(plain.skipped).toBe(0);
+  });
+  test('Rebuild picks up entries whose timeline has no octaves', () => {
+    const entry = buildIndexEntry(encodeMusicXml(xml, { id: 'new' }), xml);
+    const old = { ...entry, id: 'old', search: { ...entry.search, noteTimeline: 'rs,0:0,5c|00.5c 40.5c 70.5c' } };
+    expect(idsNeedingNoteTimeline([entry, old])).toEqual(['old']);
+  });
+});
+
+describe('octaves in the melody index', () => {
+  test('the entry stores the first pitch of its melody; a piece without notes stores none', () => {
+    const xml = piece([n('E3', 2) + n('G3', 2)]);
+    expect(buildIndexEntry(encodeMusicXml(xml, { id: 'x' }), xml).search.firstPitch).toBe(52);
+    const empty = piece([r(4)]);
+    expect('firstPitch' in buildIndexEntry(encodeMusicXml(empty, { id: 'e' }), empty).search).toBe(false);
+    expect(buildIndexEntry(encodeNoteText('C4 D4', { id: 'nt' }), 'C4 D4').search.firstPitch).toBe(60);
+  });
+  test('Rebuild picks up entries with a melody and no first pitch, note-text included', () => {
+    const xml = piece([n('E3', 2) + n('G3', 2)]);
+    const cur = buildIndexEntry(encodeMusicXml(xml, { id: 'cur' }), xml);
+    const old = { ...cur, id: 'old', search: { ...cur.search } }; delete old.search.firstPitch;
+    const nt = buildIndexEntry(encodeNoteText('C4 D4', { id: 'nt' }), 'C4 D4');
+    const ntOld = { ...nt, id: 'ntOld', search: { ...nt.search } }; delete ntOld.search.firstPitch;
+    const ntEmpty = { id: 'ntEmpty', format: 'note-text', search: {} };
+    expect(idsNeedingNoteTimeline([cur, old, nt, ntOld, ntEmpty])).toEqual(['old', 'ntOld']);
+  });
+});
+
+describe('the melody pitches agree with the timeline for every spelling', () => {
+  const raw = (st, alter, oct, dur = 1) => `<note><pitch><step>${st}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${oct}</octave></pitch><duration>${dur}</duration><voice>1</voice></note>`;
+  const pitchesOf = (xml) => {
+    const doc = encodeMusicXml(xml, { id: 'p' });
+    const entry = buildIndexEntry(doc, xml);
+    return { melody: doc.voices[0].pitch, names: doc.voices[0].name, entry, timeline: parseNoteTimeline(entry.search.noteTimeline).map(x => x.midi) };
+  };
+  test('Cb and B# keep their written octave: Cb4 is the B below C4, B#3 is C4', () => {
+    const p = pitchesOf(piece([raw('D', -1, 4) + raw('C', -1, 4) + raw('B', -1, 3) + raw('B', 1, 3)]));
+    expect(p.melody).toEqual([61, 59, 58, 60]);
+    expect(p.timeline).toEqual(p.melody);
+    expect(p.entry.search.contour).toBe('-2,-1,2');
+    expect(runQuery({ type: 'melody', notes: ['Db4', 'Cb4', 'Bb3'] }, [p.entry])).toHaveLength(1);
+    expect(runQuery({ type: 'melody', notes: ['Db4', 'B4', 'Bb3'] }, [p.entry])).toHaveLength(0);
+  });
+  test('E# and Fb', () => {
+    expect(pitchesOf(piece([raw('E', 1, 4) + raw('F', -1, 4) + raw('C', 0, 4) + raw('C', 0, 4)])).melody).toEqual([65, 64, 60, 60]);
+  });
+  test('a double sharp or flat is the pitch two semitones away, named by that pitch', () => {
+    const p = pitchesOf(piece([raw('F', 2, 4) + raw('B', -2, 4) + raw('B', 2, 3) + raw('C', -2, 4)]));
+    expect(p.melody).toEqual([67, 69, 61, 58]);
+    expect(p.timeline).toEqual(p.melody);
+    expect(p.names).toEqual(['G', 'A', 'C#', 'A#']);
+    expect(p.entry.search.pitchClasses).toBe('G A Cs As');
   });
 });

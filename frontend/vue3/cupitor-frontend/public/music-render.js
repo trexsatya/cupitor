@@ -805,6 +805,23 @@ export function tagFingeringMarks(osmd) {
   }));
 }
 
+// The rendered note a Notes-search match note stands for: among `cands` (rendered notes of its bar, each
+// { midi, onsetBeats }) the one of its pitch class whose place in the bar is nearest to `want.inBar` (beats
+// from the bar line; `barStart` is the bar's start in quarters, `beatQuarters` the quarters per beat).
+// When `want.midi` is given and a note of exactly that pitch is there, only such notes are looked at.
+// null when the bar has no note of that pitch class.
+export function nearestGroupNote(cands, want, barStart, beatQuarters = 1) {
+  let pool = (cands || []).filter((n) => n.midi != null && ((n.midi % 12) + 12) % 12 === want.pc);
+  const exact = want.midi == null ? [] : pool.filter((n) => n.midi === want.midi);
+  if (exact.length) pool = exact;
+  let best = null, gap = Infinity;
+  pool.forEach((n) => {
+    const g = n.onsetBeats == null ? 0 : Math.abs((n.onsetBeats - barStart) - want.inBar * beatQuarters);
+    if (g < gap) { gap = g; best = n; }
+  });
+  return best;
+}
+
 const LIFT_CLASS = 'cf-lifted';
 const LIFT_SIGN_CLASS = 'cf-lift-sign';
 const LIFT_TITLE_CLASS = 'cf-lift-title';
@@ -4293,22 +4310,17 @@ export function createMusicRenderer(container, opts = {}) {
       return notes;
     },
     // Recolor the notes of a Notes-search match, replacing any prior highlight. `notes` are
-    // [{ measure, pc, inBar }]: sequential bar, pitch class, and the start's offset in beats from the bar
-    // line (`beatQuarters` = quarters per beat). Each is the rendered notehead of that pitch class in that
-    // bar whose position in the bar is nearest. Returns the notes lit.
+    // [{ measure, pc, inBar, midi? }]: sequential bar, pitch class, the start's offset in beats from the bar
+    // line (`beatQuarters` = quarters per beat) and, from a search with octaves, the exact pitch. Each is the
+    // rendered notehead nearestGroupNote picks in that bar. Returns the notes lit.
     highlightNoteGroup(notes, range, beatQuarters = 1) {
       clearHighlight();
       const byM = renderedNotesByMeasure();
       const lit = [], claimed = new Set();
       (notes || []).forEach((m) => {
-        const cands = (byM[m.measure - measureOffset] || []).filter((n) => n.midi != null && !n.grace && !n.cue && ((n.midi % 12) + 12) % 12 === m.pc && !claimed.has(n));
-        if (!cands.length) return;
-        const barStart = measureStartBeat(m.measure);
-        let best = cands[0], gap = Infinity;
-        cands.forEach((n) => {
-          const g = n.onsetBeats == null ? 0 : Math.abs((n.onsetBeats - barStart) - m.inBar * beatQuarters);
-          if (g < gap) { gap = g; best = n; }
-        });
+        const cands = (byM[m.measure - measureOffset] || []).filter((n) => !n.grace && !n.cue && !claimed.has(n));
+        const best = nearestGroupNote(cands, m, measureStartBeat(m.measure), beatQuarters);
+        if (!best) return;
         claimed.add(best); lit.push(best);
       });
       highlightNotes(lit, CHORD_HL_COLOR);

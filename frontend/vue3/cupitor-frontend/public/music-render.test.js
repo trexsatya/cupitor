@@ -1634,3 +1634,23 @@ describe('markLiftedFingerings: the finger marks of notes lifted early', () => {
     expect(() => markLiftedFingerings(null, [])).not.toThrow();
   });
 });
+
+import { nearestGroupNote } from './music-render.js';
+
+describe('nearestGroupNote: the rendered note a search match note stands for', () => {
+  const low = { midi: 48, onsetBeats: 4 }, high = { midi: 60, onsetBeats: 4 }, later = { midi: 48, onsetBeats: 6 }, e = { midi: 52, onsetBeats: 4 };
+  test('without a pitch: the note of that name nearest to the place in the bar', () => {
+    expect(nearestGroupNote([e, later, high], { pc: 0, inBar: 0 }, 4)).toBe(high);
+    expect(nearestGroupNote([e, later, high], { pc: 0, inBar: 2 }, 4)).toBe(later);
+    expect(nearestGroupNote([e], { pc: 0, inBar: 0 }, 4)).toBeNull();
+  });
+  test('with a pitch: only notes of exactly that pitch, when the bar has one', () => {
+    expect(nearestGroupNote([high, low], { pc: 0, inBar: 0, midi: 48 }, 4)).toBe(low);
+    expect(nearestGroupNote([high, later], { pc: 0, inBar: 0, midi: 48 }, 4)).toBe(later);   // the right pitch, further away
+    expect(nearestGroupNote([high], { pc: 0, inBar: 0, midi: 48 }, 4)).toBe(high);           // no such pitch drawn: by name
+  });
+  test('the place in the bar counts in beats', () => {
+    const a = { midi: 60, onsetBeats: 0 }, b = { midi: 60, onsetBeats: 3 };
+    expect(nearestGroupNote([a, b], { pc: 0, inBar: 2, midi: 60 }, 0, 1.5)).toBe(b);
+  });
+});

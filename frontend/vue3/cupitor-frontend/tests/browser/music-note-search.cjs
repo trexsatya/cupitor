@@ -101,6 +101,24 @@ async function main() {
     await search('E F#', ['notesBeat', 'notesAnyKey']);
     assert.equal(await page.locator('#results .resultRow').count(), 3);
 
+    // Octave numbers: exact pitches (every note in these pieces is in octave 4).
+    await search('C4 D4 F#4', ['notesBeat']);
+    assert.equal(await page.locator('#results .resultRow').count(), 2);
+    await search('C3 D4 F#4', ['notesBeat']);
+    assert.equal(await page.locator('#results .resultRow').count(), 0, 'another octave does not match');
+    await search('C4 D F#', ['notesBeat']);
+    assert((await page.locator('#searchMsg').textContent()).includes('Give an octave for every note, or for none'));
+    // The melody box takes octaves too: the first voice of "across" starts C4.
+    await page.locator('input[name="searchMode"][value="melody"]').check();
+    await page.locator('#melodyTokens').fill('C4');
+    await page.locator('#searchBtn').click();
+    await page.waitForFunction(() => /match/.test(document.getElementById('searchMsg').textContent));
+    const melodyHits = await page.locator('#results .resultRow').count();
+    assert(melodyHits >= 1, 'C4 is found as a melody note');
+    await page.locator('#melodyTokens').fill('C5');
+    await page.locator('#searchBtn').click();
+    await page.waitForFunction(() => /^0 match/.test(document.getElementById('searchMsg').textContent));
+
     assert.deepEqual(errors, []);
     console.log('Notes search: one-note refusal, rebuild message, within a beat across a bar line, the Rebuild backfill, the sheet highlight and any key passed');
   } finally { await browser.close(); }

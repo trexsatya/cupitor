@@ -381,3 +381,48 @@ describe('runQuery', () => {
     expect(res[1].score).toBeCloseTo(2 / 3);                         // 2 query chords / span 3
   });
 });
+
+describe('melody with octave numbers', () => {
+  // C4 D4 E4 C5 E5 : midi 60 62 64 72 76
+  const search = { pitchClasses: 'C D E C E', contour: '2,2,8,4', firstPitch: 60 };
+  const old = { pitchClasses: 'C D E C E', contour: '2,2,8,4' };   // indexed without the first pitch
+
+  test('validate: a note may carry an octave; a bad one is refused', () => {
+    expect(validateQuery({ type: 'melody', notes: ['C4', '.', 'E4'] })).toEqual({ ok: true });
+    expect(validateQuery({ type: 'melody', notes: ['C4', 'E'] })).toEqual({ ok: true });
+    expect(validateQuery({ type: 'melody', notes: ['C44'] }).ok).toBe(false);
+    expect(validateQuery({ type: 'melody', notes: ['4C'] }).ok).toBe(false);
+  });
+  test('a note with an octave matches that pitch only; one without matches any octave', () => {
+    expect(matchMelodyPitchClasses(['C4', 'D4'], search.pitchClasses, [60, 62, 64, 72, 76])).toEqual({ start: 0, end: 1 });
+    expect(matchMelodyPitchClasses(['C5', 'E5'], search.pitchClasses, [60, 62, 64, 72, 76])).toEqual({ start: 3, end: 4 });
+    expect(matchMelodyPitchClasses(['C5', 'D5'], search.pitchClasses, [60, 62, 64, 72, 76])).toBeNull();
+    expect(matchMelodyPitchClasses(['C', 'E5'], search.pitchClasses, [60, 62, 64, 72, 76])).toEqual({ start: 3, end: 4 });
+    expect(matchMelodyPitchClasses(['E4', '.', 'E5'], search.pitchClasses, [60, 62, 64, 72, 76])).toEqual({ start: 2, end: 4 });
+    expect(matchMelodyPitchClasses(['C', 'E'], search.pitchClasses, [60, 62, 64, 72, 76])).toEqual({ start: 3, end: 4 });
+  });
+  test('an octave query without the piece\'s pitches matches nothing', () => {
+    expect(matchMelodyPitchClasses(['C4', 'D4'], search.pitchClasses)).toBeNull();
+  });
+  test('by interval: two notes with octaves give the real interval, in any key', () => {
+    const contour = [2, 2, 8, 4];
+    expect(matchMelodyIntervals(['G3', 'D#4'], contour)).toEqual({ start: 2, end: 3 });   // up 8, as E4 to C5
+    expect(matchMelodyIntervals(['G3', 'D#3'], contour)).toBeNull();                       // down 4
+    expect(matchMelodyIntervals(['E', 'C'], contour)).toBeNull();                          // names alone: -4, as before
+    expect(matchMelodyIntervals(['C4', 'D'], contour)).toEqual({ start: 0, end: 1 });      // one octave missing: by name
+  });
+  test('runQuery: exact pitches from the first pitch and the contour', () => {
+    const entries = [entry('new', search), entry('old', old)];
+    const hit = runQuery({ type: 'melody', notes: ['C5', 'E5'] }, entries);
+    expect(hit.map(r => r.pieceId)).toEqual(['new']);
+    expect(hit[0].match.range).toEqual([3, 4]);
+    expect(hit.skipped).toBe(1);   // the old entry has no first pitch
+    expect(runQuery({ type: 'melody', notes: ['C6', 'E6'] }, entries)).toHaveLength(0);
+    const plain = runQuery({ type: 'melody', notes: ['C', 'E'] }, entries);
+    expect(plain.map(r => r.pieceId)).toEqual(['new', 'old']);
+    expect(plain.skipped).toBe(0);
+    const byInterval = runQuery({ type: 'melody', notes: ['G3', 'D#4'], search_by_interval: true }, entries);
+    expect(byInterval.map(r => r.pieceId)).toEqual(['new', 'old']);   // intervals need no first pitch
+    expect(byInterval.skipped).toBe(0);
+  });
+});

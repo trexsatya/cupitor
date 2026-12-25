@@ -42,10 +42,12 @@ export function pitchClass(name) {
   return BASE_PC[name];
 }
 
+// The MIDI pitch of a spelled note. The octave is the written one, so a spelling that crosses C keeps
+// it: Cb4 is the B below C4 (59) and B#3 is C4 (60).
 export function nameToMidi(name, octave) {
-  const pc = BASE_PC[name];
-  if (pc === undefined || octave === undefined || octave === '' || Number.isNaN(octave)) return null;
-  return 12 * (parseInt(octave, 10) + 1) + pc;
+  const m = /^([A-G])([#b]?)$/.exec(typeof name === 'string' ? name : '');
+  if (!m || octave === undefined || octave === '' || Number.isNaN(octave)) return null;
+  return 12 * (parseInt(octave, 10) + 1) + BASE_PC[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
 }
 
 export function intervalsOf(pitches) {
@@ -79,8 +81,10 @@ export function unpackContour(str) {
 //   "<quarters per beat ×1000, base 36>,<bar offset>:<bar starts>|<notes>"
 // Times are whole ticks of 1/48 beat in base 36. Bar starts are comma-separated, each counted from the
 // previous bar's start. Notes are space-separated "<pitch class in base 12><start delta>.<length>" in
-// start order, each start counted from the previous note's start. A piece with no pitched notes still
-// gets the header and an empty note list, so it reads as "searched, nothing there".
+// start order, each start counted from the previous note's start. A note whose octave is known has a
+// third field: ".<MIDI pitch / 12, rounded down, in base 36>" (with the pitch class that is the pitch).
+// A piece with no pitched notes still gets the header and an empty note list, so it reads as
+// "searched, nothing there".
 export const TICKS_PER_BEAT = 48;
 const ticks = (x) => Math.max(0, Math.round(x * TICKS_PER_BEAT + 1e-9));
 export function noteTimelineOf(doc) {
@@ -91,7 +95,8 @@ export function noteTimelineOf(doc) {
   let prev = 0;
   const notes = t.notes.map((n) => {
     const s = ticks(n.start);
-    const tok = `${n.pc.toString(12)}${(s - prev).toString(36)}.${Math.max(1, ticks(n.end) - s).toString(36)}`;
+    const oct = Number.isInteger(n.midi) && n.midi >= 0 ? `.${Math.floor(n.midi / 12).toString(36)}` : '';
+    const tok = `${n.pc.toString(12)}${(s - prev).toString(36)}.${Math.max(1, ticks(n.end) - s).toString(36)}${oct}`;
     prev = s;
     return tok;
   });
@@ -99,7 +104,8 @@ export function noteTimelineOf(doc) {
 }
 
 // Inverse of noteTimelineOf: [{ pc, start, end, measure }] in beats, `measure` = 1-based bar the note
-// starts in. The array also carries non-enumerable `measureStarts` (beats), `qpb` and `offset`.
+// starts in; a note stored with its octave also has `midi`. The array also carries non-enumerable
+// `measureStarts` (beats), `qpb`, `offset` and `hasOctaves` (true when every note has `midi`).
 // A piece with no notes gives []; a missing or malformed string gives null.
 export function parseNoteTimeline(str) {
   const m = /^([0-9a-z]+),(-?[0-9]+):([0-9a-z,]*)\|(.*)$/.exec(typeof str === 'string' ? str : '');
@@ -109,12 +115,16 @@ export function parseNoteTimeline(str) {
   const out = [];
   let s = 0, bar = 0;
   for (const tok of m[4].split(' ').filter(Boolean)) {
-    const t = /^([0-9ab])([0-9a-z]+)\.([0-9a-z]+)$/.exec(tok);
+    const t = /^([0-9ab])([0-9a-z]+)\.([0-9a-z]+)(?:\.([0-9a-z]+))?$/.exec(tok);
     if (!t) return null;
     s += parseInt(t[2], 36);
     while (bar + 1 < startTicks.length && startTicks[bar + 1] <= s) bar++;
-    out.push({ pc: parseInt(t[1], 12), start: s / TICKS_PER_BEAT, end: (s + parseInt(t[3], 36)) / TICKS_PER_BEAT, measure: bar + 1 });
+    const pc = parseInt(t[1], 12);
+    const note = { pc, start: s / TICKS_PER_BEAT, end: (s + parseInt(t[3], 36)) / TICKS_PER_BEAT, measure: bar + 1 };
+    if (t[4] !== undefined) note.midi = parseInt(t[4], 36) * 12 + pc;
+    out.push(note);
   }
+  Object.defineProperty(out, 'hasOctaves', { value: out.every(x => x.midi !== undefined) });
   Object.defineProperty(out, 'measureStarts', { value: startTicks.map(v => v / TICKS_PER_BEAT) });
   Object.defineProperty(out, 'qpb', { value: parseInt(m[1], 36) / 1000 });
   Object.defineProperty(out, 'offset', { value: parseInt(m[2], 10) });
@@ -131,7 +141,7 @@ function normalizeNoteText(txt) {
 
 // ---------- note timeline (search "Notes" mode) ----------
 // Every sounded note on ONE piece-wide timeline, in beats from the piece start: pitch class, start,
-// end. `doc.timeline = { notes:[{pc,start,end}], measureStarts:[beat of each bar's downbeat],
+// end, and the MIDI pitch when the note states its octave. `doc.timeline = { notes:[{pc,start,end,midi?}], measureStarts:[beat of each bar's downbeat],
 // qpb: quarters per beat, offset: sequential bar minus printed bar }`. MusicXML only: note-text has no
 // rhythm, so it has no stacked notes and no timeline. It lives next to the voices but is not part of the stored detail; the
 // index entry packs it (music-index.js noteTimelineOf).
@@ -189,8 +199,10 @@ function timelineOfMusicXml($xml, qpb, nominalQuarters) {
           const octave = $(this).find('pitch > octave').first().text();
           const ties = $(this).children('tie').toArray().map(t => $(t).attr('type'));
           if (!ties.length) $(this).find('notations > tied').each(function () { ties.push($(this).attr('type')); });
+          const oct = parseInt(octave, 10);
           notes.push({
             pc: (((BASE_PC[step] + alter) % 12) + 12) % 12,
+            midi: Number.isFinite(oct) ? 12 * (oct + 1) + BASE_PC[step] + alter : null,
             key: `${$(this).children('voice').text() || '1'}|${step}${alter}${octave}`,
             start, dur, tieStop: ties.includes('stop'), tieStart: ties.includes('start'),
           });
@@ -219,6 +231,7 @@ function timelineOfMusicXml($xml, qpb, nominalQuarters) {
       const prev = n.tieStop ? open.get(n.key) : null;
       if (prev) { prev.end = end; if (!n.tieStart) open.delete(n.key); return; }
       const span = { pc: n.pc, start, end };
+      if (n.midi !== null && n.midi >= 0) span.midi = n.midi;
       out.push(span);
       if (n.tieStart) open.set(n.key, span); else open.delete(n.key);
     }));
@@ -264,7 +277,7 @@ export function encodeNoteText(txt, meta = {}) {
 
 export function encodeMusicXml(xmlString, meta = {}) {
   const mx = new MusicXml().loadXml(xmlString);
-  const measures = mx.toArray();                  // [[{name,octave,type,dot,voice,tie}, ...], ...]
+  const measures = mx.toArray();                  // [[{name,octave,alter,type,dot,voice,tie}, ...], ...]
 
   const $xml = mx.xml;
   const fifthsText = $xml.find('fifths').first().text();
@@ -322,12 +335,17 @@ export function encodeMusicXml(xmlString, meta = {}) {
     const onsets = onsetsByMeasure[mIdx] || [];
     notes.forEach((n, ni) => {
       if (!n.name || n.name.trim() === '' || Number.isNaN(n.octave)) return; // rest
-      const realMidi = nameToMidi(n.name, n.octave);
+      // A double sharp or flat has no name of its own here: it is the pitch two semitones from the step,
+      // named as that pitch (F## is G).
+      const double = Math.abs(n.alter) === 2;
+      const stepMidi = double ? nameToMidi(n.name.charAt(0), n.octave) : null;
+      const realMidi = double ? (stepMidi === null ? null : stepMidi + n.alter) : nameToMidi(n.name, n.octave);
       if (realMidi === null) return;
+      const spelled = double ? midiToName(realMidi) : n.name;
       const vKey = n.voice || '1';
       const v = (voicesMap[vKey] = voicesMap[vKey] || { pitch:[], name:[], onset:[], duration:[], lyric:[], chordSymbol:[], measureIndex:[] });
       v.pitch.push(realMidi);
-      v.name.push(n.name);                          // spelled (C#, Bb) — chord matching is name-based
+      v.name.push(spelled);                         // spelled (C#, Bb; a double sharp or flat by its pitch) — chord matching is name-based
       v.onset.push(onsets[ni] != null ? onsets[ni] : 0);
       v.duration.push(n.type || null);
       v.lyric.push(lyricByNoteOrder[soundedOrder] || null);

@@ -309,6 +309,7 @@ export function MusicXml() {
         return {
           name: step,
           octave: octave,
+          alter: Math.round(parseFloat(pitch.find("alter").text())) || 0,
           fullName: step + octave,
           type: type,
           dot: dot.length > 0,

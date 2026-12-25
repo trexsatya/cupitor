@@ -76,6 +76,8 @@ export function buildIndexEntry(doc, source) {
       pitchClasses: v.pitch.map(m => PC_NAMES[((m % 12) + 12) % 12]).join(' '),
       sargam: v.sargam.filter(Boolean).join(' '),
       chords: chords.join(' '),
+      // the melody's first MIDI pitch: with the contour it gives every pitch, for a search with octaves
+      ...(v.pitch.length && Number.isFinite(v.pitch[0]) ? { firstPitch: v.pitch[0] } : {}),
       ...(noteTimeline ? { noteTimeline } : {})
     },
     detailPath: `details/${doc.meta.id}.json`,
@@ -157,10 +159,17 @@ function encodePiece(piece) {
 }
 
 // Pure: encode + diff pieces against the current index. No network, no storage.
-// Pure: ids of index entries that Notes search cannot read yet (no note timeline in their search
-// summary). Note-text pieces have none by design. Rebuild with nothing ticked re-encodes these.
+// Pure: ids of index entries whose search summary is short of something a search reads: no note timeline
+// (note-text pieces have none by design), a timeline without octaves, or a melody without its first
+// pitch. Rebuild with nothing ticked re-encodes these.
 export function idsNeedingNoteTimeline(index) {
-  return (index || []).filter(e => e.format !== 'note-text' && !(e.search && parseNoteTimeline(e.search.noteTimeline) !== null)).map(e => e.id);
+  return (index || []).filter((e) => {
+    const search = e.search || {};
+    if (search.pitchClasses && !Number.isFinite(search.firstPitch)) return true;
+    if (e.format === 'note-text') return false;
+    const timeline = parseNoteTimeline(search.noteTimeline);
+    return timeline === null || !timeline.hasOctaves;
+  }).map(e => e.id);
 }
 
 export function computeChanges({ system, pieces, currentIndex = [], force = false, forceIds = null, updatedAt = null }) {

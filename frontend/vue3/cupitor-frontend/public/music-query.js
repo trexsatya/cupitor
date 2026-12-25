@@ -6,8 +6,21 @@ import { allChords, normaliseChordName } from './music-reference-data.js';
 
 // ---------- query parse / validate ----------
 
-// Note names in the Notes query may be typed in lower case ("c#", "bb").
-const notePc = (n) => pitchClass(n.charAt(0).toUpperCase() + n.slice(1));
+// A note token: a name with an optional octave ("C", "F#", "Bb3", "C-1"; C4 is middle C, MIDI 60).
+// Returns { pc, midi } (midi null without an octave), or null for anything else. `anyCase`: the name may
+// be typed in lower case ("c#", "bb3"), as the Notes query allows.
+const MAX_MIDI = 131;   // B9
+export function noteToken(tok, anyCase = false) {
+  const m = /^([A-Ga-g])([#b]?)(-?\d{1,2})?$/.exec(typeof tok === 'string' ? tok : '');
+  if (!m || (!anyCase && m[1] !== m[1].toUpperCase())) return null;
+  const natural = pitchClass(m[1].toUpperCase());
+  const pitch = natural + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+  const pc = ((pitch % 12) + 12) % 12;
+  if (m[3] === undefined) return { pc, midi: null };
+  const midi = 12 * (parseInt(m[3], 10) + 1) + pitch;
+  return midi >= 0 && midi <= MAX_MIDI ? { pc, midi } : null;
+}
+const MAX_PITCHED_NOTES = 24;   // a Notes query with octaves: its pitches are bits of one number
 
 export function validateQuery(q) {
   if (!q || typeof q !== 'object') return { ok: false, error: 'query must be an object' };
@@ -19,13 +32,18 @@ export function validateQuery(q) {
   if (q.type === 'melody') {
     if (!Array.isArray(q.notes) || q.notes.length === 0) return { ok: false, error: 'melody query needs a non-empty notes array' };
     if (!q.notes.every(n => typeof n === 'string' && n.length)) return { ok: false, error: 'each note must be a string' };
-    if (!q.notes.every(n => n === '.' || pitchClass(n) !== undefined)) return { ok: false, error: 'unrecognised note token' };
+    if (!q.notes.every(n => n === '.' || noteToken(n))) return { ok: false, error: 'unrecognised note token' };
     return { ok: true };
   }
   if (q.type === 'notes') {
     if (!Array.isArray(q.notes) || !q.notes.every(n => typeof n === 'string' && n.length)) return { ok: false, error: 'notes query needs a notes array of note names' };
-    if (!q.notes.every(n => notePc(n) !== undefined)) return { ok: false, error: 'unrecognised note token' };
-    if (new Set(q.notes.map(notePc)).size < 2) return { ok: false, error: 'Pick two or more notes' };
+    const toks = q.notes.map(n => noteToken(n, true));
+    if (toks.some(t => !t)) return { ok: false, error: 'unrecognised note token' };
+    const withOctave = toks.filter(t => t.midi !== null).length;
+    if (withOctave && withOctave !== toks.length) return { ok: false, error: 'Give an octave for every note, or for none' };
+    const distinct = new Set(toks.map(t => (withOctave ? t.midi : t.pc))).size;
+    if (distinct < 2) return { ok: false, error: 'Pick two or more notes' };
+    if (withOctave && distinct > MAX_PITCHED_NOTES) return { ok: false, error: `Pick at most ${MAX_PITCHED_NOTES} notes` };
     return { ok: true };
   }
   return { ok: false, error: `unknown query type: ${q.type}` };
@@ -46,10 +64,13 @@ export function parseQuery(input) {
     };
   }
   if (raw.type === 'notes') {
+    const toks = raw.notes.map(n => noteToken(n, true));
     return {
       type: 'notes',
       notes: raw.notes.slice(),
-      pcs: [...new Set(raw.notes.map(notePc))].sort((a, b) => a - b),
+      pcs: [...new Set(toks.map(t => t.pc))].sort((a, b) => a - b),
+      // the exact MIDI pitches when the notes carry octaves, else null (any octave)
+      pitches: toks[0].midi !== null ? [...new Set(toks.map(t => t.midi))].sort((a, b) => a - b) : null,
       together: raw.together === 'beat' ? 'beat' : 'sounding',
       exact: raw.exact === true,
       any_key: raw.any_key === true,
@@ -59,6 +80,7 @@ export function parseQuery(input) {
   return {
     type: 'melody',
     notes: raw.notes.slice(),
+    has_octaves: raw.notes.some(n => n !== '.' && noteToken(n).midi !== null),
     search_by_interval: raw.search_by_interval === true,
     pitch_tolerance: Number.isFinite(raw.pitch_tolerance) ? raw.pitch_tolerance : 0,
     // Reserved: passing-note / repetition tolerance is not yet consumed by the matchers
@@ -215,23 +237,40 @@ export function matchChordQuery(query, pieceChordsStr) {
 // Index compact spelling ("Cs"=1 ...) -> pitch class number.
 const COMPACT_PC = { C: 0, Cs: 1, D: 2, Ds: 3, E: 4, F: 5, Fs: 6, G: 7, Gs: 8, A: 9, As: 10, B: 11 };
 
+// "." -> null, a note -> { pc, midi } (midi null without an octave), anything else -> undefined.
+const melodyTokens = (notes) => notes.map(n => (n === '.' ? null : (noteToken(n) || undefined)));
+
 export function parseMelodyTokens(notes) {
-  return notes.map(n => (n === '.' ? null : pitchClass(n)));
+  return melodyTokens(notes).map(t => (t ? t.pc : t));
+}
+
+// The MIDI pitch of every melody note of an index entry: its first pitch plus the contour. null when the
+// entry was indexed without the first pitch.
+export function melodyPitches(search) {
+  if (!search || !Number.isFinite(search.firstPitch)) return null;
+  const out = [search.firstPitch];
+  unpackContour(search.contour).forEach(d => out.push(out[out.length - 1] + d));
+  return out;
 }
 
 function pitchClassesToNumbers(pcStr) {
   return (pcStr || '').split(/\s+/).filter(Boolean).map(t => COMPACT_PC[t]);
 }
 
-export function matchMelodyPitchClasses(notes, pitchClassesStr) {
-  const q = parseMelodyTokens(notes);
+// A query note with an octave matches that MIDI pitch only, read from `pitches` (the piece's melody
+// pitches, as melodyPitches gives them); without them such a query matches nothing. A note without an
+// octave matches its name in any octave.
+export function matchMelodyPitchClasses(notes, pitchClassesStr, pitches = null) {
+  const q = melodyTokens(notes);
+  if (!pitches && q.some(t => t && t.midi !== null)) return null;
   const seq = pitchClassesToNumbers(pitchClassesStr);
   const len = q.length;
   for (let start = 0; start + len <= seq.length; start++) {
     let ok = true;
     for (let i = 0; i < len; i++) {
       if (q[i] === null) continue;                                                // wildcard
-      if (q[i] === undefined || seq[start + i] !== q[i]) { ok = false; break; }   // unknown token never matches
+      if (q[i] === undefined) { ok = false; break; }                              // unknown token never matches
+      if (q[i].midi !== null ? pitches[start + i] !== q[i].midi : seq[start + i] !== q[i].pc) { ok = false; break; }
     }
     if (ok) return { start, end: start + len - 1 };
   }
@@ -246,16 +285,18 @@ export function matchMelodyPitchClasses(notes, pitchClassesStr) {
 // unrecognised token (undefined pitch) invalidates the whole query so it never matches.
 // A wildcard frees BOTH adjacent intervals, so e.g. ['C','.','E'] constrains nothing in
 // interval mode — use pitch-class mode for anchored wildcards.
-// KNOWN LIMITATION: query intervals are pitch-class deltas (0-11), so an octave-crossing
-// leap in the contour (e.g. +16) won't match a small query interval like +4. Fine for M2.
+// Two neighbours that both carry an octave give their real interval (C4 to E5 is +16). When either has
+// none the interval is the difference of the note names within one octave (C to E is +4, E to C is -4),
+// so a leap that crosses an octave in the contour does not match it.
 function queryIntervals(notes) {
-  const pcs = notes.map(n => (n === '.' ? null : pitchClass(n)));
-  if (pcs.some(p => p === undefined)) return null;   // unrecognised token -> no match
+  const toks = melodyTokens(notes);
+  if (toks.some(t => t === undefined)) return null;   // unrecognised token -> no match
   const out = [];
-  for (let i = 1; i < pcs.length; i++) {
-    const a = pcs[i - 1], b = pcs[i];
+  for (let i = 1; i < toks.length; i++) {
+    const a = toks[i - 1], b = toks[i];
     if (a === null || b === null) out.push({ value: 0, free: true });
-    else out.push({ value: b - a, free: false });   // pitch-class delta is fine for contour shape
+    else if (a.midi !== null && b.midi !== null) out.push({ value: b.midi - a.midi, free: false });
+    else out.push({ value: b.pc - a.pc, free: false });
   }
   return out;
 }
@@ -296,17 +337,41 @@ const TICKS_PER_BEAT = 48;   // the timeline's own resolution: every time here i
 //   when there is none yet, the previous onset did not match, the transposition changed, or a query name
 //   is struck again (an earlier note of that name in the occurrence has ended) at least one beat after
 //   the occurrence began.
+// A query with octaves (query.pitches) reads "name" as an exact pitch everywhere above, and "any key"
+// as any shift up or down that keeps the group's spacing. Notes stored without an octave never match it.
 // Returns { count, first } or null. `first` describes the first occurrence: its bars and its notes (one
-// per query name, the earliest to start; indexes into the timeline plus {measure, pc, inBar}, where inBar
-// is the start's offset in beats from the bar line, for the sheet highlight).
+// per query name, the earliest to start; indexes into the timeline plus {measure, pc, inBar, midi?}, where
+// inBar is the start's offset in beats from the bar line, for the sheet highlight).
 export function matchNoteGroup(query, timeline) {
   if (!timeline || !timeline.length || !query.pcs || !query.pcs.length) return null;
   const W = TICKS_PER_BEAT;
-  const mask = pcs => pcs.reduce((m, pc) => m | (1 << pc), 0);
-  const rot = (m, t) => (((m << t) | (m >> (12 - t))) & 0xfff);
-  const base = mask(query.pcs);
+  // A target is one transposition of the query: `bit(i)` is the place of timeline note i in it, `full`
+  // has one bit per query note, `size` is the number of places. Without octaves the places are the 12
+  // note names, the same for every target. With octaves they are the query's pitches moved by the
+  // target's shift, plus one last place for every other pitch.
   const targets = [];
-  for (let t = 0; t < (query.any_key ? 12 : 1); t++) targets.push(rot(base, t));
+  const pitched = !!query.pitches;
+  if (!pitched) {
+    const base = query.pcs.reduce((m, pc) => m | (1 << pc), 0);
+    const rot = (m, t) => (((m << t) | (m >> (12 - t))) & 0xfff);
+    const bit = (i) => timeline[i].pc;
+    for (let t = 0; t < (query.any_key ? 12 : 1); t++) targets.push({ full: rot(base, t), size: 12, bit });
+  } else {
+    const q = query.pitches, K = q.length;
+    const midis = timeline.map(n => n.midi).filter(m => m !== undefined);
+    if (!midis.length) return null;
+    const shifts = [];
+    if (query.any_key) {
+      // every shift that keeps the whole group inside the piece's range, the written pitches first
+      for (let sh = Math.min(...midis) - q[0]; sh <= Math.max(...midis) - q[K - 1]; sh++) shifts.push(sh);
+      shifts.sort((x, y) => (Math.abs(x) - Math.abs(y)) || (x - y));
+    } else shifts.push(0);
+    shifts.forEach((sh) => {
+      const place = new Map(q.map((m, k) => [m + sh, k]));
+      targets.push({ full: (1 << K) - 1, size: K + 1, bit: (i) => { const k = place.get(timeline[i].midi); return k === undefined ? K : k; } });
+    });
+    if (!targets.length) return null;
+  }
   const beat = query.together === 'beat';
   const st = timeline.map(n => Math.round(n.start * W));
   const en = timeline.map(n => Math.round(n.end * W));
@@ -316,8 +381,9 @@ export function matchNoteGroup(query, timeline) {
     while (m + 1 < barTicks.length && barTicks[m + 1] <= tick) m++;
     return m + 1;
   };
-  const maskOf = (idx) => idx.reduce((m, i) => m | (1 << timeline[i].pc), 0);
-  const covers = (tg, m) => (query.exact ? m === tg : (m & tg) === tg);
+  const maskOf = (tg, idx) => idx.reduce((m, i) => m | (1 << tg.bit(i)), 0);
+  const inTarget = (tg, i) => (tg.full >> tg.bit(i)) & 1;
+  const covers = (tg, m) => (query.exact ? m === tg.full : (m & tg.full) === tg.full);
   const onsets = [...new Set(st)].sort((x, y) => x - y);
   // A sweep: notes join `active` as the onsets advance (the timeline is in start order) and leave it once
   // they ended before the look-back. Sounding looks back 1 tick (to see notes ending exactly at the
@@ -327,7 +393,7 @@ export function matchNoteGroup(query, timeline) {
 
   let count = 0, first = null, firstOpen = false;
   let prevMatched = false, prevChosen = null;
-  let occStart = 0, occMinEnd = null;   // occMinEnd[pc]: earliest end of an occurrence note of that name
+  let occStart = 0, occMinEnd = null;   // occMinEnd[place]: earliest end of an occurrence note at that place
   for (const t of onsets) {
     // The notes in view at this onset, and the transpositions they satisfy.
     active = active.filter(i => en[i] > t - lookback);
@@ -336,44 +402,43 @@ export function matchNoteGroup(query, timeline) {
     while (next < timeline.length && st[next] <= t) joined.push(next++);
     active = active.concat(joined);
     const view = beat ? active : active.filter(i => en[i] > t);
-    const present = maskOf(view);
+    const shared = pitched ? null : maskOf(targets[0], view);   // without octaves every target reads the same places
     const overlapped = (tg) => {
-      const g = view.filter(i => (tg >> timeline[i].pc) & 1);
-      return g.some((x, a) => g.some((y, b) => b > a && timeline[x].pc !== timeline[y].pc && Math.max(st[x], st[y]) < Math.min(en[x], en[y])));
+      const g = view.filter(i => inTarget(tg, i));
+      return g.some((x, a) => g.some((y, b) => b > a && tg.bit(x) !== tg.bit(y) && Math.max(st[x], st[y]) < Math.min(en[x], en[y])));
     };
-    const valid = targets.filter(tg => covers(tg, present) && (!beat || overlapped(tg)));
+    const valid = targets.filter(tg => covers(tg, pitched ? maskOf(tg, view) : shared) && (!beat || overlapped(tg)));
     if (!valid.length) { prevMatched = false; prevChosen = null; firstOpen = false; continue; }
     const chosen = (prevMatched && valid.includes(prevChosen)) ? prevChosen : valid[0];
-    const mine = view.filter(i => (chosen >> timeline[i].pc) & 1);
+    const mine = view.filter(i => inTarget(chosen, i));
     const struck = mine.filter(i => st[i] === t);
+    const places = [...Array(chosen.size).keys()].filter(b => (chosen.full >> b) & 1);
     let fresh;
     if (!prevMatched || chosen !== prevChosen) fresh = true;
     else if (beat) {
-      // struck again: a name starts now and an earlier note of that name in this occurrence has ended
-      const again = struck.some(i => occMinEnd[timeline[i].pc] <= t);
+      // struck again: a query note starts now and an earlier note at its place in this occurrence has ended
+      const again = struck.some(i => occMinEnd[chosen.bit(i)] <= t);
       fresh = again && t - occStart >= W;
     } else {
-      const strikeAgain = [...Array(12).keys()].filter(pc => (chosen >> pc) & 1)
-        .some(pc => view.filter(i => timeline[i].pc === pc).every(i => st[i] === t));
-      fresh = !covers(chosen, maskOf(ringing)) || strikeAgain;
+      const strikeAgain = places.some(b => view.filter(i => chosen.bit(i) === b).every(i => st[i] === t));
+      fresh = !covers(chosen, maskOf(chosen, ringing)) || strikeAgain;
     }
-    if (fresh) { count++; occStart = t; occMinEnd = Array(12).fill(Infinity); firstOpen = count === 1; }
-    mine.forEach(i => { if (en[i] < occMinEnd[timeline[i].pc]) occMinEnd[timeline[i].pc] = en[i]; });
+    if (fresh) { count++; occStart = t; occMinEnd = Array(chosen.size).fill(Infinity); firstOpen = count === 1; }
+    mine.forEach(i => { const b = chosen.bit(i); if (en[i] < occMinEnd[b]) occMinEnd[b] = en[i]; });
     prevMatched = true; prevChosen = chosen;
     if (!firstOpen) continue;
     if (!first) {
-      const picked = [];
-      for (let pc = 0; pc < 12; pc++) {
-        if (!((chosen >> pc) & 1)) continue;
-        const ofPc = view.filter(i => timeline[i].pc === pc);
-        picked.push(ofPc.reduce((best, i) => (st[i] < st[best] ? i : best), ofPc[0]));
-      }
+      const picked = places.map((b) => {
+        const at = view.filter(i => chosen.bit(i) === b);
+        return at.reduce((best, i) => (st[i] < st[best] ? i : best), at[0]);
+      });
       first = {
         start: t / W, end: Math.max(...picked.map(i => en[i])) / W,
         measureStart: Math.min(...picked.map(i => timeline[i].measure)),
         measureEnd: beat ? Math.max(...picked.map(i => timeline[i].measure)) : barAt(t),
         noteIndexes: picked,
-        notes: picked.map(i => ({ measure: timeline[i].measure, pc: timeline[i].pc, inBar: timeline[i].start - (barTicks[timeline[i].measure - 1] || 0) / W })),
+        notes: picked.map(i => ({ measure: timeline[i].measure, pc: timeline[i].pc, inBar: timeline[i].start - (barTicks[timeline[i].measure - 1] || 0) / W,
+          ...(timeline[i].midi !== undefined ? { midi: timeline[i].midi } : {}) })),
       };
     } else if (!beat) {
       first.measureEnd = barAt(t);   // the first match still goes on at this onset
@@ -391,7 +456,7 @@ function runMelody(query, search) {
     const m = matchMelodyIntervals(query.notes, contour, { pitch_tolerance: query.pitch_tolerance });
     return m && { kind: 'note', range: [m.start, m.end], score: 1.0 };
   }
-  const m = matchMelodyPitchClasses(query.notes, search.pitchClasses);
+  const m = matchMelodyPitchClasses(query.notes, search.pitchClasses, query.has_octaves ? melodyPitches(search) : null);
   return m && { kind: 'note', range: [m.start, m.end], score: 1.0 };
 }
 
@@ -406,9 +471,11 @@ function runChord(query, search) {
   return { kind: 'chord', range: [m.start, m.end], indices: m.indices, symbols: m.symbols, score };
 }
 
-// Entries with no `search.noteTimeline` (indexed before the field existed) are skipped; the number
-// skipped is returned as `results.skipped` so the page can say so and point at Rebuild. Note-text
-// pieces have no rhythm, so no notes stack: they are left out without being counted.
+// Entries the query cannot be read against are skipped, and the number skipped is returned as
+// `results.skipped` so the page can say so and point at Rebuild: for a Notes query an entry with no
+// `search.noteTimeline`, or one without octaves when the query has them; for a melody query with
+// octaves (not by interval) an entry with a melody and no first pitch. Note-text pieces have no rhythm,
+// so no notes stack: a Notes query leaves them out without counting them.
 function runNotes(query, timeline) {
   const m = matchNoteGroup(query, timeline);
   if (!m) return null;
@@ -427,11 +494,12 @@ export function runQuery(input, entries) {
     if (query.type === 'notes') {
       if (e.format === 'note-text') continue;
       const timeline = parseNoteTimeline(search.noteTimeline);
-      if (!timeline) { skipped++; continue; }
+      if (!timeline || (query.pitches && !timeline.hasOctaves)) { skipped++; continue; }
       const m = runNotes(query, timeline);
       if (m) results.push({ pieceId: e.id, system: e.system, type: 'notes', score: m.score, match: m });
       continue;
     }
+    if (query.type === 'melody' && query.has_octaves && !(query.search_by_interval && query.notes.length >= 2) && search.pitchClasses && !Number.isFinite(search.firstPitch)) { skipped++; continue; }
     const m = query.type === 'chord' ? runChord(query, search) : runMelody(query, search);
     if (m) results.push({ pieceId: e.id, system: e.system, type: query.type, score: m.score, match: m });
   }

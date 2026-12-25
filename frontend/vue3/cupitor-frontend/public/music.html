@@ -841,7 +841,7 @@
       </div>
       <div id="melodyMode" style="display:none">
         <div id="noteButtons"></div>
-        <input id="melodyTokens" type="text" placeholder="C . . E G" style="width:16em">
+        <input id="melodyTokens" type="text" placeholder="C . . E G   or   C4 . . E4 G5" title="Note names, with . for any note. A note with an octave (C4 is middle C) matches that exact pitch; without one, any octave. Octaves are the ones written in the score." style="width:16em">
         <div>
           <label><input type="checkbox" id="byInterval"> by interval</label>
           <label>tolerance <input id="pitchTol" type="number" min="0" value="0" style="width:3em"></label>
@@ -849,11 +849,11 @@
       </div>
       <div id="notesMode" style="display:none">
         <div id="notesNoteButtons"></div>
-        <input id="notesTokens" type="text" placeholder="C D F#" aria-label="Note names" style="width:16em">
+        <input id="notesTokens" type="text" placeholder="C D F#   or   A#2 C3 G3" aria-label="Note names" title="Note names in any octave, or every note with its octave (C4 is middle C) for exact pitches. Octaves are the ones written in the score." style="width:16em">
         <div>
           <button class="btn toggle" data-for="notesBeat" title="Notes may be spread over one beat, also across a bar line (broken chords). At least two of the query notes must sound together, so a one-voice arpeggio does not match. Off: all the notes must sound at the same moment."><span class="ic">🎼</span><span class="txt">within a beat</span></button>
-          <button class="btn toggle" data-for="notesExact" title="No other note names in that moment or beat"><span class="ic">🎯</span><span class="txt">exact</span></button>
-          <button class="btn toggle" data-for="notesAnyKey" title="Match the same intervals in any key"><span class="ic">🔀</span><span class="txt">any key</span></button>
+          <button class="btn toggle" data-for="notesExact" title="No other note names in that moment or beat. With octaves: no other pitches."><span class="ic">🎯</span><span class="txt">exact</span></button>
+          <button class="btn toggle" data-for="notesAnyKey" title="Match the same intervals in any key. With octaves: the same spacing, moved up or down."><span class="ic">🔀</span><span class="txt">any key</span></button>
           <input type="checkbox" id="notesBeat" hidden>
           <input type="checkbox" id="notesExact" hidden>
           <input type="checkbox" id="notesAnyKey" hidden>
@@ -1718,8 +1718,8 @@ Can you hear it?       &gt; ask()"></textarea>
 
   document.getElementById('rebuildBtn').onclick = async () => {
     const selectedIds = new Set(Array.from(document.querySelectorAll('.sel:checked')).map(c => c.dataset.id));
-    // Nothing ticked: also re-encode the pieces whose index entry has no note timeline yet (indexed before
-    // the Notes search), so one press of Rebuild makes the whole library searchable by notes.
+    // Nothing ticked: also re-encode the pieces whose index entry is short of something a search reads (no
+    // note timeline, no octaves, no first melody pitch), so one press of Rebuild makes the whole library searchable.
     const backfillIds = selectedIds.size ? new Set() : new Set(idsNeedingNoteTimeline(index));
     const reselected = index
       .filter(e => selectedIds.has(e.id) || backfillIds.has(e.id))
@@ -1741,7 +1741,7 @@ Can you hear it?       &gt; ask()"></textarea>
     }
     const pieces = [...pending, ...readable];
     if (!pieces.length && !unreadable.length) { setStatus('Nothing selected.'); return; }
-    const adding = backfillIds.size ? `Adding the Notes search data to ${backfillIds.size} piece${backfillIds.size === 1 ? '' : 's'}… ` : '';
+    const adding = backfillIds.size ? `Adding the search data to ${backfillIds.size} piece${backfillIds.size === 1 ? '' : 's'}… ` : '';
     setStatus(`${adding}Encoding…`);
     try {
       const { changed, changedPieces, index: nextIndex, failed } = computeChanges({ system, pieces, currentIndex: index,
@@ -7555,7 +7555,8 @@ Can you hear it?       &gt; ask()"></textarea>
     try { results = runQuery(query, filterByTags(index, tagFilter)); }
     catch (e) { document.getElementById('searchMsg').textContent = 'Invalid query: ' + e.message; return; }
     const tagNote = tagFilter.size ? ` (tags: ${[...tagFilter].join(', ')})` : '';
-    // Pieces indexed before the note timeline existed cannot be searched by notes until they are rebuilt.
+    // Pieces whose index entry is short of what this search reads (no note timeline; no octaves for a search
+    // with octaves) are not searched until they are rebuilt.
     const skipNote = results.skipped ? ` · ${results.skipped} piece${results.skipped === 1 ? ' is' : 's are'} not searched yet: press Rebuild in Manage library with nothing ticked` : '';
     document.getElementById('searchMsg').textContent = `${results.length} match${results.length === 1 ? '' : 'es'}${tagNote}${skipNote}`;
     renderResults(results);
