@@ -252,6 +252,30 @@ async function main() {
     assert.equal(errors.length, 0, errors.join('\n'))
     await context.close()
 
+    // A kept fingering that lifts a note early: its finger number carries the lift mark, and Keep saves the lift again.
+    {
+      const places = [[5, 3, 3], [4, 0, 0], [4, 2, 2], [4, 3, 3], [3, 0, 0], [3, 2, 2], [2, 0, 0], [2, 1, 1]]   // C3 D3 E3 F3 G3 A3 B3 C4
+      const kept = { noteCount: NOTES, notes: places.map(([string, fret, finger], noteIdx) => ({ noteIdx, string, fret, finger, locked: false })), releases: [{ noteIdx: 0, at: 48 }] }
+      ;({ context, page, errors } = await open(scale, { fingering: kept }))
+      await openPanel(page)
+      assert.match(await page.locator('#fbFingerOpts option:checked').textContent(), /^Kept/)
+      await page.locator('#fbFingerSheet').check()
+      const lifted = () => page.evaluate(() => [...document.querySelectorAll('#osmdPreview .cf-lifted')].map(g => [g.querySelector('text').textContent, g.querySelector('title').textContent, g.querySelectorAll('.cf-lift-sign').length]))
+      await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-lifted').length === 1)
+      assert.deepEqual(await lifted(), [['3', 'Lifted early: stops at bar 1, beat 2', 1]])
+      await page.locator('#fbFingerKeep').click()
+      await page.waitForFunction(async () => { const f = (await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths')); return !!(f && f.fingering) })
+      const saved = await page.evaluate(async () => (await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths')).fingering)
+      assert.deepEqual(saved.releases, [{ noteIdx: 0, at: 48 }])
+      await settle(page)
+      await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-lifted').length === 1)
+      // Another plan holds every note: no lift mark.
+      await page.locator('#fbFingerOpts').selectOption({ index: 1 })
+      await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length >= 8 && document.querySelectorAll('#osmdPreview .cf-lifted').length === 0)
+      assert.equal(errors.length, 0, errors.join('\n'))
+      await context.close()
+    }
+
     // Phrase locks: the chord window selects the first bar, the panel lists suggestions, a pick changes the
     // marks and adds a chip, the chip removes it again; Keep saves it, a reload brings it back, a transpose drops it.
     ;({ context, page, errors } = await open(phrases))

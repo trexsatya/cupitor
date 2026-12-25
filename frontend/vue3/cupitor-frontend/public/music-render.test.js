@@ -336,6 +336,22 @@ describe('createMusicRenderer', () => {
     expect(brackets(box)).toHaveLength(0);
   });
 
+  test('setLiftedNotes marks the finger number of a lifted note, and marks it again after a render', () => {
+    const mark = '<g class="vf-text cf-fingering" data-measure-index="1" data-midi="57" data-beat-in-bar="0"><text x="10" y="20" font-size="15px" fill="#000000">1</text></g>';
+    const box = document.createElement('div');
+    box.innerHTML = `<svg>${mark}</svg>`;
+    const osmd = barsOsmd();
+    const r = createMusicRenderer(box, { osmdFactory: () => osmd });
+    r.setLiftedNotes([{ measureIndex: 1, midi: 57, beatInBar: 0, title: 'Lifted early' }]);
+    expect(box.querySelectorAll('.cf-lifted .cf-lift-sign')).toHaveLength(1);
+    box.querySelector('svg').innerHTML = mark;   // a render draws the marks anew
+    expect(box.querySelectorAll('.cf-lifted')).toHaveLength(0);
+    osmd.render();
+    expect(box.querySelectorAll('.cf-lifted .cf-lift-sign')).toHaveLength(1);
+    r.setLiftedNotes([]);
+    expect(box.querySelectorAll('.cf-lifted, .cf-lift-sign')).toHaveLength(0);
+  });
+
   test('setLockBrackets ignores a lock without bars or a click handler', () => {
     const box = document.createElement('div');
     box.innerHTML = '<svg></svg>';
@@ -1553,5 +1569,68 @@ describe('bandCoversShownRange', () => {
   });
   test('no band covers nothing', () => {
     expect(bandCoversShownRange(null, 1, 4)).toBe(false);
+  });
+});
+
+import { markLiftedFingerings } from './music-render.js';
+
+describe('markLiftedFingerings: the finger marks of notes lifted early', () => {
+  const NS = 'http://www.w3.org/2000/svg';
+  function sheet(marks) {
+    document.body.innerHTML = '<div id="c"></div>';
+    const svg = document.createElementNS(NS, 'svg');
+    marks.forEach(([mi, midi, inBar, finger]) => {
+      const g = document.createElementNS(NS, 'g');
+      g.setAttribute('class', 'vf-text cf-fingering');
+      g.setAttribute('data-measure-index', String(mi)); g.setAttribute('data-midi', String(midi)); g.setAttribute('data-beat-in-bar', String(inBar));
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', '100'); t.setAttribute('y', '50'); t.setAttribute('font-size', '15px'); t.setAttribute('fill', '#000000');
+      t.textContent = String(finger);
+      g.appendChild(t); svg.appendChild(g);
+    });
+    document.getElementById('c').appendChild(svg);
+    return document.getElementById('c');
+  }
+  const marksOf = (c) => [...c.querySelectorAll('.cf-fingering')];
+
+  test('the mark of a lifted note gets the class, the colour, an arrow and the title; the others stay', () => {
+    const c = sheet([[46, 57, 0, 1], [46, 64, 0, 4], [46, 57, 2, 2]]);
+    markLiftedFingerings(c, [{ measureIndex: 46, midi: 57, beatInBar: 0, title: 'Lifted early: stops at bar 47, beat 2.5' }]);
+    const [a, e, later] = marksOf(c);
+    expect(a.classList.contains('cf-lifted')).toBe(true);
+    expect(a.querySelector('title').textContent).toBe('Lifted early: stops at bar 47, beat 2.5');
+    expect(a.querySelectorAll('path.cf-lift-sign')).toHaveLength(1);
+    expect(a.querySelector('text').getAttribute('fill')).not.toBe('#000000');
+    expect(a.querySelector('text').textContent).toBe('1');   // the number itself is as it was
+    [e, later].forEach((m) => {
+      expect(m.classList.contains('cf-lifted')).toBe(false);
+      expect(m.querySelector('title')).toBeNull();
+      expect(m.querySelector('.cf-lift-sign')).toBeNull();
+      expect(m.querySelector('text').getAttribute('fill')).toBe('#000000');
+    });
+  });
+
+  test('marking again does not stack arrows, and an empty list puts every mark back as it was', () => {
+    const c = sheet([[46, 57, 0, 1]]);
+    const before = c.innerHTML;
+    const list = [{ measureIndex: 46, midi: 57, beatInBar: 0, title: 'Lifted early' }];
+    markLiftedFingerings(c, list);
+    markLiftedFingerings(c, list);
+    expect(c.querySelectorAll('.cf-lift-sign')).toHaveLength(1);
+    expect(c.querySelectorAll('title')).toHaveLength(1);
+    markLiftedFingerings(c, []);
+    expect(c.innerHTML).toBe(before);
+  });
+
+  test('the place in the bar is matched to a tick, so a triplet position still finds its mark', () => {
+    const c = sheet([[3, 60, 0.6666666666666666, 2]]);
+    markLiftedFingerings(c, [{ measureIndex: 3, midi: 60, beatInBar: 0.6667, title: 'Lifted early' }]);
+    expect(marksOf(c)[0].classList.contains('cf-lifted')).toBe(true);
+  });
+
+  test('nothing to mark on a sheet without finger marks', () => {
+    document.body.innerHTML = '<div id="c"><svg></svg></div>';
+    expect(() => markLiftedFingerings(document.getElementById('c'), [{ measureIndex: 0, midi: 60, beatInBar: 0 }])).not.toThrow();
+    expect(() => markLiftedFingerings(null, [])).not.toThrow();
   });
 });

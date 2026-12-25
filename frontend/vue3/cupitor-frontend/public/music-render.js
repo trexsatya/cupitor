@@ -805,6 +805,61 @@ export function tagFingeringMarks(osmd) {
   }));
 }
 
+const LIFT_CLASS = 'cf-lifted';
+const LIFT_SIGN_CLASS = 'cf-lift-sign';
+const LIFT_TITLE_CLASS = 'cf-lift-title';
+const LIFT_COLOR = '#e8590c';
+const LIFT_TICKS = 48;   // places in a bar are compared to 1/48 of a quarter, as the fingering notes count them
+
+// Mark the finger marks (tagged by tagFingeringMarks) of the notes lifted early: `list` is
+// [{ measureIndex, midi, beatInBar, title }]. A marked number is drawn in the lift colour with a small up
+// arrow after it and `title` as its tooltip. Every earlier lift mark under `root` is taken off first, so
+// an empty list leaves the marks as OSMD drew them.
+export function markLiftedFingerings(root, list) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('.' + LIFT_SIGN_CLASS + ', .' + LIFT_TITLE_CLASS).forEach((n) => n.remove());
+  root.querySelectorAll('.' + LIFT_CLASS).forEach((g) => {
+    g.classList.remove(LIFT_CLASS);
+    g.querySelectorAll('text').forEach((t) => {
+      if (t.hasAttribute('data-lift-fill')) { t.setAttribute('fill', t.getAttribute('data-lift-fill')); t.removeAttribute('data-lift-fill'); }
+      t.style.removeProperty('fill');
+      if (!t.getAttribute('style')) t.removeAttribute('style');
+    });
+  });
+  if (!list || !list.length) return;
+  const key = (mi, midi, inBar) => mi + ':' + midi + ':' + Math.round(Number(inBar) * LIFT_TICKS);
+  const lifted = new Map();
+  list.forEach((l) => { if (l && Number.isFinite(l.measureIndex) && Number.isFinite(l.midi) && Number.isFinite(l.beatInBar)) lifted.set(key(l.measureIndex, l.midi, l.beatInBar), l); });
+  root.querySelectorAll('.cf-fingering').forEach((g) => {
+    const inBar = g.getAttribute('data-beat-in-bar');
+    if (inBar == null) return;
+    const l = lifted.get(key(g.getAttribute('data-measure-index'), g.getAttribute('data-midi'), inBar));
+    const text = l && g.querySelector('text');
+    if (!text) return;
+    g.classList.add(LIFT_CLASS);
+    text.setAttribute('data-lift-fill', text.getAttribute('fill') || '');
+    text.setAttribute('fill', LIFT_COLOR);
+    text.style.fill = LIFT_COLOR;   // the page's own text colour must not win
+    const title = document.createElementNS(SVG_NS, 'title');
+    title.setAttribute('class', LIFT_TITLE_CLASS);
+    title.textContent = l.title || 'Lifted early';
+    g.insertBefore(title, g.firstChild);
+    // the arrow sits right after the number, on its upper half
+    const size = parseFloat(text.getAttribute('font-size')) || 15;
+    let box = null;
+    try { box = typeof text.getBBox === 'function' ? text.getBBox() : null; } catch (_) { box = null; }
+    const x0 = Number(text.getAttribute('x')) || 0, y0 = Number(text.getAttribute('y')) || 0;
+    const right = box && box.width ? box.x + box.width : x0 + size * 0.5 * (text.textContent || '').length;
+    const ax = right + size * 0.22, top = y0 - size * 0.85, h = size * 0.5, w = size * 0.17;
+    const arrow = document.createElementNS(SVG_NS, 'path');
+    arrow.setAttribute('class', LIFT_SIGN_CLASS);
+    arrow.setAttribute('d', `M${ax} ${top + h} V${top} M${ax - w} ${top + w * 1.2} L${ax} ${top} L${ax + w} ${top + w * 1.2}`);
+    arrow.setAttribute('fill', 'none'); arrow.setAttribute('stroke', LIFT_COLOR); arrow.setAttribute('stroke-width', '1.2');
+    arrow.setAttribute('stroke-linecap', 'round'); arrow.setAttribute('stroke-linejoin', 'round');
+    g.appendChild(arrow);
+  });
+}
+
 // Push per-voice NoteheadColor onto the OSMD model, so the colour survives re-renders. `indexSink`,
 // when given, is filled with voice object → its global voice index (the same index voiceColor uses),
 // letting a rendered note be traced back to a stable voice id. No-op on a sheet without instruments
@@ -1368,6 +1423,7 @@ export function createMusicRenderer(container, opts = {}) {
   const selectedChords = new Set();   // manually-picked best-match chord names (multi-select; persisted per vocab item)
   let measureHighlight = null;   // [from,to] of a captured vocab range to shade behind the notes
   let stepHighlight = null;      // [from,to] of the current fretboard step's measures (blue band)
+  let liftedList = [];           // [{measureIndex,midi,beatInBar,title}] — the notes lifted early, marked on their finger numbers
   let lockBracketList = [];      // [{from,to,title,onClick}] — the bars of each fingering phrase lock, bracketed above the staff and clickable
   let phraseBandList = [];       // [{from,to,fill,opacity}] — the bars of a detected phrase's every
                                  // occurrence, shaded in the family's colour. Many ranges at once
@@ -3191,6 +3247,7 @@ export function createMusicRenderer(container, opts = {}) {
   // stale. osmd.render() repaints connectors black on every pass, so this must re-dim each time.
   function postRender() {
     try { tagFingeringMarks(osmd); } catch (_) {}
+    try { markLiftedFingerings(container, liftedList); } catch (_) {}
     applyDimConnectors();
     applyNoteNames();
     applyBeatCounters();
@@ -4309,6 +4366,12 @@ export function createMusicRenderer(container, opts = {}) {
     // dots), independent of the vocab-range highlight. Tracks stepping; persists across re-renders.
     highlightStepMeasures(range) { stepHighlight = (range && range.length === 2) ? [range[0], range[1]] : null; applyMeasureHighlight(); },
     clearStepHighlight() { stepHighlight = null; applyMeasureHighlight(); },
+    // Mark the finger numbers of the notes lifted early: [{ measureIndex, midi, beatInBar, title }] (the bar's
+    // place, 0 = first; the place in the bar in quarters). Replaces the previous list; persists across re-renders.
+    setLiftedNotes(list) {
+      liftedList = (list || []).slice();
+      try { markLiftedFingerings(container, liftedList); } catch (_) {}
+    },
     // Bracket the bars of each fingering phrase lock: [{ from, to, title, onClick }] (bar numbers as the step band
     // uses). Clicking a bracket calls its onClick. Replaces the previous brackets; persists across re-renders.
     setLockBrackets(list) {

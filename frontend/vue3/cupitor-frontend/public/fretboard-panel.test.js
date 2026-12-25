@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { buildTrail, cycleIndex, commonPositions, stringArrows, extraKeysForVoicing, fingeringSteps, init } from './fretboard-panel.js';
+import { buildTrail, cycleIndex, commonPositions, stringArrows, extraKeysForVoicing, fingeringSteps, liftedMarks, init } from './fretboard-panel.js';
 
 describe('stringArrows', () => {
   // A string (5) fret3 = C3, fret7 = E3. Voicing stacks both on string 5.
@@ -171,6 +171,33 @@ describe('fingeringSteps', () => {
   });
 });
 
+describe('liftedMarks: the notes a plan lifts early, as the sheet finds their finger marks', () => {
+  const n = (noteIdx, midi, onset, end, measureIndex, beatInMeasure, extra = {}) => ({ noteIdx, midi, onset, end, heldUntil: end,
+    measure: String(measureIndex + 47), measureIndex, beatInMeasure, grace: false, tieContinue: false, ...extra });
+  const notes = [n(0, 57, 0, 96, 0, 0), n(1, 64, 0, 48, 0, 0), n(2, 65, 72, 96, 0, 1.5), n(3, 60, 144, 192, 1, 0)];
+
+  test('one entry per lifted note: its bar, pitch and place in the bar, and where the finger lets go', () => {
+    expect(liftedMarks(notes, { releases: [{ noteIdx: 0, at: 72 }] })).toEqual([
+      { measureIndex: 0, midi: 57, beatInBar: 0, title: 'Lifted early: stops at bar 47, beat 2.5' }]);
+  });
+
+  test('a note lifted in a later bar names that bar', () => {
+    expect(liftedMarks(notes, { releases: [{ noteIdx: 2, at: 144 }] })[0].title).toBe('Lifted early: stops at bar 48, beat 1');
+  });
+
+  test('no releases, no plan or an unknown note: nothing', () => {
+    expect(liftedMarks(notes, { releases: [] })).toEqual([]);
+    expect(liftedMarks(notes, { assign: {} })).toEqual([]);
+    expect(liftedMarks(notes, null)).toEqual([]);
+    expect(liftedMarks(notes, { releases: [{ noteIdx: 99, at: 72 }] })).toEqual([]);
+  });
+
+  test('a lift at a time where no note starts still marks the note', () => {
+    expect(liftedMarks(notes, { releases: [{ noteIdx: 0, at: 60 }] })).toEqual([
+      { measureIndex: 0, midi: 57, beatInBar: 0, title: 'Lifted early' }]);
+  });
+});
+
 const PHRASE_XML = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>G</part-name></score-part></part-list>
 <part id="P1">${[1, 2, 3].map((m) => `<measure number="${m + 9}">${m === 1 ? '<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>' : ''}${['E', 'G', 'E', 'G'].map((st) => `<note><pitch><step>${st}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>`).join('')}</measure>`).join('')}</part></score-partwise>`;
 
@@ -191,7 +218,7 @@ function makePanel({ xml = XML } = {}) {
     getGuessedChordSequence: jest.fn(() => []), getWindowNoteSet: jest.fn(() => null),
     setChordsSuppressed: jest.fn(),
     highlightStepMeasures: jest.fn(), clearStepHighlight: jest.fn(), hideCursor: jest.fn(), showCursorAtBeat: jest.fn(),
-    setLockBrackets: jest.fn(),
+    setLockBrackets: jest.fn(), setLiftedNotes: jest.fn(),
   };
   const hooks = { onFingeringChange: jest.fn() };
   const panel = init(renderer, {
@@ -251,6 +278,37 @@ describe('Fingering chip', () => {
     expect($('opts').options[0].textContent).toBe('Kept');
     expect($('opts').selectedIndex).toBe(1);
     expect(panel.getFingering().plan.assign[0].finger).toBe(2);
+  });
+
+  test('the sheet is told which notes the shown plan lifts early, and none once the marks are off', async () => {
+    const { $, panel, renderer } = makePanel();
+    $('srcF').click();
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    expect(renderer.setLiftedNotes).toHaveBeenLastCalledWith([]);   // this plan holds every note
+    const f = panel._state.fingering;
+    f.options[1] = { ...f.options[1], assign: { ...f.options[1].assign }, releases: [{ noteIdx: 0, at: f.notes[1].onset }] };
+    $('opts').value = '1'; $('opts').dispatchEvent(new Event('change'));
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    const list = renderer.setLiftedNotes.mock.calls.at(-1)[0];
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ measureIndex: f.notes[0].measureIndex, midi: f.notes[0].midi, beatInBar: f.notes[0].beatInMeasure });
+    $('sheet').checked = false; $('sheet').dispatchEvent(new Event('change'));
+    expect(renderer.setLiftedNotes).toHaveBeenLastCalledWith([]);
+  });
+
+  test('a kept fingering keeps the notes it lifts early', async () => {
+    const { $, panel, renderer } = makePanel();
+    $('srcF').click();
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    const f = panel._state.fingering;
+    const releases = [{ noteIdx: 0, at: f.notes[1].onset }];
+    panel.setKept(JSON.parse(JSON.stringify(f.plan.assign)), {}, '', XML, [], releases);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    expect($('opts').selectedOptions[0].textContent).toBe('Kept');
+    expect(panel.getFingering().plan.releases).toEqual(releases);
+    expect(renderer.setLiftedNotes.mock.calls.at(-1)[0]).toHaveLength(1);
+    panel.setKept(JSON.parse(JSON.stringify(f.plan.assign)), {}, '', XML, []);   // kept without lifted notes
+    expect(panel.getFingering().plan.releases).toEqual([]);
   });
 
   test('Kept is offered only while the sheet is the source it was kept for', async () => {

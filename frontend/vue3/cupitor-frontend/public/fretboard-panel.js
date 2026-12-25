@@ -12,6 +12,22 @@ const TICKS_PER_QUARTER = 48;
 const MAX_DRAWN_FRETS = 19;
 const GRACE_TICKS = 12;   // sounding length given to a grace note when stepping
 
+// PURE: the notes `plan` lifts early (plan.releases), as the sheet finds their finger marks: the bar's
+// place (0 = first), the pitch and the note's place in its bar (quarters). `title` says where the note
+// stops: the bar and beat of the notes that start there.
+export function liftedMarks(notes, plan) {
+  const releases = (plan && plan.releases) || [];
+  if (!releases.length) return [];
+  const byIdx = new Map((notes || []).map((n) => [n.noteIdx, n]));
+  return releases.map((r) => {
+    const n = byIdx.get(r.noteIdx);
+    if (!n) return null;
+    const next = (notes || []).find((x) => x.onset === r.at && !x.grace) || (notes || []).find((x) => x.onset === r.at);
+    const title = next ? `Lifted early: stops at bar ${next.measure}, beat ${+(next.beatInMeasure + 1).toFixed(2)}` : 'Lifted early';
+    return { measureIndex: n.measureIndex, midi: n.midi, beatInBar: n.beatInMeasure, title };
+  }).filter(Boolean);
+}
+
 // PURE: one step per onset group of the planned notes. A tied-to note and a note without a place in
 // `plan.assign` make no step. `measures` is the bar number highlightStepMeasures shades by: the
 // renderer's own number for the bar (measureNumberAt(measureIndex)); bar index + 1 without one.
@@ -645,7 +661,7 @@ export function init(renderer, dom, hooks = {}) {
     }
     const options = c.planned.slice();
     // A kept fingering is the first option, offered only while the sheet is the source it was kept for.
-    if (options.length && state.kept && xml === state.keptSource) options.unshift({ label: 'Kept', kept: true, assign: state.kept, cost: 0, unplaced: [], droppedLocks: [], droppedPrinted: [], phraseMisfits: [], releases: [] });
+    if (options.length && state.kept && xml === state.keptSource) options.unshift({ label: 'Kept', kept: true, assign: state.kept, cost: 0, unplaced: [], droppedLocks: [], droppedPrinted: [], phraseMisfits: [], releases: state.keptReleases || [] });
     return { notes: c.notes, options };
   }
 
@@ -715,6 +731,8 @@ export function init(renderer, dom, hooks = {}) {
     if (!renderer.setSheetDecorator) return;
     const on = state.source === 'fingering' && state.fingering && dom.fingerSheet && dom.fingerSheet.checked;
     syncChords(!!on);
+    // the notes the shown plan lifts early are marked on their finger numbers (none without marks on the sheet)
+    if (renderer.setLiftedNotes) renderer.setLiftedNotes(on ? liftedMarks(state.fingering.notes, state.fingering.plan) : []);
     if (!on && !state.decorated) return;   // nothing to clear → avoid a pointless reload
     const plan = on ? state.fingering.plan : null;
     const showString = showStringNow();
@@ -767,10 +785,12 @@ export function init(renderer, dom, hooks = {}) {
 
   // The fingering saved with the piece: `kept` is { noteIdx: { string, fret, finger } } plus the locked
   // fingers { noteIdx: finger } (both null for none). It becomes the first option and the locks load.
-  // `msg` is shown in the panel (the page passes one when it ignored a saved fingering).
-  function setKept(kept, locks, msg, savedSource, phraseLocks) {
+  // `msg` is shown in the panel (the page passes one when it ignored a saved fingering). `releases` are the
+  // notes the kept fingering lifts early ([{ noteIdx, at }], as a plan has them).
+  function setKept(kept, locks, msg, savedSource, phraseLocks, releases) {
     state.phraseLocks = (phraseLocks || []).map((l) => ({ ...l }));
     state.kept = kept || null;
+    state.keptReleases = kept ? (releases || []).map((r) => ({ ...r })) : [];
     state.keptSource = savedSource == null ? null : savedSource;
     state.keptMsg = msg || '';
     state.locks = locks || {};

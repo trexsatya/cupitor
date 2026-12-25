@@ -1878,7 +1878,8 @@ Can you hear it?       &gt; ask()"></textarea>
     btn.title = same ? '' : KEEP_OFF_TITLE;
   }
 
-  // The kept fingering of a detail: { assign, locks } for the plan and the locked fingers, or a message
+  // The kept fingering of a detail: { assign, locks, phraseLocks, releases } for the plan, the locked fingers, the
+  // phrase locks and the notes lifted early, or a message
   // when it was saved for a different piece, or null when there is none.
   function keptOf(detail) {
     const k = detail && detail.fingering;
@@ -1890,7 +1891,9 @@ Can you hear it?       &gt; ask()"></textarea>
       if (n.locked) locks[n.noteIdx] = n.finger;
     });
     const phraseLocks = Array.isArray(k.phraseLocks) ? k.phraseLocks.map(l => ({ ...l })) : [];   // fingerings kept before phrase locks have none
-    return { assign, locks, phraseLocks };
+    // the notes it lifts early (a fingering kept without any has none)
+    const releases = Array.isArray(k.releases) ? k.releases.filter(r => r && assign[r.noteIdx] && Number.isFinite(r.at)).map(r => ({ noteIdx: r.noteIdx, at: r.at })) : [];
+    return { assign, locks, phraseLocks, releases };
   }
 
   // Locks belong to the source they were made on: the saved source has the kept fingering's locks,
@@ -1921,7 +1924,7 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!k) { fbPanel.setKept(null, {}, '', detail.source, []); updateKeepEnabled(); return; }
     if (k.msg) { fbPanel.setKept(null, {}, k.msg, detail.source, []); updateKeepEnabled(); return; }
     fingerLocks = { ...k.locks };
-    fbPanel.setKept(k.assign, { ...fingerLocks }, '', detail.source, k.phraseLocks);
+    fbPanel.setKept(k.assign, { ...fingerLocks }, '', detail.source, k.phraseLocks, k.releases);
     updateKeepEnabled();
   }
 
@@ -1935,6 +1938,7 @@ Can you hear it?       &gt; ask()"></textarea>
       return { noteIdx, string: a.string, fret: a.fret, finger: a.finger, locked: fingerLocks[noteIdx] != null && fingerLocks[noteIdx] === a.finger };
     }) };
     if (phraseLocks && phraseLocks.length) kept.phraseLocks = phraseLocks.map(l => ({ ...l }));
+    if (plan.releases && plan.releases.length) kept.releases = plan.releases.map(r => ({ noteIdx: r.noteIdx, at: r.at }));
     const msg = document.getElementById('fbFingerMsg');
     try {
       await store.putPieces(savedSystem, [{ entry, detail: { ...detail, fingering: kept } }]);
