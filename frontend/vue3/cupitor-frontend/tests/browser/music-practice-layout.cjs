@@ -69,7 +69,7 @@ async function menuFits(browser, width, height) {
       const list = document.querySelector('#practiceMode .practice-notation .notation-menu-list'), r = list.getBoundingClientRect()
       const items = [...list.children].filter(n => n.getClientRects().length).map(n => {
         const b = n.getBoundingClientRect()
-        return { name: n.className, hit: document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === n }
+        return { name: n.className, hit: n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) }
       })
       return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: innerWidth, vh: innerHeight, items }
     })

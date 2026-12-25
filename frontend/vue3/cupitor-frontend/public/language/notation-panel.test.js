@@ -1166,9 +1166,9 @@ describe('score menu and default row', () => {
     box.checked = false; box.dispatchEvent(new Event('change'))
     expect(vol.hidden).toBe(true)
   })
-  test('the score menu holds Note names, Clip bars only, Sync score, Change, Fill chords, Open in score and Remove', async () => {
+  test('the score menu holds Note names, Clip bars only, Zoom, Sync score, Change, Fill chords, Open in score and Remove', async () => {
     const s = await open()
-    expect([...q(s, '.notation-menu-list').children].map((c) => c.className)).toEqual(['notation-names-label', 'notation-clip-bars-label', 'notation-sync-toggle', 'notation-change', 'notation-fill', 'notation-open-score', 'notation-remove'])
+    expect([...q(s, '.notation-menu-list').children].map((c) => c.className)).toEqual(['notation-names-label', 'notation-clip-bars-label', 'notation-zoom', 'notation-sync-toggle', 'notation-change', 'notation-fill', 'notation-open-score', 'notation-remove'])
     expect(q(s, '.notation-menu-btn').getAttribute('aria-label')).toBe('Score menu')
     expect(q(s, '.notation-menu-btn').textContent).toBe('⋯')
   })
@@ -1607,5 +1607,108 @@ describe('Clip bars only', () => {
     s.el.querySelector('.notation-sync-toggle').click()
     s.panel.show(clipCard({ startTimestamp: 10, endTimestamp: 11 })); await flush()
     expect(s.r.showBars.mock.calls.slice(2)).toEqual([[0, 0]])
+  })
+})
+
+describe('score zoom', () => {
+  const KEY = 'cupitor:music:sheetZoom'
+  beforeEach(() => localStorage.removeItem(KEY))
+  // Two scores in one panel, each with a host of width `w` while it is shown.
+  function zoomSetup() {
+    const s = { w: 600, renderers: [] }
+    const el = document.createElement('div'); document.body.appendChild(el)
+    s.panel = createNotationPanel(el, {
+      getVideoTime: () => 0, onTimingChange: jest.fn(), loadLibrary: () => Promise.resolve(), loadTone: () => Promise.resolve(),
+      makeRenderer: (host) => {
+        Object.defineProperty(host, 'clientWidth', { get: () => (host.hidden || el.hidden ? 0 : s.w) })
+        const r = { loadDetail: jest.fn().mockResolvedValue(), showCursorBetween: jest.fn(), hideCursor: jest.fn(), applyResponsiveZoom: jest.fn(), setUserZoom: jest.fn() }
+        s.renderers.push(r)
+        return r
+      },
+    })
+    s.el = el
+    return s
+  }
+  const cardOfXml = (x) => ({ notation: { xml: x, source: 'import', timing: { anchor: 1, bpm: 60, marks: [] } } })
+  const q = (s, sel) => s.el.querySelector(sel)
+
+  test('the score menu has smaller, level and larger buttons after the view choices; they step the shown score and the level is saved', async () => {
+    const s = zoomSetup(); s.panel.show(cardOfXml(xml)); await flush()
+    const [r] = s.renderers
+    expect(q(s, '.notation-menu-list').children[2].classList.contains('notation-zoom')).toBe(true)
+    expect(q(s, '.notation-zoom-reset').textContent).toBe('100%')
+    q(s, '.notation-zoom-in').click()
+    expect(r.setUserZoom).toHaveBeenLastCalledWith(1.1, { redraw: true })
+    expect(q(s, '.notation-zoom-reset').textContent).toBe('110%')
+    expect(localStorage.getItem(KEY)).toBe('1.1')
+    q(s, '.notation-zoom-out').click(); q(s, '.notation-zoom-out').click()
+    expect(r.setUserZoom).toHaveBeenLastCalledWith(0.9, { redraw: true })
+    q(s, '.notation-zoom-reset').click()
+    expect(r.setUserZoom).toHaveBeenLastCalledWith(1, { redraw: true })
+    expect(localStorage.getItem(KEY)).toBe('1')
+  })
+
+  test('the score menu stays open while the zoom buttons are pressed', async () => {
+    const s = zoomSetup(); s.panel.show(cardOfXml(xml)); await flush()
+    q(s, '.notation-menu-btn').click()
+    expect(q(s, '.notation-menu').open).toBe(true)
+    q(s, '.notation-zoom-in').click(); q(s, '.notation-zoom-reset').click()
+    expect(q(s, '.notation-menu').open).toBe(true)
+    q(s, '.notation-names').click()
+    expect(q(s, '.notation-menu').open).toBe(false)
+  })
+
+  test('the buttons stop at 50% and 200%', async () => {
+    localStorage.setItem(KEY, '2')
+    const s = zoomSetup(); s.panel.show(cardOfXml(xml)); await flush()
+    expect(q(s, '.notation-zoom-in').disabled).toBe(true)
+    expect(q(s, '.notation-zoom-out').disabled).toBe(false)
+    localStorage.setItem(KEY, '0.5')
+    s.panel.show(cardOfXml(xml)); await flush()
+    expect(q(s, '.notation-zoom-out').disabled).toBe(true)
+    expect(q(s, '.notation-zoom-reset').textContent).toBe('50%')
+  })
+
+  test('a saved level is given to a new score before it is laid out', async () => {
+    localStorage.setItem(KEY, '1.5')
+    const s = zoomSetup(); s.panel.show(cardOfXml(xml)); await flush()
+    const [r] = s.renderers
+    expect(r.setUserZoom).toHaveBeenCalledWith(1.5)
+    expect(r.setUserZoom.mock.invocationCallOrder[0]).toBeLessThan(r.applyResponsiveZoom.mock.invocationCallOrder[0])
+  })
+
+  test('a score that is not shown keeps the level and is laid out again when it is shown', async () => {
+    const s = zoomSetup()
+    const a = cardOfXml(xml), b = cardOfXml(xml + '<!-- b -->')
+    s.panel.show(a); await flush(); s.panel.show(b); await flush()
+    const [ra, rb] = s.renderers
+    const before = ra.applyResponsiveZoom.mock.calls.length
+    q(s, '.notation-zoom-in').click()
+    expect(rb.setUserZoom).toHaveBeenLastCalledWith(1.1, { redraw: true })
+    expect(ra.setUserZoom).toHaveBeenLastCalledWith(1.1, { redraw: false })
+    s.panel.show(a); await flush()
+    expect(ra.applyResponsiveZoom.mock.calls.length).toBe(before + 1)
+  })
+
+  test('a level saved elsewhere is picked up when the panel is shown', async () => {
+    const s = zoomSetup(); const c = cardOfXml(xml); s.panel.show(c); await flush()
+    localStorage.setItem(KEY, '1.25')
+    s.panel.show(c); await flush()
+    expect(s.renderers[0].setUserZoom).toHaveBeenLastCalledWith(1.25, { redraw: true })
+    expect(q(s, '.notation-zoom-reset').textContent).toBe('125%')
+  })
+
+  test('Ctrl + wheel over the score zooms it and is kept from the page; a plain wheel scrolls', async () => {
+    const s = zoomSetup(); s.panel.show(cardOfXml(xml)); await flush()
+    const wheel = (init) => { const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }); q(s, '.notation-score').dispatchEvent(e); return e }
+    expect(wheel({ deltaY: -100 }).defaultPrevented).toBe(false)
+    expect(q(s, '.notation-zoom-reset').textContent).toBe('100%')
+    expect(wheel({ deltaY: -100, ctrlKey: true }).defaultPrevented).toBe(true)
+    expect(q(s, '.notation-zoom-reset').textContent).toBe('110%')
+  })
+
+  test('a renderer without zoom is left alone', async () => {
+    const s = setup(); s.panel.show(s.card); await flush()
+    expect(() => s.el.querySelector('.notation-zoom-in').click()).not.toThrow()
   })
 })

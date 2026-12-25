@@ -1,7 +1,7 @@
 // Notation panel: shows a clip's MusicXML score and moves a playhead along it
 // as the video plays. The panel owns only its own element; the host wires it to
 // the video and saves the card when the timing changes.
-import { createMusicRenderer } from '../music-render.js'
+import { createMusicRenderer, clampSheetZoom, stepSheetZoom, readSheetZoom, writeSheetZoom, wheelZoomSteps, SHEET_ZOOM_MIN, SHEET_ZOOM_MAX } from '../music-render.js'
 import { createMusicPlayer, buildScheduleFromMusicXml } from '../music-player.js'
 import { createSourceControls, replaceNotation, openInScoreUrl } from './notation-sources.js'
 import {
@@ -176,6 +176,16 @@ export function createNotationPanel(el, {
   const namesLabel = doc.createElement('label'); namesLabel.className = 'notation-names-label'
   const namesBox = doc.createElement('input'); namesBox.type = 'checkbox'; namesBox.className = 'notation-names'
   namesLabel.append(namesBox, ' Note names')
+  // Zoom: smaller, the level (press for 100%), larger.
+  const zoomRow = doc.createElement('span'); zoomRow.className = 'notation-zoom'
+  zoomRow.setAttribute('role', 'group'); zoomRow.setAttribute('aria-label', 'Score zoom')
+  const zoomOut = button(doc, 'notation-zoom-out', '−', 'Make the score smaller (Ctrl or Cmd + wheel)')
+  zoomOut.setAttribute('aria-label', 'Make the score smaller')
+  const zoomReset = button(doc, 'notation-zoom-reset', '100%', 'Score zoom. Press for 100%')
+  const zoomIn = button(doc, 'notation-zoom-in', '+', 'Make the score larger (Ctrl or Cmd + wheel)')
+  zoomIn.setAttribute('aria-label', 'Make the score larger')
+  const zoomText = doc.createElement('span'); zoomText.className = 'notation-zoom-text'; zoomText.textContent = 'Zoom'
+  zoomRow.append(zoomText, zoomOut, zoomReset, zoomIn)
   const clipLabel = doc.createElement('label'); clipLabel.className = 'notation-clip-bars-label'; clipLabel.hidden = true
   const clipBox = doc.createElement('input'); clipBox.type = 'checkbox'; clipBox.className = 'notation-clip-bars'
   clipLabel.title = 'Show only the bars this clip plays'
@@ -205,7 +215,7 @@ export function createNotationPanel(el, {
   const menuList = doc.createElement('div'); menuList.className = 'notation-menu-list'
   const syncToggle = button(doc, 'notation-sync-toggle', 'Sync score', 'Set when the bars of the score are heard')
   syncToggle.setAttribute('aria-expanded', 'false')
-  menuList.append(namesLabel, clipLabel, syncToggle, change, fillBtn, openScore, remove)
+  menuList.append(namesLabel, clipLabel, zoomRow, syncToggle, change, fillBtn, openScore, remove)
   menu.append(menuBtn, menuList)
   row.append(playBtn, metroLabel, metroVolLabel, muteLabel, menu)
   // The sync bar: the steps of syncing in the order they are done.
@@ -297,6 +307,38 @@ export function createNotationPanel(el, {
   function refreshNames(e) {
     if (e && e.state === 'ready' && e.names && typeof e.r.refreshNoteNames === 'function') { try { e.r.refreshNoteNames() } catch (_) {} }
   }
+  // The zoom level is one choice for the device, shared by every panel and by the music app's sheet.
+  let zoom = readSheetZoom(store())
+  function showZoom() {
+    const pct = Math.round(zoom * 100) + '%'
+    zoomReset.textContent = pct
+    zoomReset.setAttribute('aria-label', `Score zoom ${pct}. Press for 100%`)
+    zoomOut.disabled = zoom <= SHEET_ZOOM_MIN
+    zoomIn.disabled = zoom >= SHEET_ZOOM_MAX
+  }
+  showZoom()
+  // The score shown is laid out again now; a score that is hidden or still loading keeps the level
+  // and is laid out when it is next shown (see relayout).
+  function setZoom(level, { save = true } = {}) {
+    const next = clampSheetZoom(level)
+    if (next === zoom) return
+    zoom = next
+    const shown = cache.get(xml)
+    cache.forEach((e) => {
+      if (typeof e.r.setUserZoom !== 'function') return
+      const now = e === shown && e.state === 'ready' && e.host.clientWidth > 0
+      try { e.r.setUserZoom(zoom, { redraw: now }) } catch (_) {}
+      if (!now) e.laidW = 0
+    })
+    if (save) writeSheetZoom(store(), zoom)
+    showZoom()
+    refreshNames(shown)
+    scheduleMarks()
+  }
+  function syncZoom() {
+    const z = readSheetZoom(store())
+    if (z !== zoom) setZoom(z, { save: false })
+  }
   function syncNames() {
     const on = readNames()
     if (on !== noteNames) { noteNames = on; namesBox.checked = on }
@@ -368,6 +410,7 @@ export function createNotationPanel(el, {
     score.appendChild(host)
     let r
     try { r = makeRenderer(host, { onNoteClick }) } catch (err) { host.remove(); throw err }
+    if (typeof r.setUserZoom === 'function') { try { r.setUserZoom(zoom) } catch (_) {} }
     if (typeof r.setNoteNameOptions === 'function') { try { r.setNoteNameOptions({ fit: NOTE_NAME_FIT, onFit: namesFitChanged }) } catch (_) {} }
     e = { key, host, r, state: 'loading' }
     cache.set(key, e)
@@ -695,6 +738,7 @@ export function createNotationPanel(el, {
     syncNarrow()
     startMetroTimer()
     syncNames()
+    syncZoom()
     clipBox.checked = readClipBars()
     // A score the learner may not change (another user's song) keeps only the
     // controls that read: the score, Play notation and Mute.
@@ -1038,6 +1082,16 @@ export function createNotationPanel(el, {
   })
   playBtn.addEventListener('click', () => { if (playing || pending) stopPlayback(); else startPlayback() })
   muteBox.addEventListener('change', setMute)
+  zoomOut.addEventListener('click', () => setZoom(stepSheetZoom(zoom, -1)))
+  zoomIn.addEventListener('click', () => setZoom(stepSheetZoom(zoom, 1)))
+  zoomReset.addEventListener('click', () => setZoom(1))
+  const wheelSteps = wheelZoomSteps()
+  score.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey && !e.metaKey) return
+    e.preventDefault() // the score zooms, not the page
+    const step = wheelSteps(e)
+    if (step) setZoom(stepSheetZoom(zoom, step))
+  }, { passive: false })
   namesBox.addEventListener('change', () => {
     noteNames = namesBox.checked
     const st = store(); try { if (st) st.setItem(NOTE_NAMES_KEY, noteNames ? '1' : '0') } catch (_) {}
@@ -1081,7 +1135,8 @@ export function createNotationPanel(el, {
   win0.addEventListener('scroll', moved, true)
   win0.addEventListener('resize', moved)
   menu.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menu.open) { e.preventDefault(); e.stopPropagation(); closeMenu(); menuBtn.focus() } })
-  menuList.addEventListener('click', closeMenu)
+  // A choice closes the list; the zoom buttons are pressed several times in a row, so they keep it open.
+  menuList.addEventListener('click', (e) => { if (!zoomRow.contains(e.target)) closeMenu() })
   change.addEventListener('click', () => { changeBox.hidden = !changeBox.hidden })
   remove.addEventListener('click', removeNotation)
   retry.addEventListener('click', () => { if (xml) render() })

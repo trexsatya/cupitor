@@ -896,6 +896,11 @@
       <summary id="pieceNoteSummary">📝 Notes</summary>
       <textarea id="pieceNote" rows="4" placeholder="What to work on in this piece — fingering, tempo, the bars that keep going wrong…"></textarea>
     </details>
+    <span id="sheetZoom" class="sheet-zoom" role="group" aria-label="Sheet zoom">
+      <button id="sheetZoomOutBtn" class="btn" title="Make the sheet smaller (Ctrl or Cmd + wheel)" aria-label="Make the sheet smaller">−</button>
+      <button id="sheetZoomResetBtn" class="btn" title="Sheet zoom. Click for 100%" aria-label="Sheet zoom 100%. Click for 100%">100%</button>
+      <button id="sheetZoomInBtn" class="btn" title="Make the sheet larger (Ctrl or Cmd + wheel)" aria-label="Make the sheet larger">+</button>
+    </span>
     <button id="previewFullscreenBtn" class="btn" title="Toggle fullscreen"><span class="ic">⛶</span><span class="txt">Fullscreen</span></button>
     <button id="previewCloseBtn" class="btn" title="Close"><span class="ic">✕</span><span class="txt">Close</span></button>
     <span id="previewMsg"></span>
@@ -1489,7 +1494,8 @@ Can you hear it?       &gt; ask()"></textarea>
   import { openModal } from './music-modal.js';
   import { createDrawer } from './music-drawer.js';
   import { createMusicRenderer, resolveMatchMeasures, collapsedChordSpans, groupsInsideBars, formatMeasureRanges,
-    parseBarRange, renderAlignedSegments } from './music-render.js';
+    parseBarRange, renderAlignedSegments, clampSheetZoom, stepSheetZoom, readSheetZoom, writeSheetZoom, wheelZoomSteps,
+    SHEET_ZOOM_MIN, SHEET_ZOOM_MAX, SHEET_ZOOM_KEY } from './music-render.js';
   import { init as initFretboard } from './fretboard-panel.js';
   import { noteCountOfXml } from './fingering-notes.js';
   import { chordDisplayName } from './music-chords.js';
@@ -1792,6 +1798,41 @@ Can you hear it?       &gt; ask()"></textarea>
   let currentOffset = 0;
   const toPrintedMeasure = (seq) => (Number.isFinite(seq) ? seq - currentOffset : seq);
   const toSeqMeasure = (printed) => (Number.isFinite(printed) ? printed + currentOffset : printed);
+  // Sheet zoom: one level for this device, on top of the size that fits the sheet's width. The −, 100%
+  // and + buttons in the piece header change it, and so does a wheel over the sheet with Ctrl or Cmd held.
+  const sheetZoomStore = () => { try { return window.localStorage; } catch (_) { return null; } };
+  let sheetZoom = readSheetZoom(sheetZoomStore());
+  function showSheetZoom() {
+    const pct = Math.round(sheetZoom * 100) + '%';
+    const reset = document.getElementById('sheetZoomResetBtn');
+    reset.textContent = pct;
+    reset.setAttribute('aria-label', `Sheet zoom ${pct}. Click for 100%`);
+    document.getElementById('sheetZoomOutBtn').disabled = sheetZoom <= SHEET_ZOOM_MIN;
+    document.getElementById('sheetZoomInBtn').disabled = sheetZoom >= SHEET_ZOOM_MAX;
+  }
+  function setSheetZoom(level, { save = true } = {}) {
+    sheetZoom = clampSheetZoom(level);
+    // A sheet that is not on screen (the piece is closed) only keeps the level; opening a piece lays it out.
+    const shown = document.getElementById('osmdPreview').offsetWidth > 0;
+    if (renderer) { try { sheetZoom = renderer.setUserZoom(sheetZoom, { redraw: shown }); } catch (e) { console.warn('sheet zoom failed', e); } }
+    if (save) writeSheetZoom(sheetZoomStore(), sheetZoom);
+    showSheetZoom();
+  }
+  document.getElementById('sheetZoomOutBtn').onclick = () => setSheetZoom(stepSheetZoom(sheetZoom, -1));
+  document.getElementById('sheetZoomInBtn').onclick = () => setSheetZoom(stepSheetZoom(sheetZoom, 1));
+  document.getElementById('sheetZoomResetBtn').onclick = () => setSheetZoom(1);
+  {
+    const wheelSteps = wheelZoomSteps();
+    document.getElementById('osmdPreview').addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();   // the sheet zooms, not the page
+      const step = wheelSteps(e);
+      if (step) setSheetZoom(stepSheetZoom(sheetZoom, step));
+    }, { passive: false });
+  }
+  // A level set in another tab or in a Practice score is taken up here too.
+  window.addEventListener('storage', (e) => { if (e.key === SHEET_ZOOM_KEY) setSheetZoom(readSheetZoom(sheetZoomStore()), { save: false }); });
+  showSheetZoom();
   function ensureRenderer() {
     if (!renderer) {
       renderer = createMusicRenderer(document.getElementById('osmdPreview'),
@@ -1802,6 +1843,7 @@ Can you hear it?       &gt; ask()"></textarea>
           // The compare panes wear the sheet's colours; a repaint of the sheet is a repaint of theirs.
           // The fretboard steps only the drawn bars: after a draw it checks whether they changed.
           onAfterRender: () => { cmpRecolor(); if (fbPanel) fbPanel.syncDrawnBars(); } });
+      renderer.setUserZoom(sheetZoom);
       fbPanel = initFretboard(renderer, {
         panel: document.getElementById('fretboardPanel'),
         srcGuessed: document.getElementById('fbSrcGuessed'),
@@ -5109,7 +5151,7 @@ Can you hear it?       &gt; ask()"></textarea>
     // lines each, and the fix (zoom out, or narrow the segment) is the reader's to make.
     // Say when the sheet was shrunk to make the phrases fit, so a suddenly smaller score is explained
     // rather than mysterious — and name the ones that still would not fit even at the floor.
-    const zoomed = res.zoom != null && res.zoom < 0.99 ? ` · shrunk to ${Math.round(res.zoom * 100)}% to fit` : '';
+    const zoomed = res.shrunk != null && res.shrunk < 0.99 ? ` · shrunk to ${Math.round(res.shrunk * 100)}% of its size to fit` : '';
     autoPhraseMsg(`Aligned ${pick.what} — ${res.systems.length} lines${zoomed}`
       + (res.wrapped.length
         ? ` · ${res.wrapped.map((m) => `m${m}`).join(', ')} still need more than one line`

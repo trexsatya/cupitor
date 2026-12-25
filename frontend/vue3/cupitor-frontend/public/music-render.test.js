@@ -1103,6 +1103,16 @@ describe('highlightExtraNotes persistence', () => {
     expect(fillOf(osmd)).toBe('#000000');
   });
 
+  test('a change of zoom level keeps the lit noteheads lit in their colour', async () => {
+    const osmd = fakeGraphicOsmd();
+    const r = createMusicRenderer(document.createElement('div'), { osmdFactory: () => osmd });
+    await r.loadDetail({ format: 'musicxml', source: '<xml/>' });
+    expect(r.highlightNoteGroup([{ measure: 1, pc: 0, inBar: 0 }], [1, 1], 1)).toHaveLength(1);
+    const lit = fillOf(osmd);
+    r.setUserZoom(1.5);
+    expect(fillOf(osmd)).toBe(lit);
+  });
+
   test('loading a new piece drops stale added-note marks', async () => {
     const osmd = fakeGraphicOsmd();
     const r = createMusicRenderer(document.createElement('div'), { osmdFactory: () => osmd });

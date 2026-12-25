@@ -283,6 +283,45 @@ export function responsiveZoom(viewportWidth) {
   return clamp(viewportWidth / ZOOM_BASELINE_PX, 0.4, 1.0);
 }
 
+// The reader's zoom level for a sheet: a factor on top of the fit-to-width size, 1 = 100%.
+export const SHEET_ZOOM_LEVELS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+export const SHEET_ZOOM_MIN = SHEET_ZOOM_LEVELS[0];
+export const SHEET_ZOOM_MAX = SHEET_ZOOM_LEVELS[SHEET_ZOOM_LEVELS.length - 1];
+export const SHEET_ZOOM_KEY = 'cupitor:music:sheetZoom';   // one level for the device, shared by every sheet
+export function clampSheetZoom(level) {
+  const z = typeof level === 'string' ? parseFloat(level) : level;
+  return (typeof z === 'number' && Number.isFinite(z) && z > 0) ? clamp(z, SHEET_ZOOM_MIN, SHEET_ZOOM_MAX) : 1;
+}
+// The next level above (dir > 0) or below the current one; the ends stay where they are.
+export function stepSheetZoom(level, dir) {
+  const z = clampSheetZoom(level), eps = 1e-6;
+  if (dir > 0) return SHEET_ZOOM_LEVELS.find((l) => l > z + eps) || SHEET_ZOOM_MAX;
+  return [...SHEET_ZOOM_LEVELS].reverse().find((l) => l < z - eps) || SHEET_ZOOM_MIN;
+}
+export function readSheetZoom(storage) {
+  try { return clampSheetZoom(storage && storage.getItem(SHEET_ZOOM_KEY)); } catch (_) { return 1; }
+}
+export function writeSheetZoom(storage, level) {
+  try { if (storage) storage.setItem(SHEET_ZOOM_KEY, String(clampSheetZoom(level))); } catch (_) {}
+}
+// Turns wheel events into zoom steps: fn(event) → +1 (larger), −1 (smaller) or 0. Only a wheel with
+// Ctrl or Cmd held counts (a trackpad pinch arrives as one). A pinch comes as many small moves, so
+// they add up to a step; one event is one step at most; a pause starts the count again.
+export function wheelZoomSteps({ perStep = 40, idleMs = 250 } = {}) {
+  let sum = 0, last = -Infinity;
+  return (e) => {
+    if (!e || !(e.ctrlKey || e.metaKey) || !Number.isFinite(e.deltaY) || !e.deltaY) return 0;
+    const t = Number.isFinite(e.timeStamp) ? e.timeStamp : Date.now();
+    if (t - last > idleMs) sum = 0;
+    last = t;
+    sum += e.deltaY * (e.deltaMode === 1 ? 16 : 1);   // a wheel that reports lines
+    if (Math.abs(sum) < perStep) return 0;
+    const step = sum < 0 ? 1 : -1;
+    sum = 0;
+    return step;
+  };
+}
+
 // Pure: cluster notehead vertical extents into systems (wrapped staff lines). `mids` is
 // [{top,bottom,mid}] sorted by `mid` ascending; a vertical gap between consecutive mids greater
 // than `gap` starts a new system. Returns [{top,bottom}] per system, top→bottom. NOTE: OSMD
@@ -1331,6 +1370,8 @@ export function createMusicRenderer(container, opts = {}) {
   let scrollBox = null;        // the element that actually scrolls the score (the mobile preview panel)
   let wantScrollTop = null;
   let settleUntil = 0;
+  let zoomAnchor = null;       // the bar a change of zoom level keeps in place (see setUserZoom)
+  let zoomAnchorAt = 0;        // when it was last used: it holds only for steps made one after another
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('scroll', (e) => {
       if (Date.now() < settleUntil) return;
@@ -1339,6 +1380,7 @@ export function createMusicRenderer(container, opts = {}) {
       if (!el || !el.contains || !container || !el.contains(container)) return;   // not a box the score sits in
       scrollBox = el;
       wantScrollTop = el.scrollTop;
+      zoomAnchor = null;   // the reader chose a new place
     }, true);
   }
   function restoreScroll() {
@@ -1380,6 +1422,7 @@ export function createMusicRenderer(container, opts = {}) {
         if (cb != null && cb === between.at && placed === between.left) positionCursorBetween(between.beat, true); else between = null;
       } catch (_) { between = null; }
     }
+    settleUntil = Date.now() + 400;   // counted from the end of the render too: a long one must not outlast it
     restoreScroll();
     // Again once layout has settled: the SVG's final height can land after this call returns, and a
     // restore against the old height is a restore to the wrong place.
@@ -1433,6 +1476,8 @@ export function createMusicRenderer(container, opts = {}) {
   let chordsSuppressed = false;  // the labels are hidden whatever showChords says (fingering marks are on the sheet)
   let dimConnectors = true;      // grey out beams/stems/slurs by default to cut visual noise
   let currentZoom = 1;           // OSMD zoom in effect; system-gap detection must scale with it
+  let fitZoom = 1;               // the size that fits the width last laid out for (see responsiveZoom)
+  let userZoom = 1;              // the reader's zoom level on top of it (see setUserZoom)
   let currentKey = null;         // piece key (e.g. 'C'), for the chord detector's power-chord fallback
   let automaticKeyHint = null, savedKeyOverride = null;
   let globalChordMatch = false;  // when on, clicking a chord name highlights EVERY complete
@@ -3461,7 +3506,12 @@ export function createMusicRenderer(container, opts = {}) {
     return getGuessedChordSequence();
   }
 
-  function setZoom(factor) { currentZoom = factor || 1; osmd.Zoom = factor; redraw(); }
+  function setZoom(factor) {
+    // Bars widened to make room for their beat counts were widened for the old size: start from the
+    // engraved widths, and the render fits them for the new one.
+    if (factor !== osmd.Zoom) restoreCounterBarWidths();
+    currentZoom = factor || 1; osmd.Zoom = factor; redraw();
+  }
 
   // The noteheads lit now, as {measure, midi, inBar, color}: an identity that survives a render
   // (measure + pitch + position from the barline, as applyExtraNoteHighlight matches marks).
@@ -3496,11 +3546,80 @@ export function createMusicRenderer(container, opts = {}) {
     });
   }
 
+  // With phrases aligned, draws the sheet smaller, step by step, until no phrase wraps or a floor is
+  // reached. Returns the lines as drawn and the phrases that still wrap.
+  const ALIGN_ZOOM_FLOOR = 0.35;
+  function shrinkUntilPhrasesFit() {
+    let systems = renderedSystems();
+    let wrapped = wrappedPhrases(systems, alignBars);
+    if (alignBars) {
+      for (let i = 0; i < 12 && wrapped.length && osmd.Zoom > ALIGN_ZOOM_FLOOR; i++) {
+        osmd.Zoom = Math.max(ALIGN_ZOOM_FLOOR, osmd.Zoom * 0.85);
+        redraw();
+        systems = renderedSystems();
+        wrapped = wrappedPhrases(systems, alignBars);
+      }
+    }
+    return { systems, wrapped };
+  }
+  // The sheet is drawn at the size that fits its width, times the reader's zoom level.
+  function fitTo(viewportWidth) { fitZoom = responsiveZoom(viewportWidth); setZoom(fitZoom * userZoom); }
   // A re-layout of the same piece for a new width: the lit noteheads stay lit.
   function relayout(viewportWidth) {
     const lit = snapshotLitNotes();
-    setZoom(responsiveZoom(viewportWidth));
+    fitTo(viewportWidth);
     relightNotes(lit);
+  }
+  // The drawn bar at the top of what the reader sees in the box they scroll, and how far below the
+  // box's top it sits; null when the reader has not scrolled.
+  function topBarInView() {
+    try {
+      if (!scrollBox || !container || !container.querySelectorAll) return null;
+      const top = scrollBox === document.scrollingElement ? 0 : scrollBox.getBoundingClientRect().top;
+      // A drawn bar carries its measure number as its id, once per staff, the top staff first.
+      const bars = [...container.querySelectorAll('.vf-measure')];
+      for (let i = 0; i < bars.length; i++) {
+        const r = bars[i].getBoundingClientRect();
+        if (r.top + r.height / 2 > top) {   // the first bar that is at least half in view
+          const staff = bars.slice(0, i).filter((b) => b.id === bars[i].id).length;
+          return { id: bars[i].id, staff, offset: r.top - top, top };
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+  function scrollBarBackIntoPlace(was) {
+    try {
+      if (!was) return;
+      const bar = [...container.querySelectorAll('.vf-measure')].filter((b) => b.id === was.id)[was.staff];
+      if (!bar) return;
+      const moved = bar.getBoundingClientRect().top - was.top - was.offset;
+      if (Math.abs(moved) < 1) return;
+      // The box may still be too short to scroll that far (the page around the sheet settles a moment
+      // later), so the place is kept as asked and restoreScroll goes there once it can.
+      wantScrollTop = Math.max(0, scrollBox.scrollTop + moved);
+      restoreScroll();
+      setTimeout(restoreScroll, 120);
+    } catch (_) {}
+  }
+  // The reader's zoom level (1 = 100%, kept within SHEET_ZOOM_MIN..MAX). The sheet is laid out again
+  // at the new size: the lit noteheads stay lit and the bar at the top of the view stays there.
+  // `redraw: false` only keeps the level, for a sheet that is laid out later. Returns the level in effect.
+  function setUserZoom(level, { redraw: draw = true } = {}) {
+    const next = clampSheetZoom(level);
+    if (next === userZoom) return userZoom;
+    userZoom = next;
+    if (!draw || !sourceXml) return userZoom;
+    // The same bar is kept through several steps in a row: the lines wrap differently at each size, so
+    // picking the top bar afresh each time would end somewhere else after going in and back out.
+    const bar = (zoomAnchor && Date.now() - zoomAnchorAt < 2000) ? zoomAnchor : topBarInView();
+    zoomAnchor = bar; zoomAnchorAt = Date.now();
+    const lit = snapshotLitNotes();
+    setZoom(fitZoom * userZoom);
+    if (alignBars) shrinkUntilPhrasesFit();   // aligned phrases stay one to a line (see setPhraseAlign)
+    relightNotes(lit);
+    scrollBarBackIntoPlace(bar);
+    return userZoom;
   }
 
   // The pickup/anacrusis shift between the app's sequential numbering (music-encoding counts the
@@ -3679,6 +3798,7 @@ export function createMusicRenderer(container, opts = {}) {
       alignBars = null;            // a fresh piece is drawn as engraved
       sheetDecorator = typeof opts.decorator === 'function' ? opts.decorator : null;
       wantScrollTop = null;        // a new piece opens at its beginning, not at the last one's place
+      zoomAnchor = null;
       applyAlignRules();
       await queueReload(() => osmd.load(loadedXml()));
       counterBarWidths.clear();
@@ -3735,20 +3855,12 @@ export function createMusicRenderer(container, opts = {}) {
       // the guess is wrong. Bounded and render-only (the breaks are already in the loaded XML), and it
       // stops at a floor — some phrases are simply too long for the window, and a sheet shrunk to nothing
       // helps no one.
-      const ZOOM_FLOOR = 0.35;
-      let systems = renderedSystems();
-      let wrapped = wrappedPhrases(systems, alignBars);
-      if (alignBars) {
-        for (let i = 0; i < 5 && wrapped.length && osmd.Zoom > ZOOM_FLOOR; i++) {
-          osmd.Zoom = Math.max(ZOOM_FLOOR, osmd.Zoom * 0.85);
-          redraw();
-          systems = renderedSystems();
-          wrapped = wrappedPhrases(systems, alignBars);
-        }
-      }
+      const { systems, wrapped } = shrinkUntilPhrasesFit();
       const starts = systems.map((s) => s.xs.join(','));
       const common = starts.filter((s) => s === starts[1]).length;   // [0] holds the clef, so compare to [1]
-      return { on: !!alignBars, systems, aligned: alignBars ? common : 0, wrapped, zoom: osmd.Zoom };
+      // `shrunk` is the size drawn as a share of the size the sheet has without aligning (1 = not shrunk).
+      return { on: !!alignBars, systems, aligned: alignBars ? common : 0, wrapped, zoom: osmd.Zoom,
+        shrunk: currentZoom > 0 ? Math.min(1, osmd.Zoom / currentZoom) : 1 };
     }); },
     // Reload the sheet through fn(xml) → xml (null clears it); view state is kept.
     setSheetDecorator(fn) {
@@ -4444,7 +4556,9 @@ export function createMusicRenderer(container, opts = {}) {
       try { window.scrollTo({ top: next, behavior: 'smooth' }); } catch (_) { window.scrollTo(0, next); }
       return true;
     },
-    applyResponsiveZoom(viewportWidth) { setZoom(responsiveZoom(viewportWidth)); },
+    applyResponsiveZoom(viewportWidth) { fitTo(viewportWidth); },
     relayout,
+    setUserZoom,
+    getUserZoom() { return userZoom; },
   };
 }

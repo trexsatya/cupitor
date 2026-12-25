@@ -74,6 +74,11 @@
    margin-right: 5px;
 }
 
+/* Sheet zoom in the piece header: smaller, the level (click for 100%), larger. */
+.sheet-zoom { display:inline-flex; align-items:center; gap:2px; }
+.sheet-zoom .btn { min-width:2em; justify-content:center; }
+.sheet-zoom #sheetZoomResetBtn { min-width:3.6em; font-variant-numeric:tabular-nums; }
+
 /* Buttons: one consistent, smooth look. Each button carries an icon (.ic) and a text label
    (.txt); desktop shows the text, mobile collapses to the icon for a tighter, app-like UI. */
 .btn {
