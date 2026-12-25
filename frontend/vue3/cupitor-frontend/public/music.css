@@ -75,8 +75,14 @@
 }
 
 /* Practice timer: its top-bar button, the panel under it, and its popups. */
-#tbTimer .tb-timer-left { margin-left:.35em; font-variant-numeric:tabular-nums; font-weight:600; }
-#tbTimer.timer-running { border-color:#2563eb; }
+.timer-btn .tb-timer-left { margin-left:.35em; font-variant-numeric:tabular-nums; font-weight:600; }
+.timer-btn .tb-timer-left[hidden] { display:none; }
+.timer-btn.timer-running { border-color:#2563eb; }
+/* The piece header's timer button shows where the top bar is out of sight: on a phone and in fullscreen. */
+#pieceTimerBtn { display:none; }
+#musicPreview:fullscreen #pieceTimerBtn { display:inline-flex; }
+#musicPreview:-webkit-full-screen #pieceTimerBtn { display:inline-flex; }   /* its own rule: a browser drops a whole list for one name it does not know */
+@media (max-width: 699.98px) { #pieceTimerBtn { display:inline-flex; } }
 .timer-panel { position:fixed; z-index:1200; box-sizing:border-box; max-width:calc(100vw - 12px); padding:.6rem .7rem; border:1px solid var(--bd-ddd);
   border-radius:10px; background:var(--bg-fff); box-shadow:0 8px 24px rgba(0,0,0,.25); }
 .timer-panel[hidden], .timer-row[hidden] { display:none; }

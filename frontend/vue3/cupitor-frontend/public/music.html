@@ -758,7 +758,7 @@
   <button id="tbLibrary" type="button" class="btn" aria-pressed="false" aria-label="Library" title="Library"><span class="ic">📚</span><span class="txt">📚 Library</span></button>
   <button id="tbSearch" type="button" class="btn" aria-pressed="true" aria-label="Search" title="Search"><span class="ic">🔎</span><span class="txt">🔎 Search</span></button>
   <button id="tbPractice" type="button" class="btn" aria-pressed="false" aria-controls="practiceSection" aria-label="Practice log" title="Practice log"><span class="ic">🗓️</span><span class="txt">🗓️ Practice log</span></button>
-  <button id="tbTimer" type="button" class="btn" aria-expanded="false" aria-label="Practice timer" title="Practice timer"><span aria-hidden="true">⏱</span><span class="tb-timer-left" hidden></span></button>
+  <button id="tbTimer" type="button" class="btn timer-btn" aria-expanded="false" aria-label="Practice timer" title="Practice timer"><span aria-hidden="true">⏱</span><span class="tb-timer-left" hidden></span></button>
   <button id="themeBtn" type="button" class="btn" aria-pressed="false" aria-label="Dark theme" title="Dark theme">🌙</button>
 </header>
 <div id="appLayout">
@@ -902,6 +902,7 @@
       <button id="sheetZoomResetBtn" class="btn" title="Sheet zoom. Click for 100%" aria-label="Sheet zoom 100%. Click for 100%">100%</button>
       <button id="sheetZoomInBtn" class="btn" title="Make the sheet larger (Ctrl or Cmd + wheel)" aria-label="Make the sheet larger">+</button>
     </span>
+    <button id="pieceTimerBtn" type="button" class="btn timer-btn" aria-expanded="false" aria-label="Practice timer" title="Practice timer"><span aria-hidden="true">⏱</span><span class="tb-timer-left" hidden></span></button>
     <button id="previewFullscreenBtn" class="btn" title="Toggle fullscreen"><span class="ic">⛶</span><span class="txt">Fullscreen</span></button>
     <button id="previewCloseBtn" class="btn" title="Close"><span class="ic">✕</span><span class="txt">Close</span></button>
     <span id="previewMsg"></span>
@@ -1801,7 +1802,7 @@ Can you hear it?       &gt; ask()"></textarea>
   const toPrintedMeasure = (seq) => (Number.isFinite(seq) ? seq - currentOffset : seq);
   const toSeqMeasure = (printed) => (Number.isFinite(printed) ? printed + currentOffset : printed);
   // Practice timer: a countdown behind the ⏱ button of the top bar (see music-timer.js).
-  const practiceTimer = initPracticeTimer({ button: document.getElementById('tbTimer'), openModal,
+  const practiceTimer = initPracticeTimer({ button: document.getElementById('tbTimer'), moreButtons: [document.getElementById('pieceTimerBtn')], openModal,
     storage: (() => { try { return window.localStorage; } catch (_) { return null; } })() });
   // Sheet zoom: one level for this device, on top of the size that fits the sheet's width. The −, 100%
   // and + buttons in the piece header change it, and so does a wheel over the sheet with Ctrl or Cmd held.

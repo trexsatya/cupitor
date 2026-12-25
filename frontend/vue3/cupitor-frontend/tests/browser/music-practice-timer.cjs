@@ -87,6 +87,22 @@ async function verify(browser, mobile) {
     await shot('timer-done-over-piece')
     await press('#timerDoneOk')
 
+    // With a piece open a phone has the timer button in the piece header, where the top bar is covered.
+    assert.equal(await page.locator('#pieceHeader #pieceTimerBtn').isVisible(), mobile, 'the piece header has the button on a phone only')
+    if (mobile) {
+      await press('#pieceTimerBtn')
+      await page.locator('#timerPanel').waitFor({ state: 'visible' }); await inWindow('#timerPanel')
+      const covered = await page.evaluate(() => { const b = document.querySelector('#timerStart').getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2).id })
+      assert.equal(covered, 'timerStart', 'the panel is above the open piece')
+      await page.locator('#timerMinutes').fill('3'); await press('#timerStart')
+      assert.match(await page.locator('#pieceTimerBtn .tb-timer-left').textContent(), /^(3:00|2:5\d)$/)
+      await shot('timer-piece-header')
+      await press('#pieceTimerBtn'); await press('#timerHide')
+      assert.equal(await page.locator('#pieceTimerBtn .tb-timer-left').isVisible(), false)
+      await press('#timerStop')
+      assert.equal((await saved()).endAt, null)
+    }
+
     // Closing a piece while a timer runs asks whether to continue; Space on the popup does not play the piece.
     await press('#previewCloseBtn')
     assert.equal(await page.locator('#timerResume').count(), 0, 'nothing is asked when no timer runs')
@@ -105,7 +121,7 @@ async function verify(browser, mobile) {
       assert.equal((await saved()).endAt, null)
     }
     assert.deepEqual(errors, [])
-    console.log(`${who}: practice timer passed (set and start, hide, reload question, stop, popup at 0, popup over an open piece, question on closing a piece)`)
+    console.log(`${who}: practice timer passed (set and start, hide, reload question, stop, popup at 0, popup over an open piece, ${mobile ? 'button in the piece header, ' : ''}question on closing a piece)`)
   } finally { await ctx.close() }
 }
 

@@ -1,4 +1,5 @@
-// Practice timer: a countdown set in minutes, behind a button of the top bar.
+// Practice timer: a countdown set in minutes, behind a button of the top bar. The piece header has a
+// second button for where the top bar is out of sight (a phone with a piece open, fullscreen).
 //
 // The button opens a small panel: minutes and Start, or, while the timer runs, the time left with
 // Hide time and Stop. The button itself shows the time left unless it is hidden. At 0 a popup says
@@ -51,12 +52,14 @@ function el(doc, tag, attrs = {}, ...children) {
   return node;
 }
 
-// Wires the timer to `button` (it must hold a .tb-timer-left element for the time). `openModal` is
-// music-modal's: it keeps Tab inside a popup and closes it on Escape.
-export function initPracticeTimer({ button, storage = null, openModal, now = () => Date.now(),
+// Wires the timer to `button` and to any `moreButtons`: each opens the same panel and shows the same
+// time (in its .tb-timer-left element). `openModal` is music-modal's: it keeps Tab inside a popup and
+// closes it on Escape.
+export function initPracticeTimer({ button: firstButton, moreButtons = [], storage = null, openModal, now = () => Date.now(),
   setTimer = (fn, ms) => setInterval(fn, ms), clearTimer = (id) => clearInterval(id) }) {
+  const buttons = [firstButton, ...moreButtons].filter(Boolean);
+  let button = firstButton;   // the one pressed last: the panel opens under it and focus goes back to it
   const doc = button.ownerDocument, win = doc.defaultView;
-  const leftLabel = button.querySelector('.tb-timer-left');
   const state = readTimer(storage);
   let ticking = null;
 
@@ -72,8 +75,7 @@ export function initPracticeTimer({ button, storage = null, openModal, now = () 
   const panel = el(doc, 'div', { id: 'timerPanel', class: 'timer-panel', role: 'dialog', 'aria-label': 'Practice timer' }, setRow, runRow, note);
   panel.hidden = true;
   doc.body.appendChild(panel);
-  button.setAttribute('aria-haspopup', 'dialog');
-  button.setAttribute('aria-controls', 'timerPanel');
+  buttons.forEach((b) => { b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-controls', 'timerPanel'); b.setAttribute('aria-expanded', 'false'); });
 
   const running = () => state.endAt != null;
   const left = () => (running() ? Math.max(0, state.endAt - now()) : 0);
@@ -85,11 +87,14 @@ export function initPracticeTimer({ button, storage = null, openModal, now = () 
     runRow.hidden = !on;
     panelLeft.textContent = on ? `${text} left` : '';
     hideBtn.textContent = state.hidden ? 'Show time' : 'Hide time';
-    if (leftLabel) { leftLabel.textContent = on && !state.hidden ? text : ''; leftLabel.hidden = !(on && !state.hidden); }
-    button.classList.toggle('timer-running', on);
     const label = !on ? 'Practice timer' : state.hidden ? 'Practice timer, running, time hidden' : `Practice timer, ${text} left`;
-    button.setAttribute('aria-label', label);
-    button.title = label;
+    buttons.forEach((b) => {
+      const leftLabel = b.querySelector('.tb-timer-left');
+      if (leftLabel) { leftLabel.textContent = on && !state.hidden ? text : ''; leftLabel.hidden = !(on && !state.hidden); }
+      b.classList.toggle('timer-running', on);
+      b.setAttribute('aria-label', label);
+      b.title = label;
+    });
   }
 
   function placePanel() {
@@ -100,6 +105,10 @@ export function initPracticeTimer({ button, storage = null, openModal, now = () 
   function openPanel() {
     if (!running()) minutes.value = String(state.minutes);
     note.textContent = '';
+    // In fullscreen only the fullscreen element is drawn, so the panel goes inside it.
+    const full = doc.fullscreenElement || doc.webkitFullscreenElement;
+    const host = full && full.contains(button) ? full : doc.body;
+    if (panel.parentElement !== host) host.appendChild(panel);
     panel.hidden = false;
     button.setAttribute('aria-expanded', 'true');
     show();
@@ -110,7 +119,7 @@ export function initPracticeTimer({ button, storage = null, openModal, now = () 
   function closePanel({ focus = false } = {}) {
     if (panel.hidden) return;
     panel.hidden = true;
-    button.setAttribute('aria-expanded', 'false');
+    buttons.forEach((b) => b.setAttribute('aria-expanded', 'false'));
     if (focus) button.focus();
   }
 
@@ -129,8 +138,9 @@ export function initPracticeTimer({ button, storage = null, openModal, now = () 
     try { const leave = doc.exitFullscreen || doc.webkitExitFullscreen; if (leave) Promise.resolve(leave.call(doc)).catch(() => {}); } catch (_) {}
     return doc.body;
   }
-  // A popup that is open when fullscreen starts or ends moves to where it can be seen.
+  // A popup that is open when fullscreen starts or ends moves to where it can be seen; the panel closes.
   ['fullscreenchange', 'webkitfullscreenchange'].forEach((ev) => doc.addEventListener(ev, () => {
+    closePanel();
     if (!popup || !popup.overlay.isConnected) return;
     const host = popupHost();
     if (popup.overlay.parentElement !== host) { const had = doc.activeElement; host.appendChild(popup.overlay); if (had && popup.overlay.contains(had)) had.focus(); }
@@ -210,13 +220,18 @@ export function initPracticeTimer({ button, storage = null, openModal, now = () 
     show();
   }
 
-  button.addEventListener('click', () => { if (panel.hidden) openPanel(); else closePanel(); });
+  buttons.forEach((b) => b.addEventListener('click', () => {
+    const same = b === button;
+    if (!panel.hidden) { closePanel(); if (same) return; }
+    button = b;
+    openPanel();
+  }));
   startBtn.addEventListener('click', () => start(minutes.value));
   minutes.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); start(minutes.value); } });
   stopBtn.addEventListener('click', () => { stop(); closePanel({ focus: true }); });
   hideBtn.addEventListener('click', () => setHidden(!state.hidden));
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePanel({ focus: true }); } });
-  doc.addEventListener('pointerdown', (e) => { if (!panel.hidden && !panel.contains(e.target) && !button.contains(e.target)) closePanel(); });
+  doc.addEventListener('pointerdown', (e) => { if (!panel.hidden && !panel.contains(e.target) && !buttons.some((b) => b.contains(e.target))) closePanel(); });
   if (win && win.addEventListener) {
     win.addEventListener('resize', () => { if (!panel.hidden) placePanel(); });
     // A tab in the background runs its timers slowly: catch up as soon as it is looked at again.

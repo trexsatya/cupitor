@@ -32,7 +32,7 @@ const IDS = [
   "originalViewBtn", "osmdPreview", "patIntervalBasis", "patKey", "patMode", "patProportional", "patternControls", "patternMsg",
   "pauseBtn", "phraseAlignBtn", "phraseFrom", "phraseInput", "phraseList", "phraseMsg", "phrasePanel", "phrasePanelBtn",
   "phrasePlayMode", "phrasePlayRow", "phraseTo", "phraseVisBtn", "pieceKeyAutomatic", "pieceKeyBadge", "pieceKeyOverride",
-  "pieceKeyPanel", "pieceKeySaveBtn", "pieceKeySaveStatus", "pieceList", "pieceNote", "pieceNoteSummary", "pieceNotesPanel",
+  "pieceKeyPanel", "pieceKeySaveBtn", "pieceKeySaveStatus", "pieceList", "pieceNote", "pieceNoteSummary", "pieceNotesPanel", "pieceTimerBtn",
   "pitchTol", "plAddField", "plClear", "plEntries", "plFieldName", "plFieldNames", "plFieldRows", "plFieldStatus",
   "plFieldValue", "plFormMsg", "plGoal", "plNotes", "plOverview", "plPiece", "plSave", "plStatus", "plViewEntries",
   "plViewOverview", "plWeek", "playBtn", "playTagsBtn", "practiceList", "practiceSection", "previewCloseBtn", "previewFullBtn",

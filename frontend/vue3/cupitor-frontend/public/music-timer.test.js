@@ -254,6 +254,48 @@ describe('practice timer', () => {
     expect(document.activeElement).toBe($('tbTimer'));
   });
 
+  test('a second button opens the same panel, shows the same time, and gets focus back', () => {
+    document.body.innerHTML = '<button id="tbTimer"><span class="tb-timer-left" hidden></span></button><button id="pieceTimerBtn"><span class="tb-timer-left" hidden></span></button>';
+    let t = 5000; const ticks = [];
+    initPracticeTimer({ button: $('tbTimer'), moreButtons: [$('pieceTimerBtn')], storage: memory(), openModal, now: () => t, setTimer: (fn) => { ticks.push(fn); return fn; }, clearTimer: () => {} });
+    $('pieceTimerBtn').click();
+    expect($('timerPanel').hidden).toBe(false);
+    expect($('pieceTimerBtn').getAttribute('aria-expanded')).toBe('true');
+    expect($('tbTimer').getAttribute('aria-expanded')).toBe('false');
+    $('timerMinutes').value = '2'; $('timerStart').click();
+    expect(document.activeElement).toBe($('pieceTimerBtn'));
+    for (const id of ['tbTimer', 'pieceTimerBtn']) {
+      expect($(id).querySelector('.tb-timer-left').textContent).toBe('2:00');
+      expect($(id).getAttribute('aria-label')).toBe('Practice timer, 2:00 left');
+      expect($(id).classList.contains('timer-running')).toBe(true);
+    }
+    // The other button moves the open panel to itself; the same button closes it.
+    $('pieceTimerBtn').click(); $('tbTimer').click();
+    expect($('timerPanel').hidden).toBe(false);
+    expect($('tbTimer').getAttribute('aria-expanded')).toBe('true');
+    expect($('pieceTimerBtn').getAttribute('aria-expanded')).toBe('false');
+    $('tbTimer').click();
+    expect($('timerPanel').hidden).toBe(true);
+    // A press on either button is not a press outside the panel.
+    $('tbTimer').click();
+    $('pieceTimerBtn').dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect($('timerPanel').hidden).toBe(false);
+  });
+
+  test('in fullscreen the panel opens inside the fullscreen element that holds its button', () => {
+    document.body.innerHTML = '<button id="tbTimer"><span class="tb-timer-left" hidden></span></button><div id="full"><button id="pieceTimerBtn"><span class="tb-timer-left" hidden></span></button></div>';
+    initPracticeTimer({ button: $('tbTimer'), moreButtons: [$('pieceTimerBtn')], storage: memory(), openModal });
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => $('full') });
+    try {
+      $('pieceTimerBtn').click();
+      expect($('timerPanel').parentElement).toBe($('full'));
+      document.dispatchEvent(new Event('fullscreenchange'));
+      expect($('timerPanel').hidden).toBe(true);
+    } finally { delete document.fullscreenElement; }
+    $('tbTimer').click();
+    expect($('timerPanel').parentElement).toBe(document.body);
+  });
+
   test('a timer that ran out while the page was closed shows the time-is-up popup', () => {
     const s = setup({ saved: { minutes: 10, endAt: 1000000 - 5000, hidden: true } });
     expect($('timerDone')).not.toBeNull();
