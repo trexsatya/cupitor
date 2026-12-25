@@ -131,6 +131,9 @@ async function check(browser) {
     const ts2 = await page.locator('.study-srt-timestamp').boundingBox()
     const r2 = await page.locator('#practiceMode .practice-card').boundingBox()
     at = await idx()
+    // After 3 idle seconds the controls fade, and the next tap only brings them back. A key press
+    // keeps them shown, so the tap that follows is a real tap however slow the machine is.
+    await page.keyboard.press('Shift')
     await page.touchscreen.tap(ts2.x + ts2.width / 2, ts2.y + ts2.height / 2)
     await page.waitForTimeout(300)
     assert.equal(await page.evaluate(() => window.__tsClicks), 1, 'a plain tap on the timestamp still seeks')
