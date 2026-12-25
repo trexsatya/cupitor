@@ -824,9 +824,11 @@
   <div id="searchView">
     <div id="searchPanel">
       <div>
-        <label><input type="radio" name="searchMode" value="chord" checked> Chord</label>
-        <label><input type="radio" name="searchMode" value="melody"> Melody</label>
-        <label><input type="radio" name="searchMode" value="notes"> Notes</label>
+        <label>Search by <select id="searchMode">
+          <option value="chord" selected>Chord</option>
+          <option value="melody">Melody</option>
+          <option value="notes">Notes</option>
+        </select></label>
       </div>
       <div id="chordMode">
         <div id="chips"></div>
@@ -854,7 +856,9 @@
           <button class="btn toggle" data-for="notesBeat" title="Notes may be spread over one beat, also across a bar line (broken chords). At least two of the query notes must sound together, so a one-voice arpeggio does not match. Off: all the notes must sound at the same moment."><span class="ic">🎼</span><span class="txt">within a beat</span></button>
           <button class="btn toggle" data-for="notesExact" title="No other note names in that moment or beat. With octaves: no other pitches."><span class="ic">🎯</span><span class="txt">exact</span></button>
           <button class="btn toggle" data-for="notesAnyKey" title="Match the same intervals in any key. With octaves: the same spacing, moved up or down."><span class="ic">🔀</span><span class="txt">any key</span></button>
+          <button class="btn toggle" data-for="notesOrdered" title="The notes in the order typed, lowest first: each next note is higher than the one before, in any octave and at any distance. A name may come twice (C E G C). Off: the notes in any order. Octave numbers already fix the pitches, so this changes nothing for them."><span class="ic">📶</span><span class="txt">low to high</span></button>
           <input type="checkbox" id="notesBeat" hidden>
+          <input type="checkbox" id="notesOrdered" hidden>
           <input type="checkbox" id="notesExact" hidden>
           <input type="checkbox" id="notesAnyKey" hidden>
         </div>
@@ -7268,7 +7272,7 @@ Can you hear it?       &gt; ask()"></textarea>
     box.appendChild(clr);
   }
   function currentMode() {
-    return document.querySelector('input[name="searchMode"]:checked').value;
+    return document.getElementById('searchMode').value;
   }
   function maxResultsVal() {
     const n = parseInt(document.getElementById('maxResults').value, 10);
@@ -7288,6 +7292,7 @@ Can you hear it?       &gt; ask()"></textarea>
         together: document.getElementById('notesBeat').checked ? 'beat' : 'sounding',
         exact: document.getElementById('notesExact').checked,
         any_key: document.getElementById('notesAnyKey').checked,
+        ordered: document.getElementById('notesOrdered').checked,
         max_results: maxResultsVal(),
       });
     }
@@ -7540,13 +7545,12 @@ Can you hear it?       &gt; ask()"></textarea>
       });
     });
   }
-  document.querySelectorAll('input[name="searchMode"]').forEach(radio => {
-    radio.onchange = () => {
-      document.getElementById('chordMode').style.display = currentMode() === 'chord' ? '' : 'none';
-      document.getElementById('melodyMode').style.display = currentMode() === 'melody' ? '' : 'none';
-      document.getElementById('notesMode').style.display = currentMode() === 'notes' ? '' : 'none';
-    };
-  });
+  document.getElementById('searchMode').onchange = () => {
+    document.getElementById('chordMode').style.display = currentMode() === 'chord' ? '' : 'none';
+    document.getElementById('melodyMode').style.display = currentMode() === 'melody' ? '' : 'none';
+    document.getElementById('notesMode').style.display = currentMode() === 'notes' ? '' : 'none';
+  };
+  document.getElementById('searchMode').onchange();   // a reload may keep the select's last choice
   document.getElementById('addChipBtn').onclick = addChip;
   document.getElementById('searchBtn').onclick = () => {
     let query;
@@ -7556,7 +7560,7 @@ Can you hear it?       &gt; ask()"></textarea>
     catch (e) { document.getElementById('searchMsg').textContent = 'Invalid query: ' + e.message; return; }
     const tagNote = tagFilter.size ? ` (tags: ${[...tagFilter].join(', ')})` : '';
     // Pieces whose index entry is short of what this search reads (no note timeline; no octaves for a search
-    // with octaves) are not searched until they are rebuilt.
+    // with octaves or low to high) are not searched until they are rebuilt.
     const skipNote = results.skipped ? ` · ${results.skipped} piece${results.skipped === 1 ? ' is' : 's are'} not searched yet: press Rebuild in Manage library with nothing ticked` : '';
     document.getElementById('searchMsg').textContent = `${results.length} match${results.length === 1 ? '' : 'es'}${tagNote}${skipNote}`;
     renderResults(results);

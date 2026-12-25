@@ -42,7 +42,8 @@ export function validateQuery(q) {
     const withOctave = toks.filter(t => t.midi !== null).length;
     if (withOctave && withOctave !== toks.length) return { ok: false, error: 'Give an octave for every note, or for none' };
     const distinct = new Set(toks.map(t => (withOctave ? t.midi : t.pc))).size;
-    if (distinct < 2) return { ok: false, error: 'Pick two or more notes' };
+    // low to high without octaves: a name typed twice is two notes (C C is a C and a higher C)
+    if ((q.ordered === true && !withOctave ? toks.length : distinct) < 2) return { ok: false, error: 'Pick two or more notes' };
     if (withOctave && distinct > MAX_PITCHED_NOTES) return { ok: false, error: `Pick at most ${MAX_PITCHED_NOTES} notes` };
     return { ok: true };
   }
@@ -71,6 +72,9 @@ export function parseQuery(input) {
       pcs: [...new Set(toks.map(t => t.pc))].sort((a, b) => a - b),
       // the exact MIDI pitches when the notes carry octaves, else null (any octave)
       pitches: toks[0].midi !== null ? [...new Set(toks.map(t => t.midi))].sort((a, b) => a - b) : null,
+      // low to high: the names in the order typed (a name may come twice), each higher than the one before
+      ordered: raw.ordered === true,
+      seq: toks.map(t => t.pc),
       together: raw.together === 'beat' ? 'beat' : 'sounding',
       exact: raw.exact === true,
       any_key: raw.any_key === true,
@@ -339,8 +343,11 @@ const TICKS_PER_BEAT = 48;   // the timeline's own resolution: every time here i
 //   the occurrence began.
 // A query with octaves (query.pitches) reads "name" as an exact pitch everywhere above, and "any key"
 // as any shift up or down that keeps the group's spacing. Notes stored without an octave never match it.
+// "Low to high" (query.ordered, a query without octaves): at a matching onset the notes in view must
+// also spell the names in the order typed (query.seq), each higher in pitch than the one before, at any
+// distance; the first occurrence's notes are then those, lowest first. It reads the notes' octaves.
 // Returns { count, first } or null. `first` describes the first occurrence: its bars and its notes (one
-// per query name, the earliest to start; indexes into the timeline plus {measure, pc, inBar, midi?}, where
+// per query name, the earliest to start, or the low-to-high chain; indexes into the timeline plus {measure, pc, inBar, midi?}, where
 // inBar is the start's offset in beats from the bar line, for the sheet highlight).
 export function matchNoteGroup(query, timeline) {
   if (!timeline || !timeline.length || !query.pcs || !query.pcs.length) return null;
@@ -355,7 +362,7 @@ export function matchNoteGroup(query, timeline) {
     const base = query.pcs.reduce((m, pc) => m | (1 << pc), 0);
     const rot = (m, t) => (((m << t) | (m >> (12 - t))) & 0xfff);
     const bit = (i) => timeline[i].pc;
-    for (let t = 0; t < (query.any_key ? 12 : 1); t++) targets.push({ full: rot(base, t), size: 12, bit });
+    for (let t = 0; t < (query.any_key ? 12 : 1); t++) targets.push({ full: rot(base, t), size: 12, bit, seq: (query.seq || []).map(pc => (pc + t) % 12) });
   } else {
     const q = query.pitches, K = q.length;
     const midis = timeline.map(n => n.midi).filter(m => m !== undefined);
@@ -384,6 +391,26 @@ export function matchNoteGroup(query, timeline) {
   const maskOf = (tg, idx) => idx.reduce((m, i) => m | (1 << tg.bit(i)), 0);
   const inTarget = (tg, i) => (tg.full >> tg.bit(i)) & 1;
   const covers = (tg, m) => (query.exact ? m === tg.full : (m & tg.full) === tg.full);
+  // Low to high (not with octaves, which fix the pitches already): the notes of `idx` that spell the
+  // target's names in order, each higher than the one before: for every name the lowest such note above
+  // the last one (of two at the same pitch, the earlier). null when the order is not there.
+  const ordered = query.ordered === true && !pitched;
+  const chainOf = (tg, idx) => {
+    const chain = [];
+    let floor = -Infinity;
+    for (const pc of tg.seq) {
+      let best = -1;
+      for (const i of idx) {
+        const m = timeline[i].midi;
+        if (m === undefined || timeline[i].pc !== pc || m <= floor) continue;
+        if (best < 0 || m < timeline[best].midi || (m === timeline[best].midi && st[i] < st[best])) best = i;
+      }
+      if (best < 0) return null;
+      chain.push(best);
+      floor = timeline[best].midi;
+    }
+    return chain;
+  };
   const onsets = [...new Set(st)].sort((x, y) => x - y);
   // A sweep: notes join `active` as the onsets advance (the timeline is in start order) and leave it once
   // they ended before the look-back. Sounding looks back 1 tick (to see notes ending exactly at the
@@ -407,7 +434,7 @@ export function matchNoteGroup(query, timeline) {
       const g = view.filter(i => inTarget(tg, i));
       return g.some((x, a) => g.some((y, b) => b > a && tg.bit(x) !== tg.bit(y) && Math.max(st[x], st[y]) < Math.min(en[x], en[y])));
     };
-    const valid = targets.filter(tg => covers(tg, pitched ? maskOf(tg, view) : shared) && (!beat || overlapped(tg)));
+    const valid = targets.filter(tg => covers(tg, pitched ? maskOf(tg, view) : shared) && (!beat || overlapped(tg)) && (!ordered || chainOf(tg, view)));
     if (!valid.length) { prevMatched = false; prevChosen = null; firstOpen = false; continue; }
     const chosen = (prevMatched && valid.includes(prevChosen)) ? prevChosen : valid[0];
     const mine = view.filter(i => inTarget(chosen, i));
@@ -428,7 +455,7 @@ export function matchNoteGroup(query, timeline) {
     prevMatched = true; prevChosen = chosen;
     if (!firstOpen) continue;
     if (!first) {
-      const picked = places.map((b) => {
+      const picked = ordered ? chainOf(chosen, view) : places.map((b) => {
         const at = view.filter(i => chosen.bit(i) === b);
         return at.reduce((best, i) => (st[i] < st[best] ? i : best), at[0]);
       });
@@ -473,7 +500,7 @@ function runChord(query, search) {
 
 // Entries the query cannot be read against are skipped, and the number skipped is returned as
 // `results.skipped` so the page can say so and point at Rebuild: for a Notes query an entry with no
-// `search.noteTimeline`, or one without octaves when the query has them; for a melody query with
+// `search.noteTimeline`, or one without octaves when the query has them or is low to high; for a melody query with
 // octaves (not by interval) an entry with a melody and no first pitch. Note-text pieces have no rhythm,
 // so no notes stack: a Notes query leaves them out without counting them.
 function runNotes(query, timeline) {
@@ -494,7 +521,7 @@ export function runQuery(input, entries) {
     if (query.type === 'notes') {
       if (e.format === 'note-text') continue;
       const timeline = parseNoteTimeline(search.noteTimeline);
-      if (!timeline || (query.pitches && !timeline.hasOctaves)) { skipped++; continue; }
+      if (!timeline || ((query.pitches || query.ordered) && !timeline.hasOctaves)) { skipped++; continue; }
       const m = runNotes(query, timeline);
       if (m) results.push({ pieceId: e.id, system: e.system, type: 'notes', score: m.score, match: m });
       continue;

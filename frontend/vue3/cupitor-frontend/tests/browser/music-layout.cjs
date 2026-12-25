@@ -28,7 +28,7 @@ const IDS = [
   "fbSvg", "findPatternBtn", "followChk", "fretboardPanel", "globalMatchChk", "guessBtn", "guessEndSec", "guessSec",
   "hearAllChk", "instrSel", "keyFilterBar", "loopChk", "loopGapSec", "managerSection", "maxGap", "maxResults", "mediaRow",
   "melodyMode", "melodyTokens", "metroChk", "metroPlayChk", "metroVol", "musicPreview", "nameFilter", "nameFilterCount",
-  "noteButtons", "noteNameChk", "notesAnyKey", "notesBeat", "notesExact", "notesMode", "notesNoteButtons", "notesTokens",
+  "noteButtons", "noteNameChk", "notesAnyKey", "notesBeat", "notesExact", "notesMode", "notesNoteButtons", "notesOrdered", "notesTokens",
   "originalViewBtn", "osmdPreview", "patIntervalBasis", "patKey", "patMode", "patProportional", "patternControls", "patternMsg",
   "pauseBtn", "phraseAlignBtn", "phraseFrom", "phraseInput", "phraseList", "phraseMsg", "phrasePanel", "phrasePanelBtn",
   "phrasePlayMode", "phrasePlayRow", "phraseTo", "phraseVisBtn", "pieceKeyAutomatic", "pieceKeyBadge", "pieceKeyOverride",
@@ -41,7 +41,7 @@ const IDS = [
   "rhythmPanel", "rhythmPanelBtn", "rhythmPlayMode", "rhythmProportional", "rhythmScanBtn", "rhythmSel", "rhythmUnit",
   "scriptAskBtn", "scriptBuildBtn", "scriptBuilder", "scriptDoing", "scriptErrors", "scriptGap", "scriptGutter", "scriptHelp",
   "scriptHelpBtn", "scriptLineNos", "scriptLineRun", "scriptMsg", "scriptNextBtn", "scriptPanel", "scriptPanelBtn", "scriptPos",
-  "scriptPrevBtn", "scriptRunBtn", "scriptSay", "scriptStage", "scriptStopBtn", "scriptText", "searchBtn", "searchMsg",
+  "scriptPrevBtn", "scriptRunBtn", "scriptSay", "scriptStage", "scriptStopBtn", "scriptText", "searchBtn", "searchMode", "searchMsg",
   "searchPanel", "searchView", "segFrom", "segTo", "srcSel", "startDelaySec", "startNextBtn", "startPrevBtn", "status",
   "strictExt", "suppressHint", "suppressModeChk", "suppressPanel", "systemLabel", "tagCheckAllBtn", "tagFilterBar", "tagInput",
   "tagList", "tagModeChk", "tagOptions", "tagPanel", "tagPanelBtn", "tagVisBtn", "tempoInput", "textInput", "themeBtn",
@@ -153,7 +153,7 @@ async function main() {
     assert.equal(await page.evaluate(() => document.activeElement.id), 'tbPractice', 'closing with the summary returns focus to the button');
 
     // Search, open the result: the matched notes light up in the piece area.
-    await page.locator('input[name="searchMode"][value="notes"]').check();
+    await page.locator('#searchMode').selectOption('notes');
     await page.locator('#notesTokens').fill('C E G');
     if (await page.locator('#notesBeat').isChecked()) await page.locator('.btn.toggle[data-for="notesBeat"]').click();
     await page.locator('#searchBtn').click();

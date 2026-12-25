@@ -82,7 +82,7 @@ describe('Notes query', () => {
     expect(parseQuery({ type: 'notes', notes: ['C#', 'Db', 'E'] }).pcs).toEqual([1, 4]);
   });
   test('buildNotesQuery defaults', () => {
-    expect(buildNotesQuery(['C', 'D'])).toEqual({ type: 'notes', notes: ['C', 'D'], together: 'sounding', exact: false, any_key: false, max_results: undefined });
+    expect(buildNotesQuery(['C', 'D'])).toEqual({ type: 'notes', notes: ['C', 'D'], together: 'sounding', exact: false, any_key: false, ordered: false, max_results: undefined });
   });
 });
 
@@ -543,5 +543,67 @@ describe('the melody pitches agree with the timeline for every spelling', () => 
     expect(p.timeline).toEqual(p.melody);
     expect(p.names).toEqual(['G', 'A', 'C#', 'A#']);
     expect(p.entry.search.pitchClasses).toBe('G A Cs As');
+  });
+});
+
+describe('low to high: the notes in the order typed, each higher than the one before', () => {
+  const chord = (names, dur) => names.map((nm, i) => n(nm, dur, { chord: i > 0 })).join('');
+  // bar 1: A#2 C3 G3 · bar 2: C3 G3 A#3 · bar 3: A#2 C3 G4 (wide) · bar 4: G2 A#2 C3
+  const xml = piece([chord(['A#2', 'C3', 'G3'], 4), chord(['C3', 'G3', 'A#3'], 4), chord(['A#2', 'C3', 'G4'], 4), chord(['G2', 'A#2', 'C3'], 4)]);
+  const bars = (m) => (m ? [m.count, m.first.measureStart] : null);
+
+  test('the query keeps the typed order', () => {
+    const q = parseQuery(buildNotesQuery(['G', 'A#', 'C', 'G'], { ordered: true }));
+    expect(q.ordered).toBe(true);
+    expect(q.seq).toEqual([7, 10, 0, 7]);
+    expect(q.pcs).toEqual([0, 7, 10]);
+    expect(parseQuery(buildNotesQuery(['G', 'A#'])).ordered).toBe(false);
+  });
+  test('A# C G: A# at the bottom, C above it, G above that, in any octave and at any distance', () => {
+    expect(find(xml, ['A#', 'C', 'G']).count).toBe(4);                       // any order: every bar
+    expect(bars(find(xml, ['A#', 'C', 'G'], { ordered: true }))).toEqual([2, 1]);   // bars 1 and 3
+    expect(bars(find(xml, ['C', 'G', 'A#'], { ordered: true }))).toEqual([1, 2]);
+    expect(bars(find(xml, ['G', 'A#', 'C'], { ordered: true }))).toEqual([1, 4]);
+    expect(find(xml, ['G', 'C', 'A#'], { ordered: true })).toBeNull();
+  });
+  test('the matched notes are the ones of the chain, lowest first', () => {
+    const doubled = piece([chord(['G2', 'A#2', 'C3', 'G3'], 4)]);
+    expect(find(doubled, ['A#', 'C', 'G'], { ordered: true }).first.notes.map(x => x.midi)).toEqual([46, 48, 55]);
+    expect(find(doubled, ['G', 'A#', 'C'], { ordered: true }).first.notes.map(x => x.midi)).toEqual([43, 46, 48]);
+  });
+  test('a name may come twice: C E G C needs a second C above the G', () => {
+    expect(validateQuery(buildNotesQuery(['C', 'E', 'G', 'C'], { ordered: true }))).toEqual({ ok: true });
+    expect(find(piece([chord(['C3', 'E3', 'G3', 'C4'], 4)]), ['C', 'E', 'G', 'C'], { ordered: true }).count).toBe(1);
+    expect(find(piece([chord(['C3', 'E3', 'G3'], 4)]), ['C', 'E', 'G', 'C'], { ordered: true })).toBeNull();
+    // one name twice is enough when low to high: an octave (or more) of that name
+    expect(validateQuery(buildNotesQuery(['C', 'C'], { ordered: true }))).toEqual({ ok: true });
+    expect(validateQuery(buildNotesQuery(['C', 'C'])).ok).toBe(false);
+    expect(find(piece([chord(['C3', 'E3', 'C4'], 4), chord(['C3', 'E3'], 4)]), ['C', 'C'], { ordered: true }).count).toBe(1);
+    expect(find(piece([chord(['C3', 'E3', 'G3', 'C4'], 4)]), ['C', 'E', 'G', 'C'], { ordered: true }).first.notes.map(x => x.midi)).toEqual([48, 52, 55, 60]);
+  });
+  test('with "any key": the same order in every key', () => {
+    expect(find(xml, ['D', 'E', 'B'], { ordered: true })).toBeNull();
+    expect(bars(find(xml, ['D', 'E', 'B'], { ordered: true, any_key: true }))).toEqual([2, 1]);   // A# C G moved up four semitones
+  });
+  test('with "exact": no other note names, and still in order', () => {
+    const extra = piece([chord(['A#2', 'C3', 'E3', 'G3'], 4), chord(['A#2', 'C3', 'G3'], 4)]);
+    expect(find(extra, ['A#', 'C', 'G'], { ordered: true }).count).toBe(2);
+    expect(bars(find(extra, ['A#', 'C', 'G'], { ordered: true, exact: true }))).toEqual([1, 2]);
+  });
+  test('with "within a beat": a broken chord, read low to high by pitch, not by time', () => {
+    // G3 first and held, then A#2 and C3 join below it within the beat
+    const broken = piece([n('G3', 4) + back(3) + n('A#2', 3, { voice: 2 }) + back(2) + n('C3', 2, { voice: 3 }) + r(12)], { divisions: 4 });
+    expect(find(broken, ['A#', 'C', 'G'], { together: 'beat', ordered: true }).count).toBe(1);
+    expect(find(broken, ['G', 'A#', 'C'], { together: 'beat', ordered: true })).toBeNull();
+  });
+  test('octave numbers already fix the pitches: the switch changes nothing', () => {
+    expect(bars(find(xml, ['G3', 'A#2', 'C3'], { ordered: true }))).toEqual(bars(find(xml, ['G3', 'A#2', 'C3'])));
+  });
+  test('a piece indexed without octaves is skipped and counted', () => {
+    const entry = buildIndexEntry(encodeMusicXml(xml, { id: 'new' }), xml);
+    const old = { ...entry, id: 'old', search: { ...entry.search, noteTimeline: entry.search.noteTimeline.replace(/(\.[0-9a-z]+)\.[0-9a-z]+(?= |$)/g, '$1') } };
+    const res = runQuery(buildNotesQuery(['A#', 'C', 'G'], { ordered: true }), [entry, old]);
+    expect(res.map(x => x.pieceId)).toEqual(['new']);
+    expect(res.skipped).toBe(1);
   });
 });

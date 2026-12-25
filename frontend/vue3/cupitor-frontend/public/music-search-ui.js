@@ -34,7 +34,7 @@ export function buildMelodyQuery(tokens, opts = {}) {
 }
 
 // note names (typed or tapped) → notes query JSON for runQuery.
-// opts: together 'sounding' | 'beat', exact, any_key, max_results.
+// opts: together 'sounding' | 'beat', exact, any_key, ordered (low to high, in the order given), max_results.
 export function buildNotesQuery(notes, opts = {}) {
   return {
     type: 'notes',
@@ -42,6 +42,7 @@ export function buildNotesQuery(notes, opts = {}) {
     together: opts.together === 'beat' ? 'beat' : 'sounding',
     exact: opts.exact === true,
     any_key: opts.any_key === true,
+    ordered: opts.ordered === true,
     max_results: cap(opts.max_results),
   };
 }

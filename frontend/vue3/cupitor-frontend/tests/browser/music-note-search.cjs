@@ -45,12 +45,12 @@ async function main() {
       return [...index, gone];
     }, Object.keys(sources).map(id => ({ id, source: sources[id] })));
     await page.reload();
-    await page.locator('input[name="searchMode"][value="notes"]').check();
+    await page.locator('#searchMode').selectOption('notes');
     await page.locator('#notesMode').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#chordMode').isVisible(), false);
     const search = async (text, toggles = []) => {
       await page.locator('#notesTokens').fill(text);
-      for (const id of ['notesBeat', 'notesExact', 'notesAnyKey']) {
+      for (const id of ['notesBeat', 'notesExact', 'notesAnyKey', 'notesOrdered']) {
         const on = toggles.includes(id);
         if ((await page.locator('#' + id).isChecked()) !== on) await page.locator(`.btn.toggle[data-for="${id}"]`).click();
       }
@@ -101,6 +101,14 @@ async function main() {
     await search('E F#', ['notesBeat', 'notesAnyKey']);
     assert.equal(await page.locator('#results .resultRow').count(), 3);
 
+    // Low to high: in "across" (and its rebuilt copy) C4 still rings when D4 starts, C below D.
+    await search('C D');
+    assert.equal(await page.locator('#results .resultRow').count(), 2);
+    await search('C D', ['notesOrdered']);
+    assert.equal(await page.locator('#results .resultRow').count(), 2, 'C is below D');
+    await search('D C', ['notesOrdered']);
+    assert.equal(await page.locator('#results .resultRow').count(), 0, 'there is no C above the D');
+
     // Octave numbers: exact pitches (every note in these pieces is in octave 4).
     await search('C4 D4 F#4', ['notesBeat']);
     assert.equal(await page.locator('#results .resultRow').count(), 2);
@@ -109,7 +117,7 @@ async function main() {
     await search('C4 D F#', ['notesBeat']);
     assert((await page.locator('#searchMsg').textContent()).includes('Give an octave for every note, or for none'));
     // The melody box takes octaves too: the first voice of "across" starts C4.
-    await page.locator('input[name="searchMode"][value="melody"]').check();
+    await page.locator('#searchMode').selectOption('melody');
     await page.locator('#melodyTokens').fill('C4');
     await page.locator('#searchBtn').click();
     await page.waitForFunction(() => /match/.test(document.getElementById('searchMsg').textContent));
