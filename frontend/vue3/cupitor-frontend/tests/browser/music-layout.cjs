@@ -173,8 +173,10 @@ async function main() {
     }
 
     // Piece header, playback bar and menus.
-    for (const id of ['previewTitle', 'pieceKeyBadge', 'pieceNotesPanel', 'previewFullscreenBtn', 'previewCloseBtn']) assert.equal(await page.locator('#pieceHeader #' + id).count(), 1, id + ' is in the piece header');
+    for (const id of ['previewTitle', 'pieceKeyBadge', 'pieceNotesPanel', 'previewCloseBtn']) assert.equal(await page.locator('#pieceHeader #' + id).count(), 1, id + ' is in the piece header');
     assert.equal(await page.locator('#playbackBar #transport #playBtn').count(), 1, 'the transport is in the playback bar');
+    for (const id of ['sheetZoom', 'previewFullscreenBtn']) assert.equal(await page.locator('#playbackBar .pb-right #' + id).count(), 1, id + ' is in the playback bar');
+    assert.equal(await page.locator('#playbackBar #playMenu #transposeKey').count(), 1, 'the playback settings are in the Playback menu');
     assert.equal(await page.locator('#playbackBar #viewMenu #viewOptions').count(), 1, 'View options are in the View menu');
     assert.equal(await page.locator('#playbackBar #mediaMenu #mediaRow').count(), 1, 'media controls are in the Media menu');
     assert.equal(await page.locator('#playbackBar #segMenu #segFrom').count(), 1, 'the bar range is in the Bars menu');
@@ -598,7 +600,7 @@ async function main() {
     assert.equal(await svgW(), stripW0, 'opening the strip leaves the sheet width alone');
     // It stays docked at the bottom of the window while the sheet scrolls.
     const docked = async () => { const b = await stripBox(); return b.bottom <= b.vh + 1 && b.top >= 0 && Math.abs(b.bottom - b.vh) < 2; };
-    for (const y of [0, 120, 240]) { await sp.evaluate(v => window.scrollTo(0, v), y); assert(await docked(), 'the strip stays docked at scroll ' + y + ': ' + JSON.stringify(await stripBox())); }
+    for (const y of [0, 100, 200]) { await sp.evaluate(v => window.scrollTo(0, v), y); assert(await docked(), 'the strip stays docked at scroll ' + y + ': ' + JSON.stringify(await stripBox())); }
     await sp.evaluate(() => window.scrollTo(0, 0));
     await sp.locator('#fretboardPanel > summary').click();
     assert.equal(await fbOpen(), false);
@@ -934,7 +936,7 @@ async function main() {
     await ph.locator('#osmdPreview svg').first().waitFor();
     const reach = [
       // [id, clicks to open it]
-      ['previewCloseBtn'], ['previewFullscreenBtn'], ['playBtn'], ['pauseBtn'], ['tempoInput'], ['instrSel'], ['transposeKey'], ['toolsBtn'],
+      ['previewCloseBtn'], ['previewFullscreenBtn'], ['playBtn'], ['pauseBtn'], ['tempoInput'], ['instrSel', 'playMenuBtn'], ['transposeKey', 'playMenuBtn'], ['toolsBtn'],
       ['segFrom', 'segMenuBtn'], ['segTo', 'segMenuBtn'], ['previewFullBtn', 'segMenuBtn'],
       ['viewMenu button.btn.toggle[data-for="chordChk"]', 'viewMenuBtn'], ['originalViewBtn', 'viewMenuBtn'],
       ['ytToggleBtn', 'mediaMenuBtn'], ['guessBtn', 'mediaMenuBtn'], ['addVocabBtn', 'mediaMenuBtn'],

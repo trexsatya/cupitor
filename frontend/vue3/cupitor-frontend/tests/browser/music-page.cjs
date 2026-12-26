@@ -206,7 +206,7 @@ async function openChordMenu(page) {
   await page.locator('#exportChordsBtn').waitFor({ state: 'visible' })
 }
 
-// Opens a playback bar menu ('seg' = Bars, 'view', 'media') unless it is already open.
+// Opens a playback bar menu ('seg' = Bars, 'view', 'play' = Playback, 'media') unless it is already open.
 async function openMenu(page, name) {
   const button = page.locator('#' + name + 'MenuBtn')
   if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click()

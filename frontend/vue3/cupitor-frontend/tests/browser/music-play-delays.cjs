@@ -25,7 +25,7 @@ async function main() {
     await page.locator('#osmdPreview svg').first().waitFor()
     const transport = () => page.evaluate(() => ({ state: Tone.Transport.state, seconds: Tone.Transport.seconds, loopEnd: Tone.Transport.loopEnd }))
     const toasts = () => page.locator('#toastHost').innerText().catch(() => '')
-    const setField = async (id, value) => { await page.locator(id).fill(value); await page.locator(id).dispatchEvent('change') }
+    const setField = async (id, value) => { await openMenu(page, 'play'); await page.locator(id).fill(value); await page.locator(id).dispatchEvent('change') }
     // The countdown shown while Play waits: its number, or null when it is not shown.
     const countdown = () => page.evaluate(() => { const el = document.getElementById('startCountdown'); return el && el.getBoundingClientRect().height > 0 ? el.querySelector('.start-countdown-num').textContent : null })
     const cursorShown = () => page.evaluate(() => { const c = document.querySelector('#osmdPreview [id^="cursorImg"]'); return !!c && c.style.display !== 'none' })

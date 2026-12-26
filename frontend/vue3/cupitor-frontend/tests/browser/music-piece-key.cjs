@@ -65,6 +65,7 @@ async function verify(browser, mobile) {
     await open('other-study'); assert.notEqual(await badge.getAttribute('data-key-source'), 'manual'); assert.equal(await selector.inputValue(), '');
     await open('key-study'); assert((await badge.textContent()).includes('F# minor'));
 
+    await openMenu(page, 'play');
     await page.locator('#transposeKey').selectOption('8:minor');
     await page.waitForFunction(() => document.getElementById('pieceKeyBadge').textContent.includes('G# minor'));
     await whatIf('8:minor');

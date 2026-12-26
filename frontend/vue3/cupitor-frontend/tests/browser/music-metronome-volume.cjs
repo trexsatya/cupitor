@@ -3,7 +3,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { serveMusicApp } = require('./music-page.cjs')
+const { openMenu, serveMusicApp } = require('./music-page.cjs')
 
 const eighths = fs.readFileSync(path.join(__dirname, 'fixtures/moon-river-eighths.musicxml'), 'utf8')
 
@@ -16,6 +16,7 @@ async function main() {
     await page.route('**/*', serveMusicApp(eighths))
     await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
     await page.locator('#osmdPreview svg').first().waitFor()
+    await openMenu(page, 'play')
     await page.click('[data-for="metroChk"]')   // the slider shows only while a metronome is on
     assert.equal(await page.locator('#metroVol').inputValue(), '70')
     await page.locator('#metroVol').fill('30')

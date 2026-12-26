@@ -7,7 +7,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { openFbMenu, serveMusicApp } = require('./music-page.cjs')
+const { openMenu, openFbMenu, serveMusicApp } = require('./music-page.cjs')
 
 const xml = fs.readFileSync(path.join(__dirname, 'fixtures/guitar-notation-tab.musicxml'), 'utf8')
 const STD = [64, 59, 55, 50, 45, 40]
@@ -103,6 +103,7 @@ async function main() {
 
     // A transposed piece with no kept fingering still follows the saved tab: none of its tab notes is ignored.
     ;({ page, errors } = await open(moved))
+    await openMenu(page, 'play')
     await page.selectOption('#transposeKey', { index: 3 })
     await settle(page)
     await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length > 3)

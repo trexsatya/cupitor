@@ -97,7 +97,7 @@
 .timer-popup-buttons { display:flex; gap:.5em; justify-content:flex-end; flex-wrap:wrap; }
 .timer-popup .btn.timer-primary, .timer-popup .btn.timer-primary:hover, .timer-popup .btn.timer-primary:active { background:#1565c0; color:#fff; border-color:var(--bd-1565c0); }
 
-/* Sheet zoom in the piece header: smaller, the level (click for 100%), larger. */
+/* Sheet zoom in the playback bar: smaller, the level (click for 100%), larger. */
 .sheet-zoom { display:inline-flex; align-items:center; gap:2px; }
 .sheet-zoom .btn { min-width:2em; justify-content:center; }
 .sheet-zoom #sheetZoomResetBtn { min-width:3.6em; font-variant-numeric:tabular-nums; }
@@ -203,7 +203,7 @@
 #beatCountEditBtn[aria-pressed=true] { background:var(--bg-dbeafe); border-color:#1d4ed8; }
 #osmdPreview [id^=osmdCanvasPage] { padding-bottom:40px; }
 
-/* Metronome click volume: a small slider in the transport row. */
+/* Metronome click volume: a small slider in the Playback menu. */
 .previewControls [hidden] { display: none !important; }   /* beats .btn / .play-delay / .metro-vol display rules */
 .metro-vol { display: inline-flex; align-items: center; gap: .3em; font-size: .85em; white-space: nowrap; }
 .metro-vol input[type=range] { width: 80px; }

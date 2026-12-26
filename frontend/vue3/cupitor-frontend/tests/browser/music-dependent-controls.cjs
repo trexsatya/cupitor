@@ -24,6 +24,8 @@ async function main() {
       format: 'musicxml', source: scoreXml, voices: [],
       meta: { id: 'moon-eighths', title: 'Eighths', tempo: 90, ...(youtube ? { youtube } : {}) } } }))
     const shown = sel => page.locator(sel).evaluate(e => e.getClientRects().length > 0)
+    // Whether a control of the Playback menu is shown while that menu is open.
+    const shownInMenu = async sel => { await openMenu(page, 'play'); return shown(sel) }
     const open = async () => {
       await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
       await page.locator('#osmdPreview svg').first().waitFor()
@@ -39,22 +41,26 @@ async function main() {
 
     // Loop gap follows Loop.
     const gap = '#loopGapSec'
-    assert.equal(await shown(gap), false, 'gap hidden while Loop is off')
+    assert.equal(await shownInMenu(gap), false, 'gap hidden while Loop is off')
     await page.click('[data-for="loopChk"]')
-    assert.equal(await shown(gap), true, 'gap shown while Loop is on')
+    assert.equal(await shownInMenu(gap), true, 'gap shown while Loop is on')
     await page.click('[data-for="loopChk"]')
-    assert.equal(await shown(gap), false, 'gap hidden again')
+    assert.equal(await shownInMenu(gap), false, 'gap hidden again')
 
     // Click volume follows either metronome button.
     const vol = '#metroVol'
-    assert.equal(await shown(vol), false, 'click volume hidden with both metronomes off')
+    assert.equal(await shownInMenu(vol), false, 'click volume hidden with both metronomes off')
+    await openMenu(page, 'play')
     await page.click('[data-for="metroChk"]')
-    assert.equal(await shown(vol), true, 'shown with Metronome')
+    assert.equal(await shownInMenu(vol), true, 'shown with Metronome')
+    await openMenu(page, 'play')
     await page.click('[data-for="metroPlayChk"]')
+    await openMenu(page, 'play')
     await page.click('[data-for="metroChk"]')
-    assert.equal(await shown(vol), true, 'still shown with only "on play"')
+    assert.equal(await shownInMenu(vol), true, 'still shown with only "on play"')
+    await openMenu(page, 'play')
     await page.click('[data-for="metroPlayChk"]')
-    assert.equal(await shown(vol), false, 'hidden when both are off')
+    assert.equal(await shownInMenu(vol), false, 'hidden when both are off')
 
     // Show segment follows the bar range.
     const seg = '#previewSegBtn'
@@ -77,24 +83,26 @@ async function main() {
     assert.equal(await shown(seg), false, 'Full clears the range, so it hides')
 
     // The picker follows the piece's video.
-    assert.equal(await shown('#srcSel'), false, 'picker hidden without a video')
+    assert.equal(await shownInMenu('#srcSel'), false, 'picker hidden without a video')
     youtube = 'https://www.youtube.com/watch?v=abcdefghijk'
     await open()
-    assert.equal(await shown('#srcSel'), true, 'picker shown for a piece with a video')
+    assert.equal(await shownInMenu('#srcSel'), true, 'picker shown for a piece with a video')
+    await openMenu(page, 'play')
     await page.selectOption('#srcSel', 'youtube')
     await openInPage()
-    assert.equal(await shown('#srcSel'), true, 'picker still shown after opening a piece with a video in the page')
+    assert.equal(await shownInMenu('#srcSel'), true, 'picker still shown after opening a piece with a video in the page')
     assert.equal(await page.inputValue('#srcSel'), 'youtube', 'and the YouTube choice is kept')
     youtube = null
     await openInPage()
-    assert.equal(await shown('#srcSel'), false, 'picker hidden after opening a piece without one in the page')
+    assert.equal(await shownInMenu('#srcSel'), false, 'picker hidden after opening a piece without one in the page')
     assert.equal(await page.inputValue('#srcSel'), 'midi', 'source is back on MIDI')
     youtube = 'https://www.youtube.com/watch?v=abcdefghijk'
     await open()
+    await openMenu(page, 'play')
     await page.selectOption('#srcSel', 'youtube')
     youtube = null
     await open()
-    assert.equal(await shown('#srcSel'), false, 'picker hidden for a piece without one')
+    assert.equal(await shownInMenu('#srcSel'), false, 'picker hidden for a piece without one')
     assert.equal(await page.inputValue('#srcSel'), 'midi', 'source is back on MIDI')
 
     assert.deepEqual(errors, [])

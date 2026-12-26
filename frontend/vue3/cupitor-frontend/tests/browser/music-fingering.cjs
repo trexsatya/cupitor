@@ -12,7 +12,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { openDrawerTab, serveMusicApp } = require('./music-page.cjs')
+const { openMenu, openDrawerTab, serveMusicApp } = require('./music-page.cjs')
 
 const note = (step, oct) => `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`
 const rest = '<note><rest/><duration>1</duration><type>quarter</type></note>'
@@ -208,6 +208,7 @@ async function main() {
         return out
       }
     })
+    await openMenu(page, 'play')
     await page.selectOption('#transposeKey', { index: 3 })
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
     await page.waitForTimeout(500)
@@ -222,6 +223,7 @@ async function main() {
     assert.equal(await page.locator('#fbFingerKeep').getAttribute('title'), 'Reset the transpose and combine to keep a fingering')
     assert.doesNotMatch(await page.locator('#fbFingerOpts option').first().textContent(), /^Kept/, 'Kept is for the saved sheet only')
     // Back at the saved key, Kept is offered again and Keep is on.
+    await openMenu(page, 'play')
     await page.selectOption('#transposeKey', await page.locator('#transposeKey option', { hasText: 'original' }).getAttribute('value'))
     await page.waitForFunction(() => /^Kept/.test(document.getElementById('fbFingerOpts').options[0].textContent) && !document.getElementById('fbFingerKeep').disabled)
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
@@ -333,9 +335,11 @@ async function main() {
     await page.waitForFunction(async () => { const d = await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths'); return d.fingering && d.fingering.phraseLocks && d.fingering.phraseLocks.length === 1 })
     const savedLocks = await page.evaluate(async () => (await (await import('./music-local-store.js')).createMusicStore().getDetail('western', 'moon-eighths')).fingering.phraseLocks)
     assert.deepEqual(savedLocks, [{ fromNoteIdx: 0, toNoteIdx: 3, string: 2 }])
+    await openMenu(page, 'play')
     await page.selectOption('#transposeKey', { index: 3 })
     await page.waitForFunction(() => document.getElementById('fbLockChips').hidden)
     assert.equal(await page.locator('#osmdPreview .lock-bracket-layer').count(), 0, 'a transposed sheet has no lock brackets')
+    await openMenu(page, 'play')
     await page.selectOption('#transposeKey', await page.locator('#transposeKey option', { hasText: 'original' }).getAttribute('value'))
     await page.locator('#fbLockChips button').waitFor({ state: 'visible' })
     // the chip's remove button restores the plan
