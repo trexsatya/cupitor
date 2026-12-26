@@ -79,11 +79,8 @@ function classify(file, config, graph) {
   return modules.size ? modules : new Set(['core'])
 }
 
-// `files` are relative to the app folder.
-function select(files, config, root = appRoot) {
-  const graph = buildGraph(config, root)
-  const changed = new Set(files.flatMap(f => [...classify(f, config, graph)]))
-  const groups = Object.keys(config.modules).filter(m => changed.has('core') || changed.has(m))
+// The test lists of the selected modules.
+function testsFor(groups, config) {
   const shards = dist => config.browser.filter(s => groups.includes(s.group) && (s.assets === 'dist') === dist)
     .map(s => ({ ...s, tests: s.tests.join('\n') }))
   return {
@@ -95,6 +92,15 @@ function select(files, config, root = appRoot) {
   }
 }
 
+const selectAll = config => testsFor(Object.keys(config.modules), config)
+
+// `files` are relative to the app folder.
+function select(files, config, root = appRoot) {
+  const graph = buildGraph(config, root)
+  const changed = new Set(files.flatMap(f => [...classify(f, config, graph)]))
+  return testsFor(Object.keys(config.modules).filter(m => changed.has('core') || changed.has(m)), config)
+}
+
 // `git diff --name-only` paths -> app-relative ones. The workflow file, and any path git had
 // to quote, stay as they are and so count as core.
 const appFiles = lines => lines.flatMap(line =>
@@ -102,13 +108,13 @@ const appFiles = lines => lines.flatMap(line =>
 
 function main(args) {
   const config = loadConfig()
-  const files = args.includes('--all') ? ['package.json']
-    : appFiles(fs.readFileSync(0, 'utf8').split('\n').filter(Boolean))
-  const out = Object.entries(select(files, config))
+  const selection = args.includes('--all') ? selectAll(config)
+    : select(appFiles(fs.readFileSync(0, 'utf8').split('\n').filter(Boolean)), config)
+  const out = Object.entries(selection)
     .map(([key, value]) => `${key}=${JSON.stringify(value)}`).join('\n') + '\n'
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, out)
   process.stdout.write(out)
 }
 
 if (require.main === module) main(process.argv.slice(2))
-module.exports = { loadConfig, buildGraph, classify, select, appFiles }
+module.exports = { loadConfig, buildGraph, classify, select, selectAll, appFiles }

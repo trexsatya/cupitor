@@ -222,8 +222,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The browser tests, split so the shards run side by side. `assets` is the site under test:
-  # the source files (with or without dialog screenshots), or the production build.
+  # The browser tests of the source files, split so the shards run side by side.
+  # `assets: source-dialogs` also saves dialog screenshots.
   browser-source:
     needs: changes
     if: needs.changes.outputs.source != '[]'
@@ -259,13 +259,6 @@ jobs:
           CYPRESS_INSTALL_BINARY: '0'
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 
-      - name: Fetch the built site
-        if: matrix.assets == 'dist'
-        uses: actions/download-artifact@v8
-        with:
-          name: dist
-          path: source/frontend/vue3/cupitor-frontend/dist/
-
       - name: Configure runner Chrome for browser tests
         run: |
           chrome_path="$(command -v google-chrome)"
@@ -295,8 +288,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The browser tests, split so the shards run side by side. `assets` is the site under test:
-  # the source files (with or without dialog screenshots), or the production build.
+  # The browser tests of the production build, split so the shards run side by side.
   browser-built:
     needs: [changes, build]
     if: needs.changes.outputs.built != '[]'
@@ -370,8 +362,8 @@ jobs:
 
 
   publish:
-    needs: [changes, checks, build, browser-source, browser-built]
-    # A browser job with no selected shard is skipped, which must not skip publishing.
+    needs: [changes, macos-search, checks, build, browser-source, browser-built]
+    # A job with nothing selected is skipped, which must not skip publishing.
     if: ${{ !cancelled() && !failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
