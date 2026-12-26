@@ -45,6 +45,7 @@ const COMMANDS = [
   "music|source|node tests/browser/music-dependent-controls.cjs",
   "music|source|node tests/browser/music-theme.cjs",
   "music|source|node tests/browser/music-practice-overview.cjs",
+  "music|source|node tests/browser/music-library-folders.cjs",
   "language|source|node tests/browser/music-note-names.cjs",
   "language|source|node tests/browser/music-chord-line-click.cjs",
   "language|source|node tests/browser/music-phone-score.cjs",

@@ -269,16 +269,27 @@
         #tagFilterBar { margin: .3rem 0; }
         #tagFilterBar:empty, #keyFilterBar:empty { display: none; }
         .lib-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 2px 0; border-bottom: 1px solid var(--bd-ddd); }
-        .lib-main { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; cursor: pointer; }
-        .lib-title { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+        .lib-main { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; cursor: pointer; }
+        .lib-title { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 2em); overflow-wrap: anywhere; }
         .lib-row .key-badge { flex: none; }
-        .lib-row button { flex: none; padding: 1px 6px; line-height: 1.3; }
-        .lib-unpushed { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-c00); font-weight: 600; font-size: .85em; }
+        .lib-row button { flex: none; padding: 1px 3px; line-height: 1.3; }
+        .lib-unpushed { flex: none; width: 4.2em; line-height: 1.1; text-align: center; color: var(--fg-c00); font-weight: 600; font-size: .75em; }
         .lib-pending { color: var(--fg-a06000); }
         .lib-tags { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; padding-left: 1.6em; }
         .tagPill { border: 1px solid var(--bd-bbb); border-radius: 10px; padding: 0 8px; font-size: .8em; background: var(--bg-fff); color: inherit; cursor: pointer; }
         .pieceTags { flex-basis: 100%; box-sizing: border-box; font-size: .85em; margin-left: 1.6em; max-width: calc(100% - 1.6em); }
         .pieceTags[hidden] { display: none; }
+        .lib-folderhead { display: flex; align-items: center; gap: 4px; padding: 2px 0; border-bottom: 1px solid var(--bd-ddd); }
+        .lib-folderhead.current { background: var(--bg-e8f0ff); }
+        .folderToggle { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 1px 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+        .folderToggle::before { content: "▸"; flex: none; width: 1em; text-align: center; }
+        .folderToggle[aria-expanded="true"]::before { content: "▾"; }
+        .lib-foldername { min-width: 0; overflow-wrap: anywhere; }
+        .lib-foldercount { flex: none; font-weight: 400; font-size: .85em; color: var(--fg-777); }
+        .folderRename { flex: none; padding: 1px 6px; line-height: 1.3; }
+        .lib-folderbody { padding-left: .9em; }
+        .lib-picker { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
+        .lib-picker input { flex: 1 1 10em; min-width: 0; padding: 3px 6px; border: 1px solid var(--bd-ccc); border-radius: 5px; }
 
         /* Native fullscreen (#previewFullscreenBtn): give the pane a solid background and let it
            scroll, since the fullscreen element otherwise renders on a black, non-scrolling backdrop. */
@@ -824,6 +835,7 @@
     <input type="file" id="xmlFile" accept=".xml,.musicxml,application/xml,text/xml" style="display:none" multiple>
     <button id="addTextBtn" title="Add a piece written as note-text" aria-label="Add a piece as note-text">+ note-text</button>
     <button id="rebuildBtn" title="Rebuild the selected and new pieces (local)" aria-label="Rebuild the selected and new pieces">⟳ Rebuild</button>
+    <button id="moveTickedBtn" title="Move the ticked pieces to a folder" style="display:none"></button>
     <button id="retryBtn" style="display:none"></button>
     <span id="status"></span>
   </div>
@@ -1538,6 +1550,7 @@ Can you hear it?       &gt; ask()"></textarea>
   import { savePieceKeyOverride } from './music-piece-key.js';
   import { buildChordQuery, buildMelodyQuery, buildNotesQuery, matchSummary } from './music-search-ui.js';
   import { createMusicStore } from './music-local-store.js';
+  import { normalizeFolder, buildFolderTree, renameFolder, folderPaths } from './music-folders.js';
   import { PRACTICE_STATUSES, statusMeta, weekStart, weekLabel, makeEntry, upsertEntry, removeEntry, sortEntries, mergeFieldName } from './music-practice.js';
   import { overviewModel, fromMusicEntries, musicWeekAt, renderOverview } from './practice-overview.js';
   import { buildSchedule, buildScheduleFromMusicXml, concatSchedules, createMusicPlayer, createYouTubeController, parseYouTubeId, instrumentVoiceKey } from './music-player.js';
@@ -1575,7 +1588,29 @@ Can you hear it?       &gt; ask()"></textarea>
   let practiceDraft = [];        // custom fields being composed in the form: [{name,value,status}]
   let practiceEditId = null;     // id of the entry currently loaded into the form (null = new)
   const store = createMusicStore();
-  const pending = [];  // newly added pieces not yet pushed: {id,title,format,source,key}
+  const pending = [];  // newly added pieces not yet pushed: {id,title,format,source,key,folder?}
+  // Library folders, per device: which are open, and the current one (new pieces go into it).
+  const OPEN_FOLDERS_KEY = 'cupitor:music:libOpenFolders';
+  const CURRENT_FOLDER_KEY = 'cupitor:music:libCurrentFolder';
+  const readPref = (key) => { try { return window.localStorage.getItem(key); } catch (_) { return null; } };
+  const writePref = (key, value) => {
+    try { if (value) window.localStorage.setItem(key, value); else window.localStorage.removeItem(key); } catch (_) {}
+  };
+  let openFolders = new Set();
+  try { openFolders = new Set(JSON.parse(readPref(OPEN_FOLDERS_KEY)) || []); } catch (_) {}
+  let currentFolder = normalizeFolder(readPref(CURRENT_FOLDER_KEY));
+  let libraryLoaded = false;   // until then a missing current folder only means the index is not here yet
+  function saveOpenFolders() { writePref(OPEN_FOLDERS_KEY, JSON.stringify([...openFolders])); }
+  function setCurrentFolder(path) { currentFolder = path; writePref(CURRENT_FOLDER_KEY, path); }
+  // Opens a folder and every folder above it.
+  function openFolder(path) {
+    path.split('/').filter(Boolean).forEach((_, i, names) => openFolders.add(names.slice(0, i + 1).join('/')));
+    saveOpenFolders();
+  }
+  function addPending(piece) {
+    if (currentFolder) { piece.folder = currentFolder; openFolder(currentFolder); }
+    pending.push(piece);
+  }
 
   // Pattern-tag registry: the GLOBAL list of tags [{name,color}], shared across all pieces and
   // synced via a pushed tags.json (like vocab.json). Per-piece note assignments live in each
@@ -1696,33 +1731,127 @@ Can you hear it?       &gt; ask()"></textarea>
   const matchesName = (e) => !nameFilter
     || String(e.title || '').toLowerCase().includes(nameFilter)
     || String(e.id || '').toLowerCase().includes(nameFilter);
+  const isFiltering = () => !!(nameFilter || keyFilter || tagFilter.size);
+  function pieceRowHtml(e) {
+    const tags = e.tags || [];
+    const name = esc(e.title || e.id);
+    return `<div class="lib-row"><label class="lib-main"><input type="checkbox" class="sel" data-id="${e.id}">`
+      + `<span class="lib-title" title="${name}">${name}</span>${keyBadgeHtml(e)}</label>`
+      + `<button class="previewBtn" data-id="${e.id}" title="Preview" aria-label="Preview ${name}">▶</button>`
+      + `<button class="pieceTagsBtn" data-id="${e.id}" title="Edit tags" aria-label="Edit tags of ${name}">🏷</button>`
+      + `<button class="pieceMove" data-id="${e.id}" title="Move to folder" aria-label="Move ${name} to a folder">📁</button>`
+      + `${e.pieceCount > 1 ? `<button class="pieceSplit" data-id="${e.id}" title="Split into ${e.pieceCount} separate pieces" aria-label="Split ${name} into ${e.pieceCount} separate pieces">✂️</button>` : ''}`
+      + `<button class="pieceDel" data-id="${e.id}" title="Delete piece + its vocab" aria-label="Delete ${name} and its vocab">🗑</button>`
+      + `${unpushedIds.has(e.id) ? `<span class="lib-unpushed">● not pushed</span><button class="pieceRevert" data-id="${e.id}" title="Discard the local edits to this piece and go back to the published version" aria-label="Revert ${name} to the published version">↩</button>` : ''}`
+      + (tags.length ? `<div class="lib-tags">${tags.map(t => `<button class="tagPill" data-id="${e.id}" title="Edit tags" aria-label="Edit tags: ${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '')
+      + `<input class="pieceTags" data-id="${e.id}" value="${esc(tags.join(', '))}" placeholder="tags, comma separated" aria-label="Tags of ${name}" hidden></div>`;
+  }
+  function pendingRowHtml(p) {
+    return `<div class="lib-row lib-pending"><label class="lib-main"><input type="checkbox" class="sel" data-id="${p.id}" checked disabled>`
+      + `<span class="lib-title" title="${esc(p.title)}">${esc(p.title)}</span></label><small style="flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">(new — Push to publish)</small></div>`;
+  }
+  // The folders of a tree node, then its pieces. A filter shows every folder it lists as open.
+  function folderTreeHtml(node) {
+    const folders = node.folders.map(f => {
+      const open = isFiltering() || openFolders.has(f.path);
+      return `<div class="lib-folder"><div class="lib-folderhead${f.path === currentFolder ? ' current' : ''}">`
+        + `<button class="folderToggle" data-path="${esc(f.path)}" aria-expanded="${open}"><span class="lib-foldername">${esc(f.name)}</span><span class="lib-foldercount">${f.count}</span></button>`
+        + `<button class="folderRename" data-path="${esc(f.path)}" title="Rename folder" aria-label="Rename folder ${esc(f.path)}">✎</button></div>`
+        + `<div class="lib-folderbody"${open ? '' : ' hidden'}>${folderTreeHtml(f)}</div></div>`;
+    });
+    return folders.join('') + node.pieces.map(e => pending.includes(e) ? pendingRowHtml(e) : pieceRowHtml(e)).join('');
+  }
   function render() {
-    const rows = [];
+    if (libraryLoaded && currentFolder && !folderPaths([...index, ...pending]).includes(currentFolder)) setCurrentFolder('');
     const shown = filterByTags(index, tagFilter)
       .filter(e => !keyFilter || e.guessedKey === keyFilter)
       .filter(matchesName);
-    shown.forEach(e => {
-      const tags = e.tags || [];
-      const name = esc(e.title || e.id);
-      rows.push(`<div class="lib-row"><label class="lib-main"><input type="checkbox" class="sel" data-id="${e.id}">`
-        + `<span class="lib-title" title="${name}">${name}</span>${keyBadgeHtml(e)}</label>`
-        + `<button class="previewBtn" data-id="${e.id}" title="Preview" aria-label="Preview ${name}">▶</button>`
-        + `<button class="pieceTagsBtn" data-id="${e.id}" title="Edit tags" aria-label="Edit tags of ${name}">🏷</button>`
-        + `${e.pieceCount > 1 ? `<button class="pieceSplit" data-id="${e.id}" title="Split into ${e.pieceCount} separate pieces" aria-label="Split ${name} into ${e.pieceCount} separate pieces">✂️</button>` : ''}`
-        + `<button class="pieceDel" data-id="${e.id}" title="Delete piece + its vocab" aria-label="Delete ${name} and its vocab">🗑</button>`
-        + `${unpushedIds.has(e.id) ? `<span class="lib-unpushed">● not pushed</span><button class="pieceRevert" data-id="${e.id}" title="Discard the local edits to this piece and go back to the published version" aria-label="Revert ${name} to the published version">↩</button>` : ''}`
-        + (tags.length ? `<div class="lib-tags">${tags.map(t => `<button class="tagPill" data-id="${e.id}" title="Edit tags" aria-label="Edit tags: ${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '')
-        + `<input class="pieceTags" data-id="${e.id}" value="${esc(tags.join(', '))}" placeholder="tags, comma separated" aria-label="Tags of ${name}" hidden></div>`);
-    });
-    pending.forEach(p => rows.push(
-      `<div class="lib-row lib-pending"><label class="lib-main"><input type="checkbox" class="sel" data-id="${p.id}" checked disabled>`
-      + `<span class="lib-title" title="${esc(p.title)}">${esc(p.title)}</span></label><small style="flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">(new — Push to publish)</small></div>`));
-    document.getElementById('pieceList').innerHTML = rows.join('') || '<em>No pieces match.</em>';
+    document.getElementById('pieceList').innerHTML = folderTreeHtml(buildFolderTree([...shown, ...pending])) || '<em>No pieces match.</em>';
     const count = document.getElementById('nameFilterCount');
     if (count) count.textContent = nameFilter ? `${shown.length} of ${index.length}` : '';
+    updateMoveTicked();
     renderTagFilter();
     renderKeyFilter();
   }
+  function updateMoveTicked() {
+    const n = document.querySelectorAll('#pieceList .sel:checked').length;
+    const btn = document.getElementById('moveTickedBtn');
+    btn.style.display = n ? '' : 'none';
+    btn.textContent = `📁 Move ticked (${n})`;
+  }
+  // A click on a folder header makes it current and opens or closes it. The body is only hidden, so ticks stay.
+  function toggleFolder(button) {
+    const path = button.dataset.path;
+    setCurrentFolder(path);
+    document.querySelectorAll('#pieceList .folderToggle').forEach(b => b.parentElement.classList.toggle('current', b === button));
+    if (isFiltering()) return;   // a filter holds every folder open
+    const open = !openFolders.has(path);
+    if (open) openFolders.add(path); else openFolders.delete(path);
+    saveOpenFolders();
+    button.setAttribute('aria-expanded', String(open));
+    button.parentElement.nextElementSibling.hidden = !open;
+  }
+  // The inline folder box: pick a folder or type a path. Enter or OK saves, Escape or Cancel leaves things as they are.
+  function openFolderPicker({ place, opener, label, value = '', onSave }) {
+    document.querySelectorAll('.lib-picker').forEach(f => f.remove());
+    const form = document.createElement('form');
+    form.className = 'lib-picker';
+    form.innerHTML = `<input list="libFolderList" aria-label="${esc(label)}" placeholder="Folder/Subfolder, empty = top" autocomplete="off">`
+      + `<datalist id="libFolderList">${folderPaths([...index, ...pending]).map(f => `<option value="${esc(f)}"></option>`).join('')}</datalist>`
+      + '<button type="submit">OK</button><button type="button" class="pickerCancel">Cancel</button>';
+    const input = form.querySelector('input');
+    input.value = value;
+    const cancel = () => { form.remove(); opener.focus(); };
+    form.querySelector('.pickerCancel').onclick = cancel;
+    form.onkeydown = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cancel(); } };
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      form.querySelector('[type="submit"]').disabled = true;
+      await onSave(normalizeFolder(input.value));
+      form.remove();
+    };
+    place(form);
+    input.focus(); input.select();
+  }
+  // Puts library entries and pending pieces into folders ([{ item, folder }]). A moved entry is a local edit, like its tags.
+  async function fileInto(moves) {
+    const records = [];
+    for (const { item, folder } of moves) {
+      if (normalizeFolder(item.folder) === folder) continue;
+      if (folder) item.folder = folder; else delete item.folder;
+      if (!pending.includes(item)) records.push({ entry: item, detail: await store.getDetail(system, item.id) });
+    }
+    if (records.length) {
+      try { await store.putPieces(system, records); } catch (_) {}
+      records.forEach(r => unpushedIds.add(r.entry.id));
+    }
+    render(); updatePushBtn();
+    if (records.length) setStatus(`Moved ${records.length} piece(s) — click "Push changes" to publish.`);
+  }
+  function movePieces(items, folder) {
+    openFolder(folder);
+    return fileInto(items.map(item => ({ item, folder })));
+  }
+  function renameLibraryFolder(from, to) {
+    const moves = [index, pending].flatMap(list => {
+      const byId = new Map(list.map(item => [item.id, item]));
+      return renameFolder(list, from, to).map(({ id, folder }) => ({ item: byId.get(id), folder }));
+    });
+    const renamed = (p) => p === from || p.startsWith(`${from}/`) ? normalizeFolder(to + p.slice(from.length)) : p;
+    openFolders = new Set([...openFolders].map(renamed).filter(Boolean));
+    openFolder(to.split('/').slice(0, -1).join('/'));
+    setCurrentFolder(renamed(currentFolder));
+    return fileInto(moves);
+  }
+  document.getElementById('moveTickedBtn').onclick = (ev) => {
+    const btn = ev.currentTarget;
+    openFolderPicker({ opener: btn, label: 'Folder for the ticked pieces', place: form => btn.parentElement.after(form),
+      onSave: folder => {
+        const ids = new Set([...document.querySelectorAll('#pieceList .lib-row:not(.lib-pending) .sel:checked')].map(c => c.dataset.id));
+        return movePieces([...index.filter(e => ids.has(e.id)), ...pending], folder);   // pending rows are always ticked
+      } });
+  };
+  document.getElementById('pieceList').addEventListener('change', (ev) => { if (ev.target.closest('.sel')) updateMoveTicked(); });
   document.getElementById('nameFilter').addEventListener('input', (e) => {
     nameFilter = e.target.value.trim().toLowerCase();
     render();
@@ -1746,7 +1875,7 @@ Can you hear it?       &gt; ask()"></textarea>
       if (split && split.pieces.length > 1) {
         await openSplitDialog(split, defPrefix);   // pushes the chosen pieces into `pending`
       } else {
-        pending.push({ id: base, title: base, format: 'musicxml', source });
+        addPending({ id: base, title: base, format: 'musicxml', source });
       }
     }
     render();
@@ -1757,7 +1886,7 @@ Can you hear it?       &gt; ask()"></textarea>
   document.getElementById('textInput').onchange = (ev) => {
     const text = ev.target.value.trim(); if (!text) return;
     const title = text.split('\n')[0].slice(0, 60);
-    pending.push({ id: idFromName(title), title, format: 'note-text', source: text, key: 'C' });
+    addPending({ id: idFromName(title), title, format: 'note-text', source: text, key: 'C' });
     ev.target.value = ''; ev.target.style.display = 'none'; render();
   };
 
@@ -3729,6 +3858,22 @@ Can you hear it?       &gt; ask()"></textarea>
     try { history.replaceState(null, '', url.pathname + url.search + url.hash); } catch (_) {}
   }
   document.getElementById('pieceList').addEventListener('click', (ev) => {
+    const folder = ev.target.closest('.folderToggle');
+    if (folder) { toggleFolder(folder); return; }
+    const ren = ev.target.closest('.folderRename');
+    if (ren) {
+      const path = ren.dataset.path;
+      openFolderPicker({ opener: ren, label: `New path of folder ${path}`, value: path,
+        place: form => ren.parentElement.after(form), onSave: to => renameLibraryFolder(path, to) });
+      return;
+    }
+    const mv = ev.target.closest('.pieceMove');
+    if (mv) {
+      const entry = index.find(e => e.id === mv.dataset.id);
+      openFolderPicker({ opener: mv, label: `Folder of ${entry.title || entry.id}`, place: form => mv.closest('.lib-row').append(form),
+        onSave: to => movePieces([entry], to) });
+      return;
+    }
     const prev = ev.target.closest('.previewBtn');
     if (prev) { ev.preventDefault(); openPreview(prev.dataset.id); return; }
     const spl = ev.target.closest('.pieceSplit');
@@ -3966,7 +4111,7 @@ Can you hear it?       &gt; ask()"></textarea>
           if (!cb.checked) return;
           const title = titleFor(piece);
           const id = uniquePieceId(idFromName(title));
-          pending.push({ id, title, format: 'musicxml', source: piece.source });
+          addPending({ id, title, format: 'musicxml', source: piece.source });
           n += 1;
         });
         render();
@@ -7831,6 +7976,7 @@ Can you hear it?       &gt; ask()"></textarea>
   (async () => {
     try { const lib = await loadLibrary(system, store); index = lib.index; unpushedIds = lib.unpushedIds; }
     catch (_) { index = []; unpushedIds = new Set(); }
+    libraryLoaded = true;
     // The published vocab.json is fetched alongside the merged list: it is the baseline that tells the
     // UI which items are local, and the version a per-item revert restores.
     try { remoteVocab = await loadRemoteVocab(system); } catch (_) { remoteVocab = []; }

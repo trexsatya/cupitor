@@ -107,7 +107,8 @@
         "node tests/browser/music-play-delays.cjs",
         "node tests/browser/music-dependent-controls.cjs",
         "node tests/browser/music-theme.cjs",
-        "node tests/browser/music-practice-overview.cjs"
+        "node tests/browser/music-practice-overview.cjs",
+        "node tests/browser/music-library-folders.cjs"
       ]
     },
     {
