@@ -1,5 +1,6 @@
 // The music Library's read and edit modes: read is the default and shows no editing control, the mode is kept on the
-// device, a row opens its piece in both modes, leaving edit mode cancels open editors, and the phone width.
+// device, a title opens its piece in read mode and ticks it in edit mode, leaving edit mode closes open editors without
+// saving, and the phone width.
 // SCREENSHOT_DIR saves both modes at 1280 px and 390 px.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -77,14 +78,22 @@ const EDIT_ONLY = ['#pieceList .sel', '#addXmlBtn', '#addTextBtn', '#rebuildBtn'
     assert.deepEqual(await shownEditControls(), []);
     assert.equal(await page.locator('#retryBtn').isVisible(), false, 'nothing to push');
     for (const sel of ['#nameFilter', '#keyFilterSel', '#tagFilterBar .tagChip']) assert.equal(await page.locator(sel).first().isVisible(), true, sel);
-    assert.equal(await row('moon').locator('.key-badge').isVisible(), true);
+    assert.equal(await row('moon').locator('.lib-view .key-badge').isVisible(), true);
     assert.deepEqual(await tagLabels(), ['etude', 'slow']);
+    assert.equal(await page.locator('#pieceList label button').count(), 0, 'no button inside a label');
 
-    // A row opens its piece: by its title, its key badge or its tags, and by keyboard. Nothing gets ticked.
-    await opens('Canon', () => row('canon').locator('.lib-title').click());
-    await opens(library[2].title, () => row('moon').locator('.key-badge').click());
-    await opens('Canon', () => row('canon').locator('.lib-title').press('Enter'));
-    await opens(library[2].title, () => row('moon').locator('.tagLabel').last().click());
+    // The title is a button that opens the piece, by click and by keyboard.
+    const openButton = name => page.locator('#pieceList').getByRole('button', { name, exact: true });
+    await opens('Canon', () => openButton('Canon').click());
+    await opens(library[2].title, () => openButton(library[2].title).press('Enter'));
+
+    // A tap anywhere else on a row does nothing.
+    await page.locator('#previewTitle').evaluate(e => { e.textContent = ''; });
+    await row('moon').locator('.lib-view .key-badge').click();
+    await row('moon').locator('.tagLabel').last().click();
+    await row('canon').click({ position: { x: 300, y: 5 } });
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('#previewTitle').textContent(), '', 'nothing opened');
     assert.equal(await page.locator('#pieceList .sel:checked').count(), 0);
 
     // A folder header opens and closes the folder and does not make it current.
@@ -104,9 +113,15 @@ const EDIT_ONLY = ['#pieceList .sel', '#addXmlBtn', '#addTextBtn', '#rebuildBtn'
       assert.equal(await page.locator(sel).first().isVisible(), true, sel);
     }
     assert.deepEqual(await tagLabels(), ['etude', 'slow'], 'each tag shows once');
-    await opens('Canon', () => row('canon').locator('.lib-title').click());
-    await opens('Canon', () => row('canon').locator('.previewBtn').click());
+    // In edit mode a title ticks its box, which is named after the piece; ▶ opens it.
+    assert.equal(await page.getByRole('checkbox', { name: 'Canon', exact: true }).count(), 1, 'the tick box is named by the title');
+    await page.locator('#previewTitle').evaluate(e => { e.textContent = ''; });
+    await row('canon').locator('.lib-title').click();
+    assert.equal(await row('canon').locator('.sel').isChecked(), true, 'a title click ticks');
+    assert.equal(await page.locator('#previewTitle').textContent(), '', 'and opens nothing');
+    await row('canon').locator('.lib-title').click();
     assert.equal(await row('canon').locator('.sel').isChecked(), false);
+    await opens('Canon', () => row('canon').locator('.previewBtn').click());
 
     // Leaving edit mode cancels an open tag box without saving what was typed.
     await row('canon').locator('.pieceTagsBtn').click();
@@ -114,6 +129,7 @@ const EDIT_ONLY = ['#pieceList .sel', '#addXmlBtn', '#addTextBtn', '#rebuildBtn'
     await toggle.click();
     assert.equal(await reading(), true);
     assert.deepEqual(await shownEditControls(), []);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'libEditBtn', 'the focus is on the toggle');
     await toggle.click();
     assert.equal(await row('canon').locator('.pieceTags').isVisible(), false);
     assert.equal(await row('canon').locator('.pieceTags').inputValue(), '');
@@ -144,6 +160,46 @@ const EDIT_ONLY = ['#pieceList .sel', '#addXmlBtn', '#addTextBtn', '#rebuildBtn'
     assert.equal(await page.locator('#retryBtn').innerText(), 'Push changes (1)');
     assert.equal(await page.locator('#retryBtn').isVisible(), true);
     assert.equal(await page.locator('#status').isVisible(), true);
+
+    // Tabbing through read mode reaches the titles and never an editing control.
+    await toggle.focus();
+    const stops = [];
+    for (let i = 0; i < 25; i++) {
+      await page.keyboard.press('Tab');
+      stops.push(await page.evaluate(sels => {
+        const e = document.activeElement;
+        if (!e.closest('#managerSection')) return null;
+        return { edit: e.matches(sels) ? e.outerHTML.slice(0, 80) : '', title: e.classList.contains('lib-open') ? e.textContent : '' };
+      }, EDIT_ONLY.join(',')));
+    }
+    assert.deepEqual(stops.filter(t => t && t.edit).map(t => t.edit), [], 'no editing control takes the focus');
+    assert(stops.some(t => t && t.title === 'Canon'), 'the walk reaches the rows');
+
+    // Text left in the note-text box is not added by leaving edit mode, and is there on the way back.
+    const pendingRows = page.locator('#pieceList .lib-pending');
+    const box = page.locator('#textInput');
+    await toggle.click();
+    await page.locator('#addTextBtn').click();
+    await box.fill('Half-typed idea\nC4 D4');
+    await toggle.click();
+    assert.equal(await pendingRows.count(), 0, 'no new pending row');
+    assert.equal(await box.isVisible(), false);
+    await toggle.click();
+    assert.equal(await box.isVisible(), true, 'the box is back');
+    assert.equal(await box.inputValue(), 'Half-typed idea\nC4 D4');
+    assert.equal(await pendingRows.count(), 0);
+    // Clicking into it and away adds the piece.
+    await box.click();
+    await page.locator('#nameFilter').click();
+    assert.equal(await pendingRows.count(), 1);
+    assert.equal(await box.isVisible(), false);
+
+    // A pending row in read mode: its title shows, with no editing control, and it does not open.
+    await toggle.click();
+    assert.equal(await pendingRows.locator('.lib-title').isVisible(), true);
+    assert.equal(await pendingRows.locator('.lib-title').innerText(), 'Half-typed idea');
+    assert.deepEqual(await shownEditControls(), []);
+    assert.equal(await pendingRows.locator('button').count(), 0);
 
     // The mode survives a reload, both ways.
     await page.reload();

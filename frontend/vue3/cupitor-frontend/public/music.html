@@ -270,7 +270,7 @@
         #tagFilterBar { margin: .3rem 0; }
         #tagFilterBar:empty, #keyFilterBar:empty { display: none; }
         .lib-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 2px 0; border-bottom: 1px solid var(--bd-ddd); }
-        .lib-main { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; cursor: pointer; }
+        .lib-main, .lib-view { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; cursor: pointer; }
         .lib-title { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 2em); overflow-wrap: anywhere; }
         .lib-row .key-badge { flex: none; }
         .lib-row button { flex: none; padding: 1px 3px; line-height: 1.3; }
@@ -293,14 +293,18 @@
         .lib-picker { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
         .lib-picker input { flex: 1 1 10em; min-width: 0; padding: 3px 6px; border: 1px solid var(--bd-ccc); border-radius: 5px; }
         #libEditBtn[aria-pressed="true"] { background: var(--bg-dbe7ff); border-color: var(--bd-1565c0); color: var(--fg-1565c0); }
-        /* The title of a library row is a button that opens the piece; it reads as plain text. */
-        .lib-row .lib-title { border: 0; margin: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+        /* A library row has two title lines: the label that ticks the piece (edit mode) and the button that opens it (read mode). */
+        .lib-view { cursor: default; }
+        .lib-row .lib-open { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; border: 0; margin: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
         /* Read mode shows the library without the controls that change it. A tag is then a plain label. */
-        .tagLabel { display: none; }
+        .lib-view, .tagLabel { display: none; }
+        #managerSection.lib-read .lib-view { display: flex; }
+        #managerSection.lib-read .lib-row:not(.lib-pending) > .lib-main { display: none; }
+        #managerSection.lib-read .lib-pending > .lib-main { cursor: default; }
         #managerSection.lib-read :is(.sel, #addXmlBtn, #addTextBtn, #rebuildBtn, #moveTickedBtn, #currentFolderChip, #textInput,
           .previewBtn, .pieceTagsBtn, .pieceMove, .pieceSplit, .pieceDel, .pieceRevert, .folderRename, .pieceTags, .lib-picker,
           button.tagPill) { display: none !important; }
-        #managerSection.lib-read .tagLabel { display: inline; cursor: pointer; }
+        #managerSection.lib-read .tagLabel { display: inline; }
         #managerSection.lib-read .lib-tags { padding-left: 0; }
         #managerSection.lib-read .lib-folderhead.current { background: none; }
 
@@ -1770,8 +1774,9 @@ Can you hear it?       &gt; ask()"></textarea>
   function pieceRowHtml(e) {
     const tags = e.tags || [];
     const name = esc(e.title || e.id);
-    return `<div class="lib-row"><label class="lib-main"><input type="checkbox" class="sel" data-id="${e.id}">`
-      + `<button type="button" class="lib-title" title="${name}" aria-label="Open ${name}">${name}</button>${keyBadgeHtml(e)}</label>`
+    return `<div class="lib-row"><label class="lib-main"><input type="checkbox" class="sel" data-id="${e.id}" aria-label="${name}">`
+      + `<span class="lib-title" title="${name}">${name}</span>${keyBadgeHtml(e)}</label>`
+      + `<div class="lib-view"><button type="button" class="lib-open" data-id="${e.id}" title="${name}" aria-label="${name}">${name}</button>${keyBadgeHtml(e)}</div>`
       + `<button class="previewBtn" data-id="${e.id}" title="Preview" aria-label="Preview ${name}">▶</button>`
       + `<button class="pieceTagsBtn" data-id="${e.id}" title="Edit tags" aria-label="Edit tags of ${name}">🏷</button>`
       + `<button class="pieceMove" data-id="${e.id}" title="Move to folder" aria-label="Move ${name} to a folder">📁</button>`
@@ -1814,6 +1819,7 @@ Can you hear it?       &gt; ask()"></textarea>
     btn.style.display = n ? '' : 'none';
     btn.textContent = `📁 Move ticked (${n})`;
   }
+  let noteTextKept = false;   // the note-text box holds text from before the last switch to read mode
   // The Library starts in read mode; edit mode shows the controls that change it. The mode is kept on this device.
   const EDIT_MODE_KEY = 'cupitor:music:libEditMode';
   const isReading = () => document.getElementById('managerSection').classList.contains('lib-read');
@@ -1821,21 +1827,25 @@ Can you hear it?       &gt; ask()"></textarea>
     document.getElementById('managerSection').classList.toggle('lib-read', !on);
     document.getElementById('libEditBtn').setAttribute('aria-pressed', String(on));
   }
-  // Closes the tag box, folder picker and note-text box without saving what is in the first two.
+  // Closes the tag box, folder picker and note-text box without saving. The note-text box keeps its text.
   function cancelLibraryEditors() {
     document.querySelectorAll('#managerSection .lib-picker').forEach(f => f.remove());
     document.querySelectorAll('#pieceList .pieceTags:not([hidden])').forEach(b => { b.value = b.defaultValue; b.hidden = true; });
-    document.getElementById('textInput').style.display = 'none';
+    const noteText = document.getElementById('textInput');
+    noteTextKept = !!noteText.value.trim();
+    noteText.style.display = 'none';
   }
-  // Pressing the toggle leaves the focus in a tag box, so the box does not commit on blur.
+  // Pressing the toggle leaves the focus in a tag or note-text box, so the box does not commit on blur.
   document.getElementById('libEditBtn').onmousedown = (ev) => {
-    if (document.activeElement && document.activeElement.classList.contains('pieceTags')) ev.preventDefault();
+    if (document.activeElement && document.activeElement.matches('.pieceTags, #textInput')) ev.preventDefault();
   };
   document.getElementById('libEditBtn').onclick = () => {
     const on = isReading();
     if (!on) cancelLibraryEditors();
     setEditMode(on);
     writePref(EDIT_MODE_KEY, on ? '1' : '');
+    if (on && noteTextKept) document.getElementById('textInput').style.display = 'block';
+    document.getElementById('libEditBtn').focus();
   };
   setEditMode(readPref(EDIT_MODE_KEY) === '1');
   // A click on a folder header opens or closes it, and in edit mode makes it current. The body is only hidden, so ticks stay.
@@ -1947,11 +1957,21 @@ Can you hear it?       &gt; ask()"></textarea>
   document.getElementById('addTextBtn').onclick = () => {
     const ta = document.getElementById('textInput'); ta.style.display = 'block'; ta.focus();
   };
-  document.getElementById('textInput').onchange = (ev) => {
-    const text = ev.target.value.trim(); if (!text) return;
+  // Adds what is in the note-text box as a new piece. Read mode adds nothing.
+  function addNoteText() {
+    const box = document.getElementById('textInput');
+    if (isReading()) return;
+    noteTextKept = false;
+    const text = box.value.trim(); if (!text) return;
     const title = text.split('\n')[0].slice(0, 60);
     addPending({ id: idFromName(title), title, format: 'note-text', source: text, key: 'C' });
-    ev.target.value = ''; ev.target.style.display = 'none'; render();
+    box.value = ''; box.style.display = 'none'; render();
+  }
+  document.getElementById('textInput').onchange = addNoteText;
+  // Text kept from an earlier visit to edit mode raises no change event until it is edited, so leaving the box adds it.
+  // A blur with the box still focused is the window losing focus.
+  document.getElementById('textInput').onblur = (ev) => {
+    if (noteTextKept && document.activeElement !== ev.target) addNoteText();
   };
 
   document.getElementById('rebuildBtn').onclick = async () => {
@@ -3953,11 +3973,8 @@ Can you hear it?       &gt; ask()"></textarea>
     if (del) { ev.preventDefault(); deletePiece(del.dataset.id); return; }
     const tagBtn = ev.target.closest('.pieceTagsBtn, .tagPill');
     if (tagBtn) { ev.preventDefault(); openTagEditor(tagBtn.dataset.id); return; }
-    // Anywhere else on a library row opens its piece. The tick box, the editors and pending rows do not.
-    const pieceRow = ev.target.closest('.lib-row:not(.lib-pending)');
-    if (!pieceRow || ev.target.closest('input, form')) return;
-    ev.preventDefault();   // the row's label would otherwise tick the box
-    openPreview(pieceRow.querySelector('.sel').dataset.id);
+    const title = ev.target.closest('.lib-open');
+    if (title) openPreview(title.dataset.id);
   });
   // Shows and focuses the tag box of a library row; Escape puts the old value back and returns to the row's tag button.
   function tagBoxOf(id) { return document.querySelector(`#pieceList .pieceTags[data-id="${CSS.escape(id)}"]`); }
