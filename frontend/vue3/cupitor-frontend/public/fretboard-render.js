@@ -21,7 +21,7 @@ const STANDARD_MIDI = [64, 59, 55, 50, 45, 40];
 export const FINGERING_COLORS = ['#1565c0', '#e8820c', '#2e7d32', '#7b1fa2', '#757575'];
 const NOTE_ROOM = 10;          // extra depth under the neck for the note names below the bottom string
 const LEGEND_ROW = 16;
-const LEGEND_CHAR_W = 6.7;     // width of one character of the 11px monospace legend
+const LEGEND_CHAR_W = 5.8;     // width of one character of the 9.5px monospace legend
 
 function el(tag, attrs) {
   const n = document.createElementNS(SVG_NS, tag);
@@ -245,8 +245,8 @@ function drawLegend(g, legend, top) {
   legend.items.forEach(({ x, row, text, color, selected }) => {
     const y = top + row * LEGEND_ROW + 8;
     g.appendChild(el('rect', { x, y: y - 5, width: 10, height: 10, rx: 2, fill: color, class: 'fb-legend-swatch' }));
-    const label = htmlLabel({ x: x + 14, y, fontSize: 11, vAlign: 'middle',
-      css: `color:var(--fb-ink,#6b5836);font-weight:${selected ? 700 : 400};`, text });
+    const label = htmlLabel({ x: x + 14, y, fontSize: 9.5, vAlign: 'middle',
+      css: `color:var(--fb-ink,#6b5836);font-weight:${selected ? 700 : 400};opacity:${selected ? 0.8 : 0.6};`, text });
     label.setAttribute('class', selected ? 'fb-legend-item selected' : 'fb-legend-item');
     g.appendChild(label);
   });
