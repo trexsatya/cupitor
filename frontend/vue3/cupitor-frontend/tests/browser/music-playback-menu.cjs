@@ -5,6 +5,7 @@
 // Given the Playback menu is closed, then the metronome button is not shown; opening the menu shows it.
 // Given a playback setting differs from its default (metronome, a delay, Follow off, a transposed key),
 // then the Playback button is marked; putting it back removes the mark.
+// Given a loop gap is set, then the button is marked only while Loop is on.
 // Given a phone or a narrow window, then the bar and the open menu stay inside the screen.
 // Given the window narrows to a phone's width and widens again, then the zoom and Fullscreen buttons
 // move into the piece header and back into the playback bar.
@@ -70,9 +71,23 @@ async function main() {
     assert.equal(await dot(), true, 'marked while transposed')
     await page.locator('#transposeKey').selectOption(original); assert.equal(await dot(), false)
 
+    // The loop gap does something only while Loop is on.
+    const loop = page.locator('[data-for="loopChk"]')
+    await page.keyboard.press('Escape')
+    await loop.click(); await openMenu(page, 'play')
+    await page.locator('#loopGapSec').fill('1'); assert.equal(await dot(), true, 'marked with a loop gap while Loop is on')
+    await page.keyboard.press('Escape')
+    await loop.click(); assert.equal(await dot(), false, 'no mark for a gap with Loop off')
+    await loop.click(); assert.equal(await dot(), true, 'marked again with Loop on')
+    await openMenu(page, 'play'); await page.locator('#loopGapSec').fill('0'); await page.keyboard.press('Escape')
+    await loop.click(); assert.equal(await dot(), false)
+
     // A saved delay marks the button as soon as the piece opens, with the menu closed.
-    await page.evaluate(() => localStorage.setItem('cupitor:music:loopGapSec', '1'))
-    await open(); assert.equal(await dot(), true, 'marked for a kept gap')
+    await page.evaluate(() => localStorage.setItem('cupitor:music:startDelaySec', '1'))
+    await open(); assert.equal(await dot(), true, 'marked for a kept delay')
+    await page.evaluate(() => { localStorage.clear(); localStorage.setItem('cupitor:music:loopGapSec', '1') })
+    await open(); assert.equal(await dot(), false, 'no mark for a kept gap with Loop off')
+    await loop.click(); assert.equal(await dot(), true, 'marked for the kept gap once Loop is on')
     await page.evaluate(() => localStorage.clear())
 
     // Narrow window and phone: nothing sticks out of the screen.

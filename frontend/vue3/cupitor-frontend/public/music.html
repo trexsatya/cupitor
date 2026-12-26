@@ -2646,7 +2646,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const $ = (id) => document.getElementById(id);
     const key = $('transposeKey').selectedOptions[0];
     $('playMenuBtn').classList.toggle('has-active', $('metroChk').checked || $('metroPlayChk').checked || !$('followChk').checked
-      || delaySeconds('startDelaySec') > 0 || delaySeconds('loopGapSec') > 0 || !!key && !key.textContent.endsWith('(original)'));
+      || delaySeconds('startDelaySec') > 0 || $('loopChk').checked && delaySeconds('loopGapSec') > 0 || !!key && !key.textContent.endsWith('(original)'));
   }
   // The toggle buttons reach it through syncDependentControls; the fields and the key picker report here.
   ['input', 'change'].forEach((ev) => document.getElementById('playMenu').addEventListener(ev, markPlayMenu));
