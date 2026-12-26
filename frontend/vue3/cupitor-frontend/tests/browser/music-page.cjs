@@ -146,6 +146,12 @@ function serveMusicApp(xml) {
   }
 }
 
+// The Library starts in read mode; this shows its editing controls.
+async function enterLibraryEdit(page) {
+  const toggle = page.locator('#libEditBtn')
+  if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
+}
+
 // The score panel: its sync bar and its ⋯ menu are closed until opened; Sync score is an item of the menu. `panel` is a selector or a locator.
 const inPanel = (page, panel) => (typeof panel === 'string' ? page.locator(panel) : panel)
 async function openSyncBar(page, panel) {
@@ -229,4 +235,4 @@ async function openDrawerTab(page, name) {
   await page.locator('#toolDrawer [role=tabpanel]:visible').first().waitFor()
 }
 
-module.exports = { openMenu, openFbMenu, openDrawerTab, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, clickInScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+module.exports = { enterLibraryEdit, openMenu, openFbMenu, openDrawerTab, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, clickInScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }

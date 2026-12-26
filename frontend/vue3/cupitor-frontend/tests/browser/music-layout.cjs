@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { serveFixtures } = require('./language-dialogs.cjs');
-const { openFbMenu } = require('./music-page.cjs');
+const { enterLibraryEdit, openFbMenu } = require('./music-page.cjs');
 
 // Every id the page has once it has loaded.
 const IDS = [
@@ -244,6 +244,7 @@ async function main() {
 
     // A piece opened from the Library after a result carries no stale match through a collapse.
     await page.locator('#tbLibrary').click();
+    await enterLibraryEdit(page);
     await page.locator('#pieceList .previewBtn').first().click();
     await page.waitForFunction(() => document.querySelector('#osmdPreview svg') && !document.querySelector('#osmdPreview.loading'));
     assert.equal(await lit(), 0, 'a freshly opened piece has nothing lit');
@@ -1105,6 +1106,7 @@ async function main() {
       await lp.locator('#tbLibrary').click();
       await lp.evaluate(() => { document.getElementById('managerSection').open = true; });
       await lp.locator('#pieceList .lib-row').first().waitFor();
+      await enterLibraryEdit(lp);
       const tag0 = `${w}px: `;
       const topRows = () => lp.evaluate(() => new Set([...document.querySelectorAll('#managerSection > .controls, #managerSection > .lib-filters, #managerSection > #tagFilterBar')].filter(e => e.getClientRects().length).map(e => Math.round(e.getBoundingClientRect().top))).size);
       assert.equal(await topRows(), 2, tag0 + 'with no tags the controls take exactly 2 rows');

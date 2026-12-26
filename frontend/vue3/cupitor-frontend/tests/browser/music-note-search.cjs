@@ -4,6 +4,7 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { serveFixtures } = require('./language-dialogs.cjs');
+const { enterLibraryEdit } = require('./music-page.cjs');
 
 const note = (name, dur, tie = '', voice = 1) => `<note><pitch><step>${name[0]}</step>${name[1] === '#' ? '<alter>1</alter>' : ''}<octave>4</octave></pitch><duration>${dur}</duration>${tie ? `<tie type="${tie}"/>` : ''}<voice>${voice}</voice><type>eighth</type></note>`;
 const rest = (dur, voice = 1) => `<note><rest/><duration>${dur}</duration><voice>${voice}</voice></note>`;
@@ -86,6 +87,7 @@ async function main() {
 
     // Rebuild with nothing ticked adds the timeline to the old entry, then it is searched too.
     await page.locator('#tbLibrary').click();
+    await enterLibraryEdit(page);
     assert.equal(await page.locator('.sel:checked').count(), 0);
     await page.locator('#rebuildBtn').click();
     await page.waitForFunction(() => /Encoded 1 piece/.test(document.body.innerText));

@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { serveFixtures } = require('./language-dialogs.cjs');
+const { enterLibraryEdit } = require('./music-page.cjs');
 
 const piece = (id, title, folder) => ({ id, title, format: 'note-text', key: 'C', guessedKey: 'C major', ...(folder ? { folder } : {}) });
 const library = [
@@ -46,6 +47,7 @@ async function serve(route) {
   const showLibrary = async (page) => {
     await page.locator('#tbLibrary').click();
     await page.locator('#pieceList .lib-row').first().waitFor({ state: 'attached' });
+    await enterLibraryEdit(page);
   };
   try {
     const page = await open({ viewport: { width: 1280, height: 900 } });

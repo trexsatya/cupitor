@@ -8,7 +8,7 @@
 // whether typed or set by the ◀| |▶ buttons, and hides when either is cleared.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
-const { openMenu, serveMusicApp, scoreXml } = require('./music-page.cjs')
+const { enterLibraryEdit, openMenu, serveMusicApp, scoreXml } = require('./music-page.cjs')
 
 async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CUPITOR_CHROME_PATH })
@@ -34,6 +34,7 @@ async function main() {
     // Open the piece again from the library list, inside the page (no reload).
     const openInPage = async () => {
       await page.locator('#tbLibrary').click()
+      await enterLibraryEdit(page)
       await page.locator('#pieceList .previewBtn').first().click()
       await page.waitForFunction(() => document.getElementById('previewMsg').textContent !== 'Loading…' && document.querySelector('#osmdPreview svg'))
     }

@@ -277,7 +277,7 @@
         .lib-unpushed { flex: none; width: 4.2em; line-height: 1.1; text-align: center; color: var(--fg-c00); font-weight: 600; font-size: .75em; }
         .lib-pending { color: var(--fg-a06000); }
         .lib-tags { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; padding-left: 1.6em; }
-        .tagPill { border: 1px solid var(--bd-bbb); border-radius: 10px; padding: 0 8px; font-size: .8em; background: var(--bg-fff); color: inherit; cursor: pointer; }
+        .tagPill, .tagLabel { border: 1px solid var(--bd-bbb); border-radius: 10px; padding: 0 8px; font-size: .8em; background: var(--bg-fff); color: inherit; cursor: pointer; }
         .pieceTags { flex-basis: 100%; box-sizing: border-box; font-size: .85em; margin-left: 1.6em; max-width: calc(100% - 1.6em); }
         .pieceTags[hidden] { display: none; }
         .lib-folderhead { display: flex; align-items: center; gap: 4px; padding: 2px 0; border-bottom: 1px solid var(--bd-ddd); }
@@ -292,6 +292,17 @@
         #currentFolderChip { min-width: 0; max-width: 100%; font-size: .85em; overflow-wrap: anywhere; }
         .lib-picker { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
         .lib-picker input { flex: 1 1 10em; min-width: 0; padding: 3px 6px; border: 1px solid var(--bd-ccc); border-radius: 5px; }
+        #libEditBtn[aria-pressed="true"] { background: var(--bg-dbe7ff); border-color: var(--bd-1565c0); color: var(--fg-1565c0); }
+        /* The title of a library row is a button that opens the piece; it reads as plain text. */
+        .lib-row .lib-title { border: 0; margin: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+        /* Read mode shows the library without the controls that change it. A tag is then a plain label. */
+        .tagLabel { display: none; }
+        #managerSection.lib-read :is(.sel, #addXmlBtn, #addTextBtn, #rebuildBtn, #moveTickedBtn, #currentFolderChip, #textInput,
+          .previewBtn, .pieceTagsBtn, .pieceMove, .pieceSplit, .pieceDel, .pieceRevert, .folderRename, .pieceTags, .lib-picker,
+          button.tagPill) { display: none !important; }
+        #managerSection.lib-read .tagLabel { display: inline; cursor: pointer; }
+        #managerSection.lib-read .lib-tags { padding-left: 0; }
+        #managerSection.lib-read .lib-folderhead.current { background: none; }
 
         /* Native fullscreen (#previewFullscreenBtn): give the pane a solid background and let it
            scroll, since the fullscreen element otherwise renders on a black, non-scrolling backdrop. */
@@ -837,9 +848,10 @@
   <div id="practiceList"></div>
   </div>
 </details>
-<details id="managerSection">
+<details id="managerSection" class="lib-read">
   <summary>Manage library (add / rebuild / push pieces)</summary>
   <div class="controls">
+    <button id="libEditBtn" type="button" aria-pressed="false" aria-label="Edit the library" title="Show the controls that change the library">✎ Edit</button>
     <button id="addXmlBtn" title="Add MusicXML files to the library" aria-label="Add MusicXML files">+ MusicXML</button>
     <input type="file" id="xmlFile" accept=".xml,.musicxml,application/xml,text/xml" style="display:none" multiple>
     <button id="addTextBtn" title="Add a piece written as note-text" aria-label="Add a piece as note-text">+ note-text</button>
@@ -1759,14 +1771,14 @@ Can you hear it?       &gt; ask()"></textarea>
     const tags = e.tags || [];
     const name = esc(e.title || e.id);
     return `<div class="lib-row"><label class="lib-main"><input type="checkbox" class="sel" data-id="${e.id}">`
-      + `<span class="lib-title" title="${name}">${name}</span>${keyBadgeHtml(e)}</label>`
+      + `<button type="button" class="lib-title" title="${name}" aria-label="Open ${name}">${name}</button>${keyBadgeHtml(e)}</label>`
       + `<button class="previewBtn" data-id="${e.id}" title="Preview" aria-label="Preview ${name}">▶</button>`
       + `<button class="pieceTagsBtn" data-id="${e.id}" title="Edit tags" aria-label="Edit tags of ${name}">🏷</button>`
       + `<button class="pieceMove" data-id="${e.id}" title="Move to folder" aria-label="Move ${name} to a folder">📁</button>`
       + `${e.pieceCount > 1 ? `<button class="pieceSplit" data-id="${e.id}" title="Split into ${e.pieceCount} separate pieces" aria-label="Split ${name} into ${e.pieceCount} separate pieces">✂️</button>` : ''}`
       + `<button class="pieceDel" data-id="${e.id}" title="Delete piece + its vocab" aria-label="Delete ${name} and its vocab">🗑</button>`
       + `${unpushedIds.has(e.id) ? `<span class="lib-unpushed">● not pushed</span><button class="pieceRevert" data-id="${e.id}" title="Discard the local edits to this piece and go back to the published version" aria-label="Revert ${name} to the published version">↩</button>` : ''}`
-      + (tags.length ? `<div class="lib-tags">${tags.map(t => `<button class="tagPill" data-id="${e.id}" title="Edit tags" aria-label="Edit tags: ${esc(t)}">${esc(t)}</button>`).join('')}</div>` : '')
+      + (tags.length ? `<div class="lib-tags">${tags.map(t => `<button class="tagPill" data-id="${e.id}" title="Edit tags" aria-label="Edit tags: ${esc(t)}">${esc(t)}</button><span class="tagLabel">${esc(t)}</span>`).join('')}</div>` : '')
       + `<input class="pieceTags" data-id="${e.id}" value="${esc(tags.join(', '))}" placeholder="tags, comma separated" aria-label="Tags of ${name}" hidden></div>`;
   }
   function pendingRowHtml(p) {
@@ -1802,10 +1814,34 @@ Can you hear it?       &gt; ask()"></textarea>
     btn.style.display = n ? '' : 'none';
     btn.textContent = `📁 Move ticked (${n})`;
   }
-  // A click on a folder header makes it current and opens or closes it. The body is only hidden, so ticks stay.
+  // The Library starts in read mode; edit mode shows the controls that change it. The mode is kept on this device.
+  const EDIT_MODE_KEY = 'cupitor:music:libEditMode';
+  const isReading = () => document.getElementById('managerSection').classList.contains('lib-read');
+  function setEditMode(on) {
+    document.getElementById('managerSection').classList.toggle('lib-read', !on);
+    document.getElementById('libEditBtn').setAttribute('aria-pressed', String(on));
+  }
+  // Closes the tag box, folder picker and note-text box without saving what is in the first two.
+  function cancelLibraryEditors() {
+    document.querySelectorAll('#managerSection .lib-picker').forEach(f => f.remove());
+    document.querySelectorAll('#pieceList .pieceTags:not([hidden])').forEach(b => { b.value = b.defaultValue; b.hidden = true; });
+    document.getElementById('textInput').style.display = 'none';
+  }
+  // Pressing the toggle leaves the focus in a tag box, so the box does not commit on blur.
+  document.getElementById('libEditBtn').onmousedown = (ev) => {
+    if (document.activeElement && document.activeElement.classList.contains('pieceTags')) ev.preventDefault();
+  };
+  document.getElementById('libEditBtn').onclick = () => {
+    const on = isReading();
+    if (!on) cancelLibraryEditors();
+    setEditMode(on);
+    writePref(EDIT_MODE_KEY, on ? '1' : '');
+  };
+  setEditMode(readPref(EDIT_MODE_KEY) === '1');
+  // A click on a folder header opens or closes it, and in edit mode makes it current. The body is only hidden, so ticks stay.
   function toggleFolder(button) {
     const path = button.dataset.path;
-    setCurrentFolder(path);
+    if (!isReading()) setCurrentFolder(path);
     if (isFiltering()) return;   // a filter holds every folder open
     const open = !openFolders.has(path);
     if (open) openFolders.add(path); else openFolders.delete(path);
@@ -3916,7 +3952,12 @@ Can you hear it?       &gt; ask()"></textarea>
     const del = ev.target.closest('.pieceDel');
     if (del) { ev.preventDefault(); deletePiece(del.dataset.id); return; }
     const tagBtn = ev.target.closest('.pieceTagsBtn, .tagPill');
-    if (tagBtn) { ev.preventDefault(); openTagEditor(tagBtn.dataset.id); }
+    if (tagBtn) { ev.preventDefault(); openTagEditor(tagBtn.dataset.id); return; }
+    // Anywhere else on a library row opens its piece. The tick box, the editors and pending rows do not.
+    const pieceRow = ev.target.closest('.lib-row:not(.lib-pending)');
+    if (!pieceRow || ev.target.closest('input, form')) return;
+    ev.preventDefault();   // the row's label would otherwise tick the box
+    openPreview(pieceRow.querySelector('.sel').dataset.id);
   });
   // Shows and focuses the tag box of a library row; Escape puts the old value back and returns to the row's tag button.
   function tagBoxOf(id) { return document.querySelector(`#pieceList .pieceTags[data-id="${CSS.escape(id)}"]`); }
