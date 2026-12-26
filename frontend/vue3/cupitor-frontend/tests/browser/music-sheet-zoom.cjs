@@ -1,4 +1,4 @@
-// Sheet zoom. The playback bar (on a phone: the pinned piece header) has smaller, level and larger
+// Sheet zoom. The playback bar (on a phone: the pinned row) has smaller, level and larger
 // buttons; the level is a step on top of
 // the size that fits the sheet's width. Given a piece is open, when the level changes, then the sheet
 // is laid out again at that size inside its box, note names and the play cursor stay on their notes,
@@ -55,7 +55,7 @@ async function musicApp(browser, mobile) {
   const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${who.toLowerCase()}-${name}.png`) }) }
   try {
     await open()
-    // The buttons sit in the row that stays pinned: the piece header on a phone, the playback bar on a desktop.
+    // The buttons sit in the row that stays pinned: its own pinned row on a phone, the playback bar on a desktop.
     if (mobile) {
       await page.setViewportSize({ width: 390, height: 844 }); await open()
       const scrolled = await page.evaluate(() => {
@@ -72,7 +72,7 @@ async function musicApp(browser, mobile) {
       }
       await page.setViewportSize({ width: 430, height: 900 }); await open()
     }
-    const home = mobile ? '#pieceHeader' : '#playbackBar'
+    const home = mobile ? '#phonePinBar' : '#playbackBar'
     for (const id of ['sheetZoomOutBtn', 'sheetZoomResetBtn', 'sheetZoomInBtn']) assert.equal(await page.locator(home + ' #sheetZoom #' + id).count(), 1, id + ' is in ' + home)
     assert.equal(await level(page), '100%')
     await page.evaluate(() => { const c = document.getElementById('noteNameChk'); if (!c.checked) c.click() })
@@ -162,7 +162,7 @@ async function musicApp(browser, mobile) {
       const top = box === document.scrollingElement ? 0 : box.getBoundingClientRect().top
       return [...document.querySelectorAll(host + ' .vf-measure')].find(b => b.id === id).getBoundingClientRect().top - top
     }, [SHEET, id])
-    // On a phone the header stays in view, so its buttons are used; on a desktop the reader zooms with
+    // On a phone the pinned row stays in view, so its buttons are used; on a desktop the reader zooms with
     // Ctrl + wheel over the sheet.
     const wheel = async (dy) => {
       const b = await page.locator(SHEET).boundingBox()

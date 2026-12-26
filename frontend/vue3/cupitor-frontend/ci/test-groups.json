@@ -108,7 +108,8 @@
         "node tests/browser/music-dependent-controls.cjs",
         "node tests/browser/music-theme.cjs",
         "node tests/browser/music-practice-overview.cjs",
-        "node tests/browser/music-library-folders.cjs"
+        "node tests/browser/music-library-folders.cjs",
+        "node tests/browser/music-phone-pinbar.cjs"
       ]
     },
     {

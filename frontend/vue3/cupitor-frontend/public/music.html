@@ -170,6 +170,7 @@
         #transport, #playbackBar .pb-menus, #playbackBar .pb-right { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
         #playbackBar #transport > * { margin: 0; }
         .pb-right { display: inline-flex; gap: .4rem; align-items: center; }   /* zoom and Fullscreen */
+        #phonePinBar { display: none; }   /* phones only */
         #playbackBar .pb-right { margin-left: auto; flex-wrap: nowrap; }
         #playMenu { width: max-content; max-width: min(27rem, 92vw); }
         #playMenu .pm-row { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; margin: .3rem 0; }
@@ -215,7 +216,7 @@
           #topBar .tb-spacer { display: none; }
           #appLayout, #appLayout.left-collapsed { display: block; }
           /* The playback bar scrolls with the sheet: it wraps onto several rows here, so pinning it would leave no room
-             for the score. Play stays within reach through the floating button, and the piece header (below) stays pinned.
+             for the score. Play, Pause, zoom, Fullscreen and Close sit in the pinned row (#phonePinBar, below).
              The Playback menu spans the bar, so it never runs off the side of the screen. */
           #playbackBar { position: relative; top: auto; z-index: auto; }
           #playbackBar .play-wrap { position: static; }
@@ -337,14 +338,21 @@
           /* The score can be wider than the screen; let it scroll horizontally on its own so the
              page body never has to. */
           #osmdPreview { overflow-x: auto; }
-          /* Keep the piece header (title, Close) reachable at the top while scrolling the score. */
-          #musicPreview > div:first-child {
+          /* One row that stays at the top while the piece scrolls. It reaches over the preview's 1rem padding, so
+             nothing shows above or beside it. */
+          #phonePinBar {
+            display: flex;
+            align-items: center;
+            gap: .3rem;
             position: sticky;
-            top: 0;
+            top: -1rem;
+            margin: -1rem -1rem .4rem;
+            padding: .4rem .5rem;
             background: var(--bg-fff);
-            padding-bottom: .4rem;
-            z-index: 1;
+            border-bottom: 1px solid var(--bd-ddd);
+            z-index: 90;
           }
+          #phonePinBar .pb-right { margin-left: auto; gap: .3rem; }
           /* Chord window: pin its controls to the bottom of the screen. Dragging the window means
              scrolling down the score, and the nudge buttons / chord chips / Capture sat back up at the
              top — so every adjustment cost a scroll up and back. `fixed`, not `sticky`: sticky only
@@ -907,6 +915,7 @@
 </aside>
 <div id="pieceArea">
 <div id="musicPreview" style="display:none;border-top:1px solid var(--bd-ddd);padding-top:1rem">
+  <div id="phonePinBar"></div>
   <div id="pieceHeader" style="margin-bottom:.5rem" class="previewControls">
     <div><strong id="previewTitle"></strong> <button type="button" id="pieceKeyBadge" class="key-badge" style="display:none" aria-controls="pieceKeyPanel"></button></div>
     <details id="pieceKeyPanel" class="note-panel">
@@ -3329,12 +3338,17 @@ Can you hear it?       &gt; ask()"></textarea>
   let currentPreviewId = null;
   // A phone is narrower than 700 px (the page's CSS media queries use the same width).
   const PHONE_QUERY = '(max-width: 699.98px)';
-  // Sheet zoom and Fullscreen sit in the row that stays pinned: the piece header on a phone, the playback bar otherwise.
-  (function pinSheetButtons() {
-    const phone = window.matchMedia(PHONE_QUERY), group = document.querySelector('.pb-right');
+  // On a phone Play, Pause, sheet zoom, Fullscreen and Close share the pinned row. On a wider window each sits in its own
+  // place, which a comment node marks.
+  (function pinPhoneControls() {
+    const phone = window.matchMedia(PHONE_QUERY), bar = document.getElementById('phonePinBar');
+    const controls = ['#playBtn', '#pauseBtn', '.pb-right', '#previewCloseBtn'].map((selector) => {
+      const el = document.querySelector(selector), home = document.createComment(selector);
+      el.before(home);
+      return { el, home };
+    });
     const place = () => {
-      if (phone.matches) document.getElementById('pieceHeader').insertBefore(group, document.getElementById('previewCloseBtn'));
-      else document.getElementById('playbackBar').appendChild(group);
+      for (const { el, home } of controls) { if (phone.matches) bar.appendChild(el); else home.after(el); }
     };
     phone.addEventListener('change', place);
     place();
