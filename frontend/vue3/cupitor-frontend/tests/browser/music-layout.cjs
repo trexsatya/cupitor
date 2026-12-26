@@ -1113,20 +1113,25 @@ async function main() {
       await lp.locator('#textInput').fill('A new pending piece with a deliberately very long title that cannot fit on one line\nC D E F');
       await lp.locator('#textInput').blur();
       await lp.locator('#pieceList .lib-pending').waitFor();
-      const pend = await lp.evaluate(() => { const r = document.querySelector('#pieceList .lib-pending'); const tops = [...r.querySelectorAll('.lib-main, .lib-title, small')].map(e => e.getBoundingClientRect().top); return { spread: Math.max(...tops) - Math.min(...tops), overflow: r.scrollWidth > r.clientWidth + 1 }; });
-      assert(pend.spread <= 4 && !pend.overflow, tag0 + 'a pending row is one line ' + JSON.stringify(pend));
+      const pend = await lp.evaluate(() => { const r = document.querySelector('#pieceList .lib-pending'), t = r.querySelector('.lib-title'); return { clipped: t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1, overflow: r.scrollWidth > r.clientWidth + 1 }; });
+      assert(!pend.clipped && !pend.overflow, tag0 + 'a pending row shows its whole title ' + JSON.stringify(pend));
       indexJson = untagged.map((e, i) => i === 1 ? { ...e, tags: ['etude'] } : e);
       await lp.goto('http://127.0.0.1:3000/music.html');
       await lp.locator('#tbLibrary').click();
       await lp.evaluate(() => { document.getElementById('managerSection').open = true; });
       await lp.locator('#pieceList .lib-row').first().waitFor();
-      const oneLine = () => lp.evaluate(() => [...document.querySelectorAll('#pieceList .lib-row')].map(row => {
-        const first = [...row.querySelectorAll('.lib-main, .lib-title, .key-badge, button:not(.tagPill)')].filter(e => e.getClientRects().length);
-        const tops = first.map(e => e.getBoundingClientRect().top);
-        return { id: row.querySelector('.sel').dataset.id, spread: Math.max(...tops) - Math.min(...tops), overflow: row.scrollWidth > row.clientWidth + 1 };
+      const mainLine = () => lp.evaluate(() => [...document.querySelectorAll('#pieceList .lib-row')].map(row => {
+        const t = row.querySelector('.lib-title'), main = row.querySelector('.lib-main').getBoundingClientRect();
+        const btns = [...row.querySelectorAll(':scope > button, :scope > .lib-unpushed')].filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect());
+        return { id: row.querySelector('.sel').dataset.id, clipped: t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1,
+          beside: btns.every(b => b.left >= main.right - 1 && b.top < main.bottom), overflow: row.scrollWidth > row.clientWidth + 1 };
       }));
       const tag = `${w}px: `;
-      for (const r of await oneLine()) { assert(r.spread <= 4, tag + 'the main line of ' + r.id + ' is one line ' + JSON.stringify(r)); assert(!r.overflow, tag + r.id + ' does not overflow'); }
+      for (const r of await mainLine()) {
+        assert(!r.clipped, tag + 'the whole title of ' + r.id + ' shows ' + JSON.stringify(r));
+        assert(r.beside, tag + 'the buttons of ' + r.id + ' sit beside the title ' + JSON.stringify(r));
+        assert(!r.overflow, tag + r.id + ' does not overflow');
+      }
       assert.equal(await lp.locator('#pieceList .lib-row').nth(0).locator('.lib-tags').count(), 0, tag + 'an untagged row has no tag line');
       assert.equal(await lp.locator('#pieceList .lib-row').nth(1).locator('.lib-tags .tagPill').innerText(), 'etude', tag + 'a tagged row shows its tag');
       assert(await lp.locator('#pieceList .lib-row').nth(0).locator('.lib-title').getAttribute('title'), tag + 'the title keeps its full text in title');
@@ -1152,7 +1157,7 @@ async function main() {
       assert(st.h > 0 && st.top >= st.buttonsBottom - 1, tag + 'the status sits on its own line under the buttons ' + JSON.stringify(st));
       assert.equal(await row2.locator('.sel').isChecked(), false, tag + 'saving tags does not toggle the row');
       assert.equal(await row2.locator('.pieceTags').isVisible(), false, tag + 'the box hides after a save');
-      for (const r of await oneLine()) assert(r.spread <= 4 && !r.overflow, tag + 'after a save (not pushed) ' + r.id + ' is one line ' + JSON.stringify(r));
+      for (const r of await mainLine()) assert(!r.clipped && r.beside && !r.overflow, tag + 'after a save (not pushed) ' + r.id + ' shows its whole title with the buttons beside it ' + JSON.stringify(r));
       await row2.locator('.pieceTagsBtn').click();
       await row2.locator('.pieceTags').fill('junk'); await row2.locator('.pieceTags').press('Escape');
       assert.equal(await row2.locator('.pieceTags').inputValue(), 'etude, scales', tag + 'Escape restores the tags');
