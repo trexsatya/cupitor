@@ -8,6 +8,9 @@
 // With the Fretboard panel fullscreen, the Left and Right keys step through the fingering and the
 // settings menu opens below its button. The first-step button goes back to step 1.
 // In fullscreen the title of a step also names the chord the sheet shows there.
+// Given the fullscreen panel at step 3, when 2 is pressed, then the second fingering option is selected
+// and the step stays; 1 goes back to the first; a number with no option, or any number out of
+// fullscreen, changes nothing.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -67,11 +70,26 @@ async function main() {
       await page.locator('#fbFullscreen').focus()   // where the focus is after a click on the button
       await page.keyboard.press('ArrowRight')
       assert.match(await label(), /^1 \/ 8 /, 'not fullscreen: the key does not step')
+      const option = () => page.locator('#fbFingerOpts').inputValue()
+      const optionCount = await page.locator('#fbFingerOpts option').count()
+      assert(optionCount >= 2, 'the scale has at least two fingering options: ' + optionCount)
+      await page.keyboard.press('2')
+      assert.equal(await option(), '0', 'not fullscreen: the number key does not pick an option')
       // A headless browser does not grant fullscreen, so the page is told the panel is the fullscreen element.
       await page.evaluate(() => Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => document.getElementById('fretboardPanel') }))
       await page.keyboard.press('ArrowRight')
       await page.keyboard.press('ArrowRight')
       assert.match(await label(), /^3 \/ 8 /)
+      await page.keyboard.press('2')
+      assert.equal(await option(), '1', 'fullscreen: 2 picks the second option')
+      assert.match(await label(), /^3 \/ /, 'the step stays')
+      await page.keyboard.press('1')
+      assert.equal(await option(), '0')
+      assert.match(await label(), /^3 \/ /)
+      if (optionCount < 4) {
+        await page.keyboard.press(String(optionCount + 1))
+        assert.equal(await option(), '0', 'no option of that number: nothing changes')
+      } else console.log('SKIPPED: four or more options (missing-option check)')
       await page.keyboard.press('ArrowLeft')
       assert.match(await label(), /^2 \/ 8 /)
       // The settings menu opens below its button, inside the window. (:fullscreen cannot match here, so the rule is read from the style sheet.)

@@ -967,13 +967,15 @@ export function init(renderer, dom, hooks = {}) {
       dom[k].focus();
     });
   });
-  if (dom.fingerOpts) dom.fingerOpts.addEventListener('change', (e) => {
+  // Show another option of the Fingering list, on the fretboard and on the sheet. The step stays.
+  function chooseFingerOption(idx) {
     if (!state.fingering) return;
-    selectFingerOption(parseInt(e.target.value, 10) || 0);
+    selectFingerOption(idx);
     showDrawnFingering();
     if (hooks.onFingeringChange) hooks.onFingeringChange({ plan: state.fingering.plan, notes: state.fingering.notes });
     if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }
-  });
+  }
+  if (dom.fingerOpts) dom.fingerOpts.addEventListener('change', (e) => chooseFingerOption(parseInt(e.target.value, 10) || 0));
   if (dom.fingerSheet) dom.fingerSheet.addEventListener('change', () => applyDecorator());
   if (dom.fingerTab) dom.fingerTab.addEventListener('change', () => { state.lockChanged = true; replanFingering(); });
   if (dom.fingerString) dom.fingerString.addEventListener('change', () => {
@@ -1004,19 +1006,29 @@ export function init(renderer, dom, hooks = {}) {
     state.chordLabelsFor = null;   // the sheet may have changed since the last time
     if (state.stepsAreFingering && state.steps.length) render();
   });
-  // While the panel is fullscreen, Left and Right step like the Prev and Next buttons. A control
-  // that uses the arrows itself (a list, a slider, a text box) keeps them.
+  // While the panel is fullscreen, Left and Right step like the Prev and Next buttons, and with the
+  // Fingering source the keys 1-4 pick that option of the Fingering list. A control that uses these
+  // keys itself (a list, a slider, a text box) keeps them.
   document.addEventListener('keydown', (e) => {
     if (!dom.panel || document.fullscreenElement !== dom.panel) return;
     const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (!dir || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const option = /^[1-4]$/.test(e.key) ? e.key - 1 : -1;
+    if ((!dir && option < 0) || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const t = e.target;
     const tag = t && t.tagName;
     if (tag === 'SELECT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
     if (tag === 'INPUT' && !['checkbox', 'button'].includes(t.type)) return;
+    if (dir) {
+      e.preventDefault();
+      stopPlay();
+      step(dir);
+      return;
+    }
+    const f = state.source === 'fingering' && state.fingering;
+    if (!f || option >= f.options.length || option === f.optIdx) return;
     e.preventDefault();
-    stopPlay();
-    step(dir);
+    if (dom.fingerOpts) dom.fingerOpts.value = '' + option;
+    chooseFingerOption(option);
   });
   if (dom.pathSelect) dom.pathSelect.addEventListener('change', (e) => {
     state.activeSource = 'path'; state.selectedPathIdx = parseInt(e.target.value, 10) || 0; state.overrides = new Map(); render();
