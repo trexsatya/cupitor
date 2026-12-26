@@ -595,8 +595,7 @@ export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsB
 
   function buildPart() {
     disposePart();
-    const cursor = getCursor && getCursor();
-    homeCursor(cursor);
+    homeCursor(getCursor && getCursor());
     // Advance the OSMD cursor once per distinct onset (not per note) so chords and overlapping
     // voices don't over-step it. The earliest onset re-homes the cursor (reset) instead of
     // advancing — so it lands on the first note and, crucially, snaps back to the start on
@@ -625,7 +624,11 @@ export function createMusicPlayer({ Tone, getCursor, onEnd, onCursorMove, beatsB
       // Transport — otherwise the first note sounds again just as playback ends.
       if (!ev.muted && !stopping) synth.triggerAttackRelease(T.Frequency(ev.midi, 'midi').toNote(), ev.duration, time);
       if (ev._first && ev._step && onPass && passes++ > 0) T.Draw.schedule(() => { if (!stopping) { try { onPass(); } catch (_) {} } }, time);
-      if (cursor && ev._step) T.Draw.schedule(() => {
+      if (getCursor && ev._step) T.Draw.schedule(() => {
+        // Read the cursor now, not at buildPart: OSMD makes a new cursor on every render, so one held
+        // from the start of play stops showing after any redraw while playing.
+        const cursor = getCursor();
+        if (!cursor) return;
         try {
           if (ev._first) homeCursor(cursor);
           else if (ev.rehome && ev.beat != null && cursorBeat(cursor) != null) rehomeCursorTo(cursor, ev.beat);   // repeat/D.S./D.C. jump back

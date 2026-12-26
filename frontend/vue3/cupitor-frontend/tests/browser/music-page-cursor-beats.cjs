@@ -44,6 +44,28 @@ async function main() {
     assert.ok(main.length >= 4, `the cursor takes four places in bar 1: ${main}`)
     for (let i = 1; i < main.length; i++) assert.ok(main[i] > main[i - 1], `left to right: ${main}`)
 
+    // Given the sheet is redrawn while it plays (opening Fingering adds its marks), when bar 2 starts,
+    // then the cursor still lands on bar 2's note on beat 1 (OSMD makes a new cursor on every render).
+    {
+      await page.reload()
+      await page.locator('#osmdPreview svg').first().waitFor()
+      await page.locator('#tempoInput').fill('60')
+      await page.click('#playBtn')
+      await page.waitForTimeout(1500)
+      await page.locator('#fretboardPanel > summary').click()
+      await page.locator('#fbSrcFingering').click()
+      await page.waitForTimeout(1000)
+      const bar2 = await page.evaluate(() => [...document.querySelectorAll('#osmdPreview .vf-notehead')].map(n => n.getBoundingClientRect().left).sort((a, b) => a - b)[1])
+      let onBar2 = false
+      for (let i = 0; i < 40 && !onBar2; i++) {
+        const x = await page.evaluate(() => { const c = document.querySelector('#osmdPreview [id^="cursorImg"]'); return c && c.style.display !== 'none' ? c.getBoundingClientRect().left : null })
+        if (x != null && Math.abs(x - bar2) < 12) onBar2 = true
+        await page.waitForTimeout(50)
+      }
+      await page.click('#playBtn').catch(() => {})
+      assert.ok(onBar2, `after a redraw while playing, the cursor reaches bar 2's note (x ${Math.round(bar2)})`)
+    }
+
     // The Variations sheet lives in the Tools drawer: at its widest, bars 1 and 2 share a line.
     await page.evaluate(() => localStorage.setItem('cupitor:music:layout:drawerWidth', '720'))
     await page.goto('http://127.0.0.1:3000/music.html?vocab=var-1')
