@@ -1,4 +1,5 @@
-// Sheet zoom. The playback bar has smaller, level and larger buttons; the level is a step on top of
+// Sheet zoom. The playback bar (on a phone: the pinned piece header) has smaller, level and larger
+// buttons; the level is a step on top of
 // the size that fits the sheet's width. Given a piece is open, when the level changes, then the sheet
 // is laid out again at that size inside its box, note names and the play cursor stay on their notes,
 // a click on a note still moves the cursor to it, and the level is kept after a reload, for a clipped
@@ -50,11 +51,29 @@ async function musicApp(browser, mobile) {
     await page.locator(SHEET + ' svg .vf-notehead').first().waitFor()
     await page.waitForTimeout(600)   // the late draws of a fresh page are over
   }
-  const press = async (id) => { await page.locator(id).click(); await page.waitForTimeout(150) }
+  const press = async (id) => { const b = page.locator(id); await (mobile ? b.tap() : b.click()); await page.waitForTimeout(150) }
   const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, `${who.toLowerCase()}-${name}.png`) }) }
   try {
     await open()
-    for (const id of ['sheetZoomOutBtn', 'sheetZoomResetBtn', 'sheetZoomInBtn']) assert.equal(await page.locator('#playbackBar #sheetZoom #' + id).count(), 1, id + ' is in the playback bar')
+    // The buttons sit in the row that stays pinned: the piece header on a phone, the playback bar on a desktop.
+    if (mobile) {
+      await page.setViewportSize({ width: 390, height: 844 }); await open()
+      const scrolled = await page.evaluate(() => {
+        const bars = [...document.querySelectorAll('#osmdPreview .vf-measure')]
+        bars[Math.floor(bars.length / 2)].scrollIntoView({ block: 'start' })
+        return document.getElementById('playbackBar').getBoundingClientRect().bottom
+      })
+      assert(scrolled < 0, 'the playback bar has scrolled away')
+      await page.waitForTimeout(200)
+      if (shots) await page.screenshot({ path: path.join(shots, '390-scrolled.png') })
+      for (const id of ['sheetZoomInBtn', 'previewFullscreenBtn']) {
+        const box = await page.locator('#' + id).boundingBox()
+        assert(box && box.x >= 0 && box.x + box.width <= 390 && box.y >= 0 && box.y + box.height <= 844, id + ' stays in view on a phone ' + JSON.stringify(box))
+      }
+      await page.setViewportSize({ width: 430, height: 900 }); await open()
+    }
+    const home = mobile ? '#pieceHeader' : '#playbackBar'
+    for (const id of ['sheetZoomOutBtn', 'sheetZoomResetBtn', 'sheetZoomInBtn']) assert.equal(await page.locator(home + ' #sheetZoom #' + id).count(), 1, id + ' is in ' + home)
     assert.equal(await level(page), '100%')
     await page.evaluate(() => { const c = document.getElementById('noteNameChk'); if (!c.checked) c.click() })
     await page.waitForTimeout(300)
@@ -143,20 +162,19 @@ async function musicApp(browser, mobile) {
       const top = box === document.scrollingElement ? 0 : box.getBoundingClientRect().top
       return [...document.querySelectorAll(host + ' .vf-measure')].find(b => b.id === id).getBoundingClientRect().top - top
     }, [SHEET, id])
-    // On a phone the playback bar has scrolled away, so its buttons are clicked in place (a tap would scroll
-    // back to them first); on a desktop the reader zooms with Ctrl + wheel over the sheet.
-    const inPlace = async (id) => { await page.locator(id).dispatchEvent('click'); await page.waitForTimeout(150) }
+    // On a phone the header stays in view, so its buttons are used; on a desktop the reader zooms with
+    // Ctrl + wheel over the sheet.
     const wheel = async (dy) => {
       const b = await page.locator(SHEET).boundingBox()
       await page.mouse.move(b.x + b.width / 2, 500)
       await page.keyboard.down('Control'); await page.mouse.wheel(0, dy); await page.keyboard.up('Control'); await page.waitForTimeout(350)
     }
     const kept = await topBar()
-    if (mobile) { await inPlace('#sheetZoomInBtn'); await inPlace('#sheetZoomInBtn') } else { await wheel(-120); await wheel(-120) }
+    if (mobile) { await press('#sheetZoomInBtn'); await press('#sheetZoomInBtn') } else { await wheel(-120); await wheel(-120) }
     await page.waitForTimeout(300)
     assert.equal(await level(page), '125%')
     near(await yOf(kept.id), kept.y, 3, `bar ${kept.id} stays at the top of the view after zooming in`)
-    if (mobile) await inPlace('#sheetZoomResetBtn'); else { await wheel(120); await wheel(120) }
+    if (mobile) await press('#sheetZoomResetBtn'); else { await wheel(120); await wheel(120) }
     await page.waitForTimeout(300)
     assert.equal(await level(page), '100%')
     near(await yOf(kept.id), kept.y, 3, `bar ${kept.id} stays at the top of the view after going back to 100%`)

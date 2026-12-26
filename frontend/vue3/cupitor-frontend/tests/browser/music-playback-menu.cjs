@@ -6,6 +6,8 @@
 // Given a playback setting differs from its default (metronome, a delay, Follow off, a transposed key),
 // then the Playback button is marked; putting it back removes the mark.
 // Given a phone or a narrow window, then the bar and the open menu stay inside the screen.
+// Given the window narrows to a phone's width and widens again, then the zoom and Fullscreen buttons
+// move into the piece header and back into the playback bar.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -83,6 +85,16 @@ async function main() {
       await openMenu(page, 'play')
       await shot(name + '-menu')
       assert.equal(await inside('#playMenu'), true, `the Playback menu is inside the ${name} px window`)
+    }
+
+    // The zoom and Fullscreen buttons follow the window's width between the two rows.
+    const places = () => page.evaluate(() => ['sheetZoom', 'previewFullscreenBtn'].map(id => {
+      const all = document.querySelectorAll('#' + id); return all.length === 1 ? all[0].closest('#pieceHeader, #playbackBar').id : 'copies: ' + all.length
+    }))
+    for (const [width, home] of [[1400, 'playbackBar'], [390, 'pieceHeader'], [1400, 'playbackBar']]) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.waitForFunction(([h]) => document.getElementById('sheetZoom').closest('#' + h), [home], { timeout: 3000 }).catch(() => {})
+      assert.deepEqual(await places(), [home, home], `at ${width} px the buttons are in #${home}`)
     }
 
     assert.deepEqual(errors, [])

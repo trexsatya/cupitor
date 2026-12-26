@@ -168,6 +168,7 @@
           display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .4rem 0; }
         #transport, #playbackBar .pb-menus, #playbackBar .pb-right { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
         #playbackBar #transport > * { margin: 0; }
+        .pb-right { display: inline-flex; gap: .4rem; align-items: center; }   /* zoom and Fullscreen */
         #playbackBar .pb-right { margin-left: auto; flex-wrap: nowrap; }
         #playMenu { width: max-content; max-width: min(27rem, 92vw); }
         #playMenu .pm-row { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; margin: .3rem 0; }
@@ -3196,6 +3197,16 @@ Can you hear it?       &gt; ask()"></textarea>
   let currentPreviewId = null;
   // A phone is narrower than 700 px (the page's CSS media queries use the same width).
   const PHONE_QUERY = '(max-width: 699.98px)';
+  // Sheet zoom and Fullscreen sit in the row that stays pinned: the piece header on a phone, the playback bar otherwise.
+  (function pinSheetButtons() {
+    const phone = window.matchMedia(PHONE_QUERY), group = document.querySelector('.pb-right');
+    const place = () => {
+      if (phone.matches) document.getElementById('pieceHeader').insertBefore(group, document.getElementById('previewCloseBtn'));
+      else document.getElementById('playbackBar').appendChild(group);
+    };
+    phone.addEventListener('change', place);
+    place();
+  })();
   let restoreToolDrawer = () => {};   // set once the drawer exists; re-opens the saved tab after the first piece renders
   let openToolPanel = () => {};       // set once the drawer exists; opens the drawer on the tab of a panel id
   // Vocab item the URL should name. Kept apart from `currentVocabEntry` because a saved *variation*
