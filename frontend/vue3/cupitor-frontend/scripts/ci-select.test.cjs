@@ -319,6 +319,8 @@ test('publishing waits for every other job', () => {
   const workflow = fs.readFileSync(path.join(root, '../../../.github/workflows/deploy-site.yml'), 'utf8')
   const { jobs } = require('js-yaml').load(workflow)
   assert.deepEqual([...jobs.publish.needs].sort(), Object.keys(jobs).filter(j => j !== 'publish').sort())
+  assert.match(jobs.publish.if, /!failure\(\)/, 'a failed job blocks publishing')
+  assert.match(jobs.publish.if, /!contains\(needs\.\*\.result, 'cancelled'\)/, 'a cancelled job blocks publishing')
 })
 
 // A test that loads a page depends on that page's module.

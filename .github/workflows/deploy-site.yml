@@ -363,8 +363,9 @@ jobs:
 
   publish:
     needs: [changes, macos-search, checks, build, browser-source, browser-built]
-    # A job with nothing selected is skipped, which must not skip publishing.
-    if: ${{ !cancelled() && !failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
+    # A job with nothing selected is skipped, which must not skip publishing. A cancelled job (a
+    # timeout, or no free runner) did not test its group, so it blocks publishing like a failure.
+    if: ${{ !cancelled() && !failure() && !contains(needs.*.result, 'cancelled') && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
