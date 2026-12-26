@@ -138,6 +138,31 @@ describe('computeChanges (pure)', () => {
     expect(index.find((e) => e.id === 'triad2').note).toBe('');
   });
 
+  test('a rebuild keeps the folder of a piece', () => {
+    const piece = { id: 'triad', format: 'note-text', source: 'C4 E4 G4', key: 'C' };
+    const first = computeChanges({ system: 'western', pieces: [piece] });
+    const filed = first.index.map((e) => ({ ...e, folder: 'Chords/Seventh' }));
+    const again = computeChanges({ system: 'western', currentIndex: filed,
+      pieces: [{ ...piece, source: 'C4 E4 G4 B4', folder: 'Elsewhere' }] });
+    expect(again.changed).toEqual(['triad']);
+    expect(again.index[0].folder).toBe('Chords/Seventh');
+  });
+
+  test('a rebuild leaves a top-level piece at the top level', () => {
+    const piece = { id: 'triad', format: 'note-text', source: 'C4 E4 G4', key: 'C' };
+    const first = computeChanges({ system: 'western', pieces: [piece] });
+    expect(first.index[0]).not.toHaveProperty('folder');
+    const again = computeChanges({ system: 'western', currentIndex: first.index, force: true,
+      pieces: [{ ...piece, folder: 'Elsewhere' }] });
+    expect(again.index[0]).not.toHaveProperty('folder');
+  });
+
+  test('a new piece takes its folder, normalized', () => {
+    const { index } = computeChanges({ system: 'western',
+      pieces: [{ id: 'triad', format: 'note-text', source: 'C4 E4 G4', key: 'C', folder: ' Chords//Seventh/ ' }] });
+    expect(index[0].folder).toBe('Chords/Seventh');
+  });
+
   test('returns changed ids, paired entry+detail, and merged index', () => {
     const { changed, changedPieces, index } = computeChanges({
       system: 'western',

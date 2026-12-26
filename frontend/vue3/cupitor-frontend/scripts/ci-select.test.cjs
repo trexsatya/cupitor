@@ -19,7 +19,7 @@ const COMMANDS = [
   "core|unit|node --test scripts/deploy-site.test.cjs scripts/cache-bust.test.cjs scripts/build-language-catalog.test.cjs",
   "core|unit|node --test scripts/ci-select.test.cjs",
   "core|unit|node --test tests/browser/subtitle-video-height.cjs public/page-scripts/*.browser.cjs",
-  "music|unit|npx jest public/music-beats.test.js public/music-render.test.js public/music-suppression.test.js public/music-chord-what-if.test.js public/music-chords.test.js public/music-reference-data.test.js public/music-piece-key.test.js public/music-local-store.test.js public/fingering-*.test.js public/fretboard-*.test.js public/music-menu.test.js public/music-drawer.test.js public/music-modal.test.js --runInBand --silent",
+  "music|unit|npx jest public/music-beats.test.js public/music-render.test.js public/music-suppression.test.js public/music-chord-what-if.test.js public/music-chords.test.js public/music-reference-data.test.js public/music-piece-key.test.js public/music-local-store.test.js public/music-folders.test.js public/fingering-*.test.js public/fretboard-*.test.js public/music-menu.test.js public/music-drawer.test.js public/music-modal.test.js --runInBand --silent",
   "language|unit|npx jest public/language public/github-utils.test.js --runInBand --silent",
   "language|unit|node --test public/language/data-source-loading.test.mjs",
   "language|unit|node --test public/language/user-data*.test.mjs",

@@ -1,6 +1,7 @@
 // public/music-index.js
 import { primaryVoice, packContour, noteTimelineOf, parseNoteTimeline, encodeNoteText, encodeMusicXml, inferChords, canonicalChordSpans } from './music-encoding.js';
 import { countPieces } from './music-split.js';
+import { normalizeFolder } from './music-folders.js';
 import { detectKey, normalizeKeyOverride, keyOverrideDetail } from './music-key.js';
 import { durationTypeToNumber } from './music-reference-data.js';
 
@@ -190,6 +191,8 @@ export function computeChanges({ system, pieces, currentIndex = [], force = fals
       entry.updatedAt = updatedAt;
       if (prev && prev.tags && prev.tags.length) entry.tags = prev.tags;   // tags are user metadata — survive rebuilds
       if (prev && prev.note) entry.note = prev.note;                       // …and so is the practice note
+      const folder = normalizeFolder(prev ? prev.folder : piece.folder);   // the library folder; a new piece brings its own
+      if (folder) entry.folder = folder;
       const forced = force || (forceIds && forceIds.has(piece.id));
       if (!forced && prev && prev.contentHash === entry.contentHash) continue; // unchanged
       changedPieces.push({ entry, detail });
