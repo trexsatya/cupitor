@@ -22,7 +22,48 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Which test groups the changed files need (ci/test-groups.json). Everything runs on a manual
+  # run, a new branch, a force push, or when the diff cannot be made.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      unit: ${{ steps.select.outputs.unit }}
+      source: ${{ steps.select.outputs.source }}
+      built: ${{ steps.select.outputs.built }}
+      language: ${{ steps.select.outputs.language }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: source
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+
+      - name: Select test groups
+        id: select
+        working-directory: source
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          FORCED: ${{ github.event.forced }}
+        run: |
+          select=frontend/vue3/cupitor-frontend/scripts/ci-select.cjs
+          changed="$RUNNER_TEMP/changed-files.txt"
+          if [[ -n $BASE && ! $BASE =~ ^0+$ && $FORCED != true ]] \
+            && git fetch --no-tags --depth=1 origin "$BASE" \
+            && git -c core.quotePath=false diff --no-renames --name-only "$BASE" "$GITHUB_SHA" > "$changed"; then
+            node "$select" < "$changed"
+          else
+            node "$select" --all
+          fi
+
   macos-search:
+    needs: changes
+    if: needs.changes.outputs.language == 'true'
     runs-on: macos-15
     timeout-minutes: 15
     defaults:
@@ -61,10 +102,16 @@ jobs:
         run: node tests/macos/subtitle-search.cjs
         env:
           CUPITOR_TEST_ASSETS: dist
-  # Syntax, unit tests and the native page-script checks.
+  # Syntax, unit tests and the native page-script checks, one job per selected group.
   checks:
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.unit) }}
+    name: checks (${{ matrix.id }})
     env:
       TZ: UTC
     defaults:
@@ -90,33 +137,11 @@ jobs:
           CYPRESS_INSTALL_BINARY: '0'
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 
-      - name: Check application syntax
-        run: |
-          node --check public/language/language.js
-          node scripts/build-page-scripts.cjs --check
-
       - name: Install isolated feature test dependencies
         run: |
           npm install --prefix "$RUNNER_TEMP/cupitor-feature-tests" --no-audit --no-fund jsdom@26.1.0 jquery@3.7.1 @babel/parser@7.28.5
           echo "CUPITOR_JSDOM=$RUNNER_TEMP/cupitor-feature-tests/node_modules/jsdom" >> "$GITHUB_ENV"
           echo "CUPITOR_PLAYWRIGHT=$PWD/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
-
-      - name: Test language, sync and deployment
-        run: |
-          npx jest public/music-beats.test.js public/music-render.test.js public/music-suppression.test.js public/music-chord-what-if.test.js public/music-chords.test.js public/music-reference-data.test.js public/music-piece-key.test.js public/music-local-store.test.js public/fingering-*.test.js public/fretboard-*.test.js public/music-menu.test.js public/music-drawer.test.js public/music-modal.test.js --runInBand --silent
-          npx jest public/language public/github-utils.test.js --runInBand --silent
-          node --test public/page-scripts/*.test.mjs
-          node --test scripts/deploy-site.test.cjs scripts/cache-bust.test.cjs scripts/build-language-catalog.test.cjs
-          node --test tests/whiteboard/composites.unit.test.cjs
-          node --test public/language/data-source-loading.test.mjs
-          node --test public/language/user-data*.test.mjs
-          node --test public/language/subtitle-search*.test.mjs public/language/subtitle-index-store.test.mjs
-          node --test public/language/word-map-library.test.mjs
-          node --test public/language/spotify-*.test.mjs public/language/card-selection-search.test.mjs public/language/recordings-sync-state.test.mjs
-          node --test public/language/word-map-search.test.mjs public/language/word-map-model.test.mjs public/language/word-maps.test.mjs public/language/word-maps-sync.test.mjs public/language/word-maps-store.test.mjs public/language/word-maps-github.test.mjs public/language/other-word-maps.test.mjs
-          node --test public/language/study-calls.test.mjs
-          node --test public/language/subtitle-bundles.test.mjs public/language/subtitle-pack-loading.test.mjs tools/language/subtitle-bundles.test.mjs tools/language/srt-import.test.mjs tools/language/bundle-repair.test.mjs tools/language/data-freshness.test.mjs
-          npx jest tools/language --runInBand --silent
 
       - name: Configure runner Chrome for browser tests
         run: |
@@ -129,23 +154,17 @@ jobs:
             echo "CUPITOR_PLAYWRIGHT=$PWD/node_modules/playwright/index.mjs"
           } >> "$GITHUB_ENV"
 
-      - name: Test native page script buttons, captions and layout
+      - name: Run tests
         env:
+          TESTS: ${{ matrix.run }}
           SCREENSHOT_DIR: test-results/dialog-browser-results
-        run: |
-          node tests/browser/practice-timeout.cjs
-          node tests/browser/practice-timer-pause.cjs
-          node tests/browser/practice-timer-carry.cjs
-          node tests/browser/startup-steps.cjs
-          node tests/browser/private-repo.cjs
-          node tests/browser/sync-reminder.cjs
-          node --test tests/browser/subtitle-video-height.cjs public/page-scripts/*.browser.cjs
+        run: bash -e -c "$TESTS"
 
       - name: Save screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: screenshots-checks
+          name: screenshots-checks-${{ matrix.id }}
           path: source/frontend/vue3/cupitor-frontend/test-results/
           if-no-files-found: ignore
           retention-days: 14
@@ -196,128 +215,14 @@ jobs:
   # The browser tests, split so the shards run side by side. `assets` is the site under test:
   # the source files (with or without dialog screenshots), or the production build.
   browser-source:
+    needs: changes
+    if: needs.changes.outputs.source != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - id: music-and-capture
-            assets: source
-            tests: |
-              node tests/browser/music-beat-counts.cjs
-              node tests/browser/music-fingering.cjs
-              node tests/browser/music-fingering-tab.cjs
-              node tests/browser/music-layout.cjs
-              node tests/browser/music-dark-tab.cjs
-              node tests/browser/music-suppression.cjs
-              node tests/browser/music-chord-what-if.cjs
-              node tests/browser/music-piece-key.cjs
-              node tests/browser/music-note-names.cjs
-              node tests/browser/music-chord-line-click.cjs
-              node tests/browser/music-phone-score.cjs
-              node tests/browser/music-phone-sources.cjs
-              node tests/browser/music-phone-picker.cjs
-              node tests/browser/music-songs.cjs
-              node tests/browser/music-no-starring.cjs
-              node tests/browser/music-clip-score.cjs
-              node tests/browser/music-song-notation.cjs
-              node tests/browser/music-practice-split.cjs
-              node tests/browser/music-hidden-controls.cjs
-              node tests/browser/music-play-along.cjs
-              node tests/browser/music-add-song.cjs
-              node tests/browser/music-player-lines.cjs
-              node tests/browser/music-practice-layout.cjs
-              node tests/browser/music-player-chords.cjs
-              node tests/browser/music-notation-clicks.cjs
-              node tests/browser/music-help-guide.cjs
-              node tests/browser/music-play-delays.cjs
-              node tests/browser/music-dependent-controls.cjs
-              node tests/browser/music-theme.cjs
-              node tests/browser/music-practice-overview.cjs
-              node tests/browser/user-data-storage.cjs
-              node tests/browser/subtitle-worker.cjs
-              node tests/browser/subtitle-busy-host.cjs
-              node tests/browser/subtitle-memory.cjs
-              node tests/browser/subtitle-index.cjs
-              node tests/browser/subtitle-scaling.cjs
-              node tests/browser/subtitle-completeness.cjs
-              node tests/browser/subtitle-bundles.cjs
-              node tests/browser/subtitle-pack-loading.cjs
-              node tests/browser/caption-capture-merge.cjs
-          - id: source-1
-            assets: source-dialogs
-            tests: |
-              node tests/browser/page-find.cjs
-              node tests/browser/card-tts.cjs
-              node tests/browser/rich-card-scroll.cjs
-              node tests/browser/practice-rich-card-controls.cjs
-              node tests/browser/study-page-scroll.cjs
-              node tests/browser/spotify-practice.cjs
-              node tests/browser/notification-practice.cjs
-              node tests/browser/practice-log.cjs
-              node tests/browser/practice-overview-language.cjs
-              node tests/browser/practice-show-both.cjs
-              node tests/browser/study-calls.cjs
-              node tests/browser/language-dialogs.cjs
-          - id: source-2
-            assets: source-dialogs
-            tests: |
-              node tests/browser/local-file-picker.cjs
-              node tests/browser/local-speakover.cjs
-              node tests/browser/web-speakover.cjs
-              node tests/browser/local-media-subtitles.cjs
-              node tests/browser/youtube-media-subtitles.cjs
-              node tests/browser/youtube-return.cjs
-              node tests/browser/search-result-counts.cjs
-              node tests/browser/search-sources.cjs
-              node tests/browser/dictionary-lookup.cjs
-              node tests/browser/word-map-search.cjs
-              node tests/browser/search-playlist.cjs
-              node tests/browser/card-playback.cjs
-              node tests/browser/manual-card-duplicate-edit.cjs
-              node tests/browser/practice-repeated-clip.cjs
-              node tests/browser/card-insertion-settings.cjs
-              node tests/browser/playlist-folders.cjs
-              node tests/browser/ai-exchange.cjs
-              node tests/browser/ask-ai.cjs
-              node tests/browser/ai-media-playlist.cjs
-              node tests/browser/ai-media-playlist-youtube.cjs
-              node tests/browser/searchable-select-dialogs.cjs
-              node tests/browser/narrow-menus.cjs
-              node tests/browser/copy-other-vocabulary.cjs
-              node tests/browser/leave-prompt.cjs
-              node tests/browser/empty-playlist-help.cjs
-              node tests/browser/ai-hints.cjs
-              node tests/browser/ai-hints-review.cjs
-              node tests/browser/ai-refine-subtitles.cjs
-              node tests/browser/sync-center.cjs
-              node tests/browser/ai-word-map.cjs
-              node tests/browser/ai-vocabulary-update.cjs
-              node tests/browser/full-srt-dialog.cjs
-          - id: source-3
-            assets: source-dialogs
-            tests: |
-              node tests/browser/results-scrolling.cjs
-              node tests/browser/compound-vocabulary-groups.cjs
-              node tests/browser/local-vocabulary-service.cjs
-              node tests/browser/regex-search.cjs
-              node tests/browser/practice-manual-video.cjs
-              node tests/browser/practice-panels.cjs
-              node tests/browser/practice-player-button.cjs
-              node tests/browser/subtitle-edit-playlist-items.cjs
-              node tests/browser/app-file-save.cjs
-              node tests/browser/other-word-maps.cjs
-              node tests/browser/owner-sharing.cjs
-              node tests/browser/practice-swipe.cjs
-              node tests/browser/context-buttons.cjs
-              node tests/browser/playlist-dialog-height.cjs
-              node tests/browser/rich-card-colors.cjs
-              node tests/browser/rich-card-paragraph.cjs
-              node tests/browser/recorded-searches-scroll.cjs --huge
-              node tests/browser/recorded-playlist-pages.cjs
-              node tests/browser/recorded-scroll-momentum.cjs
-              (cd public && node ../tests/browser/dialog-scrolling.mjs)
+        include: ${{ fromJSON(needs.changes.outputs.source) }}
     env:
       TZ: UTC
     defaults:
@@ -383,115 +288,14 @@ jobs:
   # The browser tests, split so the shards run side by side. `assets` is the site under test:
   # the source files (with or without dialog screenshots), or the production build.
   browser-built:
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.built != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - id: music-built
-            assets: dist
-            tests: |
-              node tests/browser/music-suppression.cjs
-              node tests/browser/music-chord-what-if.cjs
-              node tests/browser/music-piece-key.cjs
-              node tests/browser/music-note-names.cjs
-              node tests/browser/music-chord-line-click.cjs
-              node tests/browser/music-phone-score.cjs
-              node tests/browser/music-phone-sources.cjs
-              node tests/browser/music-phone-picker.cjs
-              node tests/browser/music-songs.cjs
-              node tests/browser/music-no-starring.cjs
-              node tests/browser/music-clip-score.cjs
-              node tests/browser/music-song-notation.cjs
-              node tests/browser/music-practice-split.cjs
-              node tests/browser/music-hidden-controls.cjs
-              node tests/browser/music-play-along.cjs
-              node tests/browser/music-add-song.cjs
-              node tests/browser/music-player-lines.cjs
-              node tests/browser/music-practice-layout.cjs
-              node tests/browser/music-practice-overview.cjs
-              node tests/browser/music-player-chords.cjs
-              node tests/browser/music-notation-clicks.cjs
-              node tests/browser/language-routing.cjs
-              node tests/browser/language-routing.cjs
-          - id: built-1
-            assets: dist
-            tests: |
-              node tests/browser/search-sources.cjs
-              node tests/browser/user-data-storage.cjs
-              node tests/browser/subtitle-worker.cjs
-              node tests/browser/subtitle-busy-host.cjs
-              node tests/browser/subtitle-memory.cjs
-              node tests/browser/subtitle-index.cjs
-              node tests/browser/subtitle-scaling.cjs
-              node tests/browser/compound-vocabulary-groups.cjs
-              node tests/browser/regex-search.cjs
-              node tests/browser/caption-capture-merge.cjs
-              node tests/browser/dictionary-lookup.cjs
-              node tests/browser/word-map-search.cjs
-              node tests/browser/results-scrolling.cjs
-              node tests/browser/full-srt-dialog.cjs
-              node tests/browser/subtitle-bundles.cjs
-              node tests/browser/subtitle-pack-loading.cjs
-              node tests/browser/recorded-searches-scroll.cjs --huge
-              node tests/browser/recorded-playlist-pages.cjs
-              node tests/browser/recorded-scroll-momentum.cjs
-          - id: built-2
-            assets: dist
-            tests: |
-              node tests/browser/player-replay.cjs
-              node tests/browser/card-playback.cjs
-              node tests/browser/manual-card-duplicate-edit.cjs
-              node tests/browser/practice-repeated-clip.cjs
-              node tests/browser/card-insertion-settings.cjs
-              node tests/browser/playlist-folders.cjs
-              node tests/browser/ai-exchange.cjs
-              node tests/browser/ask-ai.cjs
-              node tests/browser/ai-media-playlist.cjs
-              node tests/browser/ai-media-playlist-youtube.cjs
-              node tests/browser/searchable-select-dialogs.cjs
-              node tests/browser/narrow-menus.cjs
-              node tests/browser/copy-other-vocabulary.cjs
-              node tests/browser/leave-prompt.cjs
-              node tests/browser/empty-playlist-help.cjs
-              node tests/browser/ai-hints.cjs
-              node tests/browser/ai-hints-review.cjs
-              node tests/browser/sync-center.cjs
-              node tests/browser/ai-word-map.cjs
-              node tests/browser/ai-vocabulary-update.cjs
-              node tests/browser/search-playlist.cjs
-              node tests/browser/view-switching.cjs
-              node tests/browser/spotify-practice.cjs
-              node tests/browser/notification-practice.cjs
-              node tests/browser/practice-log.cjs
-              node tests/browser/practice-overview-language.cjs
-          - id: built-3
-            assets: dist
-            tests: |
-              node tests/browser/practice-show-both.cjs
-              node tests/browser/practice-timeout.cjs
-              node tests/browser/practice-timer-pause.cjs
-              node tests/browser/practice-timer-carry.cjs
-              node tests/browser/study-calls.cjs
-              node tests/browser/practice-controls.cjs
-              node tests/browser/practice-manual-video.cjs
-              node tests/browser/practice-panels.cjs
-              node tests/browser/practice-player-button.cjs
-              node tests/browser/subtitle-edit-playlist-items.cjs
-              node tests/browser/practice-swipe.cjs
-              node tests/browser/study-controls.cjs
-              node tests/browser/study-chrome.cjs
-              node tests/browser/local-file-picker.cjs
-              node tests/browser/local-speakover.cjs
-              node tests/browser/web-speakover.cjs
-              node tests/browser/local-media-subtitles.cjs
-              node tests/browser/youtube-media-subtitles.cjs
-              node tests/browser/youtube-return.cjs
-              node tests/browser/unavailable-videos.cjs
-              node tests/browser/player-seek.cjs
-              (cd dist && node ../tests/browser/dialog-scrolling.mjs)
+        include: ${{ fromJSON(needs.changes.outputs.built) }}
     env:
       TZ: UTC
     defaults:
@@ -556,8 +360,9 @@ jobs:
 
 
   publish:
-    needs: [checks, build, browser-source, browser-built]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: [changes, checks, build, browser-source, browser-built]
+    # A browser job with no selected shard is skipped, which must not skip publishing.
+    if: ${{ !cancelled() && !failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

@@ -1,0 +1,372 @@
+{
+  "core": [
+    "scripts/**",
+    "public/data-structures.js",
+    "public/vendor/**",
+    "public/page-scripts/**"
+  ],
+  "modules": {
+    "music": {
+      "entries": [
+        "public/music.html",
+        "public/guitar.html"
+      ],
+      "own": [
+        "public/music*",
+        "public/fretboard-*",
+        "public/fingering-*",
+        "public/guitar*",
+        "tests/browser/music-*"
+      ]
+    },
+    "language": {
+      "entries": [
+        "public/language.html"
+      ],
+      "own": [
+        "public/language/**",
+        "public/language.css",
+        "tools/language/**",
+        "tests/macos/**"
+      ]
+    },
+    "play": {
+      "entries": [
+        "public/play.html"
+      ],
+      "own": [
+        "public/play.*",
+        "public/play-*",
+        "public/whiteboard*",
+        "tests/whiteboard/**",
+        "tools/play-mcp/**",
+        "tools/whiteboard-demo/**"
+      ]
+    }
+  },
+  "unit": [
+    {
+      "id": "core",
+      "group": "core",
+      "run": [
+        "node --check public/language/language.js",
+        "node scripts/build-page-scripts.cjs --check",
+        "node --test public/page-scripts/*.test.mjs",
+        "node --test scripts/deploy-site.test.cjs scripts/cache-bust.test.cjs scripts/build-language-catalog.test.cjs",
+        "node --test scripts/ci-select.test.cjs",
+        "node --test tests/browser/subtitle-video-height.cjs public/page-scripts/*.browser.cjs"
+      ]
+    },
+    {
+      "id": "music",
+      "group": "music",
+      "run": [
+        "npx jest public/music-beats.test.js public/music-render.test.js public/music-suppression.test.js public/music-chord-what-if.test.js public/music-chords.test.js public/music-reference-data.test.js public/music-piece-key.test.js public/music-local-store.test.js public/fingering-*.test.js public/fretboard-*.test.js public/music-menu.test.js public/music-drawer.test.js public/music-modal.test.js --runInBand --silent"
+      ]
+    },
+    {
+      "id": "language",
+      "group": "language",
+      "run": [
+        "npx jest public/language public/github-utils.test.js --runInBand --silent",
+        "node --test public/language/data-source-loading.test.mjs",
+        "node --test public/language/user-data*.test.mjs",
+        "node --test public/language/subtitle-search*.test.mjs public/language/subtitle-index-store.test.mjs",
+        "node --test public/language/word-map-library.test.mjs",
+        "node --test public/language/spotify-*.test.mjs public/language/card-selection-search.test.mjs public/language/recordings-sync-state.test.mjs",
+        "node --test public/language/word-map-search.test.mjs public/language/word-map-model.test.mjs public/language/word-maps.test.mjs public/language/word-maps-sync.test.mjs public/language/word-maps-store.test.mjs public/language/word-maps-github.test.mjs public/language/other-word-maps.test.mjs",
+        "node --test public/language/study-calls.test.mjs",
+        "node --test public/language/subtitle-bundles.test.mjs public/language/subtitle-pack-loading.test.mjs tools/language/subtitle-bundles.test.mjs tools/language/srt-import.test.mjs tools/language/bundle-repair.test.mjs tools/language/data-freshness.test.mjs",
+        "npx jest tools/language --runInBand --silent"
+      ]
+    },
+    {
+      "id": "play",
+      "group": "play",
+      "run": [
+        "node --test tests/whiteboard/composites.unit.test.cjs",
+        "npx jest public/play-*.test.js --runInBand --silent"
+      ]
+    }
+  ],
+  "browser": [
+    {
+      "id": "music-source",
+      "group": "music",
+      "assets": "source",
+      "tests": [
+        "node tests/browser/music-beat-counts.cjs",
+        "node tests/browser/music-fingering.cjs",
+        "node tests/browser/music-fingering-tab.cjs",
+        "node tests/browser/music-layout.cjs",
+        "node tests/browser/music-dark-tab.cjs",
+        "node tests/browser/music-suppression.cjs",
+        "node tests/browser/music-chord-what-if.cjs",
+        "node tests/browser/music-piece-key.cjs",
+        "node tests/browser/music-note-names.cjs",
+        "node tests/browser/music-play-delays.cjs",
+        "node tests/browser/music-dependent-controls.cjs",
+        "node tests/browser/music-theme.cjs",
+        "node tests/browser/music-practice-overview.cjs"
+      ]
+    },
+    {
+      "id": "language-music-source",
+      "group": "language",
+      "assets": "source",
+      "tests": [
+        "node tests/browser/music-note-names.cjs",
+        "node tests/browser/music-chord-line-click.cjs",
+        "node tests/browser/music-phone-score.cjs",
+        "node tests/browser/music-phone-sources.cjs",
+        "node tests/browser/music-phone-picker.cjs",
+        "node tests/browser/music-songs.cjs",
+        "node tests/browser/music-no-starring.cjs",
+        "node tests/browser/music-clip-score.cjs",
+        "node tests/browser/music-song-notation.cjs",
+        "node tests/browser/music-practice-split.cjs",
+        "node tests/browser/music-hidden-controls.cjs",
+        "node tests/browser/music-play-along.cjs",
+        "node tests/browser/music-add-song.cjs",
+        "node tests/browser/music-player-lines.cjs",
+        "node tests/browser/music-practice-layout.cjs",
+        "node tests/browser/music-player-chords.cjs",
+        "node tests/browser/music-notation-clicks.cjs",
+        "node tests/browser/music-help-guide.cjs"
+      ]
+    },
+    {
+      "id": "language-capture-source",
+      "group": "language",
+      "assets": "source",
+      "tests": [
+        "node tests/browser/user-data-storage.cjs",
+        "node tests/browser/subtitle-worker.cjs",
+        "node tests/browser/subtitle-busy-host.cjs",
+        "node tests/browser/subtitle-memory.cjs",
+        "node tests/browser/subtitle-index.cjs",
+        "node tests/browser/subtitle-scaling.cjs",
+        "node tests/browser/subtitle-completeness.cjs",
+        "node tests/browser/subtitle-bundles.cjs",
+        "node tests/browser/subtitle-pack-loading.cjs",
+        "node tests/browser/caption-capture-merge.cjs"
+      ]
+    },
+    {
+      "id": "language-source-1",
+      "group": "language",
+      "assets": "source-dialogs",
+      "tests": [
+        "node tests/browser/page-find.cjs",
+        "node tests/browser/card-tts.cjs",
+        "node tests/browser/rich-card-scroll.cjs",
+        "node tests/browser/practice-rich-card-controls.cjs",
+        "node tests/browser/study-page-scroll.cjs",
+        "node tests/browser/spotify-practice.cjs",
+        "node tests/browser/notification-practice.cjs",
+        "node tests/browser/practice-log.cjs",
+        "node tests/browser/practice-overview-language.cjs",
+        "node tests/browser/practice-show-both.cjs",
+        "node tests/browser/study-calls.cjs",
+        "node tests/browser/language-dialogs.cjs",
+        "node tests/browser/practice-timeout.cjs",
+        "node tests/browser/practice-timer-pause.cjs",
+        "node tests/browser/practice-timer-carry.cjs",
+        "node tests/browser/startup-steps.cjs",
+        "node tests/browser/private-repo.cjs",
+        "node tests/browser/sync-reminder.cjs"
+      ]
+    },
+    {
+      "id": "language-source-2",
+      "group": "language",
+      "assets": "source-dialogs",
+      "tests": [
+        "node tests/browser/local-file-picker.cjs",
+        "node tests/browser/local-speakover.cjs",
+        "node tests/browser/web-speakover.cjs",
+        "node tests/browser/local-media-subtitles.cjs",
+        "node tests/browser/youtube-media-subtitles.cjs",
+        "node tests/browser/youtube-return.cjs",
+        "node tests/browser/search-result-counts.cjs",
+        "node tests/browser/search-sources.cjs",
+        "node tests/browser/dictionary-lookup.cjs",
+        "node tests/browser/word-map-search.cjs",
+        "node tests/browser/search-playlist.cjs",
+        "node tests/browser/card-playback.cjs",
+        "node tests/browser/manual-card-duplicate-edit.cjs",
+        "node tests/browser/practice-repeated-clip.cjs",
+        "node tests/browser/card-insertion-settings.cjs",
+        "node tests/browser/playlist-folders.cjs",
+        "node tests/browser/ai-exchange.cjs",
+        "node tests/browser/ask-ai.cjs",
+        "node tests/browser/ai-media-playlist.cjs",
+        "node tests/browser/ai-media-playlist-youtube.cjs",
+        "node tests/browser/searchable-select-dialogs.cjs",
+        "node tests/browser/narrow-menus.cjs",
+        "node tests/browser/copy-other-vocabulary.cjs",
+        "node tests/browser/leave-prompt.cjs",
+        "node tests/browser/empty-playlist-help.cjs",
+        "node tests/browser/ai-hints.cjs",
+        "node tests/browser/ai-hints-review.cjs",
+        "node tests/browser/ai-refine-subtitles.cjs",
+        "node tests/browser/sync-center.cjs",
+        "node tests/browser/ai-word-map.cjs",
+        "node tests/browser/ai-vocabulary-update.cjs",
+        "node tests/browser/full-srt-dialog.cjs"
+      ]
+    },
+    {
+      "id": "language-source-3",
+      "group": "language",
+      "assets": "source-dialogs",
+      "tests": [
+        "node tests/browser/results-scrolling.cjs",
+        "node tests/browser/compound-vocabulary-groups.cjs",
+        "node tests/browser/local-vocabulary-service.cjs",
+        "node tests/browser/regex-search.cjs",
+        "node tests/browser/practice-manual-video.cjs",
+        "node tests/browser/practice-panels.cjs",
+        "node tests/browser/practice-player-button.cjs",
+        "node tests/browser/subtitle-edit-playlist-items.cjs",
+        "node tests/browser/app-file-save.cjs",
+        "node tests/browser/other-word-maps.cjs",
+        "node tests/browser/owner-sharing.cjs",
+        "node tests/browser/practice-swipe.cjs",
+        "node tests/browser/context-buttons.cjs",
+        "node tests/browser/playlist-dialog-height.cjs",
+        "node tests/browser/rich-card-colors.cjs",
+        "node tests/browser/rich-card-paragraph.cjs",
+        "node tests/browser/recorded-searches-scroll.cjs --huge",
+        "node tests/browser/recorded-playlist-pages.cjs",
+        "node tests/browser/recorded-scroll-momentum.cjs",
+        "(cd public && node ../tests/browser/dialog-scrolling.mjs)"
+      ]
+    },
+    {
+      "id": "music-built",
+      "group": "music",
+      "assets": "dist",
+      "tests": [
+        "node tests/browser/music-suppression.cjs",
+        "node tests/browser/music-chord-what-if.cjs",
+        "node tests/browser/music-piece-key.cjs",
+        "node tests/browser/music-note-names.cjs",
+        "node tests/browser/music-practice-overview.cjs"
+      ]
+    },
+    {
+      "id": "language-music-built",
+      "group": "language",
+      "assets": "dist",
+      "tests": [
+        "node tests/browser/music-note-names.cjs",
+        "node tests/browser/music-chord-line-click.cjs",
+        "node tests/browser/music-phone-score.cjs",
+        "node tests/browser/music-phone-sources.cjs",
+        "node tests/browser/music-phone-picker.cjs",
+        "node tests/browser/music-songs.cjs",
+        "node tests/browser/music-no-starring.cjs",
+        "node tests/browser/music-clip-score.cjs",
+        "node tests/browser/music-song-notation.cjs",
+        "node tests/browser/music-practice-split.cjs",
+        "node tests/browser/music-hidden-controls.cjs",
+        "node tests/browser/music-play-along.cjs",
+        "node tests/browser/music-add-song.cjs",
+        "node tests/browser/music-player-lines.cjs",
+        "node tests/browser/music-practice-layout.cjs",
+        "node tests/browser/music-player-chords.cjs",
+        "node tests/browser/music-notation-clicks.cjs",
+        "node tests/browser/language-routing.cjs"
+      ]
+    },
+    {
+      "id": "language-built-1",
+      "group": "language",
+      "assets": "dist",
+      "tests": [
+        "node tests/browser/search-sources.cjs",
+        "node tests/browser/user-data-storage.cjs",
+        "node tests/browser/subtitle-worker.cjs",
+        "node tests/browser/subtitle-busy-host.cjs",
+        "node tests/browser/subtitle-memory.cjs",
+        "node tests/browser/subtitle-index.cjs",
+        "node tests/browser/subtitle-scaling.cjs",
+        "node tests/browser/compound-vocabulary-groups.cjs",
+        "node tests/browser/regex-search.cjs",
+        "node tests/browser/caption-capture-merge.cjs",
+        "node tests/browser/dictionary-lookup.cjs",
+        "node tests/browser/word-map-search.cjs",
+        "node tests/browser/results-scrolling.cjs",
+        "node tests/browser/full-srt-dialog.cjs",
+        "node tests/browser/subtitle-bundles.cjs",
+        "node tests/browser/subtitle-pack-loading.cjs",
+        "node tests/browser/recorded-searches-scroll.cjs --huge",
+        "node tests/browser/recorded-playlist-pages.cjs",
+        "node tests/browser/recorded-scroll-momentum.cjs"
+      ]
+    },
+    {
+      "id": "language-built-2",
+      "group": "language",
+      "assets": "dist",
+      "tests": [
+        "node tests/browser/player-replay.cjs",
+        "node tests/browser/card-playback.cjs",
+        "node tests/browser/manual-card-duplicate-edit.cjs",
+        "node tests/browser/practice-repeated-clip.cjs",
+        "node tests/browser/card-insertion-settings.cjs",
+        "node tests/browser/playlist-folders.cjs",
+        "node tests/browser/ai-exchange.cjs",
+        "node tests/browser/ask-ai.cjs",
+        "node tests/browser/ai-media-playlist.cjs",
+        "node tests/browser/ai-media-playlist-youtube.cjs",
+        "node tests/browser/searchable-select-dialogs.cjs",
+        "node tests/browser/narrow-menus.cjs",
+        "node tests/browser/copy-other-vocabulary.cjs",
+        "node tests/browser/leave-prompt.cjs",
+        "node tests/browser/empty-playlist-help.cjs",
+        "node tests/browser/ai-hints.cjs",
+        "node tests/browser/ai-hints-review.cjs",
+        "node tests/browser/sync-center.cjs",
+        "node tests/browser/ai-word-map.cjs",
+        "node tests/browser/ai-vocabulary-update.cjs",
+        "node tests/browser/search-playlist.cjs",
+        "node tests/browser/view-switching.cjs",
+        "node tests/browser/spotify-practice.cjs",
+        "node tests/browser/notification-practice.cjs",
+        "node tests/browser/practice-log.cjs",
+        "node tests/browser/practice-overview-language.cjs"
+      ]
+    },
+    {
+      "id": "language-built-3",
+      "group": "language",
+      "assets": "dist",
+      "tests": [
+        "node tests/browser/practice-show-both.cjs",
+        "node tests/browser/practice-timeout.cjs",
+        "node tests/browser/practice-timer-pause.cjs",
+        "node tests/browser/practice-timer-carry.cjs",
+        "node tests/browser/study-calls.cjs",
+        "node tests/browser/practice-controls.cjs",
+        "node tests/browser/practice-manual-video.cjs",
+        "node tests/browser/practice-panels.cjs",
+        "node tests/browser/practice-player-button.cjs",
+        "node tests/browser/subtitle-edit-playlist-items.cjs",
+        "node tests/browser/practice-swipe.cjs",
+        "node tests/browser/study-controls.cjs",
+        "node tests/browser/study-chrome.cjs",
+        "node tests/browser/local-file-picker.cjs",
+        "node tests/browser/local-speakover.cjs",
+        "node tests/browser/web-speakover.cjs",
+        "node tests/browser/local-media-subtitles.cjs",
+        "node tests/browser/youtube-media-subtitles.cjs",
+        "node tests/browser/youtube-return.cjs",
+        "node tests/browser/unavailable-videos.cjs",
+        "node tests/browser/player-seek.cjs",
+        "(cd dist && node ../tests/browser/dialog-scrolling.mjs)"
+      ]
+    }
+  ]
+}
