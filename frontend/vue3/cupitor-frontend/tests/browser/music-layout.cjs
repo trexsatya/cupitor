@@ -600,7 +600,8 @@ async function main() {
     assert.equal(await svgW(), stripW0, 'opening the strip leaves the sheet width alone');
     // It stays docked at the bottom of the window while the sheet scrolls.
     const docked = async () => { const b = await stripBox(); return b.bottom <= b.vh + 1 && b.top >= 0 && Math.abs(b.bottom - b.vh) < 2; };
-    for (const y of [0, 100, 200]) { await sp.evaluate(v => window.scrollTo(0, v), y); assert(await docked(), 'the strip stays docked at scroll ' + y + ': ' + JSON.stringify(await stripBox())); }
+    // 1e6 is past the end: the page's last scroll position, where nothing below the strip may show.
+    for (const y of [0, 100, 1e6]) { await sp.evaluate(v => window.scrollTo(0, v), y); assert(await docked(), 'the strip stays docked at scroll ' + y + ': ' + JSON.stringify(await stripBox())); }
     await sp.evaluate(() => window.scrollTo(0, 0));
     await sp.locator('#fretboardPanel > summary').click();
     assert.equal(await fbOpen(), false);
