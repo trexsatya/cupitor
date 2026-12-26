@@ -10,7 +10,7 @@
 // In fullscreen the title of a step also names the chord the sheet shows there.
 // Given the fullscreen panel at step 3, when 2 is pressed, then the second fingering option is selected
 // and the step stays; 1 goes back to the first; a number with no option, or any number out of
-// fullscreen, changes nothing.
+// fullscreen, changes nothing. The keys also work while the Fingering list has the focus.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -90,6 +90,13 @@ async function main() {
         await page.keyboard.press(String(optionCount + 1))
         assert.equal(await option(), '0', 'no option of that number: nothing changes')
       } else console.log('SKIPPED: four or more options (missing-option check)')
+      await page.locator('#fbFingerOpts').focus()   // where the focus is after picking from the list
+      await page.keyboard.press('2')
+      assert.equal(await option(), '1', 'the Fingering list has the focus: 2 picks the second option')
+      assert.match(await label(), /^3 \/ /)
+      await page.keyboard.press('1')
+      assert.equal(await option(), '0')
+      await page.locator('#fbFullscreen').focus()
       await page.keyboard.press('ArrowLeft')
       assert.match(await label(), /^2 \/ 8 /)
       // The settings menu opens below its button, inside the window. (:fullscreen cannot match here, so the rule is read from the style sheet.)

@@ -1008,7 +1008,8 @@ export function init(renderer, dom, hooks = {}) {
   });
   // While the panel is fullscreen, Left and Right step like the Prev and Next buttons, and with the
   // Fingering source the keys 1-4 pick that option of the Fingering list. A control that uses these
-  // keys itself (a list, a slider, a text box) keeps them.
+  // keys itself (a list, a slider, a text box) keeps them. The Fingering list has no use for digits
+  // (no label starts with one), so 1-4 also work while it has the focus.
   document.addEventListener('keydown', (e) => {
     if (!dom.panel || document.fullscreenElement !== dom.panel) return;
     const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
@@ -1016,7 +1017,8 @@ export function init(renderer, dom, hooks = {}) {
     if ((!dir && option < 0) || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const t = e.target;
     const tag = t && t.tagName;
-    if (tag === 'SELECT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
+    if (option >= 0 && t === dom.fingerOpts) e.preventDefault();   // no type-ahead in the list
+    else if (tag === 'SELECT' || tag === 'TEXTAREA' || (t && t.isContentEditable)) return;
     if (tag === 'INPUT' && !['checkbox', 'button'].includes(t.type)) return;
     if (dir) {
       e.preventDefault();
