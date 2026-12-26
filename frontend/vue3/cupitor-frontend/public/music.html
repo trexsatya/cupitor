@@ -289,6 +289,7 @@
         .lib-foldercount { flex: none; font-weight: 400; font-size: .85em; color: var(--fg-777); }
         .folderRename { flex: none; padding: 1px 6px; line-height: 1.3; }
         .lib-folderbody { padding-left: .9em; }
+        #currentFolderChip { min-width: 0; max-width: 100%; font-size: .85em; overflow-wrap: anywhere; }
         .lib-picker { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0; }
         .lib-picker input { flex: 1 1 10em; min-width: 0; padding: 3px 6px; border: 1px solid var(--bd-ccc); border-radius: 5px; }
 
@@ -842,6 +843,7 @@
     <button id="addXmlBtn" title="Add MusicXML files to the library" aria-label="Add MusicXML files">+ MusicXML</button>
     <input type="file" id="xmlFile" accept=".xml,.musicxml,application/xml,text/xml" style="display:none" multiple>
     <button id="addTextBtn" title="Add a piece written as note-text" aria-label="Add a piece as note-text">+ note-text</button>
+    <span id="currentFolderChip" hidden><span></span> <button type="button">✕</button></span>
     <button id="rebuildBtn" title="Rebuild the selected and new pieces (local)" aria-label="Rebuild the selected and new pieces">⟳ Rebuild</button>
     <button id="moveTickedBtn" title="Move the ticked pieces to a folder" style="display:none"></button>
     <button id="retryBtn" style="display:none"></button>
@@ -1598,19 +1600,31 @@ Can you hear it?       &gt; ask()"></textarea>
   let practiceEditId = null;     // id of the entry currently loaded into the form (null = new)
   const store = createMusicStore();
   const pending = [];  // newly added pieces not yet pushed: {id,title,format,source,key,folder?}
-  // Library folders, per device: which are open, and the current one (new pieces go into it).
+  // Library folders. Which ones are open is kept on this device. The current one (new pieces go into it) lasts for this
+  // visit only.
   const OPEN_FOLDERS_KEY = 'cupitor:music:libOpenFolders';
-  const CURRENT_FOLDER_KEY = 'cupitor:music:libCurrentFolder';
+  try { window.localStorage.removeItem('cupitor:music:libCurrentFolder'); } catch (_) {}   // no longer stored
   const readPref = (key) => { try { return window.localStorage.getItem(key); } catch (_) { return null; } };
   const writePref = (key, value) => {
     try { if (value) window.localStorage.setItem(key, value); else window.localStorage.removeItem(key); } catch (_) {}
   };
   let openFolders = new Set();
   try { openFolders = new Set(JSON.parse(readPref(OPEN_FOLDERS_KEY)) || []); } catch (_) {}
-  let currentFolder = normalizeFolder(readPref(CURRENT_FOLDER_KEY));
-  let libraryLoaded = false;   // until then a missing current folder only means the index is not here yet
+  let currentFolder = '';
   function saveOpenFolders() { writePref(OPEN_FOLDERS_KEY, JSON.stringify([...openFolders])); }
-  function setCurrentFolder(path) { currentFolder = path; writePref(CURRENT_FOLDER_KEY, path); }
+  // Also keeps the "Adding to" chip and the highlighted header in step, without redrawing the list.
+  function setCurrentFolder(path) {
+    currentFolder = path;
+    const chip = document.getElementById('currentFolderChip');
+    chip.hidden = !path;
+    chip.firstElementChild.textContent = path ? `Adding to: ${path}` : '';
+    chip.querySelector('button').setAttribute('aria-label', `Stop adding to folder ${path}`);
+    document.querySelectorAll('#pieceList .folderToggle').forEach(b => b.parentElement.classList.toggle('current', b.dataset.path === path));
+  }
+  document.querySelector('#currentFolderChip button').onclick = () => {
+    setCurrentFolder('');
+    document.getElementById('addTextBtn').focus();   // the chip is gone, so focus moves to its neighbour
+  };
   // Opens a folder and every folder above it.
   function openFolder(path) {
     path.split('/').filter(Boolean).forEach((_, i, names) => openFolders.add(names.slice(0, i + 1).join('/')));
@@ -1771,7 +1785,7 @@ Can you hear it?       &gt; ask()"></textarea>
     return folders.join('') + node.pieces.map(e => pending.includes(e) ? pendingRowHtml(e) : pieceRowHtml(e)).join('');
   }
   function render() {
-    if (libraryLoaded && currentFolder && !folderPaths([...index, ...pending]).includes(currentFolder)) setCurrentFolder('');
+    if (currentFolder && !folderPaths([...index, ...pending]).includes(currentFolder)) setCurrentFolder('');
     const shown = filterByTags(index, tagFilter)
       .filter(e => !keyFilter || e.guessedKey === keyFilter)
       .filter(matchesName);
@@ -1792,13 +1806,12 @@ Can you hear it?       &gt; ask()"></textarea>
   function toggleFolder(button) {
     const path = button.dataset.path;
     setCurrentFolder(path);
-    document.querySelectorAll('#pieceList .folderToggle').forEach(b => b.parentElement.classList.toggle('current', b === button));
     if (isFiltering()) return;   // a filter holds every folder open
     const open = !openFolders.has(path);
     if (open) openFolders.add(path); else openFolders.delete(path);
     saveOpenFolders();
     button.setAttribute('aria-expanded', String(open));
-    button.parentElement.nextElementSibling.hidden = !open;
+    button.closest('.lib-folder').querySelector(':scope > .lib-folderbody').hidden = !open;   // a picker may sit between
   }
   // The inline folder box: pick a folder or type a path. Enter or OK saves, Escape or Cancel leaves things as they are.
   function openFolderPicker({ place, opener, label, value = '', onSave }) {
@@ -1822,20 +1835,26 @@ Can you hear it?       &gt; ask()"></textarea>
     place(form);
     input.focus(); input.select();
   }
-  // Puts library entries and pending pieces into folders ([{ item, folder }]). A moved entry is a local edit, like its tags.
+  // Puts library entries and pending pieces into folders ([{ item, folder }]). A moved entry is a local edit, like its
+  // tags: it stands and can be pushed even when this device cannot save it, and the status line says so.
   async function fileInto(moves) {
     const records = [];
+    let saveError = null;
+    const failed = (e) => { saveError = e; return null; };
     for (const { item, folder } of moves) {
       if (normalizeFolder(item.folder) === folder) continue;
       if (folder) item.folder = folder; else delete item.folder;
-      if (!pending.includes(item)) records.push({ entry: item, detail: await store.getDetail(system, item.id) });
+      if (!pending.includes(item)) records.push({ entry: item, detail: await store.getDetail(system, item.id).catch(failed) });
     }
     if (records.length) {
-      try { await store.putPieces(system, records); } catch (_) {}
+      await store.putPieces(system, records).catch(failed);
       records.forEach(r => unpushedIds.add(r.entry.id));
     }
     render(); updatePushBtn();
-    if (records.length) setStatus(`Moved ${records.length} piece(s) — click "Push changes" to publish.`);
+    if (!records.length) return;
+    setStatus(saveError
+      ? `Moved ${records.length} piece(s), but the change could not be saved on this device: ${saveError.message}. Click "Push changes" to publish it.`
+      : `Moved ${records.length} piece(s) — click "Push changes" to publish.`);
   }
   function movePieces(items, folder) {
     openFolder(folder);
@@ -7990,7 +8009,6 @@ Can you hear it?       &gt; ask()"></textarea>
   (async () => {
     try { const lib = await loadLibrary(system, store); index = lib.index; unpushedIds = lib.unpushedIds; }
     catch (_) { index = []; unpushedIds = new Set(); }
-    libraryLoaded = true;
     // The published vocab.json is fetched alongside the merged list: it is the baseline that tells the
     // UI which items are local, and the version a per-item revert restores.
     try { remoteVocab = await loadRemoteVocab(system); } catch (_) { remoteVocab = []; }

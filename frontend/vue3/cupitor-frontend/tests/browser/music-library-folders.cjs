@@ -66,7 +66,10 @@ async function serve(route) {
         get.onsuccess = () => { req.result.close(); resolve(get.result ? { folder: get.result.entry.folder, synced: get.result.synced } : null); };
       };
     }), id);
-    const current = () => page.evaluate(() => localStorage.getItem('cupitor:music:libCurrentFolder'));
+    const chip = page.locator('#currentFolderChip');
+    // The folder new pieces go into, as the chip shows it; null when the chip is hidden.
+    const current = async () => (await chip.isVisible()) ? (await chip.innerText()).replace(/^Adding to: /, '').replace(/\s*✕$/, '') : null;
+    const storedCurrent = () => page.evaluate(() => localStorage.getItem('cupitor:music:libCurrentFolder'));
     const typeFolder = async (value) => {
       const input = page.locator('.lib-picker input');
       await input.fill(value);
@@ -80,8 +83,13 @@ async function serve(route) {
     assert.deepEqual(await shownRows(), ['moon', 'canon']);
     assert.equal(await head('Chords').getAttribute('aria-expanded'), 'false');
 
-    // A header opens its folder and makes it current; both survive a reload.
+    // A header opens its folder and makes it current. The open state survives a reload; the current folder
+    // lasts for this visit only, and a value stored by an earlier version is deleted.
+    assert.equal(await current(), null);
     await head('Chords').click();
+    assert.equal(await current(), 'Chords');
+    assert.equal(await storedCurrent(), null);
+    await page.evaluate(() => localStorage.setItem('cupitor:music:libCurrentFolder', 'Chords'));
     assert.equal(await head('Chords').getAttribute('aria-expanded'), 'true');
     assert.deepEqual(await headers(), ['arpeggios (1)', 'Chords (4)', 'Chords/Seventh (3)']);
     assert.deepEqual(await shownRows(), ['triads', 'moon', 'canon']);
@@ -89,7 +97,36 @@ async function serve(route) {
     await showLibrary(page);
     assert.equal(await head('Chords').getAttribute('aria-expanded'), 'true', 'the open folder survives a reload');
     assert.deepEqual(await shownRows(), ['triads', 'moon', 'canon']);
-    assert.equal(await page.locator('#pieceList .lib-folderhead.current .folderToggle').getAttribute('data-path'), 'Chords');
+    assert.equal(await current(), null, 'no current folder after a reload');
+    assert.equal(await page.locator('#pieceList .lib-folderhead.current').count(), 0);
+    assert.equal(await storedCurrent(), null, 'the stored value is deleted');
+
+    // The chip next to the add buttons names the current folder; its ✕ sends new pieces to the top level again.
+    await head('Chords').click();
+    await head('Chords').click();
+    await row('canon').locator('.sel').check();
+    await page.getByRole('button', { name: 'Stop adding to folder Chords' }).click();
+    assert.equal(await current(), null);
+    assert.equal(await page.locator('#pieceList .lib-folderhead.current').count(), 0);
+    assert.equal(await row('canon').locator('.sel').isChecked(), true, 'clearing keeps the ticks');
+    await row('canon').locator('.sel').uncheck();
+    await page.locator('#addTextBtn').click();
+    await page.locator('#textInput').fill('Loose idea\nC4');
+    await page.locator('#textInput').blur();
+    assert.equal(await folderOf('Loose_idea'), '');
+    await page.reload();   // drops the pending piece
+    await showLibrary(page);
+
+    // A header click with that folder's rename picker open still opens and closes the folder.
+    await page.locator('#pieceList .folderRename[data-path="Chords"]').click();
+    const agrees = () => head('Chords').evaluate(b => ({ expanded: b.getAttribute('aria-expanded') === 'true',
+      shown: !b.closest('.lib-folder').querySelector(':scope > .lib-folderbody').hidden,
+      saved: JSON.parse(localStorage.getItem('cupitor:music:libOpenFolders')).includes('Chords') }));
+    await head('Chords').click();
+    assert.deepEqual(await agrees(), { expanded: false, shown: false, saved: false });
+    await head('Chords').click();
+    assert.deepEqual(await agrees(), { expanded: true, shown: true, saved: true });
+    await page.locator('.lib-picker input').press('Escape');
 
     // Ticks survive opening and closing folders.
     await row('canon').locator('.sel').check();
@@ -188,6 +225,7 @@ async function serve(route) {
     // The current folder clears when its last piece leaves.
     await head('Later').click();
     assert.equal(await current(), 'Later');
+    assert.equal(await storedCurrent(), null);
     if (!(await row('Pending_one').isVisible())) await head('Later').click();
     await move('Pending_one', '');
     assert.equal(await folderOf('Pending_one'), '');
@@ -217,6 +255,34 @@ async function serve(route) {
     const pushed = await page.evaluate(() => Object.fromEntries(window.__pushed.map(e => [e.id, e.folder || ''])));
     assert.deepEqual(pushed, { drop2: 'Harmony/Seventh/Drop', maj7: 'Harmony/Seventh', min7: 'Harmony/Seventh', triads: 'Practice',
       arp: 'arpeggios', moon: 'Practice', canon: 'Favourites/Baroque', Broken_chords: 'arpeggios', Whole_note: 'arpeggios', Pending_one: '' });
+
+    // A folder name with markup characters shows as typed in the header, the picker and the chip.
+    const odd = `<b>&"'`;
+    await move('arp', odd);
+    const oddHead = page.locator('#pieceList .folderToggle').filter({ has: page.locator('.lib-foldername', { hasText: odd }) });
+    assert.equal(await oddHead.locator('.lib-foldername').textContent(), odd);
+    assert.equal(await oddHead.getAttribute('data-path'), odd);
+    await oddHead.click();
+    assert.equal(await current(), odd);
+    await row('arp').waitFor({ state: 'attached' });
+    if (!(await row('arp').isVisible())) await oddHead.click();
+    await row('arp').locator('.pieceMove').click();
+    assert((await page.locator('.lib-picker datalist option').evaluateAll(os => os.map(o => o.value))).includes(odd));
+    await page.locator('.lib-picker input').press('Escape');
+    assert.equal(await page.locator('#pieceList b, #currentFolderChip b, .lib-picker b').count(), 0, 'no markup from a folder name');
+
+    // A device that cannot save: the move still applies and can be pushed, and the status line says so.
+    await page.evaluate(() => {
+      window.__idb = { get: IDBObjectStore.prototype.get, put: IDBObjectStore.prototype.put };
+      IDBObjectStore.prototype.get = IDBObjectStore.prototype.put = () => { throw new DOMException('disk is full', 'QuotaExceededError'); };
+    });
+    for (const id of ['maj7', 'min7']) await row(id).locator('.sel').evaluate(c => { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.locator('#moveTickedBtn').click();
+    await typeFolder('Offline');
+    for (const id of ['maj7', 'min7']) assert.equal(await folderOf(id), 'Offline', id);
+    assert.match(await page.locator('#status').textContent(), /Moved 2 .*could not be saved on this device: disk is full/);
+    assert.equal(await page.locator('#retryBtn').isVisible(), true);
+    await page.evaluate(() => Object.assign(IDBObjectStore.prototype, window.__idb));
 
     // Screenshots and the phone width, on a fresh device with the deep folders open.
     for (const [name, options] of [['library-1280', { viewport: { width: 1280, height: 900 } }],
