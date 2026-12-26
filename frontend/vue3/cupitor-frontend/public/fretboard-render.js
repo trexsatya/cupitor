@@ -214,8 +214,9 @@ function splitDot(cx, cy, r, colors) {
   return dot;
 }
 
-// The options' dots for a string:fret, side by side in option order and centred in the cell; up to
-// three at full size, more get smaller and closer. Options that play the step the same way share one
+// The options' dots for a string:fret, side by side in option order and centred in the cell. A dot with
+// the cell to itself has the normal dot's size; dots that share a cell are small, and smaller and closer
+// when there are more than three. Options that play the step the same way share one
 // dot, split into their colours, at the place of the first of them. A dot of the selected option has a
 // dark ring.
 function drawVariants(g, variants, labelMode, tuning) {
@@ -227,7 +228,8 @@ function drawVariants(g, variants, labelMode, tuning) {
   }));
   cells.forEach(({ string, fret, dots }, key) => {
     const n = dots.length;
-    const r = n > 3 ? 5 : 6;
+    const lone = n === 1;
+    const r = lone ? DOT_R : n > 3 ? 5 : 6;
     // The open column is narrower than a fret cell: it lies between the string names and the nut.
     const cellW = fret === 0 ? 30 : FRET_W;
     const mid = fret === 0 ? PAD_LEFT - 17 : fretX(fret);
@@ -244,13 +246,13 @@ function drawVariants(g, variants, labelMode, tuning) {
       if (selected) {
         const ring = split ? dot.appendChild(el('circle', { cx, cy, r, fill: 'none', class: 'fb-dot-ring' })) : dot;
         ring.setAttribute('stroke', '#111');
-        ring.setAttribute('stroke-width', 1.75);
+        ring.setAttribute('stroke-width', lone ? 2.5 : 1.75);
         if (fret === 0) ring.setAttribute('style', 'stroke:var(--fb-ink,#111)');
       }
       g.appendChild(dot);
       const { fingers } = group[0];
       const finger = fingers && fingers.has(key) ? '' + fingers.get(key) : '' + fret;
-      const num = htmlLabel({ x: cx, y: cy, fontSize: 8, anchor: 'middle', vAlign: 'middle', css: 'color:#fff;font-weight:700;', text: finger });
+      const num = htmlLabel({ x: cx, y: cy, fontSize: lone ? 9 : 8, anchor: 'middle', vAlign: 'middle', css: 'color:#fff;font-weight:700;', text: finger });
       num.setAttribute('class', 'fb-dot-label');
       num.setAttribute('data-pos', key);
       g.appendChild(num);
@@ -258,7 +260,7 @@ function drawVariants(g, variants, labelMode, tuning) {
     if (labelMode === 'note') {
       const name = (noteAt(string, fret, tuning) || {}).name;
       if (!name) return;
-      const note = htmlLabel({ x: mid, y: cy + 10.5, fontSize: 8, anchor: 'middle', vAlign: 'middle',
+      const note = htmlLabel({ x: mid, y: cy + (lone ? 13 : 10.5), fontSize: 8, anchor: 'middle', vAlign: 'middle',
         css: `color:${fret === 0 ? 'var(--fb-ink,#222)' : '#222'};font-weight:700;`, text: name });
       note.setAttribute('class', 'fb-cell-note');
       g.appendChild(note);

@@ -163,6 +163,32 @@ describe('renderFretboard all fingering options', () => {
     expect(svg.querySelectorAll('.fb-dot').length).toBe(4);
   });
 
+  test('an option\'s dot with its fret to itself has the normal dot\'s size, centred in the cell; dots sharing a fret are small', () => {
+    const normal = makeSvg();
+    renderFretboard(normal, { trail: [{ voicing: variants[0].voicing, age: 0 }] });
+    const svg = makeSvg();
+    renderFretboard(svg, { variants });
+    const [lone] = dotsAt(svg, '4:2');
+    expect(lone.getAttribute('r')).toBe(normal.querySelector('.fb-dot').getAttribute('r'));
+    expect(+lone.getAttribute('cx')).toBeCloseTo(44 + 1.5 * 38);
+    expect(lone.getAttribute('stroke-width')).toBe('2.5');
+    expect(dotsAt(svg, '5:3').map((d) => d.getAttribute('r'))).toEqual(['6', '6']);
+    expect(dotsAt(svg, '5:3')[0].getAttribute('stroke-width')).toBe('1.75');
+    const fontOf = (pos) => svg.querySelector(`.fb-dot-label[data-pos="${pos}"] div`).getAttribute('style').match(/font:(\S+)/)[1];
+    expect([fontOf('4:2'), fontOf('5:3')]).toEqual(['9px', '8px']);
+  });
+
+  test('labelMode "note" writes a full-size dot\'s note name clear of it', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { variants, labelMode: 'note' });
+    const noteY = (name) => {
+      const fo = [...svg.querySelectorAll('.fb-cell-note')].find((n) => n.textContent === name);
+      return +fo.getAttribute('y') + +fo.getAttribute('height') / 2;
+    };
+    expect(noteY('E') - +dotsAt(svg, '4:2')[0].getAttribute('cy')).toBe(13);
+    expect(noteY('C') - +dotsAt(svg, '5:3')[0].getAttribute('cy')).toBe(10.5);
+  });
+
   test('a legend names every option by its number, the selected one in bold', () => {
     const svg = makeSvg();
     renderFretboard(svg, { variants });
@@ -204,10 +230,10 @@ describe('renderFretboard options that play a step the same way', () => {
       expect(dots[0].querySelector('circle').getAttribute('stroke')).toBe('#111');
       expect(sliceFills(dots[0])).toEqual(['#1565c0', '#2e7d32']);
       // From the top, round the left side to the bottom; then round the right side.
-      expect([...dots[0].querySelectorAll('path')].map((p) => p.getAttribute('d').match(/A 6 6 0 0 (\d)/)[1])).toEqual(['0', '0']);
+      expect([...dots[0].querySelectorAll('path')].map((p) => p.getAttribute('d').match(/A 9 9 0 0 (\d)/)[1])).toEqual(['0', '0']);
     });
     const [left] = dotsAt(svg, '5:3')[0].querySelectorAll('path');
-    expect(left.getAttribute('d')).toBe('M 139 120 L 139 114 A 6 6 0 0 0 139 126 Z');
+    expect(left.getAttribute('d')).toBe('M 139 120 L 139 111 A 9 9 0 0 0 139 129 Z');
     expect([...svg.querySelectorAll('.fb-dot-label[data-pos="5:3"]')].map((n) => n.textContent)).toEqual(['3']);
     expect(dotsAt(svg, '6:5').map((d) => d.getAttribute('fill'))).toEqual(['#e8820c']);
     expect(svg.querySelectorAll('.fb-legend-item').length).toBe(3);
@@ -220,6 +246,16 @@ describe('renderFretboard options that play a step the same way', () => {
     expect(dots.map((d) => d.classList.contains('fb-dot-split'))).toEqual([true, false]);
     expect(dots.map((d) => d.classList.contains('selected'))).toEqual([true, false]);
     expect(+dots[1].getAttribute('cx')).toBeGreaterThan(139);
+  });
+
+  test('a split dot with its fret to itself has the normal dot\'s size, finger size and a wider ring', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { variants });
+    const [dot] = dotsAt(svg, '5:3');
+    expect([...dot.querySelectorAll('path')].map((p) => p.getAttribute('d').match(/A (\S+) /)[1])).toEqual(['9', '9']);
+    expect(dot.querySelector('circle').getAttribute('r')).toBe('9');
+    expect(dot.querySelector('circle').getAttribute('stroke-width')).toBe('2.5');
+    expect(svg.querySelector('.fb-dot-label[data-pos="5:3"] div').getAttribute('style')).toContain('font:9px');
   });
 
   test('the same positions with different fingers stay separate', () => {
