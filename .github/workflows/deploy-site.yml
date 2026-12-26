@@ -22,8 +22,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Which test groups the changed files need (ci/test-groups.json). Everything runs on a manual
-  # run, a new branch, a force push, or when the diff cannot be made.
+  # Which test groups the changed files need (ci/test-groups.json). Publishing ships the whole
+  # site, so on master every change since the last publish must be tested: the diff base is the
+  # published commit. A pull request diffs against its base. Everything runs on a manual run,
+  # or when there is no usable base or diff.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -48,14 +50,22 @@ jobs:
         id: select
         working-directory: source
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          FORCED: ${{ github.event.forced }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUBLISHED: https://raw.githubusercontent.com/trexsatya/trexsatya.github.io/gh-pages/.cupitor-deployed-files.json
         run: |
           select=frontend/vue3/cupitor-frontend/scripts/ci-select.cjs
           changed="$RUNNER_TEMP/changed-files.txt"
-          if [[ -n $BASE && ! $BASE =~ ^0+$ && $FORCED != true ]] \
-            && git fetch --no-tags --depth=1 origin "$BASE" \
-            && git -c core.quotePath=false diff --no-renames --name-only "$BASE" "$GITHUB_SHA" > "$changed"; then
+          base=
+          if [[ $EVENT == pull_request ]]; then
+            base=$PR_BASE
+          elif [[ $EVENT == push ]]; then
+            base=$(curl --fail --silent --show-error --max-time 20 "$PUBLISHED" \
+              | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).sourceRevision') || base=
+          fi
+          if [[ $base =~ ^[0-9a-f]{40}$ ]] \
+            && git fetch --no-tags --depth=1 origin "$base" \
+            && git -c core.quotePath=false diff --no-renames --name-only "$base" "$GITHUB_SHA" > "$changed"; then
             node "$select" < "$changed"
           else
             node "$select" --all
