@@ -16,6 +16,12 @@ const MIN_OPACITY = 0.16;
 const FADE_STEP = 0.28;        // opacity lost per step of age
 const STRING_LABELS = ['e', 'B', 'G', 'D', 'A', 'E']; // top→bottom = string 1..6 (standard tuning)
 const STANDARD_MIDI = [64, 59, 55, 50, 45, 40];
+// Dot colour of each fingering option when all are shown at once, by the option's place in the list;
+// the last colour is for the fifth option and every one after it.
+export const FINGERING_COLORS = ['#1565c0', '#e8820c', '#2e7d32', '#7b1fa2', '#757575'];
+const NOTE_ROOM = 10;          // extra depth under the neck for the note names below the bottom string
+const LEGEND_ROW = 16;
+const LEGEND_CHAR_W = 6.7;     // width of one character of the 11px monospace legend
 
 function el(tag, attrs) {
   const n = document.createElementNS(SVG_NS, tag);
@@ -59,7 +65,9 @@ const EXTRA_COLOR = '#EAB308';    // ADDED/extra note (segment-embellishment var
 // right. `numFrets` (default 12) widens the neck for fingerings that go higher. `label` is the current step's chord/step name, drawn as a title above the
 // neck (empty → no title strip). `extra` is a Set of "string:fret" keys for ADDED notes of a
 // variation: they get a distinct colored ring around the dot (regardless of age) so they stand out.
-export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '', fingers = null, numFrets = NUM_FRETS, tuning = null } = {}) {
+// `variants` ([{ color, voicing, fingers, selected, label }], one per fingering option, in list order)
+// replaces `trail`, `highlight`, `arrows`, `extra` and `fingers`: every option's notes are drawn at once.
+export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '', fingers = null, numFrets = NUM_FRETS, tuning = null, variants = null } = {}) {
   const stringLabels = tuning && tuning.length === 6 && tuning.join() !== STANDARD_MIDI.join()
     ? tuning.map((m, i) => { const n = noteAt(1, 0, [m, 0, 0, 0, 0, 0]).name; return i === 0 ? n.toLowerCase() : n; }) : STRING_LABELS;
   const nFrets = Math.max(1, numFrets | 0);
@@ -67,7 +75,10 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
 
   const TITLE_H = label ? 24 : 0;   // headroom reserved for the chord-name title
   const width = PAD_LEFT + nFrets * FRET_W + 12;
-  const height = TITLE_H + PAD_TOP + (STRING_COUNT - 1) * STRING_GAP + PAD_TOP;
+  const noteRoom = variants && labelMode === 'note' ? NOTE_ROOM : 0;
+  const neckH = TITLE_H + PAD_TOP + (STRING_COUNT - 1) * STRING_GAP + PAD_TOP + noteRoom;
+  const legend = variants ? layoutLegend(variants, width) : null;
+  const height = neckH + (legend ? legend.rows * LEGEND_ROW + 4 : 0);
   svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svgEl.setAttribute('width', width);
   svgEl.setAttribute('height', height);
@@ -87,12 +98,12 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
 
   // Fretboard background.
   g.appendChild(el('rect', { x: PAD_LEFT, y: PAD_TOP - 6, width: nFrets * FRET_W,
-    height: (STRING_COUNT - 1) * STRING_GAP + 12, fill: '#f3ead7', stroke: '#cbb994' }));
+    height: (STRING_COUNT - 1) * STRING_GAP + 12 + noteRoom, fill: '#f3ead7', stroke: '#cbb994' }));
 
   // Nut (thick) + fret lines.
   for (let f = 0; f <= nFrets; f++) {
     const x = PAD_LEFT + f * FRET_W;
-    g.appendChild(el('line', { x1: x, y1: PAD_TOP - 6, x2: x, y2: PAD_TOP - 6 + (STRING_COUNT - 1) * STRING_GAP + 12,
+    g.appendChild(el('line', { x1: x, y1: PAD_TOP - 6, x2: x, y2: PAD_TOP - 6 + (STRING_COUNT - 1) * STRING_GAP + 12 + noteRoom,
       stroke: f === 0 ? '#6b5836' : '#cbb994', 'stroke-width': f === 0 ? 4 : 1, class: 'fb-fret' }));
   }
 
@@ -106,7 +117,13 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
 
   // Fret-number axis.
   for (let f = 1; f <= nFrets; f++) {
-    g.appendChild(htmlLabel({ x: fretX(f), y: (height - TITLE_H) - 2, fontSize: 9, anchor: 'middle', css: 'color:#999;', text: '' + f }));
+    g.appendChild(htmlLabel({ x: fretX(f), y: (neckH - TITLE_H) - 2, fontSize: 9, anchor: 'middle', css: 'color:#999;', text: '' + f }));
+  }
+
+  if (variants) {
+    drawVariants(g, variants, labelMode, tuning);
+    drawLegend(g, legend, neckH - TITLE_H);
+    return;
   }
 
   // Dots, oldest first so the current step paints on top.
@@ -162,5 +179,75 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
     };
     if (a.dir === 'up' || a.dir === 'bi') head(x2, false);   // toward higher fret (right)
     if (a.dir === 'down' || a.dir === 'bi') head(x1, true);  // toward the nut (left)
+  });
+}
+
+// Every option's dot for a string:fret, side by side in option order and centred in the cell; up to
+// three at full size, more get smaller and closer. The selected option's dots have a dark ring.
+function drawVariants(g, variants, labelMode, tuning) {
+  const cells = new Map();   // "string:fret" -> { string, fret, dots: variants using it }
+  variants.forEach((v) => (v.voicing || []).forEach((p) => {
+    const key = `${p.string}:${p.fret}`;
+    if (!cells.has(key)) cells.set(key, { string: p.string, fret: p.fret, dots: [] });
+    if (!cells.get(key).dots.includes(v)) cells.get(key).dots.push(v);
+  }));
+  cells.forEach(({ string, fret, dots }, key) => {
+    const n = dots.length;
+    const r = n > 3 ? 5 : 6;
+    // The open column is narrower than a fret cell: it lies between the string names and the nut.
+    const cellW = fret === 0 ? 30 : FRET_W;
+    const mid = fret === 0 ? PAD_LEFT - 17 : fretX(fret);
+    const gap = n > 1 ? Math.min(2 * r + 0.5, (cellW - 2 * r) / (n - 1)) : 0;
+    const cy = stringY(string);
+    dots.forEach((v, i) => {
+      const cx = mid + (i - (n - 1) / 2) * gap;
+      const dot = el('circle', { cx, cy, r, fill: v.color, 'data-pos': key,
+        class: v.selected ? 'fb-dot selected' : 'fb-dot' });
+      // The open column has no neck behind it: its ring takes the theme's ink, which shows on either page colour.
+      if (v.selected) {
+        dot.setAttribute('stroke', '#111');
+        dot.setAttribute('stroke-width', 1.75);
+        if (fret === 0) dot.setAttribute('style', 'stroke:var(--fb-ink,#111)');
+      }
+      g.appendChild(dot);
+      const finger = v.fingers && v.fingers.has(key) ? '' + v.fingers.get(key) : '' + fret;
+      const num = htmlLabel({ x: cx, y: cy, fontSize: 8, anchor: 'middle', vAlign: 'middle', css: 'color:#fff;font-weight:700;', text: finger });
+      num.setAttribute('class', 'fb-dot-label');
+      num.setAttribute('data-pos', key);
+      g.appendChild(num);
+    });
+    if (labelMode === 'note') {
+      const name = (noteAt(string, fret, tuning) || {}).name;
+      if (!name) return;
+      const note = htmlLabel({ x: mid, y: cy + 10.5, fontSize: 8, anchor: 'middle', vAlign: 'middle',
+        css: `color:${fret === 0 ? 'var(--fb-ink,#222)' : '#222'};font-weight:700;`, text: name });
+      note.setAttribute('class', 'fb-cell-note');
+      g.appendChild(note);
+    }
+  });
+}
+
+// Where each legend entry goes: left to right, wrapping at the neck's width.
+function layoutLegend(variants, width) {
+  let x = 4, row = 0;
+  const items = variants.map((v, i) => {
+    const text = `${i + 1} ${v.label}`;
+    const w = 14 + Math.ceil(text.length * LEGEND_CHAR_W * (v.selected ? 1.05 : 1)) + 14;
+    if (x > 4 && x + w > width) { x = 4; row += 1; }
+    const item = { x, row, text, color: v.color, selected: v.selected };
+    x += w;
+    return item;
+  });
+  return { items, rows: items.length ? row + 1 : 0 };
+}
+
+function drawLegend(g, legend, top) {
+  legend.items.forEach(({ x, row, text, color, selected }) => {
+    const y = top + row * LEGEND_ROW + 8;
+    g.appendChild(el('rect', { x, y: y - 5, width: 10, height: 10, rx: 2, fill: color, class: 'fb-legend-swatch' }));
+    const label = htmlLabel({ x: x + 14, y, fontSize: 11, vAlign: 'middle',
+      css: `color:var(--fb-ink,#6b5836);font-weight:${selected ? 700 : 400};`, text });
+    label.setAttribute('class', selected ? 'fb-legend-item selected' : 'fb-legend-item');
+    g.appendChild(label);
   });
 }

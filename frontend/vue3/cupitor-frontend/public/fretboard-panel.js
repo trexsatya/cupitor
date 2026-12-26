@@ -2,7 +2,7 @@
 // Controller for the fretboard visualizer panel. Pure helpers (buildTrail, cycleIndex) are exported
 // for unit testing; init() wires the DOM and is exercised manually in the browser.
 import { voicingsForNotes, findPaths, findCombinations, movementSparkline, noteAt } from './fretboard-core.js';
-import { renderFretboard } from './fretboard-render.js';
+import { renderFretboard, FINGERING_COLORS } from './fretboard-render.js';
 import { equalNotes } from './music-reference-data.js';
 import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml, tabStringsFromXml, tabStringsOnNotes, noteCountOfXml } from './fingering-notes.js';
 import { fingeringOptions, fitTuningToNotes, suggestPhraseLocks } from './fingering-plan.js';
@@ -11,6 +11,22 @@ import { addFingeringMarks, unisonTwins } from './fingering-xml.js';
 const TICKS_PER_QUARTER = 48;
 const MAX_DRAWN_FRETS = 19;
 const GRACE_TICKS = 12;   // sounding length given to a grace note when stepping
+const ALL_FINGERINGS_KEY = 'cupitor:music:fbAllFingerings';
+
+function storedAllFingerings() {
+  try { return localStorage.getItem(ALL_FINGERINGS_KEY) === '1'; } catch (_) { return false; }
+}
+
+// The most frets the neck needs for `plan`: 12, or up to its highest note (at most MAX_DRAWN_FRETS).
+function fretsOfPlan(plan) {
+  return Math.min(MAX_DRAWN_FRETS, Math.max(12, ...Object.values(plan.assign).map((a) => a.fret)));
+}
+
+// The text of a fingering option in the Fingering list; a plan that lifts notes early also says how many.
+function optionText(o) {
+  const lifted = o.lift ? ` (${o.releases.length})` : '';
+  return o.kept ? o.label : `${o.label}${lifted} · effort ${Math.round(o.cost)}`;
+}
 
 // PURE: the notes `plan` lifts early (plan.releases), as the sheet finds their finger marks: the bar's
 // place (0 = first), the pitch and the note's place in its bar (quarters). `title` says where the note
@@ -176,6 +192,7 @@ export function init(renderer, dom, hooks = {}) {
     requirePlayable: !!(dom && dom.playableChk && dom.playableChk.checked),  // enforce fretted span ≤ 3
     autoPlay: !!(dom && dom.autoPlayChk && dom.autoPlayChk.checked),         // sound each step on Prev/Next
     showNoteName: !!(dom && dom.noteNameChk && dom.noteNameChk.checked),     // dots show note names vs fret #
+    showAllFingerings: storedAllFingerings(),   // the neck shows every fingering option at once
     steps: [],                  // [{ measure?, name, noteNames }]
     stepVoicings: [],           // voicingsForNotes per step
     paths: [],                  // findPaths output (region-coherent "ways to play")
@@ -352,6 +369,21 @@ export function init(renderer, dom, hooks = {}) {
     return state.paths[state.selectedPathIdx] || { voicings: [] };
   }
 
+  // Every option of the list at the onset of `step`, for renderFretboard. Each option's steps are cut
+  // once per plan. An option with no note at that onset has no dots.
+  function fingeringVariants(step) {
+    const f = state.fingering;
+    const onset = (s) => Math.min(...s.events.map((e) => e.beat));
+    if (!f.stepsByOnset) {
+      f.stepsByOnset = f.options.map((o) => new Map(fingeringSteps(f.notes, o, measureNumberAt).map((s) => [onset(s), s])));
+    }
+    return f.options.map((o, i) => {
+      const s = step && f.stepsByOnset[i].get(onset(step));
+      return { color: FINGERING_COLORS[Math.min(i, FINGERING_COLORS.length - 1)], label: optionText(o), selected: i === f.optIdx,
+        voicing: s ? s.voicing : [], fingers: s ? s.fingers : null };
+    });
+  }
+
   function render() {
     if (state.stepsAreFingering && !state.steps.length) return;   // showNoDrawnFingering drew the empty neck
     const path = currentPath();
@@ -383,8 +415,10 @@ export function init(renderer, dom, hooks = {}) {
       const chord = chordNameOf(curStep);
       if (chord) label = `${chord} — ${label}`;
     }
+    const variants = state.showAllFingerings && state.stepsAreFingering && state.fingering ? fingeringVariants(curStep) : null;
+    if (variants) numFrets = Math.max(...state.fingering.options.map(fretsOfPlan));   // one neck for all, whichever is selected
     renderFretboard(dom.svg, { trail, highlight, arrows, extra, labelMode: state.showNoteName ? 'note' : 'fret',
-      label, fingers, numFrets, tuning });
+      label, fingers, numFrets, tuning, variants });
     // Shade the sheet segment (measure band behind the notes) for the current step, tracking stepping.
     if (renderer.highlightStepMeasures) renderer.highlightStepMeasures((state.steps[state.stepIdx] || {}).measures || null);
     // Move the sheet cursor to the current step so the score follows the fretboard. `stepRenderer` is
@@ -521,9 +555,7 @@ export function init(renderer, dom, hooks = {}) {
     f.options.forEach((o, i) => {
       const opt = document.createElement('option');
       opt.value = '' + i;
-      // the plan that lifts notes early also says how many
-      const lifted = o.lift ? ` (${o.releases.length})` : '';
-      opt.textContent = o.kept ? o.label : `${o.label}${lifted} · effort ${Math.round(o.cost)}`;
+      opt.textContent = optionText(o);
       dom.fingerOpts.appendChild(opt);
     });
     dom.fingerOpts.value = '' + f.optIdx;
@@ -533,9 +565,7 @@ export function init(renderer, dom, hooks = {}) {
     const f = state.fingering;
     f.optIdx = idx;
     f.plan = f.options[idx];
-    let hi = 12;
-    Object.values(f.plan.assign).forEach((a) => { if (a.fret > hi) hi = a.fret; });
-    f.numFrets = Math.min(MAX_DRAWN_FRETS, hi);
+    f.numFrets = fretsOfPlan(f.plan);
     if (dom.fingerMsg) dom.fingerMsg.textContent = fingeringStatus();
   }
 
@@ -977,6 +1007,14 @@ export function init(renderer, dom, hooks = {}) {
   }
   if (dom.fingerOpts) dom.fingerOpts.addEventListener('change', (e) => chooseFingerOption(parseInt(e.target.value, 10) || 0));
   if (dom.fingerSheet) dom.fingerSheet.addEventListener('change', () => applyDecorator());
+  if (dom.fingerAll) {
+    dom.fingerAll.checked = state.showAllFingerings;
+    dom.fingerAll.addEventListener('change', (e) => {
+      state.showAllFingerings = e.target.checked;
+      try { localStorage.setItem(ALL_FINGERINGS_KEY, e.target.checked ? '1' : '0'); } catch (_) { /* not stored: it lasts for this visit */ }
+      if (state.steps.length) render();
+    });
+  }
   if (dom.fingerTab) dom.fingerTab.addEventListener('change', () => { state.lockChanged = true; replanFingering(); });
   if (dom.fingerString) dom.fingerString.addEventListener('change', () => {
     if (dom.fingerSheet && dom.fingerSheet.checked) { state.decorated = false; applyDecorator(); }

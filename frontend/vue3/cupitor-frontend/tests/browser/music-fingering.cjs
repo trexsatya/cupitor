@@ -13,6 +13,10 @@
 // fullscreen, changes nothing. The keys also work while the Fingering list has the focus.
 // Given the Fingering source, when the fretboard's Note names is turned on, then step 1's dot shows the
 // note name with the finger in a badge; turned off, the dot shows the finger again.
+// Given a piece with two or more fingering options, when All fingerings is ticked, then the neck shows the
+// current step's notes of every option in its own colour and a legend lists every option of the list;
+// choosing another option moves the ring and the bold legend entry; unticked, the dots are one colour again.
+// The tick is still there after a reload.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -36,6 +40,8 @@ const long = wrap(Array.from({ length: 30 }, (_, i) => `<measure number="${i + 1
 // C major and G major for two beats each, then A minor for a bar.
 const stack = (names, dur, type) => names.map(([s, o], i) => `<note>${i ? '<chord/>' : ''}<pitch><step>${s}</step><octave>${o}</octave></pitch><duration>${dur}</duration><type>${type}</type></note>`).join('')
 const chords = wrap(`<measure number="1">${attrs}${stack([['C', 3], ['E', 3], ['G', 3]], 2, 'half')}${stack([['G', 2], ['B', 2], ['D', 3]], 2, 'half')}</measure><measure number="2">${stack([['A', 2], ['C', 3], ['E', 3]], 4, 'whole')}</measure>`)
+// Four bars' worth of dyads in one bar, which can be fingered in three places on the neck.
+const dyads = wrap(`<measure number="1">${attrs}${[[['G', 3], ['E', 4]], [['A', 3], ['F', 4]], [['B', 3], ['G', 4]], [['C', 4], ['A', 4]]].map(d => stack(d, 1, 'quarter')).join('')}</measure>`)
 const screenshots = process.env.SCREENSHOT_FILE || path.join(require('node:os').tmpdir(), 'fingering-sheet.png')
 
 async function main() {
@@ -139,6 +145,56 @@ async function main() {
       if (process.env.CHORD_SCREENSHOT_FILE) await page.screenshot({ path: process.env.CHORD_SCREENSHOT_FILE })
       await fullscreen(false)
       assert.equal(await title(), 'm2 · beat 1')
+      assert.equal(errors.length, 0, errors.join('\n'))
+      await context.close()
+    }
+
+    // All fingerings: every option of the list on the neck at once, one colour each.
+    {
+      let { context, page, errors } = await open(dyads)
+      await openPanel(page)
+      await page.waitForFunction(() => /^1 \/ 4 /.test(document.getElementById('fbStepLabel').textContent))
+      const options = await page.locator('#fbFingerOpts option').allTextContents()
+      assert(options.length >= 2, 'the piece has at least two fingering options: ' + options.length)
+      const fills = sel => page.evaluate(sel => [...new Set([...document.querySelectorAll(sel)].map(e => e.getAttribute('fill')))].sort(), sel)
+      const legend = () => page.locator('#fbSvg .fb-legend-item').allTextContents()
+      const bold = () => page.locator('#fbSvg .fb-legend-item.selected').allTextContents()
+      assert.equal(await page.locator('#fbFingerAll').isChecked(), false, 'off until ticked')
+      assert.deepEqual(await legend(), [])
+      await page.locator('#fbFingerAll').check()
+      assert((await fills('#fbSvg .fb-dot')).length >= 2, 'dots in two or more colours')
+      assert.deepEqual(await legend(), options.map((o, i) => `${i + 1} ${o}`))
+      assert.deepEqual(await bold(), [`1 ${options[0]}`])
+      assert.deepEqual(await fills('#fbSvg .fb-dot.selected'), ['#1565c0'])
+      await page.locator('#fbFingerOpts').selectOption({ index: 1 })
+      assert.deepEqual(await bold(), [`2 ${options[1]}`])
+      assert.deepEqual(await fills('#fbSvg .fb-dot.selected'), ['#e8820c'], 'the ring moves with the choice')
+      await page.locator('#fbNext').click()
+      assert((await fills('#fbSvg .fb-dot')).length >= 2, 'the next step also shows every option')
+      await page.locator('#fbFirst').click()
+      if (process.env.ALL_FINGERINGS_SCREENSHOT_FILE) {
+        await page.locator('#fbSettingsMenuBtn').click()
+        await page.locator('[data-for="fbNoteName"]').click()
+        await page.locator('#fbSettingsMenuBtn').click()
+        await page.locator('#fbNext').click()   // a step with fretted notes
+        // A headless browser does not grant fullscreen: the panel is laid over the whole window as it looks there.
+        const style = await page.addStyleTag({ content: '#fretboardPanel.fb-wrap{position:fixed;inset:0;z-index:9999;overflow:auto;padding:24px;margin:0}#fbSvg{width:100%!important;height:auto!important;max-width:none!important;max-height:none!important}.fb-scroll{max-height:none!important}' })
+        await page.screenshot({ path: process.env.ALL_FINGERINGS_SCREENSHOT_FILE })
+        await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+        await page.screenshot({ path: process.env.ALL_FINGERINGS_SCREENSHOT_FILE.replace('.png', '-dark.png') })
+        await page.evaluate(() => { delete document.documentElement.dataset.theme })
+        await style.evaluate(e => e.remove())
+        await page.locator('#fbFirst').click()
+      }
+      await page.locator('#fbFingerAll').uncheck()
+      assert.deepEqual(await fills('#fbSvg .fb-dot'), ['#1565c0'], 'unticked: one colour')
+      assert.deepEqual(await legend(), [])
+      await page.locator('#fbFingerAll').check()
+      await page.close()
+      ;({ page, errors } = await open(dyads, { ctx: context }))
+      await openPanel(page)
+      assert.equal(await page.locator('#fbFingerAll').isChecked(), true, 'still ticked after a reload')
+      assert((await legend()).length >= 2)
       assert.equal(errors.length, 0, errors.join('\n'))
       await context.close()
     }

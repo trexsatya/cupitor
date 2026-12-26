@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { renderFretboard } from './fretboard-render.js';
+import { renderFretboard, FINGERING_COLORS } from './fretboard-render.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function makeSvg() { return document.createElementNS(SVG_NS, 'svg'); }
@@ -137,5 +137,45 @@ describe('renderFretboard string labels', () => {
     const b = makeSvg();
     renderFretboard(b, { trail: [], tuning: [64, 59, 55, 50, 45, 38] });
     expect(labels(b)).toEqual(['e', 'B', 'G', 'D', 'A', 'D']);
+  });
+});
+
+describe('renderFretboard all fingering options', () => {
+  // Both options use string 5 fret 3; then option 1 adds string 4 fret 2, option 2 string 3 fret 0.
+  const variants = [
+    { color: FINGERING_COLORS[0], voicing: [{ string: 5, fret: 3 }, { string: 4, fret: 2 }], fingers: new Map([['5:3', 3], ['4:2', 2]]), selected: true, label: 'Position 1 · effort 12' },
+    { color: FINGERING_COLORS[1], voicing: [{ string: 5, fret: 3 }, { string: 3, fret: 0 }], fingers: new Map([['5:3', 1], ['3:0', 0]]), selected: false, label: 'Position 3 · effort 20' },
+  ];
+  const dotsAt = (svg, pos) => [...svg.querySelectorAll(`.fb-dot[data-pos="${pos}"]`)];
+
+  test('a shared cell holds one dot per option, side by side, with its colour, finger and the selected ring', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { variants });
+    const shared = dotsAt(svg, '5:3');
+    expect(shared.map((d) => d.getAttribute('fill'))).toEqual(['#1565c0', '#e8820c']);
+    const [x1, x2] = shared.map((d) => +d.getAttribute('cx'));
+    expect(x1).toBeLessThan(x2);
+    expect(x1).toBeGreaterThan(44 + 2 * 38);   // inside the third fret's cell
+    expect(x2).toBeLessThan(44 + 3 * 38);
+    expect((x1 + x2) / 2).toBeCloseTo(44 + 2.5 * 38);
+    expect([...svg.querySelectorAll('.fb-dot-label[data-pos="5:3"]')].map((n) => n.textContent)).toEqual(['3', '1']);
+    expect(shared.map((d) => d.getAttribute('stroke') !== null)).toEqual([true, false]);
+    expect(svg.querySelectorAll('.fb-dot').length).toBe(4);
+  });
+
+  test('a legend names every option by its number, the selected one in bold', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { variants });
+    const items = [...svg.querySelectorAll('.fb-legend-item')];
+    expect(items.map((n) => n.textContent)).toEqual(['1 Position 1 · effort 12', '2 Position 3 · effort 20']);
+    expect(items.map((n) => n.classList.contains('selected'))).toEqual([true, false]);
+    expect([...svg.querySelectorAll('.fb-legend-swatch')].map((n) => n.getAttribute('fill'))).toEqual(['#1565c0', '#e8820c']);
+  });
+
+  test('labelMode "note" keeps the fingers in the dots and writes each cell\'s note name once below them', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { variants, labelMode: 'note' });
+    expect([...svg.querySelectorAll('.fb-dot-label[data-pos="5:3"]')].map((n) => n.textContent)).toEqual(['3', '1']);
+    expect([...svg.querySelectorAll('.fb-cell-note')].map((n) => n.textContent).sort()).toEqual(['C', 'E', 'G']);
   });
 });

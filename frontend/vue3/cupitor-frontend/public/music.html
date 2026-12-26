@@ -1473,6 +1473,7 @@ Can you hear it?       &gt; ask()"></textarea>
     </div>
     <div class="fb-paths" id="fbFingerRow" hidden>
       <label>Fingering <select id="fbFingerOpts" title="In fullscreen, keys 1–4 pick an option."></select></label>
+      <label title="Show every fingering option on the neck at once, one colour each"><input type="checkbox" id="fbFingerAll"> All fingerings</label>
       <label><input type="checkbox" id="fbFingerSheet"> On sheet</label>
       <button type="button" id="fbFingerKeep" class="fb-btn">Keep this fingering</button>
     </div>
@@ -1886,6 +1887,7 @@ Can you hear it?       &gt; ask()"></textarea>
         srcFingering: document.getElementById('fbSrcFingering'),
         fingerRow: document.getElementById('fbFingerRow'),
         fingerOpts: document.getElementById('fbFingerOpts'),
+        fingerAll: document.getElementById('fbFingerAll'),
         fingerSheet: document.getElementById('fbFingerSheet'),
         fingerString: document.getElementById('fbFingerString'),
         fingerTab: document.getElementById('fbFingerTab'),
