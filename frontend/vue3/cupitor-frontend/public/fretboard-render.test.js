@@ -98,6 +98,27 @@ describe('renderFretboard fingering options', () => {
     expect(labels).toEqual(['0', '4']);
   });
 
+  test('fingers with labelMode "note" puts the note name in the dot and the finger in a badge', () => {
+    const svg = makeSvg();
+    const trail = [
+      { voicing: [{ string: 5, fret: 3 }], age: 0 },
+      { voicing: [{ string: 1, fret: 0 }], age: 1 },
+    ];
+    renderFretboard(svg, { trail, labelMode: 'note', fingers: new Map([['5:3', 3], ['1:0', 0]]) });
+    expect([...svg.querySelectorAll('.fb-dot-label')].map((n) => n.textContent)).toEqual(['E', 'C']);
+    const badges = [...svg.querySelectorAll('.fb-dot-finger')];
+    expect(badges.map((n) => n.textContent)).toEqual(['0', '3']);
+    const dotOpacity = [...svg.querySelectorAll('.fb-dot')].map((n) => n.getAttribute('opacity'));
+    expect(badges.map((n) => n.getAttribute('opacity'))).toEqual(dotOpacity);
+  });
+
+  test('fingers with labelMode "fret" keeps the finger in the dot, with no badge', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { trail: [{ voicing: [{ string: 5, fret: 3 }], age: 0 }], labelMode: 'fret', fingers: new Map([['5:3', 4]]) });
+    expect(svg.querySelector('.fb-dot-label').textContent).toBe('4');
+    expect(svg.querySelector('.fb-dot-finger')).toBeNull();
+  });
+
   test('numFrets widens the neck', () => {
     const a = makeSvg(); const b = makeSvg();
     renderFretboard(a, {});

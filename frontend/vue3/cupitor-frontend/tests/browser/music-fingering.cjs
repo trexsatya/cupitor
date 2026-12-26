@@ -11,11 +11,13 @@
 // Given the fullscreen panel at step 3, when 2 is pressed, then the second fingering option is selected
 // and the step stays; 1 goes back to the first; a number with no option, or any number out of
 // fullscreen, changes nothing. The keys also work while the Fingering list has the focus.
+// Given the Fingering source, when the fretboard's Note names is turned on, then step 1's dot shows the
+// note name with the finger in a badge; turned off, the dot shows the finger again.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { openMenu, openDrawerTab, serveMusicApp } = require('./music-page.cjs')
+const { openMenu, openFbMenu, openDrawerTab, serveMusicApp } = require('./music-page.cjs')
 
 const note = (step, oct) => `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`
 const rest = '<note><rest/><duration>1</duration><type>quarter</type></note>'
@@ -145,6 +147,18 @@ async function main() {
     let { context, page, errors } = await open(scale)
     await openPanel(page)
     assert.deepEqual(await dots(page), ['3'], 'C3 is played with the ring finger')
+    // Note names: the dot shows the name and the finger moves to a badge.
+    const badges = () => page.evaluate(() => [...document.querySelectorAll('#fbSvg .fb-dot-finger')].map(e => e.textContent))
+    await openFbMenu(page, 'Settings')
+    await page.locator('[data-for="fbNoteName"]').click()
+    assert.deepEqual(await dots(page), ['C'], 'note names on: the dot shows the note')
+    assert.deepEqual(await badges(), ['3'], 'note names on: the badge shows the finger')
+    if (process.env.NOTE_NAMES_SCREENSHOT_FILE) await page.screenshot({ path: process.env.NOTE_NAMES_SCREENSHOT_FILE })
+    await page.locator('[data-for="fbNoteName"]').click()
+    assert.deepEqual(await dots(page), ['3'], 'note names off: the finger is back in the dot')
+    assert.deepEqual(await badges(), [])
+    await page.locator('#fbSettingsMenuBtn').click()
+    await page.locator('#fbSettingsMenu').waitFor({ state: 'hidden' })
     // The chip turns "Fingering on sheet" on: the marks are on the sheet without ticking anything.
     assert.equal(await page.locator('#fbFingerSheet').isChecked(), true, 'the switch is on with the chip')
 

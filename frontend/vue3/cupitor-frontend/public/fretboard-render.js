@@ -53,10 +53,10 @@ const COMMON_COLOR = '#e8820c';   // note held in common with the previous step
 const ARROW_COLOR = '#5b2a86';    // movement direction when several notes share a string
 const EXTRA_COLOR = '#EAB308';    // ADDED/extra note (segment-embellishment variation) — ring outline (matches ADDED_NOTE_COLOR)
 
-// `fingers` (Map 'string:fret' -> finger 0-4) makes each dot show its finger number instead (open
-// strings show 0). `numFrets` (default 12) widens the neck for fingerings that go higher.
 // `labelMode` picks the text drawn inside each dot: 'fret' (the fret number) or 'note' (the note
-// name sounding there). `label` is the current step's chord/step name, drawn as a title above the
+// name sounding there). `fingers` (Map 'string:fret' -> finger 0-4, open strings 0) adds the finger
+// number: in 'fret' mode it is the dot's text, in 'note' mode it is a small badge at the dot's upper
+// right. `numFrets` (default 12) widens the neck for fingerings that go higher. `label` is the current step's chord/step name, drawn as a title above the
 // neck (empty → no title strip). `extra` is a Set of "string:fret" keys for ADDED notes of a
 // variation: they get a distinct colored ring around the dot (regardless of age) so they stand out.
 export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '', fingers = null, numFrets = NUM_FRETS, tuning = null } = {}) {
@@ -129,11 +129,20 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
           'stroke-width': 2.5, class: 'fb-dot-extra' }));
       }
       const fkey = `${p.string}:${p.fret}`;
-      const text = fingers && fingers.has(fkey) ? '' + fingers.get(fkey) : labelMode === 'note' ? ((noteAt(p.string, p.fret, tuning) || {}).name || '' + p.fret) : '' + p.fret;
+      const finger = fingers && fingers.has(fkey) ? '' + fingers.get(fkey) : null;
+      const text = labelMode === 'note' ? ((noteAt(p.string, p.fret, tuning) || {}).name || '' + p.fret) : finger ?? '' + p.fret;
       const num = htmlLabel({ x: cx, y: cy, fontSize: 9, anchor: 'middle', vAlign: 'middle',
         css: `color:#fff;font-weight:700;opacity:${opacity};`, text });
       num.setAttribute('class', 'fb-dot-label');
       g.appendChild(num);
+      if (labelMode === 'note' && finger !== null) {
+        // Fixed light and dark colours: readable on the neck and the dot in either theme.
+        const badge = el('g', { class: 'fb-dot-finger', opacity });
+        badge.appendChild(el('circle', { cx: cx + 8, cy: cy - 7, r: 5, fill: '#fff8e1', stroke: '#444', 'stroke-width': 0.75 }));
+        badge.appendChild(htmlLabel({ x: cx + 8, y: cy - 7, fontSize: 8, anchor: 'middle', vAlign: 'middle',
+          css: 'color:#222;font-weight:700;', text: finger }));
+        g.appendChild(badge);
+      }
     });
   });
 
