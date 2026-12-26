@@ -832,8 +832,8 @@ async function main() {
     await tp.close();
 
     {
-    // Phone (390x844): the preview is full-screen, the top bar is icons, the tool drawer is a bottom sheet with a
-    // Fretboard tab, and the floating Play button stays above it.
+    // Phone (390x844): the preview is full-screen, the top bar is icons, and the tool drawer is a bottom sheet with a
+    // Fretboard tab.
     const ph = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     ph.on('pageerror', e => errors.push(e.message));
     ph.setDefaultTimeout(20000);
