@@ -20,7 +20,7 @@ const IDS = [
   "cmpB", "cmpClose", "cmpGo", "cmpMotifs", "cmpMsg", "cmpNamesChk", "cmpOpenBtn", "cmpOverlay", "cmpPanes", "cmpPick",
   "cmpPlayBoth", "cmpTempo", "colorLegend", "combineApplyBtn", "combineBtn", "combineCloseBtn", "combineFitGuitar",
   "combineList", "combineMsg", "combineOctDown", "combineOctUp", "combineOctaveRow", "combinePanel", "combineResetBtn",
-  "combineSaveBtn", "dimAllBtn", "dimConnChk", "endNextBtn", "endPrevBtn", "fabIcon", "fabPlay", "fabTag", "fbAutoPlayChk",
+  "combineSaveBtn", "dimAllBtn", "dimConnChk", "endNextBtn", "endPrevBtn", "fbAutoPlayChk",
   "fbCombos", "fbFingerKeep", "fbFingerMsg", "fbFingerOpts", "fbFingerRow", "fbFingerSheet", "fbFingerString", "fbFingerTab",
   "fbFingerTabLabel", "fbFullscreen", "fbLockChips", "fbLockLabel", "fbLockList", "fbLockRow", "fbMsg", "fbNext", "fbNoteName",
   "fbOctave", "fbPaths", "fbPlay", "fbPlayStep", "fbPlayable", "fbPrev", "fbReset", "fbShapeLabel", "fbShapeNext", "fbShapePrev",
@@ -889,15 +889,13 @@ async function main() {
     await ph.locator('#tagPanelBtn').focus();
     await ph.keyboard.press('Escape');
     assert.equal(await sheet(), null, 'Escape closes the sheet');
-    // The floating Play button is above the sheet and not covered by it.
+    // The pinned Play and Pause stay usable while the sheet is open.
     await ph.locator('#toolsBtn').click();
     await ph.locator('#chordsTabBtn').click();
-    const fabState = await ph.evaluate(() => { const f = document.getElementById('fabPlay'), r = f.getBoundingClientRect(), d = document.getElementById('toolDrawer').getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { on: f.contains(top), aboveSheet: r.bottom <= d.top + 1, inside: r.right <= 390 && r.bottom <= 844 && r.left >= 0 && r.top >= 0 }; });
-    assert.deepEqual(fabState, { on: true, aboveSheet: true, inside: true }, 'the Play button stays visible and clickable above the sheet');
-    await ph.locator('#fabPlay').click();
-    await ph.waitForFunction(() => document.getElementById('fabIcon').textContent === '⏸');
-    await ph.locator('#fabPlay').click();
-    await ph.waitForFunction(() => document.getElementById('fabIcon').textContent === '▶');
+    await ph.locator('#phonePinBar #playBtn').click();
+    await ph.waitForFunction(() => Tone.Transport.state === 'started');
+    await ph.locator('#phonePinBar #pauseBtn').click();
+    await ph.waitForFunction(() => Tone.Transport.state === 'paused');
 
     // The Fretboard tab shows the one #fretboardPanel in the sheet; the tabs keep their names and the panel keeps its toggle behaviour.
     await ph.locator('#toolDrawer .drawer-close').click();
@@ -1065,9 +1063,9 @@ async function main() {
       await wp.locator('#chordsTabBtn').click();
       await wp.locator('#chordsTab .btn.toggle[data-for="chordWindowChk"]').click();
       const win = () => wp.evaluate(() => {
-        const p = document.getElementById('windowPanel'), r = p.getBoundingClientRect(), d = document.getElementById('toolDrawer'), dr = d.getBoundingClientRect(), f = document.getElementById('fabPlay').getBoundingClientRect();
+        const p = document.getElementById('windowPanel'), r = p.getBoundingClientRect(), d = document.getElementById('toolDrawer'), dr = d.getBoundingClientRect();
         const hit = (q) => { const el = document.querySelector(q), b = el.getBoundingClientRect(), t = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return b.width > 0 && !!t && el.contains(t); };
-        return { parent: p.parentElement.id, h: r.height, top: r.top, bottom: r.bottom, sheetOpen: !d.hidden, sheetTop: d.hidden ? null : dr.top, fabBottom: f.bottom, nudge: hit('#winMoveL') && hit('#winMoveR') && hit('#winExpand') && hit('#captureWindowBtn'), toggles: d.hidden ? null : hit('#chordsTab [data-for="chordWindowChk"]') && hit('#chordsTab [data-for="globalMatchChk"]') };
+        return { parent: p.parentElement.id, h: r.height, top: r.top, bottom: r.bottom, sheetOpen: !d.hidden, sheetTop: d.hidden ? null : dr.top, nudge: hit('#winMoveL') && hit('#winMoveR') && hit('#winExpand') && hit('#captureWindowBtn'), toggles: d.hidden ? null : hit('#chordsTab [data-for="chordWindowChk"]') && hit('#chordsTab [data-for="globalMatchChk"]') };
       });
       const settle = () => wp.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 150)))));
       await settle();
@@ -1075,13 +1073,11 @@ async function main() {
       assert(w.sheetOpen && w.h > 20 && w.bottom <= w.sheetTop + 1, 'sheet open on Chords: the pinned panel sits above the sheet, not over it ' + JSON.stringify(w));
       assert.equal(w.toggles, true, 'sheet open: the Chord window and Global toggles are hit');
       assert.equal(w.nudge, true, 'sheet open: the nudge buttons and Capture are hit');
-      assert(w.fabBottom <= w.top + 1, 'the floating Play button is above the panel ' + JSON.stringify(w));
       await wp.locator('#toolDrawer .drawer-close').click();
       await settle();
       w = await win();
       assert(!w.sheetOpen && w.h > 20 && w.bottom > 800, 'sheet closed: the panel stays pinned at the bottom ' + JSON.stringify(w));
       assert.equal(w.nudge, true, 'sheet closed: the nudge buttons and Capture are hit');
-      assert(w.fabBottom <= w.top + 1, 'the Play button is above the panel when the sheet is closed ' + JSON.stringify(w));
       await wp.setViewportSize({ width: 1400, height: 900 });
       await wp.waitForFunction(() => document.getElementById('windowPanel').parentElement.id === 'chordsTab');
       await wp.close();

@@ -221,8 +221,7 @@
           #playbackBar { position: relative; top: auto; z-index: auto; }
           #playbackBar .play-wrap { position: static; }
           #playMenu { width: auto; max-width: none; right: 0; }
-          /* The tool drawer is a bottom sheet: full width, at most 70% of the height, with a drag handle on its top edge.
-             The floating Play button (z-index 1200) sits above it and is lifted clear of it (positionFab). */
+          /* The tool drawer is a bottom sheet: full width, at most 70% of the height, with a drag handle on its top edge. */
           #toolDock { position: static; }
           .tool-drawer { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 1150; width: 100% !important; max-width: none;
             height: var(--sheet-h, auto); max-height: 70vh; max-height: 70dvh; border: 1px solid var(--bd-bbb); border-bottom: 0;
@@ -322,16 +321,6 @@
            #musicPreview is toggled via display:none/block, so when shown these rules make it a
            fixed overlay. The existing Close button (#previewCloseBtn) dismisses it. */
         @media (max-width: 699.98px) {
-          /* Floating play/pause button: only on mobile, only while a piece is open. */
-          body.preview-open #fabPlay {
-            display: flex; align-items: center; justify-content: center;
-            position: fixed; z-index: 1200;
-            right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
-            width: 56px; height: 56px; border-radius: 50%;
-            background: #1565c0; color: #fff; border: none;
-            font-size: 24px; line-height: 1; cursor: pointer;
-            box-shadow: 0 4px 14px rgba(0,0,0,.35);
-          }
           #musicPreview {
             position: fixed;
             /* Explicit longhand offsets + sizes, NOT the `inset` shorthand: older mobile Safari
@@ -375,8 +364,8 @@
              holds an element that is BELOW the fold, and this panel sits above the score, so it would
              scroll away the moment you passed it. Out of flow, so showing it shifts nothing.
              z-index below 60, so an open Motifs / Phrases / Rhythm card still layers over it.
-             The floating play button lifts above it (positionFab) and the score reserves trailing room
-             (syncWindowPinnedSpace) — both measured, since chord chips change this panel's height.
+             The score reserves trailing room for it (syncWindowPinnedSpace) — measured, since chord chips
+             change this panel's height.
              On a phone the page moves the panel out of the tool sheet (toolDrawer script) so it stays pinned
              while the sheet is closed, and lifts it above the sheet (--sheet-lift) while the sheet is open. */
           #windowPanel {
@@ -640,8 +629,6 @@
         .pl-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
         .pl-status-badge{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:600;color:#fff}
         .pl-entry .icon-btn{border:1px solid var(--bd-bbb);background:var(--bg-fff);border-radius:6px;padding:1px 7px;cursor:pointer;font-size:13px}
-        /* Mobile floating play/pause button */
-        #fabPlay{display:none}
         /* Script panel: the editor, the running step, and parse errors. */
         .script-text{width:100%;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
           font-size:12.5px;line-height:1.5;padding:6px 8px;border:1px solid var(--bd-cfd8e3);border-radius:6px;
@@ -773,12 +760,6 @@
         .occ-chip{border:1.5px solid var(--bd-bbb);border-radius:999px;padding:1px 8px;font-size:11.5px;
           font-weight:600;cursor:pointer;background:var(--bg-fff);line-height:1.5;white-space:nowrap}
         .occ-chip[aria-pressed="false"]{text-decoration:line-through}
-        /* Which ▶ the floating button is bound to. Hidden for the main sheet (the default); a short
-           tag when a panel's ▶ last had the transport, so it is clear that pressing it replays THAT
-           and not the whole piece. */
-        #fabTag{position:absolute;top:-5px;right:-5px;background:var(--bg-fff);color:var(--fg-1565c0);
-          border:1px solid var(--bd-1565c0);border-radius:999px;padding:0 5px;
-          font-size:10px;font-weight:700;line-height:15px;letter-spacing:.2px}
         /* Guessed-key badge in the piece list */
         .key-badge{display:inline-block;background:#fff3cd;color:#7a5b00;border:1px solid #ffe08a;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:600;white-space:nowrap;vertical-align:baseline}
         .key-badge.manual{background:#e0f2fe;color:#075985;border-color:#7dd3fc}
@@ -958,7 +939,7 @@
   </div>
   <div id="playbackBar">
     <div id="transport" class="previewControls">
-      <button id="playBtn" class="btn" title="Play from the start"><span class="ic">▶</span><span class="txt">▶ Play</span></button>
+      <button id="playBtn" class="btn" title="Play from the start"><span class="ic">⏮▶</span><span class="txt">▶ Play</span></button>
       <button id="pauseBtn" class="btn" title="Pause / Resume"><span class="ic">⏸</span><span class="txt">⏸ Pause</span></button>
       <button class="btn toggle" data-for="loopChk" title="Loop the segment" aria-pressed="false"><span class="ic">🔁</span><span class="txt">🔁 Loop</span></button>
       <input type="checkbox" id="loopChk" hidden>   <!-- loop state; toggled by the button above -->
@@ -1554,7 +1535,6 @@ Can you hear it?       &gt; ask()"></textarea>
 </div>
 </div>
 </div>
-<button id="fabPlay" title="Play / pause" aria-label="Play or pause"><span id="fabIcon">▶</span><span id="fabTag" hidden></span></button>
 
 <script type="module">
   import { getSystemFromUrl, getMusicResourceUrl, loadLibrary, loadIndex, computeChanges, idsNeedingNoteTimeline, pushPending, filterByTags, removePieceFromLibrary } from './music-index.js';
@@ -2582,7 +2562,7 @@ Can you hear it?       &gt; ask()"></textarea>
     // only way back to full sound was to undo the view you were working in. Every scoped play path
     // (▶ on a motif, a phrase, a rhythm) still honours the dim — there the highlight IS the selection.
     const muted = suppressedNoteIds();
-    // A picked rhythm SOLOS that figure across the whole transport (Play, spacebar, the mobile FAB):
+    // A picked rhythm SOLOS that figure across the whole transport (Play, spacebar):
     // every other drawn note is silenced but keeps its slot, so the piece's timing is untouched and
     // what you hear lands exactly on the highlighted noteheads. Clear the pick to hear everything.
     // A picked rhythm — or a selected group — narrows playback to the BARS it occurs in, played one run
@@ -2622,7 +2602,6 @@ Can you hear it?       &gt; ask()"></textarea>
     // nothing plays, so the click waits too.
     midiPlaying = !delay;
     if (delay) updateMetro(false);
-    startPending = true;  // the transport starts only once the instrument has loaded — see startFabSync
     const run = ++midiRun;
     if (delay) setTransportMsg(`Starting in ${delay} s…`);
     const starting = p.play({ delay });
@@ -2634,20 +2613,17 @@ Can you hear it?       &gt; ask()"></textarea>
         if (started === false) {       // stopped or paused during the start delay
           setTransportMsg('Start cancelled.');
           midiPlaying = false; updateMetro(false);
-          startPending = false; updateFab();
           return;
         }
         midiPlaying = true;
         setTransportMsg(`Playing ${schedule.length} notes${span}`, 'ok');
         updateMetro(true);   // start/re-phase the click to playback's first beat
-        startPending = false; updateFab();
       })
       .catch(() => {
         if (run !== midiRun) return;
         hideCountdown();
         setTransportMsg('Playback error.', 'err');
         midiPlaying = false; updateMetro(false);
-        startPending = false; updateFab();   // nothing is playing — don't leave the FAB showing ⏸
       });
   }
   let midiRun = 0;   // counts main-sheet Plays, so a cancelled one can tell it was replaced
@@ -2707,8 +2683,8 @@ Can you hear it?       &gt; ask()"></textarea>
     const schedule = buildScheduleFromMusicXml(currentDetail.source,
       { tempo: currentTempo(), keepNotes: keep, mutedNotes: suppressedNoteIds(), breathBeats: breathBeatsValue() });
     if (!schedule.length) { setTransportMsg('Nothing to play.', 'err'); return; }
-    // Repeat what was actually played, not the default: a scoped run must stay scoped on the FAB.
-    setLastPlay({ tag: 'M', label: 'the checked motifs', run: () => playTags({ withMatches, bars }) });
+    // Repeat what was actually played, not the default: a scoped run must stay scoped on Space.
+    setLastPlay({ run: () => playTags({ withMatches, bars }) });
     const audible = soundingCount(schedule);
     // `false`: this path mutes Suppress-notes only (see just above), so the dim cannot be what silenced them.
     if (!audible) { setTransportMsg(nothingSounds('the checked motifs', false), 'err'); return; }
@@ -2746,8 +2722,8 @@ Can you hear it?       &gt; ask()"></textarea>
           ytGap = { restart, timer: setTimeout(restart, gap * 1000) };
         }
         // Reaching the segment's end stops playback without any button being pressed, so clear the
-        // flag the FAB reads — otherwise it stays on ⏸ with nothing playing.
-        else { yt.pause(); clearYtMonitor(); ytPlaying = false; updateFab(); }
+        // flag the spacebar reads.
+        else { yt.pause(); clearYtMonitor(); ytPlaying = false; }
       }
     }, 200);
   }
@@ -2763,7 +2739,7 @@ Can you hear it?       &gt; ask()"></textarea>
     if (player && player.isStarting()) { player.stop(); hideCountdown(); return true; }   // playMidi's then() resets the state
     if (ytStartTimer) {
       clearTimeout(ytStartTimer); ytStartTimer = null; hideCountdown();
-      ytPlaying = false; setTransportMsg('Start cancelled.'); updateFab();
+      ytPlaying = false; setTransportMsg('Start cancelled.');
       return true;
     }
     return false;
@@ -3218,78 +3194,12 @@ Can you hear it?       &gt; ask()"></textarea>
   // paused position). Cleared once a Play/Resume starts from it. See onSeek + the pause/resume handler.
   let seekPending = false;
   let ytPlaying = false;   // tracks YouTube playback (Tone.Transport.state is authoritative for MIDI)
-  // Is the transport currently sounding (not paused, not stopped)? Drives the mobile FAB icon.
-  function fabPlaying() {
-    if (paused) return false;
-    const isYt = document.getElementById('srcSel').value === 'youtube';
-    return isYt ? ytPlaying : !!(window.Tone && window.Tone.Transport && window.Tone.Transport.state === 'started');
-  }
   // Which ▶ last had the transport. `null` means the main sheet — the state a freshly opened piece is
   // in, and what every path falls back to. A panel's ▶ (Motifs / Rhythms / Phrases) records itself
-  // here so the floating button, the spacebar and Resume all act on THAT: without this, pressing ▶
-  // after a phrase finished silently restarted the whole piece instead of the phrase being studied.
-  // `run` re-invokes that exact play; `tag` is the badge shown on the floating button.
+  // here so the spacebar and Resume act on THAT: without this, pressing Space after a phrase finished
+  // would restart the whole piece instead of the phrase being studied. `run` re-invokes that exact play.
   let lastPlay = null;
-  function setLastPlay(source) { lastPlay = source; updateFabTag(); }
-  function updateFabTag() {
-    const tag = document.getElementById('fabTag');
-    const fab = document.getElementById('fabPlay');
-    if (!tag || !fab) return;
-    tag.textContent = lastPlay ? lastPlay.tag : '';
-    tag.hidden = !lastPlay;
-    const what = lastPlay ? lastPlay.label : 'the sheet';
-    fab.title = `Play / pause ${what}`;
-    fab.setAttribute('aria-label', `Play or pause ${what}`);
-  }
-  function updateFab() {
-    const icon = document.getElementById('fabIcon');
-    if (icon) icon.textContent = fabPlaying() ? '⏸' : '▶';
-  }
-  // Playback can stop WITHOUT any button being pressed: the schedule runs out, a YouTube video ends or
-  // is paused in its own iframe, an instrument fails to load, a variation preview grabs the shared
-  // transport. Each of those left the FAB showing ⏸ forever. Rather than chase every path, reconcile
-  // the icon against the real transport state a few times a second while a piece is open — it only
-  // writes to the DOM when the icon actually changes.
-  //
-  // `startPending` covers the one case where the icon must LEAD reality: a fresh Play shows ⏸ at once,
-  // but Tone.Transport doesn't start until the instrument has loaded, and reconciling in that gap would
-  // flick the icon back to ▶ and then to ⏸ again.
-  let startPending = false;
-  let fabSync = null;
-  function startFabSync() {
-    if (fabSync) return;
-    fabSync = setInterval(() => {
-      const icon = document.getElementById('fabIcon');
-      if (!icon || startPending) return;
-      const want = fabPlaying() ? '⏸' : '▶';
-      if (icon.textContent !== want) icon.textContent = want;
-    }, 300);
-  }
-  function stopFabSync() { if (fabSync) { clearInterval(fabSync); fabSync = null; } }
-  // Glue the FAB to the bottom-right of the *visual* viewport so it stays visible through page/score
-  // scroll, pinch-zoom, and the mobile URL bar showing/hiding. `position:fixed` alone pins to the
-  // layout viewport, so a pinch-zoom would slide the button off-screen; visualViewport tracks what's
-  // actually on screen. Counter-scaling by 1/scale keeps it a constant on-screen size when zoomed.
-  function positionFab() {
-    const fab = document.getElementById('fabPlay');
-    if (!fab) return;
-    const size = 56, margin = 16;
-    // On mobile the chord-window controls are pinned across the bottom of the screen; sit above them
-    // instead of on top of them. Measured every time, because the panel grows as chord chips wrap.
-    const lift = pinnedWindowHeight() + openSheetHeight();
-    const vv = window.visualViewport;
-    if (!vv) {                          // no visualViewport → keep the CSS corner, just clear the panel
-      fab.style.bottom = `calc(${margin}px + env(safe-area-inset-bottom) + ${lift}px)`;
-      return;
-    }
-    const scale = vv.scale || 1;
-    fab.style.right = 'auto';
-    fab.style.bottom = 'auto';
-    fab.style.transformOrigin = 'bottom right';
-    fab.style.transform = `scale(${1 / scale})`;
-    fab.style.left = (vv.offsetLeft + vv.width - margin - size) + 'px';
-    fab.style.top = (vv.offsetTop + vv.height - margin - size - lift) + 'px';
-  }
+  function setLastPlay(source) { lastPlay = source; }
   // On-screen height of the pinned chord-window panel, or 0 when it isn't pinned (hidden, or desktop —
   // the media query, not a width test in JS, decides where it pins). Visibility is read from `display`,
   // NOT offsetParent: a fixed-position element has no offsetParent, so that test is always falsy here.
@@ -3300,44 +3210,28 @@ Can you hear it?       &gt; ask()"></textarea>
     if (cs.display === 'none' || cs.position !== 'fixed') return 0;
     return Math.round(panel.getBoundingClientRect().height) + 8;
   }
-  // On-screen height of the tool drawer while it is a bottom sheet (phone), or 0; the floating button sits above it.
-  function openSheetHeight() {
-    const drawer = document.getElementById('toolDrawer');
-    if (!drawer || drawer.hidden || getComputedStyle(drawer).position !== 'fixed') return 0;
-    return Math.round(drawer.getBoundingClientRect().height) + 8;
-  }
   // Let the score scroll clear of the pinned panel: reserve its height at the end of the preview, so
-  // the last system can always be brought above the bar. Also re-places the FAB above it.
+  // the last system can always be brought above the bar.
   function syncWindowPinnedSpace() {
     const prev = document.getElementById('musicPreview');
     const lift = pinnedWindowHeight();
     if (prev) prev.style.paddingBottom = lift ? `${lift + 16}px` : '';
-    positionFab();
   }
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', positionFab);
-    window.visualViewport.addEventListener('scroll', positionFab);
-  }
-  window.addEventListener('scroll', positionFab, true);   // capture: also catches the score's own scroll
   function updatePauseLabel() {
     document.getElementById('pauseBtn').innerHTML = paused
       ? '<span class="ic">▶</span><span class="txt">▶ Resume</span>'
       : '<span class="ic">⏸</span><span class="txt">⏸ Pause</span>';
-    updateFab();
   }
   document.getElementById('playBtn').onclick = () => {
     paused = false; seekPending = false; updatePauseLabel();   // a fresh Play consumes any pending seek
-    setLastPlay(null);   // the main transport takes the floating button back from whatever panel had it
+    setLastPlay(null);   // the main transport takes the spacebar and Resume back from whatever panel had them
     clearYtWaits();   // a YouTube start or repeat still waiting must not start over this Play
     const isYt = document.getElementById('srcSel').value === 'youtube';
     // A MIDI start still waiting must not play over the video.
     if (isYt && player && player.isStarting()) player.stop();
     ytPlaying = isYt;   // started fresh; only meaningful for the YouTube source
     (isYt ? playYouTube() : playMidi(null, { delay: startDelayValue() }));
-    document.getElementById('fabIcon').textContent = '⏸';   // we just started — reflect it immediately
   };
-  // Mobile floating play/pause button drives the same transport toggle as the spacebar.
-  document.getElementById('fabPlay').addEventListener('click', transportToggle);
   document.getElementById('pauseBtn').onclick = () => {
     const isYt = document.getElementById('srcSel').value === 'youtube';
     // Pause while the start delay counts down cancels the start; nothing is playing yet to resume.
@@ -3788,8 +3682,6 @@ Can you hear it?       &gt; ask()"></textarea>
     document.getElementById('previewMsg').textContent = 'Loading…';
     document.getElementById('musicPreview').style.display = 'block';
     document.body.classList.add('preview-open');   // lock page scroll behind the mobile dialog
-    updateFab(); positionFab();                     // the FAB is now shown (mobile) — place & label it
-    startFabSync();                                 // keep its icon honest while the piece is open
     currentDetail = null; currentPreviewId = null; currentVocabEntry = null;   // cleared until a piece fully renders
     setBeatCounterEditing(false);
     onBeatCounterSelect(null);
@@ -3847,7 +3739,7 @@ Can you hear it?       &gt; ask()"></textarea>
     document.getElementById('segTo').value = '';        // any stale segment range left from a vocab item
     document.getElementById('tempoInput').value = (detail.meta && detail.meta.tempo) || 90;
     if (player) player.stop();
-    setLastPlay(null);   // a fresh piece has no "last played" yet — the floating button means the sheet
+    setLastPlay(null);   // a fresh piece has no "last played" yet — the spacebar means the sheet
     clearYtWaits();
     clearYtMonitor(); if (yt) yt.pause();   // the last piece's video stops too, as on Close
     paused = false; ytPlaying = false; updatePauseLabel();
@@ -4287,7 +4179,7 @@ Can you hear it?       &gt; ask()"></textarea>
   document.getElementById('dimConnChk').onchange = (e) => { if (renderer) renderer.setDimConnectors(e.target.checked); };
   document.getElementById('chordWindowChk').onchange = (e) => {
     document.getElementById('windowPanel').style.display = e.target.checked ? '' : 'none';
-    syncWindowPinnedSpace();   // mobile: the panel is pinned across the bottom — make room, lift the FAB
+    syncWindowPinnedSpace();   // mobile: the panel is pinned across the bottom — make room
     if (!e.target.checked) { windowPicks.clear(); if (renderer) renderer.clearHighlight(); }
     if (renderer) renderer.setChordWindow(e.target.checked);
     syncFingerSelection();
@@ -5072,7 +4964,7 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!heard) { setTransportMsg(nothingSounds(`phrase "${name}"`, phrasePlaysLit()), 'err'); return; }
     const silenced = schedule.length - heard;
     shadeNamedPhrase(name);   // after the guards: a play that refused should not leave a band behind
-    setLastPlay({ tag: 'P', label: `phrase "${name}"`, run: () => playPhrase(name) });
+    setLastPlay({ run: () => playPhrase(name) });
     const p = ensurePlayer();
     p.setInstrument(document.getElementById('instrSel').value);
     p.setSchedule(schedule, { cursorStartStep: 0 });
@@ -5363,7 +5255,7 @@ Can you hear it?       &gt; ask()"></textarea>
       + `, ${gap} beat${gap === 1 ? '' : 's'} between`
       + (silenced ? ` · ${heard} sounding, ${silenced} ${silencedWord(phrasePlaysLit())}` : '')
       + phrasePlayNote(),
-      { tag: 'P', label: `phrase ${p.name}`, run: playDetectedPhrase });
+      { run: playDetectedPhrase });
   }
   document.getElementById('autoPhrasePlayBtn').onclick = playDetectedPhrase;
   // The per-phrase ▶ tooltips name the current mode, so they have to be rebuilt when it changes.
@@ -5540,10 +5432,9 @@ Can you hear it?       &gt; ask()"></textarea>
     [...document.querySelectorAll('#cmpPanes .cmp-pane')].forEach((p, k) => p.classList.toggle('cmp-sounding', k === i));
   }
   function cmpPlayRange(range) {
-    const label = `bars ${range[0]}–${range[1]}`;
-    // Hand the floating button / spacebar to this stretch, as every other panel ▶ does — otherwise they
+    // Hand the spacebar to this stretch, as every other panel ▶ does — otherwise they
     // would restart the whole piece over the comparison.
-    setLastPlay({ tag: '⧉', label, run: () => playMidi([range[0], range[1]]) });
+    setLastPlay({ run: () => playMidi([range[0], range[1]]) });
     playMidi([range[0], range[1]]);
   }
   async function cmpPlayBoth() {
@@ -5743,7 +5634,7 @@ Can you hear it?       &gt; ask()"></textarea>
   }
 
   // Wait for the transport to finish whatever a step just started. Polls rather than hooking the
-  // player: several paths (main, phrase, rhythm) start sound and the FAB already proves polling is
+  // player: several paths (main, phrase, rhythm) start sound, so polling the transport is
   // the reliable read. Gives the instrument time to load before deciding nothing ever started.
   function awaitPlaybackEnd(runId) {
     return new Promise((resolve) => {
@@ -5919,7 +5810,7 @@ Can you hear it?       &gt; ask()"></textarea>
         if (!Number.isFinite(from) || !Number.isFinite(to)) {
           scriptMsg(`playBars needs two bar numbers, got "${a.args.join(' | ')}"`); return false;
         }
-        setLastPlay({ tag: 'B', label: `bars ${from}–${to}`, run: () => playMidi([from, to]) });
+        setLastPlay({ run: () => playMidi([from, to]) });
         playMidi([from, to]); return true;
       }
       case 'compare': {
@@ -6942,24 +6833,17 @@ Can you hear it?       &gt; ask()"></textarea>
   }
   // Hand a finished schedule to the transport. `label` is what the transport line says once it sounds.
   function startGroupPlayback(schedule, label, source) {
-    if (source) setLastPlay(source);   // the floating button now replays THIS, not the whole sheet
+    if (source) setLastPlay(source);   // the spacebar now replays THIS, not the whole sheet
     const p = ensurePlayer();
     p.setInstrument(document.getElementById('instrSel').value);
     p.setSchedule(schedule, { cursorStartStep: 0 });
     p.setLoop(document.getElementById('loopChk').checked);
     setTransportMsg('Loading instrument…');
     // No `midiPlaying` (and so no "on play" metronome): skip-playback splices bars together, so the
-    // bar grid the click phases to no longer exists. The FAB reads the transport itself, so it follows.
-    startPending = true;
+    // bar grid the click phases to no longer exists.
     p.play()
-      .then(() => {
-        setTransportMsg(label, 'ok');
-        startPending = false; updateFab();
-      })
-      .catch(() => {
-        setTransportMsg('Playback error.', 'err');
-        startPending = false; updateFab();
-      });
+      .then(() => { setTransportMsg(label, 'ok'); })
+      .catch(() => { setTransportMsg('Playback error.', 'err'); });
   }
   // Groups need a MusicXML source (note-text pieces carry no real timing). Message + false when not.
   function rgPlayable() {
@@ -6980,7 +6864,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const heard = schedule.filter((e) => !e.muted).length;
     if (!heard) { setTransportMsg(nothingSounds(`group "${name}"`), 'err'); return; }
     startGroupPlayback(schedule, `Playing group "${name}" — ${barCountOf(renderer.getRhythmGroupMeasureNoteIds(name, rhythmOpts()))} bars, ${heard} note${heard === 1 ? '' : 's'} sounding`,
-      { tag: 'R', label: `group "${name}"`, run: () => playRhythmGroup(name) });
+      { run: () => playRhythmGroup(name) });
   }
   // Play every group in turn, `gap` beats of silence between them — the point being to hear one
   // character against the next without hunting for the bars each time.
@@ -6995,7 +6879,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const schedule = concatSchedules(parts, gapSeconds);
     if (!schedule.length) { setTransportMsg('No notes in any group.', 'err'); return; }
     startGroupPlayback(schedule, `Playing ${played.length} groups in turn: ${played.map((g) => `"${g.name}"`).join(' → ')}`,
-      { tag: 'R', label: 'every rhythm group', run: playAllRhythmGroups });
+      { run: playAllRhythmGroups });
   }
   document.getElementById('rgPlayAllBtn').onclick = playAllRhythmGroups;
   document.getElementById('rhythmPlayMode').onchange = () => {
@@ -7544,7 +7428,6 @@ Can you hear it?       &gt; ask()"></textarea>
     document.getElementById('hearAllChk').checked = false;
     syncToggles();
     document.body.classList.remove('preview-open');
-    stopFabSync();   // the FAB is hidden again; stop reconciling its icon
     stopScript();
     currentPreviewId = null; currentVocabEntry = null; openedVocabId = null;
     syncOpenUrl();   // nothing is open — a refresh should land on the library, not reopen the piece
@@ -8295,7 +8178,6 @@ Can you hear it?       &gt; ask()"></textarea>
       if (!phone.matches && drawer.current() === 'fbTab') { drawer.open('chordsTab'); return; }
       if (inSheet && strip.parentElement !== fbTab) { fbTab.appendChild(strip); strip.open = true; }
       else if (!inSheet && strip.parentElement === fbTab) yt.parentNode.insertBefore(strip, yt);
-      positionFab();
     };
     host.addEventListener('drawerchange', syncFretboardTab);
     phone.addEventListener('change', syncFretboardTab);

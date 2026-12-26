@@ -64,6 +64,9 @@ async function main() {
           barTop: bar && Math.round(bar.getBoundingClientRect().top),
         }
       }, [PINNED, SCROLLED])
+      check(!(await page.locator('#fabPlay').count()), `${at}: there is no floating play button`)
+      const playIcon = await page.locator('#playBtn .ic').innerText()
+      check(playIcon === '⏮▶', `${at}: Play shows ⏮▶, so it reads as from the start (${playIcon})`)
       check(!state.hidden.length, `${at}: not at the top after scrolling: ${state.hidden}`)
       check(!state.shown.length, `${at}: still on screen after scrolling: ${state.shown}`)
       check(state.oneLine, `${at}: the pinned controls are on one line`)
