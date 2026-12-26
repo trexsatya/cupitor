@@ -16,6 +16,7 @@
 // Given a piece with two or more fingering options, when All fingerings is ticked, then the neck shows the
 // current step's notes of every option in its own colour and a legend lists every option of the list;
 // choosing another option moves the ring and the bold legend entry; unticked, the dots are one colour again.
+// At a step that options play the same way, their dot is drawn once, split into their colours.
 // The tick is still there after a reload.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
@@ -156,7 +157,8 @@ async function main() {
       await page.waitForFunction(() => /^1 \/ 4 /.test(document.getElementById('fbStepLabel').textContent))
       const options = await page.locator('#fbFingerOpts option').allTextContents()
       assert(options.length >= 2, 'the piece has at least two fingering options: ' + options.length)
-      const fills = sel => page.evaluate(sel => [...new Set([...document.querySelectorAll(sel)].map(e => e.getAttribute('fill')))].sort(), sel)
+      // The colours of the dots: a split dot has one per slice.
+      const fills = sel => page.evaluate(sel => [...new Set([...document.querySelectorAll(sel)].flatMap(e => e.matches('.fb-dot-split') ? [...e.querySelectorAll('path')] : [e]).map(e => e.getAttribute('fill')))].sort(), sel)
       const legend = () => page.locator('#fbSvg .fb-legend-item').allTextContents()
       const bold = () => page.locator('#fbSvg .fb-legend-item.selected').allTextContents()
       assert.equal(await page.locator('#fbFingerAll').isChecked(), false, 'off until ticked')
@@ -165,6 +167,13 @@ async function main() {
       assert((await fills('#fbSvg .fb-dot')).length >= 2, 'dots in two or more colours')
       assert.deepEqual(await legend(), options.map((o, i) => `${i + 1} ${o}`))
       assert.deepEqual(await bold(), [`1 ${options[0]}`])
+      // Step 1 is two open strings, the same in every option: one split dot each.
+      const slices = () => page.evaluate(() => [...document.querySelectorAll('#fbSvg .fb-dot-split')].map(d => d.querySelectorAll('path').length))
+      assert.deepEqual(await slices(), [options.length, options.length])
+      assert.equal(await page.locator('#fbSvg .fb-dot').count(), 2)
+      if (process.env.SPLIT_DOT_SCREENSHOT_FILE) await page.locator('#fretboardPanel').screenshot({ path: process.env.SPLIT_DOT_SCREENSHOT_FILE })
+      await page.locator('#fbNext').click()   // a step every option plays differently
+      assert.deepEqual(await slices(), [])
       assert.deepEqual(await fills('#fbSvg .fb-dot.selected'), ['#1565c0'])
       await page.locator('#fbFingerOpts').selectOption({ index: 1 })
       assert.deepEqual(await bold(), [`2 ${options[1]}`])

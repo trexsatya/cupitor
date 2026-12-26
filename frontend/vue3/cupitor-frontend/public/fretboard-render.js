@@ -66,7 +66,8 @@ const EXTRA_COLOR = '#EAB308';    // ADDED/extra note (segment-embellishment var
 // neck (empty → no title strip). `extra` is a Set of "string:fret" keys for ADDED notes of a
 // variation: they get a distinct colored ring around the dot (regardless of age) so they stand out.
 // `variants` ([{ color, voicing, fingers, selected, label }], one per fingering option, in list order)
-// replaces `trail`, `highlight`, `arrows`, `extra` and `fingers`: every option's notes are drawn at once.
+// replaces `trail`, `highlight`, `arrows`, `extra` and `fingers`: every option's notes are drawn at once
+// (options that play the step the same way are drawn once, see drawVariants).
 export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '', fingers = null, numFrets = NUM_FRETS, tuning = null, variants = null } = {}) {
   const stringLabels = tuning && tuning.length === 6 && tuning.join() !== STANDARD_MIDI.join()
     ? tuning.map((m, i) => { const n = noteAt(1, 0, [m, 0, 0, 0, 0, 0]).name; return i === 0 ? n.toLowerCase() : n; }) : STRING_LABELS;
@@ -182,14 +183,47 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
   });
 }
 
-// Every option's dot for a string:fret, side by side in option order and centred in the cell; up to
-// three at full size, more get smaller and closer. The selected option's dots have a dark ring.
+// PURE: the variants that play this step the same way (the same string:fret places with the same
+// finger on each), grouped. Groups and their members keep the list's order; a variant with no note at
+// this step is in no group.
+export function groupVariants(variants) {
+  const groups = new Map();
+  variants.forEach((v) => {
+    if (!v.voicing || !v.voicing.length) return;
+    const way = v.voicing.map((p) => {
+      const key = `${p.string}:${p.fret}`;
+      return `${key}=${v.fingers && v.fingers.has(key) ? v.fingers.get(key) : ''}`;
+    }).sort().join();
+    if (!groups.has(way)) groups.set(way, []);
+    groups.get(way).push(v);
+  });
+  return [...groups.values()];
+}
+
+// A dot cut into equal pie slices, one per colour, from the top going round the left side first.
+function splitDot(cx, cy, r, colors) {
+  const dot = el('g', {});
+  const point = (i) => {
+    const a = (2 * Math.PI * i) / colors.length;
+    const round = (n) => Math.round(n * 100) / 100;
+    return `${round(cx - r * Math.sin(a))} ${round(cy - r * Math.cos(a))}`;
+  };
+  colors.forEach((fill, i) => {
+    dot.appendChild(el('path', { d: `M ${cx} ${cy} L ${point(i)} A ${r} ${r} 0 0 0 ${point(i + 1)} Z`, fill }));
+  });
+  return dot;
+}
+
+// The options' dots for a string:fret, side by side in option order and centred in the cell; up to
+// three at full size, more get smaller and closer. Options that play the step the same way share one
+// dot, split into their colours, at the place of the first of them. A dot of the selected option has a
+// dark ring.
 function drawVariants(g, variants, labelMode, tuning) {
-  const cells = new Map();   // "string:fret" -> { string, fret, dots: variants using it }
-  variants.forEach((v) => (v.voicing || []).forEach((p) => {
+  const cells = new Map();   // "string:fret" -> { string, fret, dots: groups of variants using it }
+  groupVariants(variants).forEach((group) => group[0].voicing.forEach((p) => {
     const key = `${p.string}:${p.fret}`;
     if (!cells.has(key)) cells.set(key, { string: p.string, fret: p.fret, dots: [] });
-    if (!cells.get(key).dots.includes(v)) cells.get(key).dots.push(v);
+    if (!cells.get(key).dots.includes(group)) cells.get(key).dots.push(group);
   }));
   cells.forEach(({ string, fret, dots }, key) => {
     const n = dots.length;
@@ -199,18 +233,23 @@ function drawVariants(g, variants, labelMode, tuning) {
     const mid = fret === 0 ? PAD_LEFT - 17 : fretX(fret);
     const gap = n > 1 ? Math.min(2 * r + 0.5, (cellW - 2 * r) / (n - 1)) : 0;
     const cy = stringY(string);
-    dots.forEach((v, i) => {
+    dots.forEach((group, i) => {
       const cx = mid + (i - (n - 1) / 2) * gap;
-      const dot = el('circle', { cx, cy, r, fill: v.color, 'data-pos': key,
-        class: v.selected ? 'fb-dot selected' : 'fb-dot' });
+      const split = group.length > 1;
+      const selected = group.some((v) => v.selected);
+      const dot = split ? splitDot(cx, cy, r, group.map((v) => v.color)) : el('circle', { cx, cy, r, fill: group[0].color });
+      dot.setAttribute('data-pos', key);
+      dot.setAttribute('class', `fb-dot${split ? ' fb-dot-split' : ''}${selected ? ' selected' : ''}`);
       // The open column has no neck behind it: its ring takes the theme's ink, which shows on either page colour.
-      if (v.selected) {
-        dot.setAttribute('stroke', '#111');
-        dot.setAttribute('stroke-width', 1.75);
-        if (fret === 0) dot.setAttribute('style', 'stroke:var(--fb-ink,#111)');
+      if (selected) {
+        const ring = split ? dot.appendChild(el('circle', { cx, cy, r, fill: 'none', class: 'fb-dot-ring' })) : dot;
+        ring.setAttribute('stroke', '#111');
+        ring.setAttribute('stroke-width', 1.75);
+        if (fret === 0) ring.setAttribute('style', 'stroke:var(--fb-ink,#111)');
       }
       g.appendChild(dot);
-      const finger = v.fingers && v.fingers.has(key) ? '' + v.fingers.get(key) : '' + fret;
+      const { fingers } = group[0];
+      const finger = fingers && fingers.has(key) ? '' + fingers.get(key) : '' + fret;
       const num = htmlLabel({ x: cx, y: cy, fontSize: 8, anchor: 'middle', vAlign: 'middle', css: 'color:#fff;font-weight:700;', text: finger });
       num.setAttribute('class', 'fb-dot-label');
       num.setAttribute('data-pos', key);

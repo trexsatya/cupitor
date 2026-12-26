@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { renderFretboard, FINGERING_COLORS } from './fretboard-render.js';
+import { renderFretboard, groupVariants, FINGERING_COLORS } from './fretboard-render.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 function makeSvg() { return document.createElementNS(SVG_NS, 'svg'); }
@@ -177,5 +177,60 @@ describe('renderFretboard all fingering options', () => {
     renderFretboard(svg, { variants, labelMode: 'note' });
     expect([...svg.querySelectorAll('.fb-dot-label[data-pos="5:3"]')].map((n) => n.textContent)).toEqual(['3', '1']);
     expect([...svg.querySelectorAll('.fb-cell-note')].map((n) => n.textContent).sort()).toEqual(['C', 'E', 'G']);
+  });
+});
+
+describe('renderFretboard options that play a step the same way', () => {
+  const pos = [{ string: 5, fret: 3 }, { string: 4, fret: 2 }];
+  const option = (i, voicing, fingers, selected = false) => ({ color: FINGERING_COLORS[i], voicing,
+    fingers: new Map(fingers), selected, label: `Position ${i + 1}` });
+  const same = [['5:3', 3], ['4:2', 2]];
+  const variants = [
+    option(0, pos, same),
+    option(1, [{ string: 6, fret: 5 }], [['6:5', 1]]),
+    option(2, [...pos].reverse(), [...same].reverse(), true),
+  ];
+  const dotsAt = (svg, key) => [...svg.querySelectorAll(`.fb-dot[data-pos="${key}"]`)];
+  const sliceFills = (dot) => [...dot.querySelectorAll('path')].map((p) => p.getAttribute('fill'));
+
+  test('are drawn once, as one dot split into a slice per option, lower number on the left', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { variants });
+    ['5:3', '4:2'].forEach((key) => {
+      const dots = dotsAt(svg, key);
+      expect(dots.length).toBe(1);
+      expect(dots[0].classList.contains('fb-dot-split')).toBe(true);
+      expect(dots[0].classList.contains('selected')).toBe(true);
+      expect(dots[0].querySelector('circle').getAttribute('stroke')).toBe('#111');
+      expect(sliceFills(dots[0])).toEqual(['#1565c0', '#2e7d32']);
+      // From the top, round the left side to the bottom; then round the right side.
+      expect([...dots[0].querySelectorAll('path')].map((p) => p.getAttribute('d').match(/A 6 6 0 0 (\d)/)[1])).toEqual(['0', '0']);
+    });
+    const [left] = dotsAt(svg, '5:3')[0].querySelectorAll('path');
+    expect(left.getAttribute('d')).toBe('M 139 120 L 139 114 A 6 6 0 0 0 139 126 Z');
+    expect([...svg.querySelectorAll('.fb-dot-label[data-pos="5:3"]')].map((n) => n.textContent)).toEqual(['3']);
+    expect(dotsAt(svg, '6:5').map((d) => d.getAttribute('fill'))).toEqual(['#e8820c']);
+    expect(svg.querySelectorAll('.fb-legend-item').length).toBe(3);
+  });
+
+  test('a shared cell gives the group one slot, at its lowest option\'s place', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { variants: [variants[0], option(1, [{ string: 5, fret: 3 }], [['5:3', 1]]), variants[2]] });
+    const dots = dotsAt(svg, '5:3');
+    expect(dots.map((d) => d.classList.contains('fb-dot-split'))).toEqual([true, false]);
+    expect(dots.map((d) => d.classList.contains('selected'))).toEqual([true, false]);
+    expect(+dots[1].getAttribute('cx')).toBeGreaterThan(139);
+  });
+
+  test('the same positions with different fingers stay separate', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { variants: [option(0, pos, same), option(1, pos, [['5:3', 2], ['4:2', 1]])] });
+    expect(dotsAt(svg, '5:3').length).toBe(2);
+    expect(svg.querySelectorAll('.fb-dot-split').length).toBe(0);
+  });
+
+  test('groupVariants keeps option order and leaves out options with no note', () => {
+    const none = option(3, [], []);
+    expect(groupVariants([variants[0], none, variants[1], variants[2]])).toEqual([[variants[0], variants[2]], [variants[1]]]);
   });
 });
