@@ -2128,14 +2128,8 @@ Can you hear it?       &gt; ask()"></textarea>
       }, {
         onFingeringChange: updateKeepEnabled,
         onKeepFingering: keepFingering,
-        // Stepping scrolls the sheet so its cursor stays between the sticky playback bar and the docked strip.
-        followStepCursor: (r) => {
-          if (!r || !r.scrollCursorIntoView) return;
-          const bar = document.getElementById('playbackBar'), strip = document.getElementById('fretboardPanel');
-          const top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
-          const stripTop = strip ? strip.getBoundingClientRect().top : window.innerHeight;
-          r.scrollCursorIntoView({ top, bottom: Math.max(0, window.innerHeight - Math.min(window.innerHeight, stripTop)) });
-        },
+        // Stepping scrolls the sheet so its cursor stays in the part that shows.
+        followStepCursor: (r) => { if (r && r.scrollCursorIntoView) r.scrollCursorIntoView(coveredInsets()); },
         // Sound the current step as it reads on the sheet (chords stack, melody plays in sequence),
         // through the same player/instrument as the transport. `events` is [{midi, beat, durBeats}].
         playSequence: (events) => {
@@ -2492,7 +2486,7 @@ Can you hear it?       &gt; ask()"></textarea>
       onCursorMove: () => {
         cmpFollowCursor();   // the compare overlay covers the sheet, so its panes need their own playhead
         if (!document.getElementById('followChk').checked) return;
-        if (renderer && renderer.scrollCursorIntoView) renderer.scrollCursorIntoView();
+        if (renderer && renderer.scrollCursorIntoView) renderer.scrollCursorIntoView(coveredInsets());
       },
       // Natural completion (fires only when Loop is off): the piece ended, so stop the "on play" click
       // and reset the transport label. With Loop on this never fires, so the click keeps running.
@@ -3198,7 +3192,7 @@ Can you hear it?       &gt; ask()"></textarea>
   // the usual reason to turn it on is that you have lost track of where playback is.
   document.getElementById('followChk').onchange = (e) => {
     if (!e.target.checked || !renderer || !renderer.scrollCursorIntoView) return;
-    if (!renderer.scrollCursorIntoView()) setTransportMsg('Following the play cursor.');
+    if (!renderer.scrollCursorIntoView(coveredInsets())) setTransportMsg('Following the play cursor.');
   };
   // Two-button transport: Play always (re)starts from the segment start; Pause toggles to Resume.
   let paused = false;
@@ -3222,12 +3216,37 @@ Can you hear it?       &gt; ask()"></textarea>
     if (cs.display === 'none' || cs.position !== 'fixed') return 0;
     return Math.round(panel.getBoundingClientRect().height) + 8;
   }
-  // Let the score scroll clear of the pinned panel: reserve its height at the end of the preview, so
-  // the last system can always be brought above the bar.
+  // Height of the window covered by the tool drawer while it is a bottom sheet (phones).
+  function sheetCoverHeight() {
+    const drawer = document.getElementById('toolDrawer');
+    if (!drawer || drawer.hidden || getComputedStyle(drawer).position !== 'fixed') return 0;
+    return Math.max(0, Math.round(window.innerHeight - drawer.getBoundingClientRect().top));
+  }
+  // Pixels of the window covered at the top by the pinned bars and at the bottom by the tool sheet or the docked
+  // Fretboard strip: what the sheet's cursor has to stay clear of.
+  function coveredInsets() {
+    let top = 0;
+    for (const id of ['phonePinBar', 'playbackBar']) {
+      const bar = document.getElementById(id);
+      const box = bar && bar.getBoundingClientRect();
+      if (box && box.height && getComputedStyle(bar).position === 'sticky') top = Math.max(top, box.bottom);
+    }
+    let bottom = sheetCoverHeight();
+    const strip = document.getElementById('fretboardPanel');
+    if (!bottom && strip && !strip.closest('#toolDrawer')) {
+      const box = strip.getBoundingClientRect();
+      // The strip covers only while it is docked at the bottom edge, not where it rests higher up or out of view.
+      if (box.height && box.bottom >= window.innerHeight - 1) bottom = Math.max(0, window.innerHeight - box.top);
+    }
+    return { top, bottom };
+  }
+  // Let the score scroll clear of what is pinned over its end: reserve the height of the tool sheet and of the pinned
+  // chord panel at the end of the preview, so the last system can always be brought above them.
   function syncWindowPinnedSpace() {
     const prev = document.getElementById('musicPreview');
     const lift = pinnedWindowHeight();
-    if (prev) prev.style.paddingBottom = lift ? `${lift + 16}px` : '';
+    const space = sheetCoverHeight() + (lift ? lift + 16 : 0);
+    if (prev) prev.style.paddingBottom = space ? `${space}px` : '';
   }
   function updatePauseLabel() {
     document.getElementById('pauseBtn').innerHTML = paused

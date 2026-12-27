@@ -1664,3 +1664,52 @@ describe('nearestGroupNote: the rendered note a search match note stands for', (
     expect(nearestGroupNote([a, b], { pc: 0, inBar: 2, midi: 60 }, 0, 1.5)).toBe(b);
   });
 });
+
+// The cursor sits in a box that scrolls (the phone preview, the fullscreen preview), partly covered by bars and sheets.
+describe('scrollCursorIntoView in a scrolling box', () => {
+  const rect = (top, bottom) => () => ({ top, bottom, height: bottom - top, width: 2 });
+  function setup({ boxTop = 0, boxHeight = 844, scrollHeight = 3000, scrollTop, cursor }) {
+    const box = document.createElement('div');
+    box.style.overflowY = 'auto';
+    Object.defineProperty(box, 'clientHeight', { value: boxHeight });
+    Object.defineProperty(box, 'scrollHeight', { value: scrollHeight });
+    box.scrollTop = scrollTop;
+    box.getBoundingClientRect = rect(boxTop, boxTop + boxHeight);
+    box.scrollTo = jest.fn();
+    const el = document.createElement('img');
+    el.getBoundingClientRect = rect(...cursor);
+    box.appendChild(el);
+    document.body.appendChild(box);
+    const osmd = fakeOsmd();
+    osmd.cursor = { cursorElement: el };
+    return { box, renderer: createMusicRenderer(document.createElement('div'), { osmdFactory: () => osmd }) };
+  }
+  const insets = { top: 55, bottom: window.innerHeight - 262 };   // 55..262 of the window shows
+
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  test('a cursor under a covering sheet is parked a third of the way down what shows', () => {
+    const { box, renderer } = setup({ scrollTop: 433, cursor: [269, 285] });
+    expect(renderer.scrollCursorIntoView(insets)).toBe(true);
+    expect(box.scrollTo).toHaveBeenCalledWith({ top: 433 + 269 - (55 + 69), behavior: 'smooth' });
+  });
+
+  test('a cursor in the part that shows is left alone', () => {
+    const { box, renderer } = setup({ scrollTop: 433, cursor: [140, 156] });
+    expect(renderer.scrollCursorIntoView(insets)).toBe(false);
+    expect(box.scrollTo).not.toHaveBeenCalled();
+  });
+
+  test('the box scrolls no further than its own end', () => {
+    const { box, renderer } = setup({ scrollTop: 2100, cursor: [728, 744] });
+    renderer.scrollCursorIntoView(insets);
+    expect(box.scrollTo).toHaveBeenCalledWith({ top: 3000 - 844, behavior: 'smooth' });
+  });
+
+  test('a box that starts below the top and runs past the window shows only its part of the window', () => {
+    const top = window.innerHeight - 300;   // 300px of the box shows
+    const { box, renderer } = setup({ boxTop: top, boxHeight: 600, scrollTop: 0, cursor: [top + 350, top + 370] });
+    renderer.scrollCursorIntoView();
+    expect(box.scrollTo).toHaveBeenCalledWith({ top: 250, behavior: 'smooth' });
+  });
+});

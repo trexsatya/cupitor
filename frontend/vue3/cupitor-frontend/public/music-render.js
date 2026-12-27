@@ -4517,8 +4517,8 @@ export function createMusicRenderer(container, opts = {}) {
     // mobile (it is the fixed, overflow:auto dialog) or the page itself on desktop. Returns true only
     // when it moved something, so callers can tell "followed" from "already visible". Silent on any
     // failure — this runs inside the playback draw callback and must never break it.
-    // `top`/`bottom`: pixels of the window covered by fixed or sticky bars (page scrolling only), so the
-    // cursor is kept in the part of the window that shows.
+    // `top`/`bottom`: pixels of the window covered by fixed or sticky bars and sheets, so the cursor is kept in the part
+    // of the page, or of the scrolling box, that shows.
     scrollCursorIntoView({ top = 0, bottom = 0 } = {}) {
       let el = null;
       try {
@@ -4536,10 +4536,13 @@ export function createMusicRenderer(container, opts = {}) {
       }
       if (box) {
         const b = box.getBoundingClientRect();
+        const from = Math.max(b.top, top);
+        const viewHeight = Math.min(b.bottom, window.innerHeight - bottom) - from;
         const next = followScrollTop({
-          cursorTop: (r.top - b.top) + box.scrollTop,
-          cursorBottom: (r.bottom - b.top) + box.scrollTop,
-          scrollTop: box.scrollTop, viewHeight: box.clientHeight, contentHeight: box.scrollHeight,
+          cursorTop: (r.top - from) + box.scrollTop,
+          cursorBottom: (r.bottom - from) + box.scrollTop,
+          // The covered part adds no scroll range: the box still ends at scrollHeight - clientHeight.
+          scrollTop: box.scrollTop, viewHeight, contentHeight: box.scrollHeight - box.clientHeight + viewHeight,
         });
         if (next == null) return false;
         try { box.scrollTo({ top: next, behavior: 'smooth' }); } catch (_) { box.scrollTop = next; }
