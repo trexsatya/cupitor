@@ -848,6 +848,11 @@ describe('Chord name in fullscreen', () => {
 });
 
 describe('nextFretWindow', () => {
+  test('starts at the nut while everything fits within the first five frets', () => {
+    expect(nextFretWindow(null, 2, 3)).toEqual({ from: 1, to: 5 });
+    expect(nextFretWindow({ from: 4, to: 8 }, 4, 5)).toEqual({ from: 1, to: 5 });
+  });
+
   test('the first window starts at the lowest fret needed', () => {
     expect(nextFretWindow(null, 5, 7)).toEqual({ from: 5, to: 9 });
   });
@@ -929,15 +934,35 @@ describe('Fret window on a phone', () => {
   test('new steps start the window afresh', () => {
     onPhone();
     const { $, panel } = makePanel();
-    panel._state.matchOctave = true;   // D5 then lies only high on the top string
-    panel.captureSteps([{ name: 'high', notes: [{ name: 'D', octave: '5' }] }]);
-    const high = nums($);
-    expect(high[0]).toBeGreaterThan(1);
-    panel.captureSteps([{ name: 'low', notes: [{ name: 'F', octave: '2' }] }]);
+    panel._state.matchOctave = true;   // G2 lies only at fret 3, C5 only at fret 8
+    panel.captureSteps([{ name: 'low', notes: [{ name: 'G', octave: '2' }] }]);
     expect(nums($)).toEqual([1, 2, 3, 4, 5]);
+    panel.captureSteps([{ name: 'high', notes: [{ name: 'C', octave: '5' }] }]);
+    expect(nums($)).toEqual([8, 9, 10, 11, 12]);   // carried on from the first capture it would be 4 to 8
+  });
+
+  test('with All fingerings the window covers every option, not only the selected one', async () => {
+    onPhone();
+    localStorage.setItem('cupitor:music:fbAllFingerings', '1');
+    try {
+      const G4_XML = XML.replace(/<note>[\s\S]*<\/note>/, '<note><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>');
+      const { $, panel } = makePanel({ xml: G4_XML });
+      await chipOnly($);
+      const { options, optIdx, notes } = panel._state.fingering;
+      const first = options.map((o) => fingeringSteps(notes, o, () => 0)[0].voicing);
+      const frets = (v) => v.map((p) => p.fret).filter((f) => f > 0);
+      const own = frets(first[optIdx]);
+      const others = first.flatMap(frets);
+      // The case under test: another option plays outside five frets around the selected one.
+      expect(Math.max(...others)).toBeGreaterThan(Math.max(5, Math.min(...own) + 4));
+      const drawn = new Set([...$('svg').querySelectorAll('.fb-dot')].map((d) => d.getAttribute('data-pos')));
+      expect(drawn).toEqual(new Set(first.flat().map((p) => `${p.string}:${p.fret}`)));
+      others.forEach((f) => expect(nums($)).toContain(f));
+    } finally { localStorage.removeItem('cupitor:music:fbAllFingerings'); }
   });
 
   test('a wide window draws the whole neck', async () => {
+    window.matchMedia = jest.fn(() => ({ matches: false }));
     const { $ } = makePanel();
     await chipOnly($);
     expect(nums($).length).toBeGreaterThanOrEqual(12);

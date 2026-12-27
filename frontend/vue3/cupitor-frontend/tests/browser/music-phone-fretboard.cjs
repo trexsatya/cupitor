@@ -1,7 +1,9 @@
 // Music on phones: given a piece is open and the Tools sheet shows the Fretboard tab, when stepping
 // through it, then the neck fills the strip and draws the open column plus a window of at least five
-// frets with their real numbers, every dot is on the neck, and the window stays where it is while the
-// notes fit in it. A wide window draws the whole neck.
+// frets with their real numbers, every dot the step should show is on the neck (the current step, the two
+// before it and, with All fingerings, every option), the window stays where it is while the notes fit in
+// it, and the step buttons do not move. A wide window draws the whole neck. On a short landscape phone the
+// neck and the step buttons show without scrolling the sheet.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -24,43 +26,90 @@ const read = page => page.evaluate(() => {
   const svg = document.getElementById('fbSvg'), box = svg.getBoundingClientRect(), panel = document.getElementById('fretboardPanel'), cs = getComputedStyle(panel)
   const labels = [...svg.querySelectorAll('.fb-fret-num div')].map(d => +d.textContent)
   const dots = [...svg.querySelectorAll('.fb-dot')]
+  // Where each dot sits, as "string:fret"; in the trail only those of the current step and the two before it.
+  const positions = dots.filter(d => d.dataset.pos || +d.getAttribute('data-age') < 3).map(d => d.dataset.pos
+    || (Math.round((+d.getAttribute('cy') - 16) / 26) + 1) + ':' + (+d.getAttribute('cx') < 44 ? 0 : labels[0] + Math.round((+d.getAttribute('cx') - 44) / 38 - 0.5)))
   return {
     labels,
+    positions: [...new Set(positions)].sort(),
+    nextTop: document.getElementById('fbNext').getBoundingClientRect().top, height: box.height,
     width: box.width, strip: panel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
     outside: dots.filter(d => { const r = d.getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1 }).length,
-    // Fretted dots as fret numbers, from the column each one is drawn in.
-    // Those of the current step and the two before it size the window.
-    frets: dots.filter(d => +d.getAttribute('data-age') < 3).map(d => +d.getAttribute('cx')).filter(x => x > 44).map(x => labels[0] + Math.round((x - 44) / 38 - 0.5)),
+    // The fretted ones of those, which size the window.
+    frets: positions.map(p => +p.split(':')[1]).filter(f => f > 0),
     dots: dots.length,
     step: document.getElementById('fbStepLabel').textContent,
     pageWide: document.documentElement.scrollWidth > innerWidth,
   }
 })
 
-async function open(browser) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+async function open(browser, width = 390, height = 844, mobile = true) {
+  const ctx = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile })
   const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message))
   page.setDefaultTimeout(20000); await page.route('**/*', serveMusicApp(piece))
   await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
   await page.locator('#osmdPreview svg .vf-notehead').first().waitFor()
-  await page.locator('#toolsBtn').click()
-  await page.locator('#fbTabBtn').click()
+  if (mobile) {
+    await page.locator('#toolsBtn').click()
+    await page.locator('#fbTabBtn').click()
+  } else await page.locator('#fretboardPanel > summary').click()
   await page.locator('#fbSrcFingering').click()
   await page.waitForFunction(() => /^1 \/ /.test(document.getElementById('fbStepLabel').textContent))
   await page.locator('#fbSvg .fb-dot').first().waitFor()
   return { page, errors }
 }
 
+// Steps from the first to the last, giving `each` what the neck shows.
+async function walk(page, each) {
+  await page.locator('#fbFirst').click()
+  for (let guard = 0; guard < 40; guard++) {
+    const now = await read(page)
+    await each(now)
+    const [i, n] = now.step.match(/^(\d+) \/ (\d+)/).slice(1).map(Number)
+    if (i === n) return
+    await page.locator('#fbNext').click()
+  }
+  assert.fail('the last step was not reached')
+}
+
+// What each step should show, read off the whole neck of a wide window.
+async function wholeNeck(browser, allFingerings) {
+  const { page } = await open(browser, 1400, 900, false)
+  if (allFingerings) await page.locator('#fbFingerAll').check()
+  const steps = []
+  await walk(page, now => { assert.equal(now.labels[0], 1); assert(now.labels.length >= 12); steps.push(now.positions) })
+  await page.context().close()
+  return steps
+}
+
+async function landscape(browser) {
+  const { page, errors } = await open(browser, 667, 375)
+  await page.waitForTimeout(600)
+  const at = await page.evaluate(() => {
+    const svg = document.getElementById('fbSvg'), body = svg.closest('.drawer-body')
+    body.scrollTop = 0
+    const view = body.getBoundingClientRect(), r = el => el.getBoundingClientRect()
+    const strings = [...svg.querySelectorAll('.fb-string')].map(r)
+    return { view: [view.top, view.bottom], strings: [strings[0].top, strings.at(-1).bottom], step: [r(document.getElementById('fbNext')).top, r(document.getElementById('fbNext')).bottom], svg: r(svg).height, screen: innerHeight }
+  })
+  if (shot) await page.screenshot({ path: shot.replace(/\.png$/, '-landscape.png') })
+  const shows = ([top, bottom]) => top >= at.view[0] - 1 && bottom <= Math.min(at.view[1], at.screen) + 1
+  assert(shows(at.strings) && shows(at.step), 'the strings and the step row show without scrolling the sheet: ' + JSON.stringify(at))
+  assert.deepEqual(errors, [])
+  await page.context().close()
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
   try {
+    const single = await wholeNeck(browser, false), all = await wholeNeck(browser, true)
     const { page, errors } = await open(browser)
     await page.waitForTimeout(600)
     await page.locator('#fbSvg').scrollIntoViewIfNeeded()
     if (shot) await page.screenshot({ path: shot })
 
     let prev = null, moved = 0, stayed = 0
-    const widths = []
+    const widths = [], tops = [], heights = []
     for (let guard = 0; guard < 40; guard++) {
       const now = await read(page), at = `step ${now.step} ${JSON.stringify(now)}`
       assert(now.width > 0.9 * now.strip, 'the neck fills the strip: ' + at)
@@ -76,6 +125,9 @@ async function main() {
         else moved++
       }
       widths.push(now.labels.length)
+      tops.push(now.nextTop)
+      heights.push(now.height)
+      assert.deepEqual(now.positions, single[widths.length - 1], 'no dot of the step is left out: ' + at)
       const [i, n] = now.step.match(/^(\d+) \/ (\d+)/).slice(1).map(Number)
       if (i === n) {
         if (shot) await page.screenshot({ path: shot.replace(/\.png$/, '-last.png') })
@@ -86,8 +138,23 @@ async function main() {
     }
     console.log('window width per step: ' + widths.join(' '))
     assert(Math.max(...widths) <= 8, 'the window does not grow with the piece: ' + widths.join(' '))
+    assert(Math.max(...tops) - Math.min(...tops) <= 2, 'the step buttons stay put: ' + tops.join(' '))
+    assert(Math.max(...heights) - Math.min(...heights) <= 2, 'the neck keeps its height: ' + heights.join(' '))
     assert(stayed > 0, 'some step kept the window')
     assert(moved > 0, 'some step moved or widened the window')
+
+    await page.locator('#fbFingerAll').check()
+    const allTops = [], allHeights = []
+    await walk(page, now => {
+      allTops.push(now.nextTop)
+      allHeights.push(now.height)
+      assert.deepEqual(now.positions, all[allTops.length - 1], 'every option\'s dots show at step ' + now.step)
+      assert(now.outside === 0, 'every dot is inside the neck: ' + JSON.stringify(now))
+    })
+    assert.equal(allTops.length, all.length)
+    assert(Math.max(...allTops) - Math.min(...allTops) <= 2, 'the step buttons stay put with All fingerings: ' + allTops.join(' '))
+    assert(Math.max(...allHeights) - Math.min(...allHeights) <= 2, 'the neck keeps its height with All fingerings: ' + allHeights.join(' '))
+    await page.locator('#fbFingerAll').uncheck()
 
     // Back on the first step, then a wide window: the whole neck.
     await page.locator('#fbFirst').click()
@@ -98,6 +165,7 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.waitForFunction(() => document.querySelectorAll('#fbSvg .fb-fret-num').length < 12)
     assert.deepEqual(errors, [])
+    await landscape(browser)
     console.log('Music on phones: the fretboard draws a window of frets that fills the strip')
   } finally { await browser.close() }
 }

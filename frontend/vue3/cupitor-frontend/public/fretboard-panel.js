@@ -19,10 +19,11 @@ const FRET_WINDOW_STEPS = 3;   // the trail steps that size it: the current one 
 
 // PURE: the frets a narrow neck shows, { from, to }, given the window it showed (`prev`, or null) and the
 // lowest and highest fretted positions to draw (both null when there is none). `size` frets wide, or as
-// wide as the notes need; moved from `prev` only as far as it takes to hold them; kept within frets
-// 1..maxFret.
+// wide as the notes need. It starts at the nut while the notes fit in frets 1..size; else it is moved from
+// `prev` only as far as it takes to hold them, within frets 1..maxFret.
 export function nextFretWindow(prev, neededMin, neededMax, size = FRET_WINDOW_SIZE, maxFret = 12) {
   if (neededMin == null) return prev || { from: 1, to: size };
+  if (neededMax <= size) return { from: 1, to: size };
   const width = Math.max(size, neededMax - neededMin + 1);
   const near = Math.min(neededMin, Math.max(neededMax - width + 1, prev ? prev.from : neededMin));
   const from = Math.max(1, Math.min(near, Math.max(maxFret, neededMax) - width + 1));
@@ -413,7 +414,7 @@ export function init(renderer, dom, hooks = {}) {
     const prev = state.windowVersion === state.stepsVersion ? state.fretWindow : null;
     state.windowVersion = state.stepsVersion;
     state.fretWindow = nextFretWindow(prev, frets.length ? Math.min(...frets) : null, frets.length ? Math.max(...frets) : null, FRET_WINDOW_SIZE, numFrets);
-    return state.fretWindow;
+    return { ...state.fretWindow, box: FRET_WINDOW_SIZE };
   }
 
   function render() {

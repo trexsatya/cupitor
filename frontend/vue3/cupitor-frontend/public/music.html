@@ -431,8 +431,16 @@
           #fretboardPanel .fb-arrow-line,#fretboardPanel .fb-arrowhead{animation:none}
         }
         #fbSvg{width:auto;height:auto;max-width:100%;max-height:var(--fb-svg-max,none);overflow-x:auto;display:block}
-        /* A phone's window of frets (fretboard-panel.js) is drawn to the strip's width. */
-        #fbSvg.fb-windowed{width:100%}
+        /* A phone's window of frets (fretboard-panel.js) is drawn to the strip's width, in a box shaped like five frets
+           so its height is the same at every step; a wider window fits inside it. The height cap keeps a landscape
+           phone's neck and step buttons inside the bottom sheet. */
+        #fbSvg.fb-windowed{width:100%;aspect-ratio:var(--fb-ratio);max-height:40vh}
+        /* A short landscape phone: the Fretboard sheet takes the whole height, and the rows above the neck scroll in a
+           small box of their own, so the neck and the step buttons show at once. */
+        @media (max-width: 699.98px) and (max-height: 500px) {
+          #toolDrawer:has(#fbTab:not([hidden])) { max-height: 100vh; max-height: 100dvh; }
+          #fbTab #fretboardPanel .fb-scroll { max-height: 2.25rem; }
+        }
         /* Collapsible Motifs / Phrases panels (like the fretboard panel) + shared match bar. */
         .np-panel{margin:.25rem 0;padding:.4rem .6rem;border-radius:4px}
         .np-panel>summary{cursor:pointer;font-weight:600;font-size:13.5px}

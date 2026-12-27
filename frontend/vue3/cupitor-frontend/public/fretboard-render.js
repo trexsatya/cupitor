@@ -70,7 +70,9 @@ const EXTRA_COLOR = '#EAB308';    // ADDED/extra note (segment-embellishment var
 // replaces `trail`, `highlight`, `arrows`, `extra` and `fingers`: every option's notes are drawn at once
 // (options that play the step the same way are drawn once, see drawVariants).
 // `fretWindow` ({ from, to }, from >= 1) draws the open column and only those frets, in place of
-// frets 1..numFrets, and marks the svg `fb-windowed`. Positions outside it are left out.
+// frets 1..numFrets, and marks the svg `fb-windowed`. Positions outside it are left out. With
+// `fretWindow.box`, `--fb-ratio` gives the shape of a `box`-fret neck with the same rows, so the page can
+// keep one height however wide the window is.
 export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '', fingers = null, numFrets = NUM_FRETS, tuning = null, variants = null, fretWindow = null } = {}) {
   const stringLabels = tuning && tuning.length === 6 && tuning.join() !== STANDARD_MIDI.join()
     ? tuning.map((m, i) => { const n = noteAt(1, 0, [m, 0, 0, 0, 0, 0]).name; return i === 0 ? n.toLowerCase() : n; }) : STRING_LABELS;
@@ -89,6 +91,11 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
   svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svgEl.setAttribute('width', width);
   svgEl.setAttribute('height', height);
+  if (fretWindow && fretWindow.box) {
+    const boxWidth = PAD_LEFT + fretWindow.box * FRET_W + 12;
+    const boxRows = variants ? layoutLegend(variants, boxWidth).rows : 0;
+    svgEl.style.setProperty('--fb-ratio', `${boxWidth} / ${neckH + (variants ? boxRows * LEGEND_ROW + 4 : 0)}`);
+  } else svgEl.style.removeProperty('--fb-ratio');
 
   // Chord/step name for the current step, centered above the neck.
   if (label) {

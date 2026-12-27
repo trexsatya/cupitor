@@ -318,3 +318,23 @@ describe('renderFretboard with a fret window', () => {
     expect(svg.classList.contains('fb-windowed')).toBe(false);
   });
 });
+
+describe('the box of a windowed neck', () => {
+  const box = (opts) => { const svg = makeSvg(); renderFretboard(svg, { label: 'C', numFrets: 12, ...opts }); return svg.style.getPropertyValue('--fb-ratio'); };
+  const variants = ['Open position · effort 24', 'Around fret 5 · effort 31', 'Around fret 7 · effort 40']
+    .map((label) => ({ color: '#000', label, voicing: [{ string: 1, fret: 3 }] }));
+
+  test('keeps the shape of the five-fret neck however wide the window is', () => {
+    const five = box({ fretWindow: { from: 1, to: 5, box: 5 } });
+    expect(five).toBe(`${44 + 5 * 38 + 12} / 186`);
+    expect(box({ fretWindow: { from: 1, to: 8, box: 5 } })).toBe(five);
+    expect(box({ variants, fretWindow: { from: 1, to: 8, box: 5 } })).toBe(box({ variants, fretWindow: { from: 1, to: 5, box: 5 } }));
+  });
+
+  test('the whole neck has no fixed box', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { fretWindow: { from: 1, to: 5, box: 5 } });
+    renderFretboard(svg, {});
+    expect(svg.style.getPropertyValue('--fb-ratio')).toBe('');
+  });
+});
