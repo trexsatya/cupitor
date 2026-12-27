@@ -574,6 +574,8 @@
         #variationsSection #varSheet{margin-top:.25rem;overflow-x:auto}
         #fretboardPanel:fullscreen{background:var(--bg-fff);overflow:auto;padding:24px}
         #fretboardPanel:fullscreen #fbSvg{width:100%;height:auto;max-width:none;max-height:none}
+        /* A phone's window of frets fills the width in fullscreen too, short enough that the step buttons stay on a landscape screen. */
+        #fretboardPanel:fullscreen #fbSvg.fb-windowed{aspect-ratio:var(--fb-ratio);max-height:70vh}
         #fretboardPanel:fullscreen .fb-scroll{max-height:none;overflow:visible}
         /* The settings button is in the top row: in fullscreen there is nothing above it, so its menu opens below. */
         #fretboardPanel:fullscreen #fbSettingsMenu{top:100%;bottom:auto;margin:.25rem 0 0}

@@ -892,18 +892,21 @@ describe('Fret window on a phone', () => {
   };
   afterEach(() => { delete window.matchMedia; delete document.fullscreenElement; });
 
-  test('a phone draws five frets; fullscreen draws the whole neck', async () => {
+  test('a phone draws five frets, in fullscreen too; a wider screen draws the whole neck', async () => {
     onPhone();
     const { $ } = makePanel();
     await chipOnly($);
     expect(nums($).length).toBe(5);
     setFullscreen($('p'));
-    expect(nums($).length).toBeGreaterThanOrEqual(12);
+    expect(nums($).length).toBe(5);
     setFullscreen(null);
     expect(nums($).length).toBe(5);
+    window.matchMedia = jest.fn(() => ({ matches: false }));
+    setFullscreen($('p'));
+    expect(nums($).length).toBeGreaterThanOrEqual(12);
   });
 
-  test('a capture of plain chords is windowed too, and fullscreen redraws it', async () => {
+  test('a capture of plain chords is windowed too, in fullscreen as well', async () => {
     onPhone();
     const { $, panel } = makePanel();
     $('p').open = true;
@@ -911,7 +914,7 @@ describe('Fret window on a phone', () => {
     panel.captureSteps([{ name: 'C', notes: [{ name: 'C', octave: '3' }, { name: 'E', octave: '3' }] }]);
     expect(nums($).length).toBe(5);
     setFullscreen($('p'));
-    expect(nums($).length).toBe(12);
+    expect(nums($).length).toBe(5);
   });
 
   test('the window holds the current step and the two before it; an older one neither widens it nor shows outside it', async () => {

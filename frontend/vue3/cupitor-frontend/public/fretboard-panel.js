@@ -403,11 +403,11 @@ export function init(renderer, dom, hooks = {}) {
     });
   }
 
-  // The window of frets a phone draws outside fullscreen; null draws the whole neck. It holds every
+  // The window of frets a phone draws, in and out of fullscreen; null draws the whole neck. It holds every
   // fretted position of the last FRET_WINDOW_STEPS trail steps and of the `variants`, and starts afresh
   // with each new set of steps. Older trail dots show only where they fall inside it.
   function fretWindowFor(trail, variants, numFrets) {
-    if (document.fullscreenElement === dom.panel || !(window.matchMedia && window.matchMedia(PHONE_QUERY).matches)) return null;
+    if (!(window.matchMedia && window.matchMedia(PHONE_QUERY).matches)) return null;
     if (![...(variants || trail)].some((e) => e.voicing && e.voicing.length)) return null;
     const positions = [...trail.filter((e) => e.age < FRET_WINDOW_STEPS), ...(variants || [])].flatMap((e) => e.voicing || []);
     const frets = positions.map((p) => p.fret).filter((f) => f > 0);
