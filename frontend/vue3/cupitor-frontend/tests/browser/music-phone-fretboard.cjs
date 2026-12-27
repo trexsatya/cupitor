@@ -29,7 +29,8 @@ const read = page => page.evaluate(() => {
     width: box.width, strip: panel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
     outside: dots.filter(d => { const r = d.getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1 }).length,
     // Fretted dots as fret numbers, from the column each one is drawn in.
-    frets: dots.map(d => +d.getAttribute('cx')).filter(x => x > 44).map(x => labels[0] + Math.round((x - 44) / 38 - 0.5)),
+    // Those of the current step and the two before it size the window.
+    frets: dots.filter(d => +d.getAttribute('data-age') < 3).map(d => +d.getAttribute('cx')).filter(x => x > 44).map(x => labels[0] + Math.round((x - 44) / 38 - 0.5)),
     dots: dots.length,
     step: document.getElementById('fbStepLabel').textContent,
     pageWide: document.documentElement.scrollWidth > innerWidth,
@@ -59,10 +60,11 @@ async function main() {
     if (shot) await page.screenshot({ path: shot })
 
     let prev = null, moved = 0, stayed = 0
+    const widths = []
     for (let guard = 0; guard < 40; guard++) {
       const now = await read(page), at = `step ${now.step} ${JSON.stringify(now)}`
       assert(now.width > 0.9 * now.strip, 'the neck fills the strip: ' + at)
-      // Five frets, or as many as the dots on the neck (the current step and the faded earlier ones) span.
+      // Five frets, or as many as the current step and the two before it span.
       const span = now.frets.length ? Math.max(...now.frets) - Math.min(...now.frets) + 1 : 0
       assert(now.labels.length === Math.max(5, span) && now.labels[0] >= 1 && now.labels.every((f, i) => f === now.labels[0] + i), 'a window of frets: ' + at)
       if (!prev) assert.equal(now.labels.length, 5, 'the first chord takes five frets: ' + at)
@@ -73,11 +75,17 @@ async function main() {
         if (fitted && now.labels.length === prev.labels.length) { assert.deepEqual(now.labels, prev.labels, 'the window stays while the notes fit: ' + at); stayed++ }
         else moved++
       }
+      widths.push(now.labels.length)
       const [i, n] = now.step.match(/^(\d+) \/ (\d+)/).slice(1).map(Number)
-      if (i === n) break
+      if (i === n) {
+        if (shot) await page.screenshot({ path: shot.replace(/\.png$/, '-last.png') })
+        break
+      }
       prev = now
       await page.locator('#fbNext').click()
     }
+    console.log('window width per step: ' + widths.join(' '))
+    assert(Math.max(...widths) <= 8, 'the window does not grow with the piece: ' + widths.join(' '))
     assert(stayed > 0, 'some step kept the window')
     assert(moved > 0, 'some step moved or widened the window')
 

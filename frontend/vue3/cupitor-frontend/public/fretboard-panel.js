@@ -14,11 +14,14 @@ const GRACE_TICKS = 12;   // sounding length given to a grace note when stepping
 const ALL_FINGERINGS_KEY = 'cupitor:music:fbAllFingerings';
 const PHONE_QUERY = '(max-width: 699.98px)';   // the page's phone layout
 
+const FRET_WINDOW_SIZE = 5;    // the fewest frets a phone's neck shows
+const FRET_WINDOW_STEPS = 3;   // the trail steps that size it: the current one and the two before, still fading
+
 // PURE: the frets a narrow neck shows, { from, to }, given the window it showed (`prev`, or null) and the
 // lowest and highest fretted positions to draw (both null when there is none). `size` frets wide, or as
 // wide as the notes need; moved from `prev` only as far as it takes to hold them; kept within frets
 // 1..maxFret.
-export function nextFretWindow(prev, neededMin, neededMax, size = 5, maxFret = 12) {
+export function nextFretWindow(prev, neededMin, neededMax, size = FRET_WINDOW_SIZE, maxFret = 12) {
   if (neededMin == null) return prev || { from: 1, to: size };
   const width = Math.max(size, neededMax - neededMin + 1);
   const near = Math.min(neededMin, Math.max(neededMax - width + 1, prev ? prev.from : neededMin));
@@ -400,15 +403,16 @@ export function init(renderer, dom, hooks = {}) {
   }
 
   // The window of frets a phone draws outside fullscreen; null draws the whole neck. It holds every
-  // fretted position of `drawn` (voicings) and starts afresh with each new set of steps.
-  function fretWindowFor(drawn, numFrets) {
+  // fretted position of the last FRET_WINDOW_STEPS trail steps and of the `variants`, and starts afresh
+  // with each new set of steps. Older trail dots show only where they fall inside it.
+  function fretWindowFor(trail, variants, numFrets) {
     if (document.fullscreenElement === dom.panel || !(window.matchMedia && window.matchMedia(PHONE_QUERY).matches)) return null;
-    const positions = drawn.flatMap((v) => v || []);
-    if (!positions.length) return null;
+    if (![...(variants || trail)].some((e) => e.voicing && e.voicing.length)) return null;
+    const positions = [...trail.filter((e) => e.age < FRET_WINDOW_STEPS), ...(variants || [])].flatMap((e) => e.voicing || []);
     const frets = positions.map((p) => p.fret).filter((f) => f > 0);
     const prev = state.windowVersion === state.stepsVersion ? state.fretWindow : null;
     state.windowVersion = state.stepsVersion;
-    state.fretWindow = nextFretWindow(prev, frets.length ? Math.min(...frets) : null, frets.length ? Math.max(...frets) : null, 5, numFrets);
+    state.fretWindow = nextFretWindow(prev, frets.length ? Math.min(...frets) : null, frets.length ? Math.max(...frets) : null, FRET_WINDOW_SIZE, numFrets);
     return state.fretWindow;
   }
 
@@ -446,7 +450,7 @@ export function init(renderer, dom, hooks = {}) {
     const variants = state.showAllFingerings && state.stepsAreFingering && state.fingering ? fingeringVariants(curStep) : null;
     if (variants) numFrets = Math.max(...state.fingering.options.map(fretsOfPlan));   // one neck for all, whichever is selected
     renderFretboard(dom.svg, { trail, highlight, arrows, extra, labelMode: state.showNoteName ? 'note' : 'fret',
-      label, fingers, numFrets, tuning, variants, fretWindow: fretWindowFor((variants || trail).map((v) => v.voicing), numFrets) });
+      label, fingers, numFrets, tuning, variants, fretWindow: fretWindowFor(trail, variants, numFrets) });
     // Shade the sheet segment (measure band behind the notes) for the current step, tracking stepping.
     if (renderer.highlightStepMeasures) renderer.highlightStepMeasures((state.steps[state.stepIdx] || {}).measures || null);
     // Move the sheet cursor to the current step so the score follows the fretboard. `stepRenderer` is

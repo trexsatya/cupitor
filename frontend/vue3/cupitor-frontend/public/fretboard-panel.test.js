@@ -909,6 +909,23 @@ describe('Fret window on a phone', () => {
     expect(nums($).length).toBe(12);
   });
 
+  test('the window holds the current step and the two before it; an older one neither widens it nor shows outside it', async () => {
+    onPhone();
+    const { $, panel } = makePanel();
+    $('p').open = true;
+    await new Promise((r) => setTimeout(r));   // let the toggle event run inside the test
+    panel._state.matchOctave = true;   // D5 lies only at fret 10, F2 only at fret 1
+    const one = (name, octave) => ({ name, notes: [{ name, octave }] });
+    panel.captureSteps([one('D', '5'), one('F', '2'), one('F', '2'), one('F', '2')]);
+    const columns = () => [...$('svg').querySelectorAll('.fb-dot')].map((d) => d.getAttribute('data-age'));
+    $('next').click(); $('next').click();   // D5 is two steps back
+    expect(nums($)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(columns()).toContain('2');
+    $('next').click();   // three steps back
+    expect(nums($)).toEqual([1, 2, 3, 4, 5]);
+    expect(columns()).toEqual(['2', '1', '0']);
+  });
+
   test('new steps start the window afresh', () => {
     onPhone();
     const { $, panel } = makePanel();
