@@ -8170,8 +8170,9 @@ Can you hear it?       &gt; ask()"></textarea>
     strip.addEventListener('toggle', measure);
     document.addEventListener('fullscreenchange', measure);
   })();
-  // Fretboard voice commands: each command clicks the step row's button. Listening ends when the page is hidden
-  // and when the strip stops showing (collapsed, or its sheet, tab or preview closed).
+  // Fretboard voice commands: each command clicks the step row's button. The screen stays awake while it listens.
+  // Listening ends when the page is hidden and when the strip stops showing (collapsed, or its sheet, tab or
+  // preview closed).
   (function fretboardVoice() {
     const byId = (id) => document.getElementById(id);
     const button = byId('fbVoiceBtn'), check = byId('fbVoiceChk'), status = byId('fbVoiceStatus'), strip = byId('fretboardPanel');
@@ -8185,6 +8186,7 @@ Can you hear it?       &gt; ask()"></textarea>
     };
     const voice = createVoiceControl({
       Recognition,
+      wakeLock: navigator.wakeLock,
       onCommand: (command) => commands[command](),
       onState: ({ on, heard, error }) => {
         check.checked = on;
@@ -8197,7 +8199,7 @@ Can you hear it?       &gt; ask()"></textarea>
     strip.addEventListener('toggle', stopIfGone);
     // A strip inside something that is closed has no box, which a ResizeObserver reports.
     if (window.ResizeObserver) new ResizeObserver(stopIfGone).observe(strip);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) voice.stop(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) voice.stop('Voice stopped: the page was hidden'); });
   })();
   // Tool drawer: the Chords, Motifs, Phrases, Rhythm, Script and Variations panels as tabs over the sheet's right side.
   // --pb-h is the playback bar's height, which the drawer hangs below.

@@ -1,6 +1,6 @@
 // Fretboard voice commands: given a piece is open on a phone's Fretboard sheet and the mic toggle is on,
 // when a command word is heard, then the matching step button acts; other words do nothing. Listening ends
-// when the sheet closes or the page is hidden, and a browser without speech recognition shows no toggle.
+// when the sheet closes or the page is hidden, the screen is kept awake while it listens, and a browser without speech recognition shows no toggle.
 // The recognition API is a fake that the test feeds with results.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
@@ -16,6 +16,12 @@ const shot = process.env.SCREENSHOT_FILE ? path.resolve(process.env.SCREENSHOT_F
 
 function fakeRecognition() {
   window.__rec = []
+  window.__locks = []
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
+    const lock = { released: false, release: async () => { lock.released = true } }
+    window.__locks.push(lock)
+    return lock
+  } } })
   window.SpeechRecognition = window.webkitSpeechRecognition = class {
     constructor() { this.live = false; window.__rec.push(this) }
     start() { this.live = true }
@@ -50,8 +56,10 @@ async function main() {
     const button = page.locator('#fbVoiceBtn'), status = page.locator('#fbVoiceStatus')
     const step = async () => +(await page.locator('#fbStepLabel').textContent()).split(' ')[0]
     const sessions = () => page.evaluate(() => window.__rec.length)
-    // Says a word, then waits for the next session, which the control starts after a short delay.
+    // Says a word, then waits for the next session, which the control starts after a short delay. The pause
+    // before it is longer than the time in which a repeated command is ignored.
     const say = async text => {
+      await page.waitForTimeout(900)
       const before = await sessions()
       await page.evaluate(t => window.__say(t), text)
       await page.waitForFunction(n => window.__rec.length > n, before)
@@ -63,6 +71,7 @@ async function main() {
 
     await turnOn()
     assert.equal(await status.textContent(), '🎤 Listening…')
+    await page.waitForFunction(() => window.__locks.length === 1 && !window.__locks[0].released)
     await say('next')
     assert.equal(await step(), 2)
     assert.equal(await status.textContent(), '🎤 Listening… · heard: next')
@@ -84,9 +93,10 @@ async function main() {
     await say('stop')
     assert.equal(await page.locator('#fbPlay').textContent(), '▶ Play', '"stop" while stopped does not play')
 
-    const off = async why => {
+    const off = async (why, message = '') => {
       await page.waitForFunction(() => document.getElementById('fbVoiceBtn').getAttribute('aria-pressed') === 'false')
-      assert.equal(await status.textContent(), '', why)
+      assert.equal(await status.textContent(), message, why)
+      assert.equal(await page.evaluate(() => window.__locks.every(l => l.released)), true, why)
       assert.equal(await page.evaluate(() => window.__rec.at(-1).live), false, why)
     }
     await button.click()
@@ -108,7 +118,7 @@ async function main() {
       document.dispatchEvent(new Event('visibilitychange'))
       delete document.hidden
     })
-    await off('a hidden page turns listening off')
+    await off('a hidden page turns listening off', 'Voice stopped: the page was hidden')
 
     await turnOn()
     await page.evaluate(() => window.__rec.at(-1).onerror({ error: 'not-allowed' }))

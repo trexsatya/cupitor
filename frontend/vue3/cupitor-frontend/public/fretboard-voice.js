@@ -9,6 +9,8 @@ const WORDS = {
 const RESTART_DELAY_MS = 300;
 const SHORT_SESSION_MS = 1000;   // a session that ends sooner, having heard nothing, counts as a failure
 const MAX_FAILURES = 3;
+const REPEAT_IGNORE_MS = 800;       // the same command does not act again this soon after it acted
+const ZERO_CONFIDENCE_MS = 1000;    // a result of confidence 0 this soon after a surer one of its command is a copy
 const ERRORS = {
   'not-allowed': 'Microphone access is blocked',
   'service-not-allowed': 'Speech recognition is not allowed here',
@@ -24,14 +26,33 @@ export function matchCommand(transcript) {
   return commandsIn(transcript)[0] || null;
 }
 
-// Listens while on. Every command word of a final result calls onCommand(command). onState({ on, heard, error })
-// reports each change: `heard` is the last command, `error` the message of the failure that turned it off.
-export function createVoiceControl({ Recognition, onCommand, onState }) {
+// Listens while on. A final result calls onCommand with the command of its last command word, at most once;
+// some browsers deliver a phrase more than once, so repeats close together are dropped. While on it holds a
+// screen wake lock from `wakeLock` (navigator.wakeLock), if there is one. onState({ on, heard, error })
+// reports each change: `heard` is the last command, `error` why it was turned off.
+export function createVoiceControl({ Recognition, onCommand, onState, wakeLock }) {
   let on = false, rec = null, timer = null, failures = 0, heard = '';
+  let actedAt = {}, sureAt = {};   // by command: when it last acted, and was last heard with some confidence
+  let lock = null, lockRequest = 0;
 
   const report = (error = '') => onState({ on, heard, error });
 
+  const unlock = (held) => { held.release().catch(() => {}); };
+
+  function keepAwake() {
+    if (!wakeLock) return;
+    const request = ++lockRequest;
+    // A lock granted after listening ended is given back. A refusal leaves voice working without one.
+    wakeLock.request('screen').then((held) => {
+      if (request === lockRequest && on) lock = held;
+      else unlock(held);
+    }).catch(() => {});
+  }
+
   function release() {
+    lockRequest++;
+    if (lock) unlock(lock);
+    lock = null;
     clearTimeout(timer);
     const old = rec;
     rec = null;
@@ -42,6 +63,20 @@ export function createVoiceControl({ Recognition, onCommand, onState }) {
     on = false;
     release();
     report(ERRORS[error] || `Voice stopped: ${error}`);
+  }
+
+  function act(result) {
+    const command = Array.from(result, (alt) => commandsIn(alt.transcript)).find((c) => c.length)?.at(-1);
+    if (!command) return;
+    const now = Date.now();
+    const sure = !Array.from(result).every((alt) => alt.confidence === 0);
+    const copy = !sure && now - sureAt[command] < ZERO_CONFIDENCE_MS;
+    if (sure) sureAt[command] = now;
+    if (copy || now - actedAt[command] < REPEAT_IGNORE_MS) return;
+    actedAt[command] = now;
+    heard = command;
+    report();
+    onCommand(command);
   }
 
   function begin() {
@@ -60,13 +95,7 @@ export function createVoiceControl({ Recognition, onCommand, onState }) {
         if (!result.isFinal) continue;
         handled = i + 1;
         results++;
-        const commands = Array.from(result, (alt) => commandsIn(alt.transcript)).find((c) => c.length) || [];
-        for (const command of commands) {
-          if (rec !== session) return;   // a command turned listening off
-          heard = command;
-          report();
-          onCommand(command);
-        }
+        act(result);
       }
     };
     // Silence ('no-speech') and our own abort end the session; onend starts the next one.
@@ -91,14 +120,17 @@ export function createVoiceControl({ Recognition, onCommand, onState }) {
       on = true;
       failures = 0;
       heard = '';
+      actedAt = {};
+      sureAt = {};
       report();
+      keepAwake();
       begin();
     },
-    stop() {
+    stop(why = '') {
       if (!on) return;
       on = false;
       release();
-      report();
+      report(why);
     },
     isOn: () => on,
   };

@@ -6,16 +6,16 @@ class Fake {
   start() { this.started = true; }
   abort() { this.aborted = true; }
   // One result per entry; an entry is a list of alternative transcripts.
-  emit(entries, resultIndex = 0) {
-    const results = entries.map((alts) => Object.assign(alts.map((transcript) => ({ transcript })), { isFinal: true }));
+  emit(entries, resultIndex = 0, confidence = 0.9) {
+    const results = entries.map((alts) => Object.assign(alts.map((transcript) => ({ transcript, confidence })), { isFinal: true }));
     this.onresult({ resultIndex, results });
   }
 }
 const last = () => Fake.all[Fake.all.length - 1];
 
-function setup() {
+function setup(options) {
   const commands = [], states = [];
-  const voice = createVoiceControl({ Recognition: Fake, onCommand: (c) => commands.push(c), onState: (s) => states.push(s) });
+  const voice = createVoiceControl({ Recognition: Fake, onCommand: (c) => commands.push(c), onState: (s) => states.push(s), ...options });
   return { voice, commands, states, state: () => states[states.length - 1] };
 }
 
@@ -32,12 +32,12 @@ test('matchCommand accepts common mishearings and ignores other words', () => {
   for (const noise of ['', 'hello there', 'context', 'nextly', 'constructor', 'toString']) expect(matchCommand(noise)).toBeNull();
 });
 
-test('listens continuously in English, one action per command word', () => {
+test('listens continuously in English, a result acting once, on its last command word', () => {
   const { voice, commands, state } = setup();
   voice.start();
   expect(last()).toMatchObject({ started: true, continuous: true, interimResults: false, lang: 'en-US' });
-  last().emit([['um next next']]);
-  expect(commands).toEqual(['next', 'next']);
+  last().emit([['um back next']]);
+  expect(commands).toEqual(['next']);
   expect(state()).toEqual({ on: true, heard: 'next', error: '' });
 });
 
@@ -116,4 +116,116 @@ test('a start() that throws turns it off', () => {
   voice.start();
   expect(voice.isOn()).toBe(false);
   expect(states[states.length - 1].error).toBe('Voice stopped: InvalidStateError');
+});
+
+// Says each [transcript, ms since the one before, confidence] as the next result of one session.
+function hear(said) {
+  const { voice, commands } = setup();
+  voice.start();
+  const heardSoFar = [];
+  for (const [text, after = 0, confidence = 0.9] of said) {
+    jest.advanceTimersByTime(after);
+    heardSoFar.push([text]);
+    last().emit(heardSoFar, heardSoFar.length - 1, confidence);
+  }
+  return commands;
+}
+
+test.each([
+  ['a cumulative re-delivery', [['next'], ['next next', 200]], ['next']],
+  ['a zero-confidence duplicate', [['next'], ['next', 900, 0]], ['next']],
+  ['a zero-confidence result and then the real one', [['next', 0, 0], ['next', 100]], ['next']],
+  ['the same word twice within 800 ms', [['next'], ['next', 799]], ['next']],
+  ['the same word after 800 ms', [['next'], ['next', 800]], ['next', 'next']],
+  ['the same word again, a different one between', [['next'], ['back', 100], ['next', 100]], ['next', 'back']],
+  ['two different words quickly', [['next'], ['back', 10]], ['next', 'back']],
+  ['only zero-confidence results', [['next', 0, 0], ['back', 100, 0], ['next', 1000, 0]], ['next', 'back', 'next']],
+  ['zero-confidence repeats 900 ms apart', [['next', 0, 0], ['next', 900, 0]], ['next', 'next']],
+])('%s', (name, said, expected) => {
+  expect(hear(said)).toEqual(expected);
+});
+
+test('turning it on again forgets what acted before', () => {
+  const { voice, commands } = setup();
+  voice.start();
+  last().emit([['next']]);
+  voice.stop();
+  voice.start();
+  last().emit([['next']]);
+  expect(commands).toEqual(['next', 'next']);
+});
+
+test('an aborted error is ignored and listening starts again', () => {
+  const { voice, state } = setup();
+  voice.start();
+  jest.advanceTimersByTime(5000);
+  last().onerror({ error: 'aborted' });
+  last().onend();
+  jest.advanceTimersByTime(300);
+  expect(Fake.all).toHaveLength(2);
+  expect(state()).toEqual({ on: true, heard: '', error: '' });
+});
+
+test.each([
+  ['audio-capture', 'No microphone found'],
+  ['service-not-allowed', 'Speech recognition is not allowed here'],
+])('the %s error turns it off with its message', (error, message) => {
+  const { voice, state } = setup();
+  voice.start();
+  last().onerror({ error });
+  expect(voice.isOn()).toBe(false);
+  expect(state().error).toBe(message);
+});
+
+test('stop can say why', () => {
+  const { voice, state } = setup();
+  voice.stop('not on yet');
+  voice.start();
+  voice.stop('Voice stopped: the page was hidden');
+  expect(state()).toEqual({ on: false, heard: '', error: 'Voice stopped: the page was hidden' });
+});
+
+function fakeWakeLock() {
+  const locks = [];
+  return {
+    locks,
+    request: jest.fn(async () => {
+      const lock = { released: false, release: async () => { lock.released = true; } };
+      locks.push(lock);
+      return lock;
+    }),
+  };
+}
+const settle = async () => { for (let i = 0; i < 5; i++) await null; };
+
+test.each([
+  ['stop', (voice) => voice.stop()],
+  ['an error', () => last().onerror({ error: 'network' })],
+])('holds a screen wake lock while on, released by %s', async (name, off) => {
+  const wakeLock = fakeWakeLock();
+  const { voice } = setup({ wakeLock });
+  voice.start();
+  await settle();
+  expect(wakeLock.request).toHaveBeenCalledWith('screen');
+  expect(wakeLock.locks.map((l) => l.released)).toEqual([false]);
+  off(voice);
+  expect(wakeLock.locks.map((l) => l.released)).toEqual([true]);
+});
+
+test('a wake lock granted after stop is released at once', async () => {
+  const wakeLock = fakeWakeLock();
+  const { voice } = setup({ wakeLock });
+  voice.start();
+  voice.stop();
+  voice.start();
+  await settle();
+  expect(wakeLock.locks.map((l) => l.released)).toEqual([true, false]);
+});
+
+test('a refused wake lock changes nothing', async () => {
+  const { voice, state } = setup({ wakeLock: { request: () => Promise.reject(new Error('NotAllowedError')) } });
+  voice.start();
+  await settle();
+  voice.stop();
+  expect(state()).toEqual({ on: false, heard: '', error: '' });
 });
