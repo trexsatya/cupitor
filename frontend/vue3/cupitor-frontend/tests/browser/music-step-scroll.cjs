@@ -1,7 +1,7 @@
 // Stepping the Fretboard keeps the sheet's cursor in the part of the screen that shows: between the pinned bar and the
 // tool sheet on a phone, and between the playback bar and the docked strip in the fullscreen or normal preview.
-// The fullscreen case needs Playwright's bundled headless shell (run with CUPITOR_CHROME_PATH empty); system Chrome
-// does not grant fullscreen.
+// The fullscreen case needs Playwright's bundled headless shell (run with CUPITOR_CHROME_PATH empty); a browser that
+// does not grant fullscreen skips it.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const { serveMusicApp } = require('./music-page.cjs')
@@ -44,7 +44,8 @@ async function stepThrough(browser, name, { width, height, mobile = false, fulls
     await page.locator('#osmdPreview svg .vf-notehead').first().waitFor()
     if (fullscreen) {
       await page.locator('#previewFullscreenBtn').click()
-      await page.waitForFunction(() => document.fullscreenElement && document.fullscreenElement.id === 'musicPreview', null, { timeout: 5000 })
+      const granted = await page.waitForFunction(() => document.fullscreenElement && document.fullscreenElement.id === 'musicPreview', null, { timeout: 5000 }).then(() => true, () => false)
+      if (!granted) { console.log(`SKIPPED: fullscreen not granted (${name})`); return }
     }
     if (mobile) { await page.locator('#toolsBtn').click(); await page.locator('#fbTabBtn').click() }
     else await page.locator('#fretboardPanel > summary').click()

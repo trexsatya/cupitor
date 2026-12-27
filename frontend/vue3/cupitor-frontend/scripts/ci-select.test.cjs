@@ -48,6 +48,8 @@ const COMMANDS = [
   "music|source|node tests/browser/music-library-folders.cjs",
   "music|source|node tests/browser/music-library-modes.cjs",
   "music|source|node tests/browser/music-phone-pinbar.cjs",
+  "music|source|node tests/browser/music-phone-fretboard.cjs",
+  "music|source|node tests/browser/music-step-scroll.cjs",
   "language|source|node tests/browser/music-note-names.cjs",
   "language|source|node tests/browser/music-chord-line-click.cjs",
   "language|source|node tests/browser/music-phone-score.cjs",
