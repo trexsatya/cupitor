@@ -2042,7 +2042,10 @@ Can you hear it?       &gt; ask()"></textarea>
   const toPrintedMeasure = (seq) => (Number.isFinite(seq) ? seq - currentOffset : seq);
   const toSeqMeasure = (printed) => (Number.isFinite(printed) ? printed + currentOffset : printed);
   // Practice timer: a countdown behind the ⏱ button of the top bar (see music-timer.js).
+  // Set by the fretboard voice commands; a saved timer that ran out finishes before them, when nothing listens.
+  let stopVoice = () => {};
   const practiceTimer = initPracticeTimer({ button: document.getElementById('tbTimer'), moreButtons: [document.getElementById('pieceTimerBtn')], openModal,
+    onFinish: () => stopVoice('Voice stopped: practice time is up'),
     storage: (() => { try { return window.localStorage; } catch (_) { return null; } })() });
   // Sheet zoom: one level for this device, on top of the size that fits the sheet's width. The −, 100%
   // and + buttons in the playback bar change it, and so does a wheel over the sheet with Ctrl or Cmd held.
@@ -8194,6 +8197,7 @@ Can you hear it?       &gt; ask()"></textarea>
         status.textContent = error || (on ? '🎤 Listening…' + (heard ? ' · heard: ' + heard : '') : '');
       },
     });
+    stopVoice = (why) => voice.stop(why);
     check.addEventListener('change', () => { if (check.checked) voice.start(); else voice.stop(); });
     const stopIfGone = () => { if (!strip.open || !strip.getClientRects().length) voice.stop(); };
     strip.addEventListener('toggle', stopIfGone);

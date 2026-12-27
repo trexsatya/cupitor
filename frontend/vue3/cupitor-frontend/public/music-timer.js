@@ -54,9 +54,9 @@ function el(doc, tag, attrs = {}, ...children) {
 
 // Wires the timer to `button` and to any `moreButtons`: each opens the same panel and shows the same
 // time (in its .tb-timer-left element). `openModal` is music-modal's: it keeps Tab inside a popup and
-// closes it on Escape.
+// closes it on Escape. `onFinish` is called when a timer's time runs out.
 export function initPracticeTimer({ button: firstButton, moreButtons = [], storage = null, openModal, now = () => Date.now(),
-  setTimer = (fn, ms) => setInterval(fn, ms), clearTimer = (id) => clearInterval(id) }) {
+  setTimer = (fn, ms) => setInterval(fn, ms), clearTimer = (id) => clearInterval(id), onFinish = () => {} }) {
   const buttons = [firstButton, ...moreButtons].filter(Boolean);
   let button = firstButton;   // the one pressed last: the panel opens under it and focus goes back to it
   const doc = button.ownerDocument, win = doc.defaultView;
@@ -194,6 +194,7 @@ export function initPracticeTimer({ button: firstButton, moreButtons = [], stora
     save();
     closePanel({ focus: panel.contains(doc.activeElement) });
     show();
+    onFinish();
     showPopup({ id: 'timerDone', title: 'Practice time is up',
       text: `Your ${minutesText(done)} of practice ${done === 1 ? 'is' : 'are'} done.`,
       buttons: [{ id: 'timerDoneOk', label: 'OK', primary: true, escape: true, action: () => {} }] });

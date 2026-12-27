@@ -1,6 +1,6 @@
 // Fretboard voice commands: given a piece is open on a phone's Fretboard sheet and the mic toggle is on,
 // when a command word is heard, then the matching step button acts; other words do nothing. Listening ends
-// when the sheet closes or the page is hidden, the screen is kept awake while it listens, and a browser without speech recognition shows no toggle.
+// when the sheet closes, the page is hidden or the practice time is up, the screen is kept awake while it listens, and a browser without speech recognition shows no toggle.
 // The recognition API is a fake that the test feeds with results.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
@@ -119,6 +119,19 @@ async function main() {
       delete document.hidden
     })
     await off('a hidden page turns listening off', 'Voice stopped: the page was hidden')
+
+    // The practice timer runs out while listening: the page's clock is moved past its minute.
+    await page.clock.install()
+    await page.locator('#toolDrawer .drawer-close').click()
+    await page.locator('#pieceTimerBtn').click()
+    await page.locator('#timerMinutes').fill('1')
+    await page.locator('#timerStart').click()
+    await page.locator('#toolsBtn').click()
+    await turnOn()
+    await page.clock.fastForward(61000)
+    await page.locator('#timerDone').waitFor({ state: 'visible' })
+    await off('the end of the practice time turns listening off', 'Voice stopped: practice time is up')
+    await page.locator('#timerDoneOk').click()
 
     await turnOn()
     await page.evaluate(() => window.__rec.at(-1).onerror({ error: 'not-allowed' }))

@@ -6,11 +6,11 @@ const memory = (init) => { const m = { ...(init || {}) }; return { getItem: (k) 
 const $ = (id) => document.getElementById(id);
 
 // A page with the top-bar button, a clock the test moves, and the timer's tick run by hand.
-function setup({ saved, at = 1000000 } = {}) {
+function setup({ saved, at = 1000000, onFinish } = {}) {
   document.body.innerHTML = '<button id="tbTimer"><span>⏱</span><span class="tb-timer-left" hidden></span></button>';
   const s = { t: at, ticks: [], storage: memory(saved ? { [TIMER_KEY]: JSON.stringify(saved) } : null) };
   s.pass = (ms) => { s.t += ms; s.ticks.slice().forEach((fn) => fn()); };
-  s.timer = initPracticeTimer({ button: $('tbTimer'), storage: s.storage, openModal, now: () => s.t,
+  s.timer = initPracticeTimer({ button: $('tbTimer'), storage: s.storage, openModal, now: () => s.t, onFinish,
     setTimer: (fn) => { s.ticks.push(fn); return fn; }, clearTimer: (fn) => { s.ticks = s.ticks.filter((f) => f !== fn); } });
   s.saved = () => JSON.parse(s.storage.m[TIMER_KEY]);
   s.shown = () => document.querySelector('.tb-timer-left').textContent;
@@ -109,6 +109,23 @@ describe('practice timer', () => {
     expect(document.activeElement).toBe($('timerDoneOk'));
     $('timerDoneOk').click();
     expect($('timerDone')).toBeNull();
+  });
+
+  test('onFinish runs once when the time runs out, and not on Stop', () => {
+    const onFinish = jest.fn();
+    const s = setup({ onFinish });
+    start(1); $('tbTimer').click(); $('timerStop').click();
+    start(1); s.pass(59000);
+    expect(onFinish).not.toHaveBeenCalled();
+    s.pass(1000); s.pass(1000);
+    s.timer.askIfRunning();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  test('a saved timer that ran out meanwhile runs onFinish', () => {
+    const onFinish = jest.fn();
+    setup({ saved: { minutes: 10, endAt: 1000000 - 1, hidden: false }, onFinish });
+    expect(onFinish).toHaveBeenCalledTimes(1);
   });
 
   test('Escape closes the time-is-up popup', () => {
