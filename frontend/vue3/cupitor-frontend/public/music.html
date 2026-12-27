@@ -7453,6 +7453,12 @@ Can you hear it?       &gt; ask()"></textarea>
     if (window.matchMedia(PHONE_QUERY).matches) openToolPanel('fbTab');   // the strip is the sheet's Fretboard tab there
   };
   document.getElementById('previewCloseBtn').onclick = () => {
+    // Fullscreen on the closed piece would leave a hidden element covering the page, so closing leaves it.
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl && fsEl.closest('#musicPreview')) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      try { const p = exit.call(document); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+    }
     if (player) player.stop();
     setLastPlay(null);
     midiPlaying = false;
