@@ -439,7 +439,7 @@
            small box of their own, so the neck and the step buttons show at once. */
         @media (max-width: 699.98px) and (max-height: 500px) {
           #toolDrawer:has(#fbTab:not([hidden])) { max-height: 100vh; max-height: 100dvh; }
-          #fbTab #fretboardPanel .fb-scroll { max-height: 2.25rem; }
+          #fbTab #fretboardPanel:not(:fullscreen) .fb-scroll { max-height: 2.25rem; }
         }
         /* Collapsible Motifs / Phrases panels (like the fretboard panel) + shared match bar. */
         .np-panel{margin:.25rem 0;padding:.4rem .6rem;border-radius:4px}
