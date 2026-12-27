@@ -637,12 +637,18 @@ async function main() {
     assert.equal(await sp.locator('#fbFingerOpts').isVisible(), false);
 
     // Transport: one row.
-    const tops = await sp.evaluate(() => ['fbPrev', 'fbStepLabel', 'fbNext', 'fbPlayStep', 'fbPlay', 'fbSpeed'].map(id => Math.round(document.getElementById(id).getBoundingClientRect().top)));
+    const tops = await sp.evaluate(() => ['#fbPrev', '#fbStepLabel', '#fbNext', '#fbPlayStep', '#fbPlay', '.fb-transport [data-for="fbAutoPlayChk"]'].map(q => Math.round(document.querySelector(q).getBoundingClientRect().top)));
     assert(Math.max(...tops) - Math.min(...tops) <= 8, 'one transport row: ' + tops);
 
-    // The gear menu: the five settings, Escape closes it and returns focus; a toggle still drives its checkbox.
+    // Auto-play is a toggle in the transport row and drives its checkbox.
+    await sp.locator('.fb-transport [data-for="fbAutoPlayChk"]').click();
+    assert.equal(await sp.locator('#fbAutoPlayChk').isChecked(), true, 'the Auto-play toggle turns auto-play on');
+    await sp.locator('.fb-transport [data-for="fbAutoPlayChk"]').click();
+    assert.equal(await sp.locator('#fbAutoPlayChk').isChecked(), false, 'and off again');
+
+    // The gear menu: the four settings, Escape closes it and returns focus; a toggle still drives its checkbox.
     await openFbMenu(sp, 'Settings');
-    assert.deepEqual(await sp.locator('#fbSettingsMenu .btn.toggle .txt').allTextContents(), ['Suppressed', 'Match octave', 'Playable', 'Note names', 'Auto-play']);
+    assert.deepEqual(await sp.locator('#fbSettingsMenu .btn.toggle .txt').allTextContents(), ['Suppressed', 'Match octave', 'Playable', 'Note names']);
     await sp.locator('#fbSettingsMenu [data-for=fbNoteName]').click();
     assert.equal(await sp.locator('#fbNoteName').isChecked(), true);
     await sp.keyboard.press('Escape');
@@ -654,8 +660,11 @@ async function main() {
     assert(mbox[0] >= 0 && mbox[1] <= mbox[2], 'the menu fits the window: ' + mbox);
     assert.equal(await sp.locator('#fbReset').isVisible(), true, 'Reset is in the dots menu');
     assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbReset', 'opening the dots menu focuses its first visible item (the Fingering-only rows are hidden)');
+    assert.equal(await sp.locator('#fbSpeed').isVisible(), true, 'the Play speed is in the dots menu');
     await sp.keyboard.press('ArrowDown');
-    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbReset', 'the arrow keys skip the hidden rows');
+    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSpeed', 'ArrowDown moves on to the speed slider');
+    await sp.keyboard.press('ArrowDown');
+    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSpeed', 'the slider keeps its own arrow keys');
     await sp.keyboard.press('Escape');
 
     // The drawer stops above the strip, and the strip follows the variation sheet (Variations tab open).
@@ -789,6 +798,8 @@ async function main() {
       await cp.locator('#cmpOpenBtn').click();
       assert.equal(await cp.locator('#cmpOverlay').isVisible(), true, 'Compare opens');
       assert.equal(await cp.evaluate(() => document.getElementById('cmpOverlay').contains(document.activeElement)), true, 'focus moves into the Compare overlay');
+      // The Motifs panel's controls move into the overlay when the panel opens; wait for them before taking the overlay's last control.
+      await cp.locator('#cmpMotifs #patternControls').waitFor();
       // Focus stays inside the overlay: Shift+Tab from its first control wraps to the last, Tab from the last wraps to the first.
       const inCmp = () => cp.evaluate(() => document.getElementById('cmpOverlay').contains(document.activeElement));
       await cp.keyboard.press('Shift+Tab');
@@ -976,8 +987,8 @@ async function main() {
       if (menuBtn) await ph.locator('#' + menuBtn).click();
     };
     assert.equal(await ph.locator('#fbSettingsMenuBtn').isVisible(), false, 'the sheet shows the settings inline, with no gear button');
-    await itemsReachable(null, 'the settings, shown inline', ['#fbSettingsMenu [data-for="fbSuppress"]', '#fbSettingsMenu [data-for="fbOctave"]', '#fbSettingsMenu [data-for="fbPlayable"]', '#fbSettingsMenu [data-for="fbNoteName"]', '#fbSettingsMenu [data-for="fbAutoPlayChk"]']);
-    await itemsReachable('fbMoreMenuBtn', 'the more menu', ['#fbFingerStringLabel', '#fbReset']);
+    await itemsReachable(null, 'the settings, shown inline', ['#fbSettingsMenu [data-for="fbSuppress"]', '#fbSettingsMenu [data-for="fbOctave"]', '#fbSettingsMenu [data-for="fbPlayable"]', '#fbSettingsMenu [data-for="fbNoteName"]']);
+    await itemsReachable('fbMoreMenuBtn', 'the more menu', ['#fbFingerStringLabel', '#fbReset', '#fbSpeed']);
     await ph.close();
 
     }
