@@ -12,6 +12,19 @@ const TICKS_PER_QUARTER = 48;
 const MAX_DRAWN_FRETS = 19;
 const GRACE_TICKS = 12;   // sounding length given to a grace note when stepping
 const ALL_FINGERINGS_KEY = 'cupitor:music:fbAllFingerings';
+const PHONE_QUERY = '(max-width: 699.98px)';   // the page's phone layout
+
+// PURE: the frets a narrow neck shows, { from, to }, given the window it showed (`prev`, or null) and the
+// lowest and highest fretted positions to draw (both null when there is none). `size` frets wide, or as
+// wide as the notes need; moved from `prev` only as far as it takes to hold them; kept within frets
+// 1..maxFret.
+export function nextFretWindow(prev, neededMin, neededMax, size = 5, maxFret = 12) {
+  if (neededMin == null) return prev || { from: 1, to: size };
+  const width = Math.max(size, neededMax - neededMin + 1);
+  const near = Math.min(neededMin, Math.max(neededMax - width + 1, prev ? prev.from : neededMin));
+  const from = Math.max(1, Math.min(near, Math.max(maxFret, neededMax) - width + 1));
+  return { from, to: from + width - 1 };
+}
 
 function storedAllFingerings() {
   try { return localStorage.getItem(ALL_FINGERINGS_KEY) === '1'; } catch (_) { return false; }
@@ -216,6 +229,8 @@ export function init(renderer, dom, hooks = {}) {
     suggestTimer: null,
     lockChanged: false,         // setLocks ran since the last plan
     keptMsg: '',                // shown next to the options (a kept fingering that was ignored)
+    fretWindow: null,           // { from, to } a phone draws, for the steps of windowVersion
+    windowVersion: null,
     fingering: null,            // { notes, options, optIdx, plan, numFrets } while source is 'fingering'
     stepsAreFingering: false,   // the current steps come from the fingering plan (dots show finger numbers)
     decorated: false,           // the sheet currently shows fingering marks (as far as the panel knows)
@@ -384,6 +399,19 @@ export function init(renderer, dom, hooks = {}) {
     });
   }
 
+  // The window of frets a phone draws outside fullscreen; null draws the whole neck. It holds every
+  // fretted position of `drawn` (voicings) and starts afresh with each new set of steps.
+  function fretWindowFor(drawn, numFrets) {
+    if (document.fullscreenElement === dom.panel || !(window.matchMedia && window.matchMedia(PHONE_QUERY).matches)) return null;
+    const positions = drawn.flatMap((v) => v || []);
+    if (!positions.length) return null;
+    const frets = positions.map((p) => p.fret).filter((f) => f > 0);
+    const prev = state.windowVersion === state.stepsVersion ? state.fretWindow : null;
+    state.windowVersion = state.stepsVersion;
+    state.fretWindow = nextFretWindow(prev, frets.length ? Math.min(...frets) : null, frets.length ? Math.max(...frets) : null, 5, numFrets);
+    return state.fretWindow;
+  }
+
   function render() {
     if (state.stepsAreFingering && !state.steps.length) return;   // showNoDrawnFingering drew the empty neck
     const path = currentPath();
@@ -418,7 +446,7 @@ export function init(renderer, dom, hooks = {}) {
     const variants = state.showAllFingerings && state.stepsAreFingering && state.fingering ? fingeringVariants(curStep) : null;
     if (variants) numFrets = Math.max(...state.fingering.options.map(fretsOfPlan));   // one neck for all, whichever is selected
     renderFretboard(dom.svg, { trail, highlight, arrows, extra, labelMode: state.showNoteName ? 'note' : 'fret',
-      label, fingers, numFrets, tuning, variants });
+      label, fingers, numFrets, tuning, variants, fretWindow: fretWindowFor((variants || trail).map((v) => v.voicing), numFrets) });
     // Shade the sheet segment (measure band behind the notes) for the current step, tracking stepping.
     if (renderer.highlightStepMeasures) renderer.highlightStepMeasures((state.steps[state.stepIdx] || {}).measures || null);
     // Move the sheet cursor to the current step so the score follows the fretboard. `stepRenderer` is
@@ -1039,10 +1067,12 @@ export function init(renderer, dom, hooks = {}) {
       dom.fullscreenBtn.textContent = document.fullscreenElement === dom.panel ? 'Exit fullscreen' : '⛶ Fullscreen';
     });
   }
-  // The title names the chord only in fullscreen, so it is drawn again on the way in and out.
+  // Fullscreen changes the title (it names the chord) and the frets a phone draws, so the neck is drawn
+  // again on the way in and out.
   document.addEventListener('fullscreenchange', () => {
     state.chordLabelsFor = null;   // the sheet may have changed since the last time
-    if (state.stepsAreFingering && state.steps.length) render();
+    // A closed panel shows no band or cursor on the sheet, so only a fingering's title is drawn again there.
+    if (state.steps.length && (state.stepsAreFingering || (dom.panel && dom.panel.open))) render();
   });
   // While the panel is fullscreen, Left and Right step like the Prev and Next buttons, and with the
   // Fingering source the keys 1-4 pick that option of the Fingering list. A control that uses these

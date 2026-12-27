@@ -52,8 +52,9 @@ function htmlLabel({ x, y, fontSize, anchor = 'start', vAlign = 'baseline', css 
 
 // y for a 1-based string number (1 = high-E at top).
 function stringY(string) { return PAD_TOP + (string - 1) * STRING_GAP; }
-// x-center for a fret: fret 0 sits in the open column left of the nut; fret N centers in its cell.
-function fretX(fret) { return fret === 0 ? PAD_LEFT - 22 : PAD_LEFT + (fret - 0.5) * FRET_W; }
+// x-center for a fret on a neck whose first cell is fret `from`: fret 0 sits in the open column left of
+// the first fret line; fret N centers in its cell.
+function fretX(fret, from) { return fret === 0 ? PAD_LEFT - 22 : PAD_LEFT + (fret - from + 0.5) * FRET_W; }
 
 const COMMON_COLOR = '#e8820c';   // note held in common with the previous step
 const ARROW_COLOR = '#5b2a86';    // movement direction when several notes share a string
@@ -68,10 +69,15 @@ const EXTRA_COLOR = '#EAB308';    // ADDED/extra note (segment-embellishment var
 // `variants` ([{ color, voicing, fingers, selected, label }], one per fingering option, in list order)
 // replaces `trail`, `highlight`, `arrows`, `extra` and `fingers`: every option's notes are drawn at once
 // (options that play the step the same way are drawn once, see drawVariants).
-export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '', fingers = null, numFrets = NUM_FRETS, tuning = null, variants = null } = {}) {
+// `fretWindow` ({ from, to }, from >= 1) draws the open column and only those frets, in place of
+// frets 1..numFrets, and marks the svg `fb-windowed`. Positions outside it are left out.
+export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arrows = [], extra = new Set(), labelMode = 'fret', label = '', fingers = null, numFrets = NUM_FRETS, tuning = null, variants = null, fretWindow = null } = {}) {
   const stringLabels = tuning && tuning.length === 6 && tuning.join() !== STANDARD_MIDI.join()
     ? tuning.map((m, i) => { const n = noteAt(1, 0, [m, 0, 0, 0, 0, 0]).name; return i === 0 ? n.toLowerCase() : n; }) : STRING_LABELS;
-  const nFrets = Math.max(1, numFrets | 0);
+  const from = fretWindow ? fretWindow.from : 1;
+  const nFrets = fretWindow ? fretWindow.to - from + 1 : Math.max(1, numFrets | 0);
+  const onNeck = (fret) => fret === 0 || (fret >= from && fret < from + nFrets);
+  svgEl.classList.toggle('fb-windowed', !!fretWindow);
   while (svgEl.firstChild) svgEl.removeChild(svgEl.firstChild);
 
   const TITLE_H = label ? 24 : 0;   // headroom reserved for the chord-name title
@@ -105,7 +111,7 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
   for (let f = 0; f <= nFrets; f++) {
     const x = PAD_LEFT + f * FRET_W;
     g.appendChild(el('line', { x1: x, y1: PAD_TOP - 6, x2: x, y2: PAD_TOP - 6 + (STRING_COUNT - 1) * STRING_GAP + 12 + noteRoom,
-      stroke: f === 0 ? '#6b5836' : '#cbb994', 'stroke-width': f === 0 ? 4 : 1, class: 'fb-fret' }));
+      stroke: f === 0 && from === 1 ? '#6b5836' : '#cbb994', 'stroke-width': f === 0 && from === 1 ? 4 : 1, class: 'fb-fret' }));
   }
 
   // Strings + labels.
@@ -117,12 +123,14 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
   }
 
   // Fret-number axis.
-  for (let f = 1; f <= nFrets; f++) {
-    g.appendChild(htmlLabel({ x: fretX(f), y: (neckH - TITLE_H) - 2, fontSize: 9, anchor: 'middle', css: 'color:#999;', text: '' + f }));
+  for (let f = from; f < from + nFrets; f++) {
+    const num = htmlLabel({ x: fretX(f, from), y: (neckH - TITLE_H) - 2, fontSize: 9, anchor: 'middle', css: 'color:#999;', text: '' + f });
+    num.setAttribute('class', 'fb-fret-num');
+    g.appendChild(num);
   }
 
   if (variants) {
-    drawVariants(g, variants, labelMode, tuning);
+    drawVariants(g, variants, labelMode, tuning, from, onNeck);
     drawLegend(g, legend, neckH - TITLE_H);
     return;
   }
@@ -132,7 +140,8 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
     if (!entry.voicing) return;
     const opacity = Math.max(MIN_OPACITY, 1 - entry.age * FADE_STEP);
     entry.voicing.forEach((p) => {
-      const cx = fretX(p.fret);
+      if (!onNeck(p.fret)) return;
+      const cx = fretX(p.fret, from);
       const cy = stringY(p.string);
       // Current-step notes held in common with the previous step are drawn in a distinct color
       // (with a ring) so the held/common note stands out while stepping.
@@ -167,9 +176,10 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
   // Movement arrows: a horizontal arrow just above a string that carries several notes, spanning
   // its min→max fret. Head at the higher fret for 'up', lower for 'down', both ends for 'bi'.
   arrows.forEach((a) => {
+    if (!onNeck(a.minFret) || !onNeck(a.maxFret)) return;
     const y = stringY(a.string) - (DOT_R + 5);
-    const x1 = fretX(a.minFret);
-    const x2 = fretX(a.maxFret);
+    const x1 = fretX(a.minFret, from);
+    const x2 = fretX(a.maxFret, from);
     // The `fb-arrow-line` + direction class drive the CSS flow/pulse animation (defined in the page).
     g.appendChild(el('line', { x1, y1: y, x2, y2: y, stroke: ARROW_COLOR, 'stroke-width': 2,
       class: `fb-arrow fb-arrow-line ${a.dir}` }));
@@ -219,9 +229,10 @@ function splitDot(cx, cy, r, colors) {
 // when there are more than three. Options that play the step the same way share one
 // dot, split into their colours, at the place of the first of them. A dot of the selected option has a
 // dark ring.
-function drawVariants(g, variants, labelMode, tuning) {
+function drawVariants(g, variants, labelMode, tuning, from, onNeck) {
   const cells = new Map();   // "string:fret" -> { string, fret, dots: groups of variants using it }
   groupVariants(variants).forEach((group) => group[0].voicing.forEach((p) => {
+    if (!onNeck(p.fret)) return;
     const key = `${p.string}:${p.fret}`;
     if (!cells.has(key)) cells.set(key, { string: p.string, fret: p.fret, dots: [] });
     if (!cells.get(key).dots.includes(group)) cells.get(key).dots.push(group);
@@ -232,7 +243,7 @@ function drawVariants(g, variants, labelMode, tuning) {
     const r = lone ? DOT_R : n > 3 ? 5 : 6;
     // The open column is narrower than a fret cell: it lies between the string names and the nut.
     const cellW = fret === 0 ? 30 : FRET_W;
-    const mid = fret === 0 ? PAD_LEFT - 17 : fretX(fret);
+    const mid = fret === 0 ? PAD_LEFT - 17 : fretX(fret, from);
     const gap = n > 1 ? Math.min(2 * r + 0.5, (cellW - 2 * r) / (n - 1)) : 0;
     const cy = stringY(string);
     dots.forEach((group, i) => {

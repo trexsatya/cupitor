@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { buildTrail, cycleIndex, commonPositions, stringArrows, extraKeysForVoicing, fingeringSteps, liftedMarks, init } from './fretboard-panel.js';
+import { nextFretWindow, buildTrail, cycleIndex, commonPositions, stringArrows, extraKeysForVoicing, fingeringSteps, liftedMarks, init } from './fretboard-panel.js';
 
 describe('stringArrows', () => {
   // A string (5) fret3 = C3, fret7 = E3. Voicing stacks both on string 5.
@@ -844,5 +844,84 @@ describe('Chord name in fullscreen', () => {
     await chipOnly($);
     setFullscreen($('p'));
     expect(title($)).toBe('m1 · beat 1');
+  });
+});
+
+describe('nextFretWindow', () => {
+  test('the first window starts at the lowest fret needed', () => {
+    expect(nextFretWindow(null, 5, 7)).toEqual({ from: 5, to: 9 });
+  });
+
+  test('stays where it is while everything fits', () => {
+    expect(nextFretWindow({ from: 5, to: 9 }, 6, 9)).toEqual({ from: 5, to: 9 });
+  });
+
+  test('moves up or down by the smallest shift that fits', () => {
+    expect(nextFretWindow({ from: 5, to: 9 }, 8, 11)).toEqual({ from: 7, to: 11 });
+    expect(nextFretWindow({ from: 5, to: 9 }, 3, 6)).toEqual({ from: 3, to: 7 });
+  });
+
+  test('widens to a span of more than five frets, and narrows again when it is gone', () => {
+    expect(nextFretWindow({ from: 5, to: 9 }, 2, 10)).toEqual({ from: 2, to: 10 });
+    expect(nextFretWindow({ from: 2, to: 10 }, 7, 8)).toEqual({ from: 4, to: 8 });
+  });
+
+  test('stays on the neck: from fret 1 to its last fret', () => {
+    expect(nextFretWindow(null, 1, 2)).toEqual({ from: 1, to: 5 });
+    expect(nextFretWindow(null, 11, 12)).toEqual({ from: 8, to: 12 });
+    expect(nextFretWindow(null, 17, 19, 5, 19)).toEqual({ from: 15, to: 19 });
+  });
+
+  test('with no fretted note it keeps the window, or starts at the nut', () => {
+    expect(nextFretWindow({ from: 5, to: 9 }, null, null)).toEqual({ from: 5, to: 9 });
+    expect(nextFretWindow(null, null, null)).toEqual({ from: 1, to: 5 });
+  });
+});
+
+describe('Fret window on a phone', () => {
+  const nums = ($) => [...$('svg').querySelectorAll('.fb-fret-num div')].map((d) => +d.textContent);
+  const onPhone = () => { window.matchMedia = jest.fn((q) => ({ matches: q === '(max-width: 699.98px)' })); };
+  const setFullscreen = (el) => {
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => el });
+    document.dispatchEvent(new Event('fullscreenchange'));
+  };
+  afterEach(() => { delete window.matchMedia; delete document.fullscreenElement; });
+
+  test('a phone draws five frets; fullscreen draws the whole neck', async () => {
+    onPhone();
+    const { $ } = makePanel();
+    await chipOnly($);
+    expect(nums($).length).toBe(5);
+    setFullscreen($('p'));
+    expect(nums($).length).toBeGreaterThanOrEqual(12);
+    setFullscreen(null);
+    expect(nums($).length).toBe(5);
+  });
+
+  test('a capture of plain chords is windowed too, and fullscreen redraws it', () => {
+    onPhone();
+    const { $, panel } = makePanel();
+    $('p').open = true;
+    panel.captureSteps([{ name: 'C', notes: [{ name: 'C', octave: '3' }, { name: 'E', octave: '3' }] }]);
+    expect(nums($).length).toBe(5);
+    setFullscreen($('p'));
+    expect(nums($).length).toBe(12);
+  });
+
+  test('new steps start the window afresh', () => {
+    onPhone();
+    const { $, panel } = makePanel();
+    panel._state.matchOctave = true;   // D5 then lies only high on the top string
+    panel.captureSteps([{ name: 'high', notes: [{ name: 'D', octave: '5' }] }]);
+    const high = nums($);
+    expect(high[0]).toBeGreaterThan(1);
+    panel.captureSteps([{ name: 'low', notes: [{ name: 'F', octave: '2' }] }]);
+    expect(nums($)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  test('a wide window draws the whole neck', async () => {
+    const { $ } = makePanel();
+    await chipOnly($);
+    expect(nums($).length).toBeGreaterThanOrEqual(12);
   });
 });

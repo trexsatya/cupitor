@@ -431,6 +431,8 @@
           #fretboardPanel .fb-arrow-line,#fretboardPanel .fb-arrowhead{animation:none}
         }
         #fbSvg{width:auto;height:auto;max-width:100%;max-height:var(--fb-svg-max,none);overflow-x:auto;display:block}
+        /* A phone's window of frets (fretboard-panel.js) is drawn to the strip's width. */
+        #fbSvg.fb-windowed{width:100%}
         /* Collapsible Motifs / Phrases panels (like the fretboard panel) + shared match bar. */
         .np-panel{margin:.25rem 0;padding:.4rem .6rem;border-radius:4px}
         .np-panel>summary{cursor:pointer;font-weight:600;font-size:13.5px}

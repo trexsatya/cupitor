@@ -270,3 +270,51 @@ describe('renderFretboard options that play a step the same way', () => {
     expect(groupVariants([variants[0], none, variants[1], variants[2]])).toEqual([[variants[0], variants[2]], [variants[1]]]);
   });
 });
+
+describe('renderFretboard with a fret window', () => {
+  const trail = [{ voicing: [{ string: 1, fret: 0 }, { string: 2, fret: 5 }, { string: 3, fret: 9 }], age: 0 }];
+  const draw = (opts) => { const svg = makeSvg(); renderFretboard(svg, { trail, numFrets: 12, ...opts }); return svg; };
+  const nums = (svg) => [...svg.querySelectorAll('.fb-fret-num div')].map((d) => d.textContent);
+  const cx = (svg) => [...svg.querySelectorAll('.fb-dot')].map((d) => +d.getAttribute('cx'));
+  const nut = (svg) => svg.querySelector('.fb-fret').getAttribute('stroke-width');
+
+  test('draws only the window, with the real fret numbers', () => {
+    const svg = draw({ fretWindow: { from: 5, to: 9 } });
+    expect(svg.getAttribute('viewBox').split(' ')[2]).toBe(String(44 + 5 * 38 + 12));
+    expect(nums(svg)).toEqual(['5', '6', '7', '8', '9']);
+    expect(svg.querySelectorAll('.fb-fret').length).toBe(6);
+    expect(svg.classList.contains('fb-windowed')).toBe(true);
+  });
+
+  test('dots land in their columns; an open string stays in the open column', () => {
+    expect(cx(draw({ fretWindow: { from: 5, to: 9 } }))).toEqual([22, 63, 215]);
+  });
+
+  test('the nut line is thin when the window starts above fret 1', () => {
+    expect(nut(draw({ fretWindow: { from: 5, to: 9 } }))).toBe('1');
+    expect(nut(draw({ fretWindow: { from: 1, to: 5 } }))).toBe('4');
+  });
+
+  test('a position outside the window is not drawn', () => {
+    expect(draw({ fretWindow: { from: 6, to: 10 } }).querySelectorAll('.fb-dot').length).toBe(2);
+  });
+
+  test('an arrow with an end outside the window is not drawn', () => {
+    const arrows = [{ string: 2, minFret: 2, maxFret: 5, dir: 'up' }];
+    expect(draw({ arrows, fretWindow: { from: 5, to: 9 } }).querySelectorAll('.fb-arrow').length).toBe(0);
+    expect(draw({ arrows: [{ string: 2, minFret: 0, maxFret: 5, dir: 'up' }], fretWindow: { from: 5, to: 9 } }).querySelectorAll('.fb-arrow').length).toBe(2);
+  });
+
+  test('all fingerings are windowed the same way', () => {
+    const variants = [{ color: '#000', label: 'a', voicing: [{ string: 1, fret: 7 }, { string: 2, fret: 0 }] }];
+    const svg = draw({ variants, fretWindow: { from: 5, to: 9 } });
+    expect([...svg.querySelectorAll('.fb-dot')].map((d) => +d.getAttribute('cx')).sort((a, b) => a - b)).toEqual([27, 139]);
+  });
+
+  test('without a window the neck is whole and not marked windowed', () => {
+    const svg = draw({ fretWindow: { from: 5, to: 9 } });
+    renderFretboard(svg, { trail, numFrets: 12 });
+    expect(nums(svg).length).toBe(12);
+    expect(svg.classList.contains('fb-windowed')).toBe(false);
+  });
+});
