@@ -3,7 +3,9 @@
 // frets with their real numbers, every dot the step should show is on the neck (the current step, the two
 // before it and, with All fingerings, every option), the window stays where it is while the notes fit in
 // it, and the step buttons do not move. A wide window draws the whole neck. On a short landscape phone the
-// neck and the step buttons show without scrolling the sheet.
+// neck and the step buttons show without scrolling the sheet. In the Fretboard's own fullscreen the step row
+// is on screen too, upright and on short landscape phones, and a landscape neck stays at least 120 px tall.
+// Fullscreen needs Playwright's bundled headless shell (CUPITOR_CHROME_PATH empty); it is skipped where refused.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -99,6 +101,37 @@ async function landscape(browser) {
   await page.context().close()
 }
 
+// The Fretboard's own fullscreen: the step row is on screen without scrolling, at the first step and after stepping.
+async function fullscreen(browser, width, height) {
+  const at = `fullscreen ${width}x${height}`
+  const { page, errors } = await open(browser, width, height)
+  try {
+    await page.locator('#fbFullscreen').click()
+    const granted = await page.waitForFunction(() => document.fullscreenElement?.id === 'fretboardPanel', null, { timeout: 3000 }).then(() => true, () => false)
+    if (!granted) return console.log(`SKIPPED: fullscreen not granted (${at})`)
+    for (let step = 0; step < 4; step++) {
+      await page.waitForTimeout(500)
+      const now = await page.evaluate(() => {
+        const rect = id => document.getElementById(id).getBoundingClientRect()
+        return {
+          buttons: ['fbPrev', 'fbNext', 'fbPlay'].map(id => { const r = rect(id); return [r.left, r.top, r.right, r.bottom].map(Math.round) }),
+          neck: rect('fbSvg').height, screen: [innerWidth, innerHeight], scrolled: document.getElementById('fretboardPanel').scrollTop,
+        }
+      })
+      if (step === 0 && shot) await page.screenshot({ path: shot.replace(/\.png$/, `-${width}x${height}.png`) })
+      const seen = `${at} ${JSON.stringify(now)}`
+      assert.equal(now.scrolled, 0, seen)
+      assert(now.buttons.every(([left, top, right, bottom]) => left >= 0 && top >= 0 && right <= now.screen[0] && bottom <= now.screen[1] + 1), 'the step row is on screen: ' + seen)
+      if (width > height) assert(now.neck >= 120, 'the neck keeps at least 120 px: ' + seen)
+      await page.locator('#fbNext').click()
+    }
+    await page.evaluate(() => document.exitFullscreen())
+    await page.waitForFunction(() => !document.fullscreenElement && !document.getElementById('fbSvg').style.getPropertyValue('--fb-svg-max'))
+    assert.deepEqual(errors, [])
+    console.log(`${at}: the step row and the neck show`)
+  } finally { await page.context().close() }
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
   try {
@@ -166,6 +199,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelectorAll('#fbSvg .fb-fret-num').length < 12)
     assert.deepEqual(errors, [])
     await landscape(browser)
+    for (const [width, height] of [[390, 844], [667, 375], [640, 360]]) await fullscreen(browser, width, height)
     console.log('Music on phones: the fretboard draws a window of frets that fills the strip')
   } finally { await browser.close() }
 }

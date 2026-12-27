@@ -988,6 +988,7 @@ async function main() {
     };
     assert.equal(await ph.locator('#fbSettingsMenuBtn').isVisible(), false, 'the sheet shows the settings inline, with no gear button');
     await itemsReachable(null, 'the settings, shown inline', ['#fbSettingsMenu [data-for="fbSuppress"]', '#fbSettingsMenu [data-for="fbOctave"]', '#fbSettingsMenu [data-for="fbPlayable"]', '#fbSettingsMenu [data-for="fbNoteName"]']);
+    await itemsReachable(null, 'the step row', ['.fb-transport [data-for="fbAutoPlayChk"]']);
     await itemsReachable('fbMoreMenuBtn', 'the more menu', ['#fbFingerStringLabel', '#fbReset', '#fbSpeed']);
     await ph.close();
 

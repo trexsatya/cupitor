@@ -4513,10 +4513,10 @@ export function createMusicRenderer(container, opts = {}) {
     stepCursorBetween(beat) { positionCursorBetween(beat, true); },
     countedBeatsBetween(a, b, ownBar) { return countedBeatsBetween(a, b, ownBar); },
     hideCursor() { between = null; try { const c = osmd.cursor; if (c) { c.reset(); c.hide(); } } catch (_) {} },
-    // Bring the play cursor into view, scrolling whichever box actually scrolls: the preview pane on
-    // mobile (it is the fixed, overflow:auto dialog) or the page itself on desktop. Returns true only
-    // when it moved something, so callers can tell "followed" from "already visible". Silent on any
-    // failure — this runs inside the playback draw callback and must never break it.
+    // Bring the play cursor into view, scrolling whichever box actually scrolls: the nearest scrolling box around the
+    // sheet (the preview pane on a phone or in fullscreen, the Variations drawer body) or else the page. Returns true only
+    // when it moved something, so callers can tell "followed" from "already visible". Silent on any failure — this runs
+    // inside the playback draw callback and must never break it.
     // `top`/`bottom`: pixels of the window covered by fixed or sticky bars and sheets, so the cursor is kept in the part
     // of the page, or of the scrolling box, that shows.
     scrollCursorIntoView({ top = 0, bottom = 0 } = {}) {

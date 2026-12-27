@@ -574,10 +574,10 @@
         #variationsSection .var-empty{font-size:12.5px;color:var(--fg-777)}
         #variationsSection #varSheet{margin-top:.25rem;overflow-x:auto}
         #fretboardPanel:fullscreen{background:var(--bg-fff);overflow:auto;padding:24px}
-        #fretboardPanel:fullscreen #fbSvg{width:100%;height:auto;max-width:none;max-height:none}
-        /* A phone's window of frets fills the width in fullscreen too, short enough that the step buttons stay on a landscape screen. */
-        #fretboardPanel:fullscreen #fbSvg.fb-windowed{aspect-ratio:var(--fb-ratio);max-height:70vh}
-        #fretboardPanel:fullscreen .fb-scroll{max-height:none;overflow:visible}
+        /* In fullscreen the neck fills the width, up to the height the other rows leave (the page sets --fb-svg-max), so
+           the step buttons stay on the screen. */
+        #fretboardPanel:fullscreen #fbSvg{width:100%;height:auto;max-width:none;max-height:var(--fb-svg-max,none)}
+        #fretboardPanel:fullscreen #fbSvg.fb-windowed{aspect-ratio:var(--fb-ratio)}
         /* The settings button is in the top row: in fullscreen there is nothing above it, so its menu opens below. */
         #fretboardPanel:fullscreen #fbSettingsMenu{top:100%;bottom:auto;margin:.25rem 0 0}
         /* Colour legend: names every colour currently painted on the sheet. Hidden when empty. */
@@ -8110,26 +8110,44 @@ Can you hear it?       &gt; ask()"></textarea>
     const strip = byId('fretboardPanel'), host = byId('musicPreview');
     const scroller = strip.querySelector('.fb-scroll'), drawer = byId('toolDrawer'), dock = byId('toolDock');
     // The strip takes at most 40% of the window; while the tool drawer is open it also leaves the drawer 240px below its
-    // top, so the drawer never crosses the strip. The diagram scales (its viewBox) to the height the rows above it leave,
-    // at least 80px; the rows scroll only if they alone overflow. Nothing is unset to measure: the rows' natural height is
-    // their scrollHeight and the diagram's is its viewBox scaled to the strip's width.
-    const svg = byId('fbSvg');
+    // top, so the drawer never crosses the strip. In fullscreen it takes the whole screen. The diagram scales (its
+    // viewBox) to the height the rows around it leave, at least 80px (120px in fullscreen); the rows scroll only if they
+    // alone overflow. Nothing is unset to measure: the rows' natural height is their scrollHeight and the diagram's is
+    // its shape scaled to its width.
+    const svg = byId('fbSvg'), transport = strip.querySelector('.fb-transport');
     const bound = () => {
-      if (document.fullscreenElement === strip || !strip.open || strip.closest('#toolDrawer')) {
+      const full = document.fullscreenElement === strip;
+      if (!full && (!strip.open || strip.closest('#toolDrawer'))) {
         scroller.style.removeProperty('--fb-scroll-max'); svg.style.removeProperty('--fb-svg-max');
         return;
       }
       const vh = window.innerHeight;
-      let max = vh * 0.4;
-      if (!drawer.hidden) max = Math.min(max, vh - dock.getBoundingClientRect().top - 240);
-      max = Math.max(max, 130);
       const vb = svg.viewBox && svg.viewBox.baseVal;
-      const natural = vb && vb.width ? vb.height * Math.min(1, scroller.clientWidth / vb.width) : svg.getBoundingClientRect().height;
+      const drawn = svg.getBoundingClientRect();
       const rows = scroller.scrollHeight;
-      const chrome = strip.offsetHeight - scroller.offsetHeight - svg.getBoundingClientRect().height;
-      const diagram = Math.min(natural, Math.max(80, max - chrome - rows));
-      svg.style.setProperty('--fb-svg-max', Math.round(diagram) + 'px');
-      scroller.style.setProperty('--fb-scroll-max', Math.max(24, Math.round(max - chrome - diagram)) + 'px');
+      let max, natural, chrome, least = 80;
+      if (full) {
+        // The fullscreen box is the screen's height whatever it holds, so what it holds ends at the step row. The
+        // diagram fills the width in the shape of its viewBox, or of the window of frets (--fb-ratio).
+        const box = getComputedStyle(strip), row = getComputedStyle(transport);
+        const content = transport.getBoundingClientRect().bottom + parseFloat(row.marginBottom) + parseFloat(box.paddingBottom)
+          - strip.getBoundingClientRect().top + strip.scrollTop;
+        const [w, h] = svg.classList.contains('fb-windowed') ? svg.style.getPropertyValue('--fb-ratio').split('/').map(Number)
+          : [vb && vb.width, vb && vb.height];
+        max = strip.clientHeight;
+        chrome = content - scroller.offsetHeight - drawn.height;
+        natural = w ? drawn.width * h / w : drawn.height;
+        least = 120;
+      } else {
+        max = vh * 0.4;
+        if (!drawer.hidden) max = Math.min(max, vh - dock.getBoundingClientRect().top - 240);
+        max = Math.max(max, 130);
+        chrome = strip.offsetHeight - scroller.offsetHeight - drawn.height;
+        natural = vb && vb.width ? vb.height * Math.min(1, scroller.clientWidth / vb.width) : drawn.height;
+      }
+      const diagram = Math.min(natural, Math.max(least, max - chrome - rows));
+      svg.style.setProperty('--fb-svg-max', Math.floor(diagram) + 'px');
+      scroller.style.setProperty('--fb-scroll-max', Math.max(24, Math.floor(max - chrome - diagram)) + 'px');
     };
     let framed = 0;
     const measure = () => { if (!framed) framed = requestAnimationFrame(() => { framed = 0; bound(); }); };
@@ -8142,6 +8160,7 @@ Can you hear it?       &gt; ask()"></textarea>
     new MutationObserver(measure).observe(scroller, { childList: true, subtree: true, characterData: true });
     drawer.addEventListener('drawerchange', measure);
     strip.addEventListener('toggle', measure);
+    document.addEventListener('fullscreenchange', measure);
   })();
   // Tool drawer: the Chords, Motifs, Phrases, Rhythm, Script and Variations panels as tabs over the sheet's right side.
   // --pb-h is the playback bar's height, which the drawer hangs below.
