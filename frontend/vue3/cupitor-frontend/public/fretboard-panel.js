@@ -1167,5 +1167,5 @@ export function init(renderer, dom, hooks = {}) {
   function marksShown() { return state.source === 'fingering' && !!(dom.fingerSheet && dom.fingerSheet.checked); }
   function getSource() { return state.source; }
 
-  return { capture, captureSteps, syncDrawnBars, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, decoratorFor, setSelection, refreshSuggestions, marksShown, getSource, _state: state }; // _state exposed for debugging only
+  return { isPlaying: () => state.playing, capture, captureSteps, syncDrawnBars, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, decoratorFor, setSelection, refreshSuggestions, marksShown, getSource, _state: state }; // _state exposed for debugging only
 }

@@ -112,6 +112,7 @@
         "node tests/browser/music-library-modes.cjs",
         "node tests/browser/music-phone-pinbar.cjs",
         "node tests/browser/music-phone-fretboard.cjs",
+        "node tests/browser/music-fretboard-voice.cjs",
         "node tests/browser/music-step-scroll.cjs"
       ]
     },

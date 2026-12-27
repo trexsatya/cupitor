@@ -1,0 +1,126 @@
+// Fretboard voice commands: given a piece is open on a phone's Fretboard sheet and the mic toggle is on,
+// when a command word is heard, then the matching step button acts; other words do nothing. Listening ends
+// when the sheet closes or the page is hidden, and a browser without speech recognition shows no toggle.
+// The recognition API is a fake that the test feeds with results.
+const { chromium } = require('playwright')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const { serveMusicApp } = require('./music-page.cjs')
+
+const note = s => `<note><pitch><step>${s}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>`
+const piece = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list><part id="P1">`
+  + `<measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>`
+  + ['C', 'D', 'E', 'F'].map(note).join('') + `</measure><measure number="2">${['G', 'A', 'B', 'G'].map(note).join('')}</measure></part></score-partwise>`
+
+const shot = process.env.SCREENSHOT_FILE ? path.resolve(process.env.SCREENSHOT_FILE) : null
+
+function fakeRecognition() {
+  window.__rec = []
+  window.SpeechRecognition = window.webkitSpeechRecognition = class {
+    constructor() { this.live = false; window.__rec.push(this) }
+    start() { this.live = true }
+    abort() { this.live = false }
+  }
+  window.__say = text => {
+    const result = Object.assign([{ transcript: text }], { isFinal: true })
+    window.__rec.at(-1).onresult({ resultIndex: 0, results: [result] })
+    // Each word is its own session, as a phone ends one after speech.
+    window.__rec.at(-1).onend()
+  }
+}
+
+async function open(browser, init) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message))
+  page.setDefaultTimeout(20000); await page.route('**/*', serveMusicApp(piece))
+  await page.addInitScript(init)
+  await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
+  await page.locator('#osmdPreview svg .vf-notehead').first().waitFor()
+  await page.locator('#toolsBtn').click()
+  await page.locator('#fbTabBtn').click()
+  await page.locator('#fbSrcFingering').click()
+  await page.waitForFunction(() => /^1 \/ /.test(document.getElementById('fbStepLabel').textContent))
+  return { page, errors }
+}
+
+async function main() {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CUPITOR_CHROME_PATH || undefined, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
+  try {
+    const { page, errors } = await open(browser, fakeRecognition)
+    const button = page.locator('#fbVoiceBtn'), status = page.locator('#fbVoiceStatus')
+    const step = async () => +(await page.locator('#fbStepLabel').textContent()).split(' ')[0]
+    const sessions = () => page.evaluate(() => window.__rec.length)
+    // Says a word, then waits for the next session, which the control starts after a short delay.
+    const say = async text => {
+      const before = await sessions()
+      await page.evaluate(t => window.__say(t), text)
+      await page.waitForFunction(n => window.__rec.length > n, before)
+    }
+    const turnOn = async () => {
+      await button.click()
+      assert.equal(await button.getAttribute('aria-pressed'), 'true')
+    }
+
+    await turnOn()
+    assert.equal(await status.textContent(), '🎤 Listening…')
+    await say('next')
+    assert.equal(await step(), 2)
+    assert.equal(await status.textContent(), '🎤 Listening… · heard: next')
+    if (shot) { await page.locator('.fb-transport').scrollIntoViewIfNeeded(); await page.screenshot({ path: shot }) }
+    await say('Next.')
+    assert.equal(await step(), 3)
+    await say('back')
+    assert.equal(await step(), 2)
+    await say('hello there, context')
+    assert.equal(await step(), 2, 'other words do nothing')
+    await say('first')
+    assert.equal(await step(), 1)
+    await say('play')
+    assert.equal(await page.locator('#fbPlay').textContent(), '⏸ Pause')
+    await say('play')
+    assert.equal(await page.locator('#fbPlay').textContent(), '⏸ Pause', '"play" while playing keeps playing')
+    await say('stop')
+    assert.equal(await page.locator('#fbPlay').textContent(), '▶ Play')
+    await say('stop')
+    assert.equal(await page.locator('#fbPlay').textContent(), '▶ Play', '"stop" while stopped does not play')
+
+    const off = async why => {
+      await page.waitForFunction(() => document.getElementById('fbVoiceBtn').getAttribute('aria-pressed') === 'false')
+      assert.equal(await status.textContent(), '', why)
+      assert.equal(await page.evaluate(() => window.__rec.at(-1).live), false, why)
+    }
+    await button.click()
+    await off('the toggle turns listening off')
+
+    await turnOn()
+    await page.locator('#toolDrawer .drawer-close').click()
+    await off('closing the sheet turns listening off')
+    await page.locator('#toolsBtn').click()
+
+    await turnOn()
+    await page.locator('#toolDrawer [role="tab"][aria-controls="chordsTab"]').click()
+    await off('another tab turns listening off')
+    await page.locator('#fbTabBtn').click()
+
+    await turnOn()
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      delete document.hidden
+    })
+    await off('a hidden page turns listening off')
+
+    await turnOn()
+    await page.evaluate(() => window.__rec.at(-1).onerror({ error: 'not-allowed' }))
+    assert.equal(await button.getAttribute('aria-pressed'), 'false')
+    assert.equal(await status.textContent(), 'Microphone access is blocked')
+    assert.deepEqual(errors, [])
+    await page.context().close()
+
+    const plain = await open(browser, () => { window.SpeechRecognition = window.webkitSpeechRecognition = undefined })
+    assert.equal(await plain.page.locator('#fbVoiceBtn').isVisible(), false, 'no recognition API, no toggle')
+    assert.deepEqual(plain.errors, [])
+    console.log('Fretboard voice commands step, play and stop, and the toggle follows the sheet and the page')
+  } finally { await browser.close() }
+}
+if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1 })
