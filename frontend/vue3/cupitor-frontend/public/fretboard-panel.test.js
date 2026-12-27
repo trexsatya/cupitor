@@ -898,10 +898,11 @@ describe('Fret window on a phone', () => {
     expect(nums($).length).toBe(5);
   });
 
-  test('a capture of plain chords is windowed too, and fullscreen redraws it', () => {
+  test('a capture of plain chords is windowed too, and fullscreen redraws it', async () => {
     onPhone();
     const { $, panel } = makePanel();
     $('p').open = true;
+    await new Promise((r) => setTimeout(r));   // let the toggle event run inside the test
     panel.captureSteps([{ name: 'C', notes: [{ name: 'C', octave: '3' }, { name: 'E', octave: '3' }] }]);
     expect(nums($).length).toBe(5);
     setFullscreen($('p'));
