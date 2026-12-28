@@ -3617,6 +3617,7 @@ function _practiceLogGithubPath() {
 
 function _currentWeekLabel() { return _isoWeekLabel(new Date()) }
 function _nextWeekLabel() { return _isoWeekLabel(_addDays(new Date(), 7)) }
+function _lastWeekLabel() { return _isoWeekLabel(_addDays(new Date(), -7)) }
 
 function _loadPracticeLogLocal() {
   try {
@@ -3692,6 +3693,7 @@ window.addEventListener('storage', event => {
 
 function _practiceLogActiveWeekLabel() {
   if (window._practiceLogActiveTab === 'next') return _nextWeekLabel()
+  if (window._practiceLogActiveTab === 'last') return _lastWeekLabel()
   return _currentWeekLabel()
 }
 

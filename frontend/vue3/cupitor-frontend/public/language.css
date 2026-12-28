@@ -5686,7 +5686,8 @@ body.rec-playing #scrollButton, body.practice-mode #scrollButton { display: none
 .practice-log-window [role="status"] span:empty { display: none; }
 .practice-log-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    /* Five tabs, each as wide as its longest word needs; spare room is shared out. */
+    grid-template-columns: repeat(5, auto);
     gap: 4px;
     padding: 4px;
     background: #eaf0eb;

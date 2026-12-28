@@ -74,9 +74,11 @@ async function check(browser, { width, mobile }) {
 
     // The tab comes after History and opens the overview.
     const tabs = await log.locator('nav.practice-log-tabs button').allInnerTexts()
-    assert.deepEqual(tabs, ['This week', 'Next week', 'History', 'Overview'], `${at}: tab order`)
+    assert.deepEqual(tabs, ['Last week', 'This week', 'Next week', 'History', 'Overview'], `${at}: tab order`)
     const cut = await log.locator('nav.practice-log-tabs button').evaluateAll(nodes => nodes.filter(n => n.scrollWidth > n.clientWidth).map(n => n.textContent))
     assert.deepEqual(cut, [], `${at}: tab labels fit`)
+    const rows = await log.locator('nav.practice-log-tabs button').evaluateAll(nodes => new Set(nodes.map(n => n.offsetTop)).size)
+    assert.equal(rows, 1, `${at}: the tabs sit in one row`)
     assert.equal(await overview.isVisible(), false, `${at}: overview is hidden until its tab is chosen`)
     await log.getByRole('button', { name: 'Overview', exact: true }).click()
     await overview.waitFor()
