@@ -4,6 +4,10 @@
 // fake microphone's audio track, which Chrome plays the recording into.
 //
 //   node scripts/voice-replay.cjs <recording> [--query voicebias=1&voicelocal=1] [--expect "next next back"]
+//                                [--profile <folder>]
+//
+// --profile keeps Chrome's profile in that folder between runs, so the language pack for on-device
+// recognition is fetched once.
 //
 // The recording is any audio file macOS can read (m4a, wav, aiff). Needs macOS, Google Chrome and a network.
 // A Chrome window opens while it runs.
@@ -25,9 +29,10 @@ const piece = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><sc
   + Array.from({ length: 11 }, (_, i) => measure(i + 2)).join('') + `</part></score-partwise>`
 
 function args(argv) {
-  const out = { file: '', query: '', expect: null }
+  const out = { file: '', query: '', expect: null, profile: '' }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--query') out.query = argv[++i] || ''
+    else if (argv[i] === '--profile') out.profile = argv[++i] || ''
     else if (argv[i] === '--expect') out.expect = (argv[++i] || '').split(/\s+/).filter(Boolean)
     else out.file = argv[i]
   }
@@ -88,16 +93,17 @@ function replayRecognition() {
 }
 
 async function main() {
-  const { file, query, expect } = args(process.argv.slice(2))
+  const { file, query, expect, profile } = args(process.argv.slice(2))
   if (!file) { console.error('usage: node scripts/voice-replay.cjs <recording> [--query voicebias=1] [--expect "next back"]'); process.exitCode = 2; return }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-replay-'))
   const { wav, ms } = toWav(path.resolve(file), dir)
-  const browser = await chromium.launch({
-    channel: 'chrome', headless: false,
+  // Chrome fetches the on-device language pack as a component, which Playwright's defaults switch off.
+  const ctx = await chromium.launchPersistentContext(profile ? path.resolve(profile) : path.join(dir, 'profile'), {
+    channel: 'chrome', headless: false, viewport: { width: 390, height: 844 },
+    ignoreDefaultArgs: ['--disable-component-update', '--disable-background-networking'],
     args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-audio-capture=${wav}%noloop`],
   })
   try {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } })
     await ctx.grantPermissions(['microphone'], { origin: 'http://127.0.0.1:3000' })
     const page = await ctx.newPage()
     const errors = []
@@ -117,8 +123,9 @@ async function main() {
 
     await page.locator('#fbVoiceBtn').click()
     // On-device recognition fetches its language pack first; the recording starts once listening does.
-    await page.waitForFunction(() => window.__micAt, null, { timeout: 300000 })
-    await page.waitForTimeout(ms + TAIL_MS)
+    const listening = await page.waitForFunction(() => window.__micAt, null, { timeout: 300000 }).then(() => true, () => false)
+    if (listening) await page.waitForTimeout(ms + TAIL_MS)
+    else { console.log('listening did not start within 5 minutes'); process.exitCode = 1 }
     const lines = await page.evaluate(() => window.__voiceLines)
     const status = await page.locator('#fbVoiceStatus').textContent()
 
@@ -134,7 +141,7 @@ async function main() {
     }
     if (errors.length) { console.log('page errors:\n' + errors.join('\n')); process.exitCode = 1 }
   } finally {
-    await browser.close()
+    await ctx.close()
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }
