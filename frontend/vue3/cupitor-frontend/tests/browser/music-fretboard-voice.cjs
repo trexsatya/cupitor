@@ -29,7 +29,7 @@ function fakeRecognition() {
     stop() { this.live = false }
   }
   window.__say = text => {
-    const result = Object.assign([{ transcript: text }], { isFinal: true })
+    const result = Object.assign([{ transcript: text, confidence: 0.9 }], { isFinal: true })
     window.__rec.at(-1).onresult({ resultIndex: 0, results: [result] })
     // Each word is its own session, as a phone ends one after speech.
     window.__rec.at(-1).onend()

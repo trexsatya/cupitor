@@ -3,14 +3,14 @@
 
 const WORDS = {
   next: 'next', nex: 'next', text: 'next',
-  back: 'back', bag: 'back', pack: 'back',
+  back: 'back', bag: 'back', pack: 'back', mac: 'back', mack: 'back',
   again: 'again', play: 'play', stop: 'stop', first: 'first',
 };
 const RESTART_DELAY_MS = 300;
+const QUIET_RESTART_MS = 8000;  // a session that delivers nothing, not even a partial guess, this long is replaced
 const SHORT_SESSION_MS = 1000;   // a session that ends sooner, having heard nothing, counts as a failure
 const MAX_FAILURES = 3;
-const REPEAT_IGNORE_MS = 800;       // the same command does not act again this soon after it acted
-const ZERO_CONFIDENCE_MS = 1000;    // a result of confidence 0 this soon after a surer one of its command is a copy
+const REPEAT_IGNORE_MS = 800;   // the same command words, or more starting with them, do not act this soon after they acted
 const ERRORS = {
   'not-allowed': 'Microphone access is blocked',
   'service-not-allowed': 'Speech recognition is not allowed here',
@@ -26,16 +26,18 @@ export function matchCommand(transcript) {
   return commandsIn(transcript)[0] || null;
 }
 
-// Listens while on, in sessions that each end after a final result and are followed by a fresh one: a long
-// continuous session in Chrome can stop delivering results without ending. A final result calls onCommand with the command of its last command word, at most once;
-// some browsers deliver a phrase more than once, so repeats close together are dropped. While on it holds a
+// Listens while on, in short sessions: Chrome can stop delivering results in a session without ending it. A
+// session ends after a final result, and one that delivers nothing for QUIET_RESTART_MS is replaced; partial
+// guesses count as delivery, so it is replaced only when no one speaks or it no longer hears. A final result
+// calls onCommand once for each command word in it, in order ("back back" steps back twice). A result whose
+// alternatives all have confidence 0 is a partial guess, which some phones mark final. Some browsers deliver a
+// phrase again, alone or with more words after it, so such a result close after the phrase acted is dropped. While on it holds a
 // screen wake lock from `wakeLock` (navigator.wakeLock), if there is one. onState({ on, heard, error })
 // reports each change: `heard` is the last command, `error` why it was turned off. onLog(line), if given,
-// receives one line per recognition event and per decision, for diagnosing what a browser delivers; with
-// `interim` the browser also delivers its partial guesses, which are logged but never act.
-export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, onLog = () => {}, interim = false }) {
-  let on = false, rec = null, timer = null, failures = 0, heard = '';
-  let actedAt = {}, sureAt = {};   // by command: when it last acted, and was last heard with some confidence
+// receives one line per recognition event and per decision, for diagnosing what a browser delivers.
+export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, onLog = () => {} }) {
+  let on = false, rec = null, timer = null, quiet = null, failures = 0, heard = '';
+  let actedAt = {};   // by command words ('back back'): when they last acted
   let lock = null, lockRequest = 0;
 
   const report = (error = '') => onState({ on, heard, error });
@@ -57,6 +59,7 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
     if (lock) unlock(lock);
     lock = null;
     clearTimeout(timer);
+    clearTimeout(quiet);
     const old = rec;
     rec = null;
     if (old) try { old.abort(); } catch (e) { /* already ended */ }
@@ -69,19 +72,17 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
   }
 
   function act(result) {
-    const command = Array.from(result, (alt) => commandsIn(alt.transcript)).find((c) => c.length)?.at(-1);
-    if (!command) { onLog('  no command word'); return; }
+    const commands = Array.from(result, (alt) => commandsIn(alt.transcript)).find((c) => c.length);
+    if (!commands) { onLog('  no command word'); return; }
+    const words = commands.join(' ');
     const now = Date.now();
-    const sure = !Array.from(result).every((alt) => alt.confidence === 0);
-    const copy = !sure && now - sureAt[command] < ZERO_CONFIDENCE_MS;
-    if (sure) sureAt[command] = now;
-    if (copy) { onLog(`  ${command}: dropped, a confidence-0 copy`); return; }
-    if (now - actedAt[command] < REPEAT_IGNORE_MS) { onLog(`  ${command}: dropped, acted ${now - actedAt[command]}ms ago`); return; }
-    onLog(`  ${command}: acts`);
-    actedAt[command] = now;
-    heard = command;
+    const again = Object.keys(actedAt).find((k) => now - actedAt[k] < REPEAT_IGNORE_MS && (words + ' ').startsWith(k + ' '));
+    if (again) { onLog(`  ${words}: dropped, "${again}" acted ${now - actedAt[again]}ms ago`); return; }
+    onLog(`  ${words}: acts`);
+    actedAt[words] = now;
+    heard = commands.at(-1);
     report();
-    onCommand(command);
+    for (const command of commands) onCommand(command);
   }
 
   function begin() {
@@ -90,10 +91,21 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
     const session = new Recognition();
     rec = session;
     session.continuous = true;
-    session.interimResults = interim;
+    session.interimResults = true;   // partial guesses never act; they show the session still hears
     session.lang = 'en-US';
     session.maxAlternatives = 3;
+    const listenQuietly = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => {
+        if (rec !== session) return;
+        onLog(`nothing for ${QUIET_RESTART_MS}ms, a fresh session`);
+        rec = null;
+        try { session.abort(); } catch (e) { /* already ended */ }
+        timer = setTimeout(begin, RESTART_DELAY_MS);
+      }, QUIET_RESTART_MS);
+    };
     session.onresult = (e) => {
+      if (rec === session) listenQuietly();
       onLog(`result index ${e.resultIndex} of ${e.results.length}, handled ${handled}` + (rec === session ? '' : ' (old session)'));
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
@@ -102,7 +114,7 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
       // `handled` keeps a result that is delivered twice from acting twice.
       for (let i = Math.max(e.resultIndex, handled); i < e.results.length && rec === session; i++) {
         const result = e.results[i];
-        if (!result.isFinal) continue;
+        if (!result.isFinal || Array.from(result).every((alt) => !alt.confidence)) continue;
         handled = i + 1;
         results++;
         act(result);
@@ -120,12 +132,14 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
     session.onend = () => {
       onLog(`end after ${Date.now() - startedAt}ms, ${results} results`);
       if (rec !== session) return;
+      clearTimeout(quiet);
       const short = !results && lastError !== 'no-speech' && Date.now() - startedAt < SHORT_SESSION_MS;
       failures = short ? failures + 1 : 0;
       if (failures >= MAX_FAILURES) fail('it keeps ending at once');
       else timer = setTimeout(begin, RESTART_DELAY_MS);
     };
     onLog('start');
+    listenQuietly();
     try { session.start(); } catch (e) { fail(e.name || 'could not start'); }
   }
 
@@ -136,7 +150,6 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
       failures = 0;
       heard = '';
       actedAt = {};
-      sureAt = {};
       report();
       keepAwake();
       begin();

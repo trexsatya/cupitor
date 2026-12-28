@@ -8193,8 +8193,7 @@ Can you hear it?       &gt; ask()"></textarea>
       next: () => press('fbNext'), back: () => press('fbPrev'), again: () => press('fbPlayStep'), first: () => press('fbFirst'),
       play: () => { if (!playing()) press('fbPlay'); }, stop: () => { if (playing()) press('fbPlay'); },
     };
-    // With ?voicelog=1 in the address, the last speech events show at the top of the screen; ?voicelog=interim also
-    // shows the browser's partial guesses.
+    // With ?voicelog=1 in the address, the last speech events show at the top of the screen.
     function voiceLog() {
       if (!new URLSearchParams(location.search).has('voicelog')) return undefined;
       const box = document.createElement('div');
@@ -8235,7 +8234,6 @@ Can you hear it?       &gt; ask()"></textarea>
       Recognition,
       wakeLock: navigator.wakeLock,
       onLog: log,
-      interim: new URLSearchParams(location.search).get('voicelog') === 'interim',
       onCommand: (command) => {
         if (log) {
           const id = { next: 'fbNext', back: 'fbPrev', again: 'fbPlayStep', first: 'fbFirst', play: 'fbPlay', stop: 'fbPlay' }[command];

@@ -33,12 +33,12 @@ test('matchCommand accepts common mishearings and ignores other words', () => {
   for (const noise of ['', 'hello there', 'context', 'nextly', 'constructor', 'toString']) expect(matchCommand(noise)).toBeNull();
 });
 
-test('listens continuously in English, a result acting once, on its last command word', () => {
+test('listens continuously in English with partial guesses, a result acting on each command word in order', () => {
   const { voice, commands, state } = setup();
   voice.start();
-  expect(last()).toMatchObject({ started: true, continuous: true, interimResults: false, lang: 'en-US' });
+  expect(last()).toMatchObject({ started: true, continuous: true, interimResults: true, lang: 'en-US' });
   last().emit([['um back next']]);
-  expect(commands).toEqual(['next']);
+  expect(commands).toEqual(['back', 'next']);
   expect(state()).toEqual({ on: true, heard: 'next', error: '' });
 });
 
@@ -135,13 +135,15 @@ function hear(said) {
 test.each([
   ['a cumulative re-delivery', [['next'], ['next next', 200]], ['next']],
   ['a zero-confidence duplicate', [['next'], ['next', 900, 0]], ['next']],
+  ['a re-delivery with one more word', [['back'], ['back back', 300]], ['back']],
+  ['two words in one result', [['back back']], ['back', 'back']],
+  ['the same two words after 800 ms', [['back back'], ['back back', 800]], ['back', 'back', 'back', 'back']],
   ['a zero-confidence result and then the real one', [['next', 0, 0], ['next', 100]], ['next']],
   ['the same word twice within 800 ms', [['next'], ['next', 799]], ['next']],
   ['the same word after 800 ms', [['next'], ['next', 800]], ['next', 'next']],
   ['the same word again, a different one between', [['next'], ['back', 100], ['next', 100]], ['next', 'back']],
   ['two different words quickly', [['next'], ['back', 10]], ['next', 'back']],
-  ['only zero-confidence results', [['next', 0, 0], ['back', 100, 0], ['next', 1000, 0]], ['next', 'back', 'next']],
-  ['zero-confidence repeats 900 ms apart', [['next', 0, 0], ['next', 900, 0]], ['next', 'next']],
+  ['zero-confidence results are partial guesses', [['next', 0, 0], ['back', 100, 0], ['next', 1000, 0]], []],
 ])('%s', (name, said, expected) => {
   expect(hear(said)).toEqual(expected);
 });
@@ -241,16 +243,15 @@ test('onLog gets a line per event and says why a command acts or is dropped', ()
   expect(lines).toEqual([
     'start',
     'result index 0 of 1, handled 0', '  #0: "next" 0.90', '  next: acts',
-    'result index 1 of 2, handled 1', '  #1: "next" 0.90', expect.stringMatching(/^  next: dropped, acted \d+ms ago$/),
+    'result index 1 of 2, handled 1', '  #1: "next" 0.90', expect.stringMatching(/^  next: dropped, "next" acted \d+ms ago$/),
     'result index 2 of 3, handled 2', '  #2: "hello" 0.90', '  no command word',
   ]);
 });
 
-test('interim asks for partial guesses, which are logged and never act', () => {
+test('partial guesses are logged and never act', () => {
   const lines = [];
-  const { voice, commands } = setup({ onLog: (l) => lines.push(l), interim: true });
+  const { voice, commands } = setup({ onLog: (l) => lines.push(l) });
   voice.start();
-  expect(last().interimResults).toBe(true);
   last().onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'next next', confidence: 0 }], { isFinal: false })] });
   expect(commands).toEqual([]);
   expect(lines).toContain('  #0 interim: "next next" 0.00');
@@ -269,4 +270,27 @@ test('a session ends after each final result and a fresh one starts, since a lon
   expect(Fake.all.length).toBe(2);
   expect(last().started).toBe(true);
   expect(commands).toEqual(['next']);
+});
+
+test('a session that delivers nothing for 8 s is replaced; anything delivered, partial guesses too, restarts the wait', () => {
+  const { voice, commands, state } = setup();
+  voice.start();
+  const first = last();
+  jest.advanceTimersByTime(7000);
+  first.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'ne', confidence: 0.01 }], { isFinal: false })] });
+  jest.advanceTimersByTime(7999);
+  expect(first.aborted).toBe(false);
+  jest.advanceTimersByTime(1);
+  expect(first.aborted).toBe(true);
+  // Its late end does not start a second session.
+  first.onend();
+  jest.advanceTimersByTime(300);
+  expect(Fake.all.length).toBe(2);
+  expect(state()).toMatchObject({ on: true, error: '' });
+  last().emit([['next']]);
+  expect(commands).toEqual(['next']);
+  // Stopping clears the wait.
+  voice.stop();
+  jest.advanceTimersByTime(20000);
+  expect(Fake.all.length).toBe(2);
 });
