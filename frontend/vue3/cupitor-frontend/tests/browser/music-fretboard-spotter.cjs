@@ -148,9 +148,16 @@ async function main() {
     assert.equal(await dialog.getByRole('button', { name: 'Record Next' }).isDisabled(), false)
     await page.evaluate(() => { window.__blocked = false })
 
+    // Each prompt shows only as long as its recording takes, so every status text is noted as it is set.
+    await page.evaluate(() => {
+      window.__said = []
+      new MutationObserver(records => records.forEach(r => r.addedNodes.forEach(n => window.__said.push(n.textContent))))
+        .observe(document.getElementById('voiceTeachStatus'), { childList: true })
+    })
     await dialog.getByRole('button', { name: 'Record Next' }).click()
-    await page.waitForFunction(() => document.getElementById('voiceTeachStatus').textContent === 'Say it now (1 of 8)')
     await page.waitForFunction(() => document.getElementById('voiceTeachStatus').textContent === 'Next recorded.')
+    const said = await page.evaluate(() => window.__said)
+    for (const n of [1, 8]) assert.ok(said.includes(`Say it now (${n} of 8)`), `asks for recording ${n}: ${said.join(' | ')}`)
     assert.equal(await count('next'), '8 recorded')
     await record('Back', 'back')
     await record('Background', '_background_noise_')
