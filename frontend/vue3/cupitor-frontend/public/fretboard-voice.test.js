@@ -244,3 +244,13 @@ test('onLog gets a line per event and says why a command acts or is dropped', ()
     'result index 2 of 3, handled 2', '  #2: "hello" 0.90', '  no command word',
   ]);
 });
+
+test('interim asks for partial guesses, which are logged and never act', () => {
+  const lines = [];
+  const { voice, commands } = setup({ onLog: (l) => lines.push(l), interim: true });
+  voice.start();
+  expect(last().interimResults).toBe(true);
+  last().onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'next next', confidence: 0 }], { isFinal: false })] });
+  expect(commands).toEqual([]);
+  expect(lines).toContain('  #0 interim: "next next" 0.00');
+});

@@ -30,8 +30,9 @@ export function matchCommand(transcript) {
 // some browsers deliver a phrase more than once, so repeats close together are dropped. While on it holds a
 // screen wake lock from `wakeLock` (navigator.wakeLock), if there is one. onState({ on, heard, error })
 // reports each change: `heard` is the last command, `error` why it was turned off. onLog(line), if given,
-// receives one line per recognition event and per decision, for diagnosing what a browser delivers.
-export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, onLog = () => {} }) {
+// receives one line per recognition event and per decision, for diagnosing what a browser delivers; with
+// `interim` the browser also delivers its partial guesses, which are logged but never act.
+export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, onLog = () => {}, interim = false }) {
   let on = false, rec = null, timer = null, failures = 0, heard = '';
   let actedAt = {}, sureAt = {};   // by command: when it last acted, and was last heard with some confidence
   let lock = null, lockRequest = 0;
@@ -88,7 +89,7 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
     const session = new Recognition();
     rec = session;
     session.continuous = true;
-    session.interimResults = false;
+    session.interimResults = interim;
     session.lang = 'en-US';
     session.maxAlternatives = 3;
     session.onresult = (e) => {
