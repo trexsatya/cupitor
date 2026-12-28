@@ -235,8 +235,13 @@ async function main() {
     await say('first')
     assert.equal(await step(), 1)
 
-    // Forget all asks first; then the toggle uses speech recognition again, after a reload too.
+    // Save to file downloads the recordings; with none there is nothing to save.
     await openTeach()
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#voiceTeachSave').click()])
+    assert.equal(download.suggestedFilename(), 'voice-recordings.bin')
+    assert.ok(JSON.parse(require('fs').readFileSync(await download.path(), 'utf8')).includes('next'))
+
+    // Forget all asks first; then the toggle uses speech recognition again, after a reload too.
     page.once('dialog', d => d.dismiss())
     await page.locator('#voiceTeachForget').click()
     assert.equal(await count('next'), '8 recorded')
@@ -244,6 +249,8 @@ async function main() {
     await page.locator('#voiceTeachForget').click()
     await page.waitForFunction(() => document.getElementById('voiceTeachStatus').textContent === 'All recordings forgotten.')
     assert.equal(await count('next'), '0 recorded')
+    await page.locator('#voiceTeachSave').click()
+    await page.waitForFunction(() => document.getElementById('voiceTeachStatus').textContent === 'Nothing recorded yet.')
     await page.locator('#voiceTeachClose').click()
     await button.click()
     assert.equal(await status.textContent(), '🎤 Listening…')

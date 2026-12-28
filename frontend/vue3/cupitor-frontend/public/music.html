@@ -1571,6 +1571,7 @@ Can you hear it?       &gt; ask()"></textarea>
     <p id="voiceTeachStatus" role="status" aria-live="polite"></p>
     <p id="voiceTeachNeed"></p>
     <div class="timer-popup-buttons">
+      <button type="button" class="btn" id="voiceTeachSave">Save to file</button>
       <button type="button" class="btn" id="voiceTeachForget">Forget all</button>
       <button type="button" class="btn" id="voiceTeachClose">Close</button>
     </div>
@@ -8340,7 +8341,7 @@ Can you hear it?       &gt; ask()"></textarea>
 
     // The Teach voice dialog. It only loads the engine once a recording starts.
     const EXAMPLES_PER_TAKE = 8, PAUSE_MS = 700;
-    const dialog = byId('voiceTeach'), teachStatus = byId('voiceTeachStatus'), forget = byId('voiceTeachForget');
+    const dialog = byId('voiceTeach'), teachStatus = byId('voiceTeachStatus'), forget = byId('voiceTeachForget'), save = byId('voiceTeachSave');
     let recording = false, take = 0, releaseModal = null, opener = null;
     const nameOf = (label) => (label === NOISE_LABEL ? 'Background' : label === OTHER_LABEL ? 'Other talk'
       : label[0].toUpperCase() + label.slice(1));
@@ -8373,6 +8374,7 @@ Can you hear it?       &gt; ask()"></textarea>
         record.disabled = recording;
       }
       forget.disabled = recording;
+      save.disabled = recording;
       const missing = missingLabels(counts);
       byId('voiceTeachNeed').textContent = missing.length
         ? `Still needed before it can be used: ${missing.map((l) => nameOf(l).toLowerCase()).join(', ')} (at least 4 recordings each).`
@@ -8436,6 +8438,19 @@ Can you hear it?       &gt; ask()"></textarea>
         teachStatus.textContent = 'All recordings forgotten.';
       } catch (e) { teachStatus.textContent = problem(e); }
       showCounts();
+    });
+    // Saves the recordings as a file, to keep or to move to another device.
+    save.addEventListener('click', async () => {
+      try {
+        const bytes = await engine.saved();
+        if (!bytes) { teachStatus.textContent = 'Nothing recorded yet.'; return; }
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+        link.download = 'voice-recordings.bin';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        teachStatus.textContent = 'Saved as voice-recordings.bin.';
+      } catch (e) { teachStatus.textContent = problem(e); }
     });
     // Typing in the dialog does not reach the page's keyboard shortcuts.
     dialog.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key.length === 1) e.stopPropagation(); });

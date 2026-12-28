@@ -180,8 +180,14 @@ export function createSpotterEngine() {
     return queue(halt);
   }
 
+  // The recordings as one file's bytes, or null when there are none.
+  async function saved() {
+    await load();
+    return queue(() => examples());
+  }
+
   return {
-    load, prepare, collect, forget, ready, listen, stop,
+    load, prepare, collect, forget, ready, listen, stop, saved,
     counts: () => (transfer ? ownCounts() : savedCounts()),
     taught: () => !!transfer && !missingLabels(ownCounts()).length,
     wasTaught: () => !missingLabels(savedCounts()).length,
