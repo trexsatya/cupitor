@@ -1565,7 +1565,7 @@ Can you hear it?       &gt; ask()"></textarea>
     parseBarRange, renderAlignedSegments, clampSheetZoom, stepSheetZoom, readSheetZoom, writeSheetZoom, wheelZoomSteps,
     SHEET_ZOOM_MIN, SHEET_ZOOM_MAX, SHEET_ZOOM_KEY } from './music-render.js';
   import { init as initFretboard } from './fretboard-panel.js';
-  import { createVoiceControl } from './fretboard-voice.js';
+  import { createVoiceControl, describeSupport } from './fretboard-voice.js';
   import { noteCountOfXml } from './fingering-notes.js';
   import { chordDisplayName } from './music-chords.js';
   import { parseScript, describeStep, tempoForPass, COMMANDS, renameTagInScript, renamePhraseInScript,
@@ -8193,9 +8193,13 @@ Can you hear it?       &gt; ask()"></textarea>
       next: () => press('fbNext'), back: () => press('fbPrev'), again: () => press('fbPlayStep'), first: () => press('fbFirst'),
       play: () => { if (!playing()) press('fbPlay'); }, stop: () => { if (playing()) press('fbPlay'); },
     };
+    // Trials, by address: ?voicebias=1 biases recognition towards the command words, ?voicelocal=1 recognises
+    // on the device, fetching the language pack if needed.
+    const params = new URLSearchParams(location.search);
+    const local = params.has('voicelocal');
     // With ?voicelog=1 in the address, the last speech events show at the top of the screen.
     function voiceLog() {
-      if (!new URLSearchParams(location.search).has('voicelog')) return undefined;
+      if (!params.has('voicelog')) return undefined;
       const box = document.createElement('div');
       box.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;max-height:40vh;overflow:auto;'
         + 'background:rgba(0,0,0,.8);color:#fff;pointer-events:none';
@@ -8233,6 +8237,8 @@ Can you hear it?       &gt; ask()"></textarea>
     const voice = createVoiceControl({
       Recognition,
       wakeLock: navigator.wakeLock,
+      Phrase: params.has('voicebias') ? window.SpeechRecognitionPhrase : undefined,
+      local,
       onLog: log,
       onCommand: (command) => {
         if (log) {
@@ -8247,13 +8253,40 @@ Can you hear it?       &gt; ask()"></textarea>
         status.textContent = error || (on ? '🎤 Listening…' + (heard ? ' · heard: ' + heard : '') : '');
       },
     });
-    stopVoice = (why) => voice.stop(why);
-    check.addEventListener('change', () => { if (check.checked) voice.start(); else voice.stop(); });
-    const stopIfGone = () => { if (!strip.open || !strip.getClientRects().length) voice.stop(); };
+    // Also takes back a turn-on that is still waiting to start.
+    const stop = (why = '') => {
+      if (voice.isOn()) { voice.stop(why); return; }
+      if (!check.checked) return;
+      check.checked = false;
+      syncToggle(button);
+      status.textContent = why;
+    };
+    stopVoice = stop;
+    // The language pack can only be fetched from a tap, so this runs before anything else waits.
+    async function installLocal() {
+      if (typeof Recognition.install !== 'function') return;
+      const getting = 'Getting on-device speech…';
+      status.textContent = getting;
+      let outcome;
+      try { outcome = await Recognition.install({ langs: ['en-US'], processLocally: true }); }
+      catch (e) { outcome = `failed, ${e.name}`; }
+      if (status.textContent === getting) status.textContent = '';
+      if (log) log(`install(): ${outcome}`);
+    }
+    check.addEventListener('change', async () => {
+      if (!check.checked) { stop(); return; }
+      if (local) await installLocal();
+      if (log) {
+        log(navigator.userAgent);
+        describeSupport(Recognition, window.SpeechRecognitionPhrase).then((lines) => lines.forEach(log));
+      }
+      if (check.checked) voice.start();
+    });
+    const stopIfGone = () => { if (!strip.open || !strip.getClientRects().length) stop(); };
     strip.addEventListener('toggle', stopIfGone);
     // A strip inside something that is closed has no box, which a ResizeObserver reports.
     if (window.ResizeObserver) new ResizeObserver(stopIfGone).observe(strip);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) voice.stop('Voice stopped: the page was hidden'); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stop('Voice stopped: the page was hidden'); });
   })();
   // Tool drawer: the Chords, Motifs, Phrases, Rhythm, Script and Variations panels as tabs over the sheet's right side.
   // --pb-h is the playback bar's height, which the drawer hangs below.

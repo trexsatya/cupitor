@@ -34,6 +34,21 @@ function fakeRecognition() {
     // Each word is its own session, as a phone ends one after speech.
     window.__rec.at(-1).onend()
   }
+  // A partial guess: the browser's reading of a phrase before it settles on one.
+  window.__guess = text => {
+    const result = Object.assign([{ transcript: text, confidence: 0.01 }], { isFinal: false })
+    window.__rec.at(-1).onresult({ resultIndex: 0, results: [result] })
+  }
+}
+
+// On top of the fake: phrases, on-device recognition, and a language pack whose install the test finishes.
+function modernRecognition() {
+  const R = window.SpeechRecognition
+  R.prototype.phrases = null
+  R.prototype.processLocally = false
+  window.SpeechRecognitionPhrase = class { constructor(phrase, boost) { this.phrase = phrase; this.boost = boost } }
+  R.available = async () => 'downloadable'
+  R.install = () => new Promise(done => { window.__installed = () => done(true) })
 }
 
 async function open(browser, init, query = '') {
@@ -79,6 +94,13 @@ async function main() {
     if (shot) { await page.locator('.fb-transport').scrollIntoViewIfNeeded(); await page.screenshot({ path: shot }) }
     await say('Next.')
     assert.equal(await step(), 3)
+    await say('back')
+    assert.equal(await step(), 2)
+    // A partial guess acts at once; the final result for the same phrase does not act again.
+    await page.evaluate(() => window.__guess('next'))
+    assert.equal(await step(), 3, 'a partial guess steps at once')
+    await say('next')
+    assert.equal(await step(), 3, 'its final result does not step again')
     await say('back')
     assert.equal(await step(), 2)
     await say('hello there, context')
@@ -145,9 +167,10 @@ async function main() {
     // Given ?voicelog=1, the speech events and what each did show on screen.
     const logged = await open(browser, fakeRecognition, '&voicelog=1')
     await logged.page.locator('#fbVoiceBtn').click()
+    await logged.page.waitForFunction(() => /\d start\n/.test(document.getElementById('voiceLog').textContent + '\n'))
     await logged.page.evaluate(() => window.__say('next'))
     const log = await logged.page.locator('#voiceLog').textContent()
-    for (const line of ['start', '#0: "next"', 'next: acts', 'page: next → #fbNext, step label "1 / ', 'end after'])
+    for (const line of ['Mozilla/', 'phrases: no', 'on-device: no', 'available(): no such method', 'start', '#0: "next"', 'next: acts', 'page: next → #fbNext, step label "1 / ', 'end after'])
       assert.ok(log.includes(line), `the log shows ${line}:\n${log}`)
     // Copy log puts the log on the clipboard.
     await logged.page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:3000' })
@@ -158,6 +181,36 @@ async function main() {
     if (process.env.LOG_SHOT) await logged.page.screenshot({ path: process.env.LOG_SHOT })
     assert.deepEqual(logged.errors, [])
     await logged.page.context().close()
+
+    // Given ?voicelocal=1 and ?voicebias=1, when the mic is turned on, then the language pack is fetched first
+    // and sessions recognise on the device, biased towards the command words.
+    const trial = await open(browser, `(${fakeRecognition})();(${modernRecognition})()`, '&voicelocal=1&voicebias=1&voicelog=1')
+    const tButton = trial.page.locator('#fbVoiceBtn'), tStatus = trial.page.locator('#fbVoiceStatus')
+    await tButton.click()
+    assert.equal(await tStatus.textContent(), 'Getting on-device speech…')
+    assert.equal(await trial.page.evaluate(() => window.__rec.length), 0, 'nothing listens while the pack is fetched')
+    // The page is hidden while it waits: the turn-on is taken back and nothing starts later.
+    await trial.page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      delete document.hidden
+    })
+    assert.equal(await tButton.getAttribute('aria-pressed'), 'false')
+    assert.equal(await tStatus.textContent(), 'Voice stopped: the page was hidden')
+    await trial.page.evaluate(() => window.__installed())
+    await trial.page.waitForFunction(() => document.getElementById('voiceLog').textContent.includes('install(): true'))
+    assert.equal(await trial.page.evaluate(() => window.__rec.length), 0, 'a turn-on taken back does not start')
+    await tButton.click()
+    await trial.page.evaluate(() => window.__installed())
+    await trial.page.waitForFunction(() => window.__rec.length === 1)
+    assert.deepEqual(await trial.page.evaluate(() => ({ local: window.__rec[0].processLocally, phrases: window.__rec[0].phrases.map(p => p.phrase) })),
+      { local: true, phrases: ['next', 'back', 'again', 'play', 'stop', 'first'] })
+    assert.equal(await tStatus.textContent(), '🎤 Listening…')
+    const tLog = await trial.page.locator('#voiceLog').textContent()
+    for (const line of ['phrases: yes', 'on-device: yes', 'available() on-device: downloadable'])
+      assert.ok(tLog.includes(line), `the log shows ${line}:\n${tLog}`)
+    assert.deepEqual(trial.errors, [])
+    await trial.page.context().close()
 
     const plain = await open(browser, () => { window.SpeechRecognition = window.webkitSpeechRecognition = undefined })
     assert.equal(await plain.page.locator('#fbVoiceBtn').isVisible(), false, 'no recognition API, no toggle')

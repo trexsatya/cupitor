@@ -1,4 +1,4 @@
-import { matchCommand, createVoiceControl } from './fretboard-voice.js';
+import { matchCommand, createVoiceControl, describeSupport } from './fretboard-voice.js';
 
 class Fake {
   static all = [];
@@ -11,6 +11,14 @@ class Fake {
     const results = entries.map((alts) => Object.assign(alts.map((transcript) => ({ transcript, confidence })), { isFinal: true }));
     this.onresult({ resultIndex, results });
   }
+  // The whole result list: a string is a partial guess, a list of alternatives a final result.
+  deliver(entries, resultIndex = 0) {
+    const results = entries.map((entry) => (typeof entry === 'string'
+      ? Object.assign([{ transcript: entry, confidence: 0.01 }], { isFinal: false })
+      : Object.assign(entry.map((transcript) => ({ transcript, confidence: 0.9 })), { isFinal: true })));
+    this.onresult({ resultIndex, results });
+  }
+  guess(transcript) { this.deliver([transcript]); }
 }
 const last = () => Fake.all[Fake.all.length - 1];
 
@@ -50,11 +58,177 @@ test('takes the first alternative that has a command, and skips results already 
   expect(commands).toEqual(['next', 'back']);
 });
 
-test('interim results do nothing', () => {
+test('a partial guess acts at once, and its final result does not act again', () => {
+  const { voice, commands, state } = setup();
+  voice.start();
+  last().guess('next');
+  expect(commands).toEqual(['next']);
+  expect(state()).toEqual({ on: true, heard: 'next', error: '' });
+  expect(last().stopped).toBeUndefined();
+  last().emit([['next']]);
+  expect(commands).toEqual(['next']);
+  expect(last().stopped).toBe(true);
+});
+
+test.each([
+  ['words added to a guess act as they come', ['back', 'back back', 'back back next'], 'back back next', ['back', 'back', 'next']],
+  ['a guess that loses its word and finds it again acts once', ['next', 'neck', 'next'], 'next', ['next']],
+  ['a final result acts on the words its guesses missed', ['back'], 'back next', ['back', 'next']],
+  ['a final result with fewer words than its guesses does nothing more', ['back back'], 'back', ['back', 'back']],
+  ['a guess with no command word waits for the final result', ['ne', 'neck'], 'next', ['next']],
+])('%s', (name, guesses, final, expected) => {
   const { voice, commands } = setup();
   voice.start();
-  last().onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'next' }], { isFinal: false })] });
-  expect(commands).toEqual([]);
+  for (const g of guesses) last().guess(g);
+  last().emit([[final]]);
+  expect(commands).toEqual(expected);
+});
+
+test('a word said again acts on its guess, however soon, and not again on its final result', () => {
+  const { voice, commands } = setup();
+  voice.start();
+  for (let i = 0; i < 5; i++) {
+    last().guess('next');
+    jest.advanceTimersByTime(600);
+    last().emit([['next']]);
+    last().onend();
+    jest.advanceTimersByTime(300);
+  }
+  expect(commands).toEqual(['next', 'next', 'next', 'next', 'next']);
+  // In one session too: a final result, then a guess 400 ms later and its final result.
+  last().deliver([['next'], 'next'], 1);
+  jest.advanceTimersByTime(600);
+  last().deliver([['next'], ['next']], 1);
+  expect(commands).toHaveLength(6);
+});
+
+// Each step is the whole result list; then the commands so far.
+test.each([
+  ['two guesses merge into one final result', [['next', ' back'], [['next back']]], ['next', 'back']],
+  ['a second word comes as its own guess, then both merge', [['back'], ['back', ' back'], [['back back']]], ['back', 'back']],
+  ['one guess splits in two', [['next back'], ['next', ' back'], [['next'], ' back'], [['next'], ['back']]], ['next', 'back']],
+  ['the first part becomes final while the rest is a guess', [['next', ' back'], [['next'], ' back next'], [['next'], ['back next']]], ['next', 'back', 'next']],
+  ['a final result without the word its guess had does not hide the next phrase', [['next'], [['neck']], [['neck'], 'next']], ['next', 'next']],
+  ['a final result that revises a guess to another command acts on that one too', [['back'], [['next']]], ['back', 'next']],
+  ['a guess that finds an earlier word late acts on that word', [['neck back'], ['next back'], [['next back']]], ['back', 'next']],
+  ['a zero-confidence final result before a new phrase does not hide it', [['next'], [[]], [[], 'back'], [[], ['back']]], ['next', 'back']],
+  ['a final result after a result that is still a guess acts', [['next'], ['next', ['back']]], ['next', 'back']],
+  ['a final result with fewer words leaves nothing over for the next phrase', [['back back'], [['back']], [['back'], 'back']], ['back', 'back', 'back']],
+])('%s', (name, steps, expected) => {
+  const { voice, commands } = setup();
+  voice.start();
+  for (const step of steps) last().deliver(step);
+  expect(commands).toEqual(expected);
+});
+
+test('a phrase delivered again after a late final result is dropped', () => {
+  const { voice, commands } = setup();
+  voice.start();
+  last().guess('next');
+  jest.advanceTimersByTime(3000);
+  last().emit([['next']]);
+  jest.advanceTimersByTime(200);
+  last().emit([['next'], ['next']], 1);
+  expect(commands).toEqual(['next']);
+});
+
+test('a command that turns listening off ends the result there', () => {
+  const commands = [];
+  const voice = createVoiceControl({ Recognition: Fake, onState: () => {}, onCommand: (c) => { commands.push(c); voice.stop(); } });
+  voice.start();
+  last().deliver([['next'], ['back'], 'first']);
+  expect(commands).toEqual(['next']);
+});
+
+test('a session that acted on a guess and ended at once is not a failure', () => {
+  const { voice, state } = setup();
+  voice.start();
+  for (let i = 0; i < 4; i++) { jest.advanceTimersByTime(100); last().guess('next'); last().onend(); jest.advanceTimersByTime(300); }
+  expect(state()).toMatchObject({ on: true, error: '' });
+});
+
+class Phrase { constructor(phrase, boost) { this.phrase = phrase; this.boost = boost; } }
+class Modern extends Fake { constructor() { super(); this.phrases = []; this.processLocally = false; } }
+const endWith = (error) => { last().onerror({ error }); last().onend(); jest.advanceTimersByTime(300); };
+
+test('with a phrase class, each session is biased towards the command words', () => {
+  const { voice } = setup({ Recognition: Modern, Phrase });
+  voice.start();
+  expect(last().phrases.map((p) => p.phrase)).toEqual(['next', 'back', 'again', 'play', 'stop', 'first']);
+  expect(last().phrases.every((p) => p.boost > 0 && p.boost <= 10)).toBe(true);
+  expect(last().processLocally).toBe(false);
+});
+
+test('a browser that refuses the phrases goes on without them', () => {
+  const { voice, commands, state } = setup({ Recognition: Modern, Phrase });
+  voice.start();
+  endWith('phrases-not-supported');
+  expect(Fake.all).toHaveLength(2);
+  expect(last().phrases).toEqual([]);
+  expect(state()).toEqual({ on: true, heard: '', error: '' });
+  last().emit([['next']]);
+  expect(commands).toEqual(['next']);
+});
+
+test('refusals are not failures, and turning it on again tries both again', () => {
+  const { voice, state } = setup({ Recognition: Modern, Phrase, local: true });
+  voice.start();
+  endWith('phrases-not-supported');
+  endWith('service-not-allowed');
+  for (let i = 0; i < 2; i++) { last().onend(); jest.advanceTimersByTime(300); }
+  expect(state()).toMatchObject({ on: true, error: '' });
+  expect(last()).toMatchObject({ phrases: [], processLocally: false });
+  voice.stop();
+  voice.start();
+  expect(last().phrases).toHaveLength(6);
+  expect(last().processLocally).toBe(true);
+});
+
+test('a phrase class that throws goes on without phrases', () => {
+  class Bad { constructor() { throw new TypeError('boost'); } }
+  const { voice, commands } = setup({ Recognition: Modern, Phrase: Bad });
+  voice.start();
+  expect(last().started).toBe(true);
+  last().emit([['next']]);
+  expect(commands).toEqual(['next']);
+});
+
+test('no phrases without a phrase class or on a browser without them', () => {
+  const plain = setup({ Phrase });
+  plain.voice.start();
+  expect(last().phrases).toBeUndefined();
+  const none = setup({ Recognition: Modern });
+  none.voice.start();
+  expect(last().phrases).toEqual([]);
+});
+
+test('local: sessions recognise on the device, and go back to the usual way if that fails', () => {
+  const { voice, state } = setup({ Recognition: Modern, local: true });
+  voice.start();
+  expect(last().processLocally).toBe(true);
+  endWith('service-not-allowed');
+  expect(Fake.all).toHaveLength(2);
+  expect(last().processLocally).toBe(false);
+  expect(state()).toEqual({ on: true, heard: '', error: '' });
+  // Refused the usual way too: off, with the message.
+  last().onerror({ error: 'service-not-allowed' });
+  expect(state()).toEqual({ on: false, heard: '', error: 'Speech recognition is not allowed here' });
+});
+
+test('describeSupport says what the browser offers', async () => {
+  expect(await describeSupport(Fake)).toEqual(['phrases: no', 'on-device: no', 'available(): no such method']);
+  class Full extends Modern {
+    static available = jest.fn(async ({ processLocally }) => (processLocally ? 'downloadable' : 'available'));
+  }
+  Full.prototype.phrases = null;
+  Full.prototype.processLocally = false;
+  expect(await describeSupport(Full, Phrase)).toEqual([
+    'phrases: yes', 'on-device: yes', 'available() on-device: downloadable', 'available() usual: available',
+  ]);
+  expect(Full.available).toHaveBeenCalledWith({ langs: ['en-US'], processLocally: true });
+  expect(await describeSupport(Full)).toContain('phrases: no phrase class');
+  class Throws extends Fake { static available() { return Promise.reject(Object.assign(new Error('x'), { name: 'InvalidStateError' })); } }
+  expect(await describeSupport(Throws)).toContain('available() on-device: failed, InvalidStateError');
 });
 
 test('starts again when a session ends while on, also after silence', () => {
@@ -248,13 +422,23 @@ test('onLog gets a line per event and says why a command acts or is dropped', ()
   ]);
 });
 
-test('partial guesses are logged and never act', () => {
+test('the log says when a command acts on a partial guess', () => {
   const lines = [];
-  const { voice, commands } = setup({ onLog: (l) => lines.push(l) });
+  const { voice } = setup({ onLog: (l) => lines.push(l) });
   voice.start();
-  last().onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'next next', confidence: 0 }], { isFinal: false })] });
-  expect(commands).toEqual([]);
-  expect(lines).toContain('  #0 interim: "next next" 0.00');
+  last().guess('next');
+  last().guess('next next');
+  last().emit([['next next']]);
+  expect(lines).toEqual([
+    'start',
+    'result index 0 of 1, handled 0', '  #0 interim: "next" 0.01', '  next: acts on a partial guess',
+    'result index 0 of 1, handled 0', '  #0 interim: "next next" 0.01', '  next: acts on a partial guess',
+    'result index 0 of 1, handled 0', '  #0: "next next" 0.90', '  next next: acted already',
+  ]);
+  lines.length = 0;
+  last().deliver([['next next'], 'back']);
+  last().deliver([['next next'], ['first']], 1);
+  expect(lines.filter((l) => l.includes('act'))).toEqual(['  back: acts on a partial guess', '  first: acts']);
 });
 
 test('a session ends after each final result and a fresh one starts, since a long session can go deaf', () => {
