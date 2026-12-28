@@ -229,3 +229,18 @@ test('a refused wake lock changes nothing', async () => {
   voice.stop();
   expect(state()).toEqual({ on: false, heard: '', error: '' });
 });
+
+test('onLog gets a line per event and says why a command acts or is dropped', () => {
+  const lines = [];
+  const { voice } = setup({ onLog: (l) => lines.push(l) });
+  voice.start();
+  last().emit([['next']]);
+  last().emit([['next'], ['next']], 1);
+  last().emit([['next'], ['next'], ['hello']], 2);
+  expect(lines).toEqual([
+    'start',
+    'result index 0 of 1, handled 0', '  #0: "next" 0.90', '  next: acts',
+    'result index 1 of 2, handled 1', '  #1: "next" 0.90', expect.stringMatching(/^  next: dropped, acted \d+ms ago$/),
+    'result index 2 of 3, handled 2', '  #2: "hello" 0.90', '  no command word',
+  ]);
+});

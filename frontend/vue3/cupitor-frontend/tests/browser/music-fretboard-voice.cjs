@@ -35,12 +35,12 @@ function fakeRecognition() {
   }
 }
 
-async function open(browser, init) {
+async function open(browser, init, query = '') {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message))
   page.setDefaultTimeout(20000); await page.route('**/*', serveMusicApp(piece))
   await page.addInitScript(init)
-  await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
+  await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths' + query)
   await page.locator('#osmdPreview svg .vf-notehead').first().waitFor()
   await page.locator('#toolsBtn').click()
   await page.locator('#fbTabBtn').click()
@@ -138,7 +138,19 @@ async function main() {
     assert.equal(await button.getAttribute('aria-pressed'), 'false')
     assert.equal(await status.textContent(), 'Microphone access is blocked')
     assert.deepEqual(errors, [])
+    assert.equal(await page.locator('#voiceLog').count(), 0, 'no log without ?voicelog')
     await page.context().close()
+
+    // Given ?voicelog=1, the speech events and what each did show on screen.
+    const logged = await open(browser, fakeRecognition, '&voicelog=1')
+    await logged.page.locator('#fbVoiceBtn').click()
+    await logged.page.evaluate(() => window.__say('next'))
+    const log = await logged.page.locator('#voiceLog').textContent()
+    for (const line of ['start', '#0: "next"', 'next: acts', 'page: next → #fbNext, step label "1 / ', 'end after'])
+      assert.ok(log.includes(line), `the log shows ${line}:\n${log}`)
+    if (process.env.LOG_SHOT) await logged.page.screenshot({ path: process.env.LOG_SHOT })
+    assert.deepEqual(logged.errors, [])
+    await logged.page.context().close()
 
     const plain = await open(browser, () => { window.SpeechRecognition = window.webkitSpeechRecognition = undefined })
     assert.equal(await plain.page.locator('#fbVoiceBtn').isVisible(), false, 'no recognition API, no toggle')
