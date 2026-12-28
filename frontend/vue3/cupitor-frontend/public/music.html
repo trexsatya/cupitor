@@ -418,6 +418,13 @@
         #fretboardPanel .fb-step-lbl{white-space:nowrap}
         #fbVoiceBtn[hidden], #fretboardPanel .fb-voice-status:empty{display:none}
         #fretboardPanel .fb-voice-status{font-size:12px;color:var(--fg-555)}
+        /* The Teach voice dialog: a timer-popup whose box scrolls on a short screen. */
+        #voiceTeach[hidden]{display:none}
+        #voiceTeach .timer-popup-box{max-height:100%;overflow:auto;width:28em}
+        #voiceTeach .voice-teach-row{display:flex;gap:8px;align-items:center;margin:6px 0}
+        #voiceTeach .voice-teach-name{flex:1 1 auto;min-width:0}
+        #voiceTeach .voice-teach-count{font-size:12px;color:var(--fg-555);white-space:nowrap}
+        #voiceTeachStatus{font-weight:600;min-height:1.45em}
         /* The middle of the strip scrolls when the strip is bounded (the page sets --fb-scroll-max); the top and transport rows stay in view. */
         #fretboardPanel .fb-scroll{max-height:var(--fb-scroll-max,none);overflow:auto}
         /* Movement arrows: dashes march toward the arrowhead (up = right, down = left); the
@@ -1543,6 +1550,7 @@ Can you hear it?       &gt; ask()"></textarea>
           <label id="fbFingerStringLabel" class="fb-fingering-only"><input type="checkbox" id="fbFingerString" checked> String numbers</label>
           <label id="fbFingerTabLabel" class="fb-fingering-only" hidden><input type="checkbox" id="fbFingerTab"> Follow the score's tab</label>
           <button type="button" id="fbReset" class="fb-chip alt">Reset</button>
+          <button type="button" id="fbTeachVoice" class="fb-chip alt" title="Teach the voice commands your own words">Teach voice…</button>
           <label class="fb-speed" title="How fast ▶ Play moves from step to step">Speed <input type="range" id="fbSpeed" min="200" max="1400" value="700" aria-label="Playback speed"></label>
         </div>
       </span>
@@ -1551,6 +1559,22 @@ Can you hear it?       &gt; ask()"></textarea>
   <div id="ytPlayer" style="display:none"></div>
 </div>
 </div>
+</div>
+
+<!-- Teach voice: records the user's own words for the fretboard voice commands. -->
+<div id="voiceTeach" class="timer-popup" role="dialog" aria-modal="true" aria-labelledby="voiceTeachTitle" tabindex="-1" hidden>
+  <div class="timer-popup-box">
+    <h2 id="voiceTeachTitle">Teach voice</h2>
+    <p>For each command, say any short word or phrase you like, one or two words. Record takes 8 in a row.</p>
+    <p>Only the commands you record here are heard. Recording Other talk keeps ordinary speech from being taken for a command.</p>
+    <div id="voiceTeachRows"></div>
+    <p id="voiceTeachStatus" role="status" aria-live="polite"></p>
+    <p id="voiceTeachNeed"></p>
+    <div class="timer-popup-buttons">
+      <button type="button" class="btn" id="voiceTeachForget">Forget all</button>
+      <button type="button" class="btn" id="voiceTeachClose">Close</button>
+    </div>
+  </div>
 </div>
 
 <script type="module">
@@ -1566,6 +1590,8 @@ Can you hear it?       &gt; ask()"></textarea>
     SHEET_ZOOM_MIN, SHEET_ZOOM_MAX, SHEET_ZOOM_KEY } from './music-render.js';
   import { init as initFretboard } from './fretboard-panel.js';
   import { createVoiceControl, describeSupport } from './fretboard-voice.js';
+  import { createSpotterControl, missingLabels, voiceErrorMessage, COMMAND_WORDS, REQUIRED_WORDS, NOISE_LABEL, OTHER_LABEL } from './fretboard-spotter.js';
+  import { createSpotterEngine } from './fretboard-spotter-engine.js';
   import { noteCountOfXml } from './fingering-notes.js';
   import { chordDisplayName } from './music-chords.js';
   import { parseScript, describeStep, tempoForPass, COMMANDS, renameTagInScript, renamePhraseInScript,
@@ -8180,13 +8206,17 @@ Can you hear it?       &gt; ask()"></textarea>
     document.addEventListener('fullscreenchange', measure);
   })();
   // Fretboard voice commands: each command clicks the step row's button. The screen stays awake while it listens.
+  // A device that was taught the user's words listens for those; otherwise the browser's speech recognition does.
   // Listening ends when the page is hidden and when the strip stops showing (collapsed, or its sheet, tab or
   // preview closed).
   (function fretboardVoice() {
     const byId = (id) => document.getElementById(id);
     const button = byId('fbVoiceBtn'), check = byId('fbVoiceChk'), status = byId('fbVoiceStatus'), strip = byId('fretboardPanel');
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Recognition) { button.hidden = true; return; }
+    const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    byId('fbTeachVoice').hidden = !canRecord;
+    if (!Recognition && !canRecord) { button.hidden = true; return; }
+    const engine = createSpotterEngine();
     const press = (id) => byId(id).click();
     const playing = () => !!fbPanel && fbPanel.isPlaying();
     const commands = {
@@ -8234,25 +8264,29 @@ Can you hear it?       &gt; ask()"></textarea>
       };
     }
     const log = voiceLog();
-    const voice = createVoiceControl({
+    const onCommand = (command) => {
+      if (log) {
+        const id = { next: 'fbNext', back: 'fbPrev', again: 'fbPlayStep', first: 'fbFirst', play: 'fbPlay', stop: 'fbPlay' }[command];
+        log(`  page: ${command} → #${id}${byId(id).disabled ? ' (disabled)' : ''}, step label "${(byId('fbStepLabel') || {}).textContent || ''}"`);
+      }
+      commands[command]();
+    };
+    const showState = (listening) => ({ on, heard, error, loading }) => {
+      check.checked = on;
+      syncToggle(button);
+      status.textContent = error || (!on ? '' : loading ? 'Getting voice ready…'
+        : `🎤 ${listening}…` + (heard ? ' · heard: ' + heard : ''));
+    };
+    const shared = { wakeLock: navigator.wakeLock, onLog: log, onCommand };
+    const webSpeech = Recognition && createVoiceControl({
+      ...shared,
       Recognition,
-      wakeLock: navigator.wakeLock,
       Phrase: params.has('voicebias') ? window.SpeechRecognitionPhrase : undefined,
       local,
-      onLog: log,
-      onCommand: (command) => {
-        if (log) {
-          const id = { next: 'fbNext', back: 'fbPrev', again: 'fbPlayStep', first: 'fbFirst', play: 'fbPlay', stop: 'fbPlay' }[command];
-          log(`  page: ${command} → #${id}${byId(id).disabled ? ' (disabled)' : ''}, step label "${(byId('fbStepLabel') || {}).textContent || ''}"`);
-        }
-        commands[command]();
-      },
-      onState: ({ on, heard, error }) => {
-        check.checked = on;
-        syncToggle(button);
-        status.textContent = error || (on ? '🎤 Listening…' + (heard ? ' · heard: ' + heard : '') : '');
-      },
+      onState: showState('Listening'),
     });
+    const spotter = createSpotterControl({ ...shared, engine, onState: showState('Listening for your words') });
+    let voice = spotter;   // the one last turned on
     // Also takes back a turn-on that is still waiting to start.
     const stop = (why = '') => {
       if (voice.isOn()) { voice.stop(why); return; }
@@ -8275,6 +8309,18 @@ Can you hear it?       &gt; ask()"></textarea>
     }
     check.addEventListener('change', async () => {
       if (!check.checked) { stop(); return; }
+      if (canRecord && engine.wasTaught()) {
+        voice = spotter;
+        if (log) log(navigator.userAgent);
+        voice.start();
+        return;
+      }
+      if (!webSpeech) {
+        check.checked = false;
+        openTeach(button);
+        return;
+      }
+      voice = webSpeech;
       if (local) await installLocal();
       if (log) {
         log(navigator.userAgent);
@@ -8282,6 +8328,105 @@ Can you hear it?       &gt; ask()"></textarea>
       }
       if (check.checked) voice.start();
     });
+
+    // The Teach voice dialog. It only loads the engine once a recording starts.
+    const EXAMPLES_PER_TAKE = 8, PAUSE_MS = 700;
+    const dialog = byId('voiceTeach'), teachStatus = byId('voiceTeachStatus'), forget = byId('voiceTeachForget');
+    let recording = false, take = 0, releaseModal = null, opener = null;
+    const nameOf = (label) => (label === NOISE_LABEL ? 'Background' : label === OTHER_LABEL ? 'Other talk'
+      : label[0].toUpperCase() + label.slice(1));
+    const notes = { [NOISE_LABEL]: 'the room or guitar, no talking', [OTHER_LABEL]: 'anything else you say aloud' };
+    const rows = [...COMMAND_WORDS, NOISE_LABEL, OTHER_LABEL].map((label) => {
+      const row = document.createElement('div');
+      row.className = 'voice-teach-row';
+      row.dataset.label = label;
+      const name = document.createElement('span');
+      name.className = 'voice-teach-name';
+      const needed = REQUIRED_WORDS.includes(label) || label === NOISE_LABEL;
+      name.textContent = nameOf(label) + (notes[label] ? `: ${notes[label]}` : '') + (needed ? ' (needed)' : '');
+      const count = document.createElement('span');
+      count.className = 'voice-teach-count';
+      const record = document.createElement('button');
+      record.type = 'button';
+      record.className = 'btn';
+      record.textContent = 'Record';
+      record.setAttribute('aria-label', `Record ${nameOf(label)}`);
+      record.addEventListener('click', () => recordTake(label));
+      row.append(name, count, record);
+      byId('voiceTeachRows').appendChild(row);
+      return { label, count, record };
+    });
+    const problem = (e) => voiceErrorMessage(e).replace(/^Voice stopped/, 'That did not work');
+    function showCounts() {
+      const counts = engine.counts();
+      for (const { label, count, record } of rows) {
+        count.textContent = `${counts[label] || 0} recorded`;
+        record.disabled = recording;
+      }
+      forget.disabled = recording;
+      const missing = missingLabels(counts);
+      byId('voiceTeachNeed').textContent = missing.length
+        ? `Still needed before it can be used: ${missing.map((l) => nameOf(l).toLowerCase()).join(', ')} (at least 4 recordings each).`
+        : 'Ready. Turn on 🎤 Voice to use your words.';
+    }
+    async function recordTake(label) {
+      if (recording) return;
+      recording = true;
+      const mine = ++take;
+      const going = () => mine === take && !document.hidden;
+      showCounts();
+      // A disabled button drops the focus; it stays in the dialog.
+      dialog.focus();
+      try {
+        teachStatus.textContent = 'Getting voice ready…';
+        await engine.prepare();
+        for (let n = 1; n <= EXAMPLES_PER_TAKE && going(); n++) {
+          teachStatus.textContent = `Get ready (${n} of ${EXAMPLES_PER_TAKE})`;
+          await new Promise((done) => setTimeout(done, PAUSE_MS));
+          if (!going()) break;
+          teachStatus.textContent = `${label === NOISE_LABEL ? 'Listening to the room' : 'Say it now'} (${n} of ${EXAMPLES_PER_TAKE})`;
+          await engine.collect(label);
+          showCounts();
+        }
+        teachStatus.textContent = going() ? `${nameOf(label)} recorded.` : 'Recording stopped.';
+      } catch (e) {
+        if (log) log(`teach failed: ${e && e.name} ${e && e.message}`);
+        teachStatus.textContent = problem(e);
+      }
+      recording = false;
+      showCounts();
+    }
+    // In fullscreen only the fullscreen element is drawn, so the dialog goes inside it.
+    const placeDialog = () => (document.fullscreenElement || document.body).appendChild(dialog);
+    function openTeach(from) {
+      stop();
+      opener = from;
+      placeDialog();
+      if (!recording) teachStatus.textContent = '';
+      showCounts();
+      dialog.hidden = false;
+      releaseModal = openModal(dialog, { close: closeTeach });
+      (rows.find((r) => !r.record.disabled)?.record || byId('voiceTeachClose')).focus();
+    }
+    function closeTeach() {
+      take++;
+      dialog.hidden = true;
+      releaseModal();
+      opener.focus();
+    }
+    byId('fbTeachVoice').addEventListener('click', () => openTeach(byId('fbMoreMenuBtn')));
+    byId('voiceTeachClose').addEventListener('click', closeTeach);
+    forget.addEventListener('click', async () => {
+      if (!window.confirm('Forget all your voice recordings on this device?')) return;
+      try {
+        await engine.forget();
+        teachStatus.textContent = 'All recordings forgotten.';
+      } catch (e) { teachStatus.textContent = problem(e); }
+      showCounts();
+    });
+    // Typing in the dialog does not reach the page's keyboard shortcuts.
+    dialog.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key.length === 1) e.stopPropagation(); });
+    document.addEventListener('fullscreenchange', () => { if (!dialog.hidden) placeDialog(); });
     const stopIfGone = () => { if (!strip.open || !strip.getClientRects().length) stop(); };
     strip.addEventListener('toggle', stopIfGone);
     // A strip inside something that is closed has no box, which a ResizeObserver reports.

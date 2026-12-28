@@ -35,6 +35,28 @@ function without(list, had) {
   });
 }
 
+// A screen wake lock from `wakeLock` (navigator.wakeLock), if there is one, held from hold() to release().
+export function screenLock(wakeLock) {
+  let lock = null, lockRequest = 0;
+  const unlock = (held) => { held.release().catch(() => {}); };
+  return {
+    hold() {
+      if (!wakeLock) return;
+      const request = ++lockRequest;
+      // A lock granted after release() is given back. A refusal leaves voice working without one.
+      wakeLock.request('screen').then((held) => {
+        if (request === lockRequest) lock = held;
+        else unlock(held);
+      }).catch(() => {});
+    },
+    release() {
+      lockRequest++;
+      if (lock) unlock(lock);
+      lock = null;
+    },
+  };
+}
+
 // PURE: the command of the first command word in `transcript`, or null.
 export function matchCommand(transcript) {
   return commandsIn(transcript)[0] || null;
@@ -83,26 +105,12 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
   let on = false, rec = null, timer = null, quiet = null, failures = 0, heard = '';
   let biased = false, onDevice = false;   // each turns off once the browser refuses it
   let actedAt = {};   // by command words ('back back'): when they last acted
-  let lock = null, lockRequest = 0;
+  const awake = screenLock(wakeLock);
 
   const report = (error = '') => onState({ on, heard, error });
 
-  const unlock = (held) => { held.release().catch(() => {}); };
-
-  function keepAwake() {
-    if (!wakeLock) return;
-    const request = ++lockRequest;
-    // A lock granted after listening ended is given back. A refusal leaves voice working without one.
-    wakeLock.request('screen').then((held) => {
-      if (request === lockRequest && on) lock = held;
-      else unlock(held);
-    }).catch(() => {});
-  }
-
   function release() {
-    lockRequest++;
-    if (lock) unlock(lock);
-    lock = null;
+    awake.release();
     clearTimeout(timer);
     clearTimeout(quiet);
     const old = rec;
@@ -233,7 +241,7 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
       biased = !!Phrase;
       onDevice = !!local;
       report();
-      keepAwake();
+      awake.hold();
       begin();
     },
     stop(why = '') {

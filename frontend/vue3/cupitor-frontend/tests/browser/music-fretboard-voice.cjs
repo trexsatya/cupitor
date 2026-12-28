@@ -1,6 +1,6 @@
 // Fretboard voice commands: given a piece is open on a phone's Fretboard sheet and the mic toggle is on,
 // when a command word is heard, then the matching step button acts; other words do nothing. Listening ends
-// when the sheet closes, the page is hidden or the practice time is up, the screen is kept awake while it listens, and a browser without speech recognition shows no toggle.
+// when the sheet closes, the page is hidden or the practice time is up, the screen is kept awake while it listens, and a browser without speech recognition or a microphone shows no toggle.
 // The recognition API is a fake that the test feeds with results.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
@@ -216,8 +216,11 @@ async function main() {
     assert.deepEqual(trial.errors, [])
     await trial.page.context().close()
 
-    const plain = await open(browser, () => { window.SpeechRecognition = window.webkitSpeechRecognition = undefined })
-    assert.equal(await plain.page.locator('#fbVoiceBtn').isVisible(), false, 'no recognition API, no toggle')
+    const plain = await open(browser, () => {
+      window.SpeechRecognition = window.webkitSpeechRecognition = undefined
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined })
+    })
+    assert.equal(await plain.page.locator('#fbVoiceBtn').isVisible(), false, 'no recognition API and no microphone, no toggle')
     assert.deepEqual(plain.errors, [])
     console.log('Fretboard voice commands step, play and stop, and the toggle follows the sheet and the page')
   } finally { await browser.close() }
