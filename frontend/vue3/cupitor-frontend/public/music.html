@@ -416,7 +416,7 @@
         #fretboardPanel .fb-transport .fb-shapes{margin-left:8px}
         #fretboardPanel .fb-transport .menu-wrap{margin-left:auto}
         #fretboardPanel .fb-step-lbl{white-space:nowrap}
-        #fbVoiceBtn[hidden], #fretboardPanel .fb-voice-status:empty{display:none}
+        #fbVoiceBtn[hidden], #fbTeachVoice[hidden], #fretboardPanel .fb-voice-status:empty{display:none}
         #fretboardPanel .fb-voice-status{font-size:12px;color:var(--fg-555)}
         /* The Teach voice dialog: a timer-popup whose box scrolls on a short screen. */
         #voiceTeach[hidden]{display:none}
@@ -1498,6 +1498,7 @@ Can you hear it?       &gt; ask()"></textarea>
           <button type="button" class="btn toggle" data-for="fbOctave" title="Place notes at their written octave (off = pitch-class shapes)"><span class="ic">🎯</span><span class="txt">Match octave</span></button>
           <button type="button" class="btn toggle" data-for="fbPlayable" title="Only physically playable voicings (fretted span ≤ 3)"><span class="ic">🖐️</span><span class="txt">Playable</span></button>
           <button type="button" class="btn toggle" data-for="fbNoteName" title="Label the dots with note names (off = fret numbers, or finger numbers with Fingering)"><span class="ic">🔤</span><span class="txt">Note names</span></button>
+          <button type="button" id="fbTeachVoice" class="btn" title="Teach the voice commands your own words"><span class="ic">🎓</span><span class="txt">Teach voice…</span></button>
           <input type="checkbox" id="fbSuppress" hidden>
           <input type="checkbox" id="fbOctave" checked hidden>
           <input type="checkbox" id="fbPlayable" checked hidden>
@@ -1550,7 +1551,6 @@ Can you hear it?       &gt; ask()"></textarea>
           <label id="fbFingerStringLabel" class="fb-fingering-only"><input type="checkbox" id="fbFingerString" checked> String numbers</label>
           <label id="fbFingerTabLabel" class="fb-fingering-only" hidden><input type="checkbox" id="fbFingerTab"> Follow the score's tab</label>
           <button type="button" id="fbReset" class="fb-chip alt">Reset</button>
-          <button type="button" id="fbTeachVoice" class="fb-chip alt" title="Teach the voice commands your own words">Teach voice…</button>
           <label class="fb-speed" title="How fast ▶ Play moves from step to step">Speed <input type="range" id="fbSpeed" min="200" max="1400" value="700" aria-label="Playback speed"></label>
         </div>
       </span>
@@ -8287,6 +8287,7 @@ Can you hear it?       &gt; ask()"></textarea>
     });
     const spotter = createSpotterControl({ ...shared, engine, onState: showState('Listening for your words') });
     let voice = spotter;   // the one last turned on
+    let askedToTeach = false;
     // Also takes back a turn-on that is still waiting to start.
     const stop = (why = '') => {
       if (voice.isOn()) { voice.stop(why); return; }
@@ -8319,6 +8320,14 @@ Can you hear it?       &gt; ask()"></textarea>
         check.checked = false;
         openTeach(button);
         return;
+      }
+      // Asked once per visit: teach, or go on with the browser's speech recognition.
+      if (canRecord && !askedToTeach) {
+        askedToTeach = true;
+        if (confirm('Voice hears you better once you teach it your own words.\n\nTeach it now?')) {
+          openTeach(button);
+          return;
+        }
       }
       voice = webSpeech;
       if (local) await installLocal();
@@ -8414,7 +8423,11 @@ Can you hear it?       &gt; ask()"></textarea>
       releaseModal();
       opener.focus();
     }
-    byId('fbTeachVoice').addEventListener('click', () => openTeach(byId('fbMoreMenuBtn')));
+    // The settings menu closes on a click; in the tool drawer its items are always shown and it has no button.
+    byId('fbTeachVoice').addEventListener('click', () => {
+      const settings = byId('fbSettingsMenuBtn');
+      openTeach(settings.getClientRects().length ? settings : byId('fbTeachVoice'));
+    });
     byId('voiceTeachClose').addEventListener('click', closeTeach);
     forget.addEventListener('click', async () => {
       if (!window.confirm('Forget all your voice recordings on this device?')) return;

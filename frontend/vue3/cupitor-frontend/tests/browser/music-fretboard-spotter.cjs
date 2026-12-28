@@ -101,7 +101,8 @@ async function main() {
     const pressed = () => button.getAttribute('aria-pressed')
     const count = label => dialog.locator(`[data-label="${label}"] .voice-teach-count`).textContent()
     const openTeach = async () => {
-      await openFbMenu(page, 'More')
+      // In the tool drawer the settings are always shown; elsewhere they are behind the ⚙ button.
+      if (!(await page.locator('#fbTeachVoice').isVisible())) await openFbMenu(page, 'Settings')
       await page.locator('#fbTeachVoice').click()
       await dialog.waitFor({ state: 'visible' })
     }
@@ -112,8 +113,21 @@ async function main() {
       assert.equal(await count(label), '8 recorded')
     }
 
-    // Given an untaught device, the toggle uses the browser's speech recognition and nothing is downloaded.
+    // Given an untaught device, turning Voice on asks to teach first; yes opens Teach voice and leaves Voice off.
+    let asked = ''
+    page.once('dialog', d => { asked = d.message(); d.accept() })
     await button.click()
+    await dialog.waitFor({ state: 'visible' })
+    assert.match(asked, /Teach it now\?/)
+    assert.equal(await pressed(), 'false')
+    assert.equal(await page.evaluate(() => window.__rec.length), 0, 'nothing listens')
+    await page.locator('#voiceTeachClose').click()
+
+    // It asks once per visit. Then the toggle uses the browser's speech recognition and nothing is downloaded.
+    page.once('dialog', d => { asked = 'asked again'; d.dismiss() })
+    await button.click()
+    assert.match(asked, /Teach it now\?/, 'no second question')
+    page.removeAllListeners('dialog')
     assert.equal(await status.textContent(), '🎤 Listening…')
     assert.equal(await page.evaluate(() => window.__rec.length), 1)
 
