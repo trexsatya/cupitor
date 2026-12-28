@@ -5,6 +5,7 @@ class Fake {
   constructor() { this.started = false; this.aborted = false; Fake.all.push(this); }
   start() { this.started = true; }
   abort() { this.aborted = true; }
+  stop() { this.stopped = true; }
   // One result per entry; an entry is a list of alternative transcripts.
   emit(entries, resultIndex = 0, confidence = 0.9) {
     const results = entries.map((alts) => Object.assign(alts.map((transcript) => ({ transcript, confidence })), { isFinal: true }));
@@ -253,4 +254,19 @@ test('interim asks for partial guesses, which are logged and never act', () => {
   last().onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'next next', confidence: 0 }], { isFinal: false })] });
   expect(commands).toEqual([]);
   expect(lines).toContain('  #0 interim: "next next" 0.00');
+});
+
+test('a session ends after each final result and a fresh one starts, since a long session can go deaf', () => {
+  const { voice, commands } = setup();
+  voice.start();
+  const first = last();
+  first.emit([['hello']]);
+  expect(first.stopped).toBe(true);
+  // A result still delivered while the session ends acts.
+  first.emit([['hello'], ['next']], 1);
+  first.onend();
+  jest.runOnlyPendingTimers();
+  expect(Fake.all.length).toBe(2);
+  expect(last().started).toBe(true);
+  expect(commands).toEqual(['next']);
 });

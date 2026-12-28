@@ -26,6 +26,7 @@ function fakeRecognition() {
     constructor() { this.live = false; window.__rec.push(this) }
     start() { this.live = true }
     abort() { this.live = false }
+    stop() { this.live = false }
   }
   window.__say = text => {
     const result = Object.assign([{ transcript: text }], { isFinal: true })

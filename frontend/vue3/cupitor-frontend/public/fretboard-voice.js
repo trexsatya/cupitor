@@ -26,7 +26,8 @@ export function matchCommand(transcript) {
   return commandsIn(transcript)[0] || null;
 }
 
-// Listens while on. A final result calls onCommand with the command of its last command word, at most once;
+// Listens while on, in sessions that each end after a final result and are followed by a fresh one: a long
+// continuous session in Chrome can stop delivering results without ending. A final result calls onCommand with the command of its last command word, at most once;
 // some browsers deliver a phrase more than once, so repeats close together are dropped. While on it holds a
 // screen wake lock from `wakeLock` (navigator.wakeLock), if there is one. onState({ on, heard, error })
 // reports each change: `heard` is the last command, `error` why it was turned off. onLog(line), if given,
@@ -106,6 +107,8 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
         results++;
         act(result);
       }
+      // stop(), unlike abort(), still delivers results already spoken; onend then starts the next session.
+      if (handled && rec === session) try { session.stop(); } catch (e) { /* already ending */ }
     };
     // Silence ('no-speech') and our own abort end the session; onend starts the next one.
     session.onerror = (e) => {
