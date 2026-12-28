@@ -216,6 +216,41 @@ async function main() {
     assert.deepEqual(trial.errors, [])
     await trial.page.context().close()
 
+    // Inside the native app, its speech recognition listens: nothing is taught, and a word in the transcript
+    // so far steps at once.
+    const inApp = await open(browser, () => {
+      window.SpeechRecognition = window.webkitSpeechRecognition = undefined
+      window.__posts = []
+      window.SpeechBridge = { postMessage: text => window.__posts.push(JSON.parse(text)) }
+    }, '&voicelog=1')
+    const appStep = async () => +(await inApp.page.locator('#fbStepLabel').textContent()).split(' ')[0]
+    const answer = reply => inApp.page.evaluate(r => window.__cupSpeech({ rid: window.__posts.filter(p => p.op === 'start').at(-1).rid, ...r }), reply)
+    assert.equal(await inApp.page.locator('#fbTeachVoice').isHidden(), true, 'nothing to teach in the app')
+    await inApp.page.locator('#fbVoiceBtn').click()
+    assert.deepEqual(await inApp.page.evaluate(() => window.__posts.map(p => [p.op, p.locale])), [['start', 'en']])
+    assert.equal(await inApp.page.locator('#fbVoiceStatus').textContent(), '🎤 Listening…')
+    await answer({ partial: 'next' })
+    assert.equal(await appStep(), 2)
+    await answer({ partial: 'next next' })
+    assert.equal(await appStep(), 3)
+    await answer({ result: 'next next' })
+    assert.equal(await appStep(), 3)
+    assert.equal(await inApp.page.locator('#fbVoiceStatus').textContent(), '🎤 Listening… · heard: next')
+    await inApp.page.waitForFunction(() => window.__posts.filter(p => p.op === 'start').length === 2)
+    await answer({ result: 'go back please' })
+    assert.equal(await appStep(), 2)
+    assert.ok((await inApp.page.locator('#voiceLog').textContent()).includes("the app's speech recognition"))
+    await inApp.page.waitForFunction(() => window.__posts.filter(p => p.op === 'start').length === 3)
+    await inApp.page.locator('#fbVoiceBtn').click()
+    assert.equal(await inApp.page.evaluate(() => window.__posts.at(-1).op), 'cancel')
+    // The app closing the page's view turns voice off.
+    await inApp.page.locator('#fbVoiceBtn').click()
+    await inApp.page.evaluate(() => window.dispatchEvent(new CustomEvent('cupitorDialog1Closed')))
+    assert.equal(await inApp.page.locator('#fbVoiceChk').isChecked(), false)
+    assert.equal(await inApp.page.evaluate(() => window.__posts.at(-1).op), 'cancel')
+    assert.deepEqual(inApp.errors, [])
+    await inApp.page.context().close()
+
     const plain = await open(browser, () => {
       window.SpeechRecognition = window.webkitSpeechRecognition = undefined
       Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined })

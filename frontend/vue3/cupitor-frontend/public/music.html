@@ -1593,6 +1593,7 @@ Can you hear it?       &gt; ask()"></textarea>
   import { createVoiceControl, describeSupport } from './fretboard-voice.js';
   import { createSpotterControl, missingLabels, voiceErrorMessage, COMMAND_WORDS, REQUIRED_WORDS, NOISE_LABEL, OTHER_LABEL } from './fretboard-spotter.js';
   import { createSpotterEngine } from './fretboard-spotter-engine.js';
+  import { createAppRecognition, hasAppSpeech } from './fretboard-app-speech.js';
   import { noteCountOfXml } from './fingering-notes.js';
   import { chordDisplayName } from './music-chords.js';
   import { parseScript, describeStep, tempoForPass, COMMANDS, renameTagInScript, renamePhraseInScript,
@@ -8207,14 +8208,17 @@ Can you hear it?       &gt; ask()"></textarea>
     document.addEventListener('fullscreenchange', measure);
   })();
   // Fretboard voice commands: each command clicks the step row's button. The screen stays awake while it listens.
-  // A device that was taught the user's words listens for those; otherwise the browser's speech recognition does.
+  // Inside the native app its speech recognition listens. Elsewhere a device that was taught the user's words
+  // listens for those; otherwise the browser's speech recognition does.
   // Listening ends when the page is hidden and when the strip stops showing (collapsed, or its sheet, tab or
   // preview closed).
   (function fretboardVoice() {
     const byId = (id) => document.getElementById(id);
     const button = byId('fbVoiceBtn'), check = byId('fbVoiceChk'), status = byId('fbVoiceStatus'), strip = byId('fretboardPanel');
-    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    // Inside the native app its speech recognition listens, and nothing is taught.
+    const inApp = hasAppSpeech(window);
+    const Recognition = inApp ? createAppRecognition(window) : window.SpeechRecognition || window.webkitSpeechRecognition;
+    const canRecord = !inApp && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
     byId('fbTeachVoice').hidden = !canRecord;
     if (!Recognition && !canRecord) { button.hidden = true; return; }
     const engine = createSpotterEngine();
@@ -8282,8 +8286,8 @@ Can you hear it?       &gt; ask()"></textarea>
     const webSpeech = Recognition && createVoiceControl({
       ...shared,
       Recognition,
-      Phrase: params.has('voicebias') ? window.SpeechRecognitionPhrase : undefined,
-      local,
+      Phrase: !inApp && params.has('voicebias') ? window.SpeechRecognitionPhrase : undefined,
+      local: !inApp && local,
       onState: showState('Listening'),
     });
     const spotter = createSpotterControl({ ...shared, engine, onState: showState('Listening for your words') });
@@ -8298,6 +8302,8 @@ Can you hear it?       &gt; ask()"></textarea>
       status.textContent = why;
     };
     stopVoice = stop;
+    // The native app says so when it closes the view this page is in; the page itself stays loaded.
+    window.addEventListener('cupitorDialog1Closed', () => stop());
     // The language pack can only be fetched from a tap, so this runs before anything else waits.
     async function installLocal() {
       if (typeof Recognition.install !== 'function') return;
@@ -8331,6 +8337,11 @@ Can you hear it?       &gt; ask()"></textarea>
         }
       }
       voice = webSpeech;
+      if (inApp) {
+        if (log) log(`${navigator.userAgent}\nthe app's speech recognition`);
+        voice.start();
+        return;
+      }
       if (local) await installLocal();
       if (log) {
         log(navigator.userAgent);
