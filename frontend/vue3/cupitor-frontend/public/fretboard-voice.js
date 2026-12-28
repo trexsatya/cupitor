@@ -117,7 +117,8 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
   }
 
   function begin() {
-    let results = 0, handled = 0, lastError = '', spoke = false, refused = false;
+    let results = 0, handled = 0, lastError = '', spoke = false;
+    const refused = new Set();   // the errors by which the browser refused an option in this session
     let acted = [];   // the command words, of the results not final yet, that acted
     const commandsOf = (result) => Array.from(result, (alt) => commandsIn(alt.transcript)).find((c) => c.length) || [];
     // Acts on the words of `commands` that have not acted; returns those.
@@ -198,12 +199,13 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
     // Silence ('no-speech') and our own abort end the session; onend starts the next one.
     session.onerror = (e) => {
       onLog(`error ${e.error}`);
-      if (rec !== session || e.error === 'aborted') return;
+      // A browser can report one refusal more than once.
+      if (rec !== session || e.error === 'aborted' || refused.has(e.error)) return;
       if (e.error === 'no-speech') lastError = e.error;
-      else if (biased && e.error === 'phrases-not-supported') { biased = false; refused = true; onLog('  goes on without phrases'); }
+      else if (biased && e.error === 'phrases-not-supported') { biased = false; refused.add(e.error); onLog('  goes on without phrases'); }
       else if (onDevice && (e.error === 'service-not-allowed' || e.error === 'language-not-supported')) {
         onDevice = false;
-        refused = true;
+        refused.add(e.error);
         onLog('  goes on without on-device recognition');
       } else fail(e.error);
     };
@@ -211,7 +213,7 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
       onLog(`end after ${Date.now() - startedAt}ms, ${results} results`);
       if (rec !== session) return;
       clearTimeout(quiet);
-      const short = !results && !spoke && !refused && lastError !== 'no-speech' && Date.now() - startedAt < SHORT_SESSION_MS;
+      const short = !results && !spoke && !refused.size && lastError !== 'no-speech' && Date.now() - startedAt < SHORT_SESSION_MS;
       failures = short ? failures + 1 : 0;
       if (failures >= MAX_FAILURES) fail('it keeps ending at once');
       else timer = setTimeout(begin, RESTART_DELAY_MS);

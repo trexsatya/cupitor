@@ -162,6 +162,8 @@ test('with a phrase class, each session is biased towards the command words', ()
 test('a browser that refuses the phrases goes on without them', () => {
   const { voice, commands, state } = setup({ Recognition: Modern, Phrase });
   voice.start();
+  // Chrome reports the refusal twice.
+  last().onerror({ error: 'phrases-not-supported' });
   endWith('phrases-not-supported');
   expect(Fake.all).toHaveLength(2);
   expect(last().phrases).toEqual([]);
