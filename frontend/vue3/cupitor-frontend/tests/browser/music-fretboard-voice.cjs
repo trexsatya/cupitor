@@ -148,6 +148,12 @@ async function main() {
     const log = await logged.page.locator('#voiceLog').textContent()
     for (const line of ['start', '#0: "next"', 'next: acts', 'page: next → #fbNext, step label "1 / ', 'end after'])
       assert.ok(log.includes(line), `the log shows ${line}:\n${log}`)
+    // Copy log puts the log on the clipboard.
+    await logged.page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:3000' })
+    await logged.page.locator('#voiceLogCopy').click()
+    await logged.page.waitForFunction(() => document.getElementById('voiceLogCopy').textContent !== 'Copy log')
+    assert.equal(await logged.page.locator('#voiceLogCopy').textContent(), 'Copied')
+    assert.equal(await logged.page.evaluate(() => navigator.clipboard.readText()), log)
     if (process.env.LOG_SHOT) await logged.page.screenshot({ path: process.env.LOG_SHOT })
     assert.deepEqual(logged.errors, [])
     await logged.page.context().close()
