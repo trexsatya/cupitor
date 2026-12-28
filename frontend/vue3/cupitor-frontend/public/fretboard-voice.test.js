@@ -37,7 +37,7 @@ test('matchCommand reads the command words, in any case and with punctuation', (
 });
 
 test('matchCommand accepts common mishearings and ignores other words', () => {
-  expect(['text', 'nex', 'bag', 'pack'].map(matchCommand)).toEqual(['next', 'next', 'back', 'back']);
+  expect(['text', 'nex', 'right', 'write', 'bag', 'pack', 'Previous', 'left'].map(matchCommand)).toEqual(['next', 'next', 'next', 'next', 'back', 'back', 'back', 'back']);
   for (const noise of ['', 'hello there', 'context', 'nextly', 'constructor', 'toString']) expect(matchCommand(noise)).toBeNull();
 });
 
@@ -154,7 +154,7 @@ const endWith = (error) => { last().onerror({ error }); last().onend(); jest.adv
 test('with a phrase class, each session is biased towards the command words', () => {
   const { voice } = setup({ Recognition: Modern, Phrase });
   voice.start();
-  expect(last().phrases.map((p) => p.phrase)).toEqual(['next', 'back', 'again', 'play', 'stop', 'first']);
+  expect(last().phrases.map((p) => p.phrase)).toEqual(['next', 'right', 'back', 'left', 'previous', 'again', 'play', 'stop', 'first']);
   expect(last().phrases.every((p) => p.boost > 0 && p.boost <= 10)).toBe(true);
   expect(last().processLocally).toBe(false);
 });
@@ -180,7 +180,7 @@ test('refusals are not failures, and turning it on again tries both again', () =
   expect(last()).toMatchObject({ phrases: [], processLocally: false });
   voice.stop();
   voice.start();
-  expect(last().phrases).toHaveLength(6);
+  expect(last().phrases).toHaveLength(9);
   expect(last().processLocally).toBe(true);
 });
 

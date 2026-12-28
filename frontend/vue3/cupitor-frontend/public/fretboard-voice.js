@@ -2,11 +2,11 @@
 // commands. No DOM: the page passes in the Recognition class and two callbacks.
 
 const WORDS = {
-  next: 'next', nex: 'next', text: 'next',
-  back: 'back', bag: 'back', pack: 'back', mac: 'back', mack: 'back',
+  next: 'next', nex: 'next', text: 'next', right: 'next', write: 'next',
+  back: 'back', bag: 'back', pack: 'back', mac: 'back', mack: 'back', previous: 'back', left: 'back',
   again: 'again', play: 'play', stop: 'stop', first: 'first',
 };
-const PHRASES = ['next', 'back', 'again', 'play', 'stop', 'first'];
+const PHRASES = ['next', 'right', 'back', 'left', 'previous', 'again', 'play', 'stop', 'first'];
 const PHRASE_BOOST = 10;   // the most the browser allows
 const LANG = 'en-US';
 const RESTART_DELAY_MS = 300;
