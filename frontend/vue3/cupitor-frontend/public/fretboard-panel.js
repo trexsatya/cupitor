@@ -345,6 +345,13 @@ export function init(renderer, dom, hooks = {}) {
     render();
   }
 
+  // Jumps to the step the label numbers `n`, from 1; a number there is no step for does nothing.
+  function goToStep(n) {
+    if (!Number.isInteger(n) || n < 1 || n > state.steps.length) return;
+    stopPlay();
+    step(n - 1 - state.stepIdx);
+  }
+
   // Rewind the stepping back to the first step and drop any per-chord shape overrides. Keeps the
   // captured sequence and the selected path.
   function reset() {
@@ -1167,5 +1174,5 @@ export function init(renderer, dom, hooks = {}) {
   function marksShown() { return state.source === 'fingering' && !!(dom.fingerSheet && dom.fingerSheet.checked); }
   function getSource() { return state.source; }
 
-  return { isPlaying: () => state.playing, capture, captureSteps, syncDrawnBars, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, decoratorFor, setSelection, refreshSuggestions, marksShown, getSource, _state: state }; // _state exposed for debugging only
+  return { isPlaying: () => state.playing, goToStep, capture, captureSteps, syncDrawnBars, reset, setSource, setLocks, setKept, getFingering, replanFingering, setKeepEnabled, decoratorFor, setSelection, refreshSuggestions, marksShown, getSource, _state: state }; // _state exposed for debugging only
 }

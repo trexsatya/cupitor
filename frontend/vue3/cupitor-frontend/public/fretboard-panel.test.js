@@ -971,3 +971,16 @@ describe('Fret window on a phone', () => {
     expect(nums($).length).toBeGreaterThanOrEqual(12);
   });
 });
+
+test('goToStep shows the step of that number, and ignores a number there is no step for', async () => {
+  const { $, panel } = makePanel();
+  await chipOnly($);
+  const last = panel._state.steps.length;
+  expect(last).toBeGreaterThan(2);
+  panel.goToStep(last);
+  expect(panel._state.stepIdx).toBe(last - 1);
+  panel.goToStep(2);
+  expect(panel._state.stepIdx).toBe(1);
+  for (const n of [0, -1, last + 1, 1.5, undefined]) panel.goToStep(n);
+  expect(panel._state.stepIdx).toBe(1);
+});

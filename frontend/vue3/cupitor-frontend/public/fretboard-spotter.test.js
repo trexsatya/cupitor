@@ -157,3 +157,71 @@ test('next, back and background need 4 examples each', () => {
 test('an error without a name or message is still shown', () => {
   expect(voiceErrorMessage('boom')).toBe('Voice stopped: boom');
 });
+
+test('"first" is not a command, also for a device that recorded it', async () => {
+  const { hear, commands } = await listening();
+  hear('first', 'first', ROOM);
+  expect(commands).toEqual([]);
+});
+
+test('digits said one at a time make one step number, which acts when no more follow', async () => {
+  const commands = [];
+  const { hear, state } = await listening({ onCommand: (...c) => commands.push(c.join(' ')) });
+  hear('digit1', 'digit1', ROOM, 'digit2', 'digit2');
+  expect(state().heard).toBe('step 12');
+  expect(commands).toEqual([]);
+  jest.advanceTimersByTime(2000);
+  expect(commands).toEqual(['step 12']);
+  hear('digit3');
+  jest.advanceTimersByTime(2000);
+  expect(commands).toEqual(['step 12', 'step 3']);
+});
+
+test('a digit still being said keeps the number open', async () => {
+  const commands = [];
+  const { hear } = await listening({ onCommand: (...c) => commands.push(c.join(' ')) });
+  hear('digit4', 'digit4', 'digit4', 'digit4', 'digit4', 'digit4', 'digit4');
+  expect(commands).toEqual([]);
+  jest.advanceTimersByTime(2000);
+  expect(commands).toEqual(['step 4']);
+});
+
+test('a third digit, or a command word, completes the number at once', async () => {
+  const commands = [];
+  const { hear } = await listening({ onCommand: (...c) => commands.push(c.join(' ')) });
+  hear('digit1', ROOM, 'digit0', ROOM, 'digit5');
+  expect(commands).toEqual(['step 105']);
+  hear(ROOM, 'digit7', ROOM, 'next');
+  expect(commands).toEqual(['step 105', 'step 7', 'next']);
+});
+
+test('turning it off drops a number still being said', async () => {
+  const { voice, hear, commands } = await listening();
+  hear('digit8');
+  voice.stop();
+  jest.advanceTimersByTime(5000);
+  expect(commands).toEqual([]);
+});
+
+test('an unsure next digit keeps the number open, and digits said without a pause both count', async () => {
+  const commands = [];
+  const { hear } = await listening({ onCommand: (...c) => commands.push(c.join(' ')) });
+  hear('digit1', ROOM, 'other', 'other', 'other', ['digit2', 0.6], ['digit2', 0.6], 'digit2');
+  jest.advanceTimersByTime(2000);
+  expect(commands).toEqual(['step 12']);
+  hear('digit3', 'digit3', 'digit4', 'digit4', 'digit4', ROOM);
+  jest.advanceTimersByTime(2000);
+  expect(commands).toEqual(['step 12', 'step 34']);
+  // One odd window inside a digit adds nothing.
+  hear('digit5', 'digit9', 'digit5');
+  jest.advanceTimersByTime(2000);
+  expect(commands).toEqual(['step 12', 'step 34', 'step 5']);
+});
+
+test('faint digit windows do not keep a number open', async () => {
+  const commands = [];
+  const { hear } = await listening({ onCommand: (...c) => commands.push(c.join(' ')) });
+  hear('digit5');
+  for (let i = 0; i < 12; i++) hear(['digit8', 0.3], ROOM);
+  expect(commands).toEqual(['step 5']);
+});

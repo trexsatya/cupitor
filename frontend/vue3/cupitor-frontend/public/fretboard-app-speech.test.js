@@ -135,3 +135,13 @@ test('an answer for another listening is ignored', () => {
   host.__cupSpeech(null);
   expect(commands).toEqual([]);
 });
+
+test('a step number in the app transcript jumps once, when the app gives the whole transcript', () => {
+  const { voice, answer, commands } = setup();
+  voice.start();
+  answer({ partial: 'step' });
+  answer({ partial: 'step 1' });
+  expect(commands).toEqual([]);
+  answer({ result: 'step 12' });
+  expect(commands).toEqual(['step']);
+});

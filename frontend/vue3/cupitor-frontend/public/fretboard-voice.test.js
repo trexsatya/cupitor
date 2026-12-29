@@ -1,4 +1,4 @@
-import { matchCommand, createVoiceControl, describeSupport } from './fretboard-voice.js';
+import { matchCommand, matchStep, createVoiceControl, describeSupport } from './fretboard-voice.js';
 
 class Fake {
   static all = [];
@@ -32,13 +32,13 @@ beforeEach(() => { Fake.all = []; jest.useFakeTimers(); });
 afterEach(() => jest.useRealTimers());
 
 test('matchCommand reads the command words, in any case and with punctuation', () => {
-  for (const word of ['next', 'back', 'again', 'play', 'stop', 'first']) expect(matchCommand(` ${word.toUpperCase()}.`)).toBe(word);
+  for (const word of ['next', 'back', 'again', 'play', 'stop']) expect(matchCommand(` ${word.toUpperCase()}.`)).toBe(word);
   expect(matchCommand('go to the next one')).toBe('next');
 });
 
 test('matchCommand accepts common mishearings and ignores other words', () => {
   expect(['text', 'nex', 'right', 'write', 'bag', 'pack', 'Previous', 'left'].map(matchCommand)).toEqual(['next', 'next', 'next', 'next', 'back', 'back', 'back', 'back']);
-  for (const noise of ['', 'hello there', 'context', 'nextly', 'constructor', 'toString']) expect(matchCommand(noise)).toBeNull();
+  for (const noise of ['', 'first', 'reset', 'hello there', 'context', 'nextly', 'constructor', 'toString']) expect(matchCommand(noise)).toBeNull();
 });
 
 test('listens continuously in English with partial guesses, a result acting on each command word in order', () => {
@@ -136,7 +136,7 @@ test('a command that turns listening off ends the result there', () => {
   const commands = [];
   const voice = createVoiceControl({ Recognition: Fake, onState: () => {}, onCommand: (c) => { commands.push(c); voice.stop(); } });
   voice.start();
-  last().deliver([['next'], ['back'], 'first']);
+  last().deliver([['next'], ['back'], 'play']);
   expect(commands).toEqual(['next']);
 });
 
@@ -154,7 +154,7 @@ const endWith = (error) => { last().onerror({ error }); last().onend(); jest.adv
 test('with a phrase class, each session is biased towards the command words', () => {
   const { voice } = setup({ Recognition: Modern, Phrase });
   voice.start();
-  expect(last().phrases.map((p) => p.phrase)).toEqual(['next', 'right', 'back', 'left', 'previous', 'again', 'play', 'stop', 'first']);
+  expect(last().phrases.map((p) => p.phrase)).toEqual(['next', 'right', 'back', 'left', 'previous', 'again', 'play', 'stop', 'step']);
   expect(last().phrases.every((p) => p.boost > 0 && p.boost <= 10)).toBe(true);
   expect(last().processLocally).toBe(false);
 });
@@ -439,8 +439,8 @@ test('the log says when a command acts on a partial guess', () => {
   ]);
   lines.length = 0;
   last().deliver([['next next'], 'back']);
-  last().deliver([['next next'], ['first']], 1);
-  expect(lines.filter((l) => l.includes('act'))).toEqual(['  back: acts on a partial guess', '  first: acts']);
+  last().deliver([['next next'], ['play']], 1);
+  expect(lines.filter((l) => l.includes('act'))).toEqual(['  back: acts on a partial guess', '  play: acts']);
 });
 
 test('a session ends after each final result and a fresh one starts, since a long session can go deaf', () => {
@@ -479,4 +479,140 @@ test('a session that delivers nothing for 8 s is replaced; anything delivered, p
   voice.stop();
   jest.advanceTimersByTime(20000);
   expect(Fake.all.length).toBe(2);
+});
+
+test.each([
+  ['step five', 5], ['Step 5.', 5], ['go to step 12', 12], ['step number seven', 7], ['step to five', 5],
+  ['step to', 2], ['step for', 4], ['five', 5], ['12', 12], ['Twenty-one', 21], ['ninety', 90],
+  ['one hundred and five', 105], ['a hundred', 100], ['two hundred forty two', 242],
+])('matchStep reads "%s" as step %i', (said, n) => {
+  expect(matchStep(said)).toBe(n);
+});
+
+test.each(['', 'step', 'next step', 'one more time', 'the next one', 'to', 'for', 'step to the left', '1:30', 'five five', 'first', 'reset'])(
+  'matchStep finds no step in "%s"', (said) => {
+    expect(matchStep(said)).toBeNull();
+  });
+
+function jumping(options) {
+  const commands = [], states = [];
+  const voice = createVoiceControl({
+    Recognition: Fake, onCommand: (...c) => commands.push(c.join(' ')), onState: (s) => states.push(s), ...options,
+  });
+  voice.start();
+  return { voice, commands, state: () => states[states.length - 1] };
+}
+
+test('a step number jumps on its final result only', () => {
+  const { commands, state } = jumping();
+  last().guess('twenty');
+  last().guess('twenty one');
+  expect(commands).toEqual([]);
+  last().emit([['twenty one']]);
+  expect(commands).toEqual(['step 21']);
+  expect(state()).toEqual({ on: true, heard: 'step 21', error: '' });
+  expect(last().stopped).toBe(true);
+});
+
+test.each([
+  ['step five play', ['step 5', 'play']],
+  ['step five next', ['step 5', 'next']],
+  ['five next', ['step 5', 'next']],
+  ['back step 5', ['back', 'step 5']],
+])('"%s" acts in the order said, on its guess and once', (said, expected) => {
+  const { commands } = jumping();
+  last().guess(said);
+  last().emit([[said]]);
+  expect(commands).toEqual(expected);
+});
+
+test('a session with a step still to act is ended when no new words come for 1 s', () => {
+  const { commands } = jumping();
+  last().guess('step');
+  jest.advanceTimersByTime(2000);
+  expect(last().stopped).toBeUndefined();
+  last().guess('step five');
+  jest.advanceTimersByTime(600);
+  last().guess('step five');
+  jest.advanceTimersByTime(399);
+  expect(last().stopped).toBeUndefined();
+  jest.advanceTimersByTime(1);
+  expect(last().stopped).toBe(true);
+  last().emit([['step five']]);
+  expect(commands).toEqual(['step 5']);
+});
+
+test('a step guess beside a final result still acts when it is final', () => {
+  const { commands } = jumping();
+  last().deliver([['next'], 'step five']);
+  last().deliver([['next'], ['step five']], 1);
+  expect(commands).toEqual(['next', 'step 5']);
+});
+
+test.each([
+  [['step twenty', ' one'], 'step twenty one', ['step 21']],
+  [['step twenty', ' five next'], 'step twenty five next', ['step 25', 'next']],
+  [['step one', ' two'], 'step one two play', ['step 12', 'play']],
+])('a number spread over the guesses %j is read whole', (guesses, final, expected) => {
+  const { commands } = jumping();
+  last().deliver(guesses);
+  last().emit([[final]]);
+  expect(commands).toEqual(expected);
+});
+
+test('plain commands, and a guess that turns into talk, do not end the session early', () => {
+  jumping();
+  last().guess('next');
+  jest.advanceTimersByTime(2000);
+  expect(last().stopped).toBeUndefined();
+  last().guess('next one');
+  last().guess('next step five');
+  last().guess('next step five minutes ago I said');
+  jest.advanceTimersByTime(500);
+  last().guess('one');
+  jest.advanceTimersByTime(500);
+  last().guess('one more time');
+  jest.advanceTimersByTime(2000);
+  expect(last().stopped).toBeUndefined();
+});
+
+test('digits after "step" make one number', () => {
+  expect(matchStep('step one two')).toBe(12);
+  expect(matchStep('step 1 0 5')).toBe(105);
+  expect(matchStep('step twenty one')).toBe(21);
+});
+
+test('a number in a lower alternative does not jump, and "step" with a number wins over a command', () => {
+  const { commands } = jumping();
+  last().emit([['fine', 'five']]);
+  expect(commands).toEqual([]);
+  last().emit([['fine', 'five'], ['stop 5', 'step 5']], 1);
+  expect(commands).toEqual(['step 5']);
+});
+
+test('a number that grows into talk does not jump', () => {
+  const { commands } = jumping();
+  last().guess('one');
+  last().emit([['one more time']]);
+  expect(commands).toEqual([]);
+});
+
+test('the step comes from the first alternative that has one, after the words said with it', () => {
+  const { commands } = jumping();
+  last().emit([['stair', 'step 3']]);
+  last().emit([['stair', 'step 3'], ['back to step five']], 1);
+  expect(commands).toEqual(['step 3', 'back', 'step 5']);
+});
+
+test('a step delivered again soon is dropped, like a command', () => {
+  const { commands } = jumping();
+  last().emit([['step two']]);
+  last().emit([['step two'], ['step two next']], 1);
+  expect(commands).toEqual(['step 2']);
+});
+
+test('sessions that only jumped and ended at once are not failures', () => {
+  const { state } = jumping();
+  for (let i = 0; i < 4; i++) { jest.advanceTimersByTime(100); last().emit([['5']]); last().onend(); jest.advanceTimersByTime(300); }
+  expect(state()).toMatchObject({ on: true, error: '' });
 });

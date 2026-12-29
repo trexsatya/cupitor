@@ -1537,7 +1537,7 @@ Can you hear it?       &gt; ask()"></textarea>
       <button type="button" id="fbPlay" class="fb-btn">▶ Play</button>
       <button type="button" class="btn toggle" data-for="fbAutoPlayChk" title="Auto-play: sound each step as you move with Prev/Next"><span class="ic">🎧</span><span class="txt">Auto-play</span></button>
       <input type="checkbox" id="fbAutoPlayChk" hidden>
-      <button type="button" class="btn toggle" data-for="fbVoiceChk" id="fbVoiceBtn" title="Voice commands: next, back, again, play, stop, first"><span class="ic">🎤</span><span class="txt">Voice</span></button>
+      <button type="button" class="btn toggle" data-for="fbVoiceChk" id="fbVoiceBtn" title="Voice commands: next, back, again, play, stop, or a step number (&quot;step five&quot;; with your own words, its digits)"><span class="ic">🎤</span><span class="txt">Voice</span></button>
       <input type="checkbox" id="fbVoiceChk" hidden>
       <span id="fbVoiceStatus" class="fb-voice-status" aria-live="polite"></span>
       <span id="fbShapes" class="fb-shapes">shape
@@ -1566,6 +1566,7 @@ Can you hear it?       &gt; ask()"></textarea>
   <div class="timer-popup-box">
     <h2 id="voiceTeachTitle">Teach voice</h2>
     <p>For each command, say any short word or phrase you like, one or two words. Record takes 8 in a row.</p>
+    <p>To jump to a step, record the numbers you need. Say a step number one digit at a time, with a short pause: “one, two” is step 12.</p>
     <p>Only the commands you record here are heard. Recording Other talk keeps ordinary speech from being taken for a command.</p>
     <div id="voiceTeachRows"></div>
     <p id="voiceTeachStatus" role="status" aria-live="polite"></p>
@@ -1591,7 +1592,7 @@ Can you hear it?       &gt; ask()"></textarea>
     SHEET_ZOOM_MIN, SHEET_ZOOM_MAX, SHEET_ZOOM_KEY } from './music-render.js';
   import { init as initFretboard } from './fretboard-panel.js';
   import { createVoiceControl, describeSupport } from './fretboard-voice.js';
-  import { createSpotterControl, missingLabels, voiceErrorMessage, COMMAND_WORDS, REQUIRED_WORDS, NOISE_LABEL, OTHER_LABEL } from './fretboard-spotter.js';
+  import { createSpotterControl, missingLabels, voiceErrorMessage, COMMAND_WORDS, DIGIT_LABELS, REQUIRED_WORDS, NOISE_LABEL, OTHER_LABEL } from './fretboard-spotter.js';
   import { createSpotterEngine } from './fretboard-spotter-engine.js';
   import { createAppRecognition, hasAppSpeech } from './fretboard-app-speech.js';
   import { noteCountOfXml } from './fingering-notes.js';
@@ -8207,7 +8208,7 @@ Can you hear it?       &gt; ask()"></textarea>
     strip.addEventListener('toggle', measure);
     document.addEventListener('fullscreenchange', measure);
   })();
-  // Fretboard voice commands: each command clicks the step row's button. The screen stays awake while it listens.
+  // Fretboard voice commands: each command clicks the step row's button, and a step number jumps to that step. The screen stays awake while it listens.
   // Inside the native app its speech recognition listens. Elsewhere a device that was taught the user's words
   // listens for those; otherwise the browser's speech recognition does.
   // Listening ends when the page is hidden and when the strip stops showing (collapsed, or its sheet, tab or
@@ -8225,7 +8226,8 @@ Can you hear it?       &gt; ask()"></textarea>
     const press = (id) => byId(id).click();
     const playing = () => !!fbPanel && fbPanel.isPlaying();
     const commands = {
-      next: () => press('fbNext'), back: () => press('fbPrev'), again: () => press('fbPlayStep'), first: () => press('fbFirst'),
+      next: () => press('fbNext'), back: () => press('fbPrev'), again: () => press('fbPlayStep'),
+      step: (n) => { if (fbPanel) fbPanel.goToStep(n); },
       play: () => { if (!playing()) press('fbPlay'); }, stop: () => { if (playing()) press('fbPlay'); },
     };
     // Trials, by address: ?voicebias=1 biases recognition towards the command words, ?voicelocal=1 recognises
@@ -8269,12 +8271,13 @@ Can you hear it?       &gt; ask()"></textarea>
       };
     }
     const log = voiceLog();
-    const onCommand = (command) => {
+    const onCommand = (command, step) => {
       if (log) {
-        const id = { next: 'fbNext', back: 'fbPrev', again: 'fbPlayStep', first: 'fbFirst', play: 'fbPlay', stop: 'fbPlay' }[command];
-        log(`  page: ${command} → #${id}${byId(id).disabled ? ' (disabled)' : ''}, step label "${(byId('fbStepLabel') || {}).textContent || ''}"`);
+        const id = { next: 'fbNext', back: 'fbPrev', again: 'fbPlayStep', play: 'fbPlay', stop: 'fbPlay' }[command];
+        const to = id ? `#${id}${byId(id).disabled ? ' (disabled)' : ''}` : `step ${step}`;
+        log(`  page: ${command} → ${to}, step label "${(byId('fbStepLabel') || {}).textContent || ''}"`);
       }
-      commands[command]();
+      commands[command](step);
     };
     const showState = (listening) => ({ on, heard, error, loading }) => {
       check.checked = on;
@@ -8355,9 +8358,9 @@ Can you hear it?       &gt; ask()"></textarea>
     const dialog = byId('voiceTeach'), teachStatus = byId('voiceTeachStatus'), forget = byId('voiceTeachForget'), save = byId('voiceTeachSave');
     let recording = false, take = 0, releaseModal = null, opener = null;
     const nameOf = (label) => (label === NOISE_LABEL ? 'Background' : label === OTHER_LABEL ? 'Other talk'
-      : label[0].toUpperCase() + label.slice(1));
+      : DIGIT_LABELS.includes(label) ? `Number ${label.slice(-1)}` : label[0].toUpperCase() + label.slice(1));
     const notes = { [NOISE_LABEL]: 'the room or guitar, no talking', [OTHER_LABEL]: 'anything else you say aloud' };
-    const rows = [...COMMAND_WORDS, NOISE_LABEL, OTHER_LABEL].map((label) => {
+    const rows = [...COMMAND_WORDS, NOISE_LABEL, OTHER_LABEL, ...DIGIT_LABELS].map((label) => {
       const row = document.createElement('div');
       row.className = 'voice-teach-row';
       row.dataset.label = label;

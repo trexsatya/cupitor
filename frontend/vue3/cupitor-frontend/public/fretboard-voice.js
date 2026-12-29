@@ -4,12 +4,13 @@
 const WORDS = {
   next: 'next', nex: 'next', text: 'next', right: 'next', write: 'next',
   back: 'back', bag: 'back', pack: 'back', mac: 'back', mack: 'back', previous: 'back', left: 'back',
-  again: 'again', play: 'play', stop: 'stop', first: 'first',
+  again: 'again', play: 'play', stop: 'stop',
 };
-const PHRASES = ['next', 'right', 'back', 'left', 'previous', 'again', 'play', 'stop', 'first'];
+const PHRASES = ['next', 'right', 'back', 'left', 'previous', 'again', 'play', 'stop', 'step'];
 const PHRASE_BOOST = 10;   // the most the browser allows
 const LANG = 'en-US';
 const RESTART_DELAY_MS = 300;
+const SETTLE_MS = 1000;   // a session with a step still to act is ended once no new words come for this long
 const QUIET_RESTART_MS = 8000;  // a session that delivers nothing, not even a partial guess, this long is replaced
 const SHORT_SESSION_MS = 1000;   // a session that ends sooner, having heard nothing, counts as a failure
 const MAX_FAILURES = 3;
@@ -21,8 +22,77 @@ const ERRORS = {
   network: 'Voice needs a network connection',
 };
 
-const commandsIn = (transcript) => String(transcript || '').toLowerCase().split(/[^a-z]+/)
-  .filter((w) => Object.hasOwn(WORDS, w)).map((w) => WORDS[w]);
+const wordsIn = (transcript) => String(transcript || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const commandOf = (word) => (Object.hasOwn(WORDS, word) ? WORDS[word] : null);
+
+const UNITS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+  'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+// What a browser writes for a number said after "step".
+const SOUNDS_LIKE = { won: 1, to: 2, too: 2, for: 4, ate: 8 };
+
+// PURE: { n, end } of the number up to 999 that starts at words[at], in digits or in words, or null.
+function numberAt(words, at) {
+  if (/^\d{1,3}$/.test(words[at])) return { n: +words[at], end: at + 1 };
+  let n = 0, end = at;
+  const hundreds = words[at] === 'a' ? 1 : UNITS.indexOf(words[at]) + 1;
+  if (hundreds >= 1 && hundreds <= 9 && words[at + 1] === 'hundred') {
+    n = hundreds * 100;
+    end = at + 2;
+  }
+  const rest = end > at && words[end] === 'and' ? end + 1 : end;
+  const tens = TENS.indexOf(words[rest]);
+  const unit = UNITS.indexOf(words[tens < 0 ? rest : rest + 1]) + 1;
+  if (tens >= 0) {
+    const ones = unit >= 1 && unit <= 9 ? unit : 0;
+    return { n: n + (tens + 2) * 10 + ones, end: rest + (ones ? 2 : 1) };
+  }
+  if (unit) return { n: n + unit, end: rest + 1 };
+  return end > at ? { n, end } : null;
+}
+
+// PURE: { n, end } of the step number said after "step", from words[at], or null. Digits said one at a
+// time ("one two") make one number.
+function stepAfter(words, at) {
+  if (words[at] === 'number') at++;
+  if (words[at] === 'to' && numberAt(words, at + 1)) at++;
+  let found = numberAt(words, at);
+  if (!found) {
+    return at === words.length - 1 && Object.hasOwn(SOUNDS_LIKE, words[at]) ? { n: SOUNDS_LIKE[words[at]], end: at + 1 } : null;
+  }
+  for (let next = numberAt(words, found.end); next && found.n > 0 && next.n < 10 && `${found.n}`.length < 3 && at + `${found.n}`.length === found.end;
+    next = numberAt(words, found.end)) found = { n: found.n * 10 + next.n, end: next.end };
+  return found;
+}
+
+const STEP = 'step:';
+const isStep = (token) => token.startsWith(STEP);
+
+// PURE: the command words and steps to jump to in `transcript`, in the order said, a step as 'step:5'. A
+// step is the number after "step" ("go to step five"). With `bare` it is also a number said first, with
+// nothing but command words after it ("twelve", "five play"); a number among other words is talk.
+function tokensIn(transcript, bare = true) {
+  const words = wordsIn(transcript), tokens = [];
+  let at = 0;
+  const first = bare && numberAt(words, 0);
+  if (first && words.slice(first.end).every(commandOf)) {
+    tokens.push(STEP + first.n);
+    at = first.end;
+  }
+  while (at < words.length) {
+    const step = words[at] === 'step' && stepAfter(words, at + 1);
+    if (step) { tokens.push(STEP + step.n); at = step.end; continue; }
+    if (commandOf(words[at])) tokens.push(commandOf(words[at]));
+    at++;
+  }
+  return tokens;
+}
+
+// PURE: the step `transcript` asks to jump to (the last one), or null.
+export function matchStep(transcript) {
+  const step = tokensIn(transcript).filter(isStep).at(-1);
+  return step ? +step.slice(STEP.length) : null;
+}
 
 // PURE: the words of `list` beyond those in `had`; each word in `had` accounts for one in `list`.
 function without(list, had) {
@@ -59,7 +129,7 @@ export function screenLock(wakeLock) {
 
 // PURE: the command of the first command word in `transcript`, or null.
 export function matchCommand(transcript) {
-  return commandsIn(transcript)[0] || null;
+  return wordsIn(transcript).map(commandOf).find(Boolean) || null;
 }
 
 // What `Recognition` offers beyond plain recognition, as lines for a log. `Phrase` is the browser's
@@ -83,6 +153,12 @@ export async function describeSupport(Recognition, Phrase) {
 // session ends after a final result, and one that delivers nothing for QUIET_RESTART_MS is replaced; partial
 // guesses count as delivery, so it is replaced only when no one speaks or it no longer hears.
 //
+// A step to jump to (see tokensIn) calls onCommand('step', n), in its place among the command words. A
+// partial guess of a number may still grow ("twenty", "twenty one") or turn out to be talk ("one more
+// time"), so it acts on the final result, or on a guess once a command word follows it. A session whose
+// guess ends in a step is ended when no new words come for SETTLE_MS, which makes that guess final and keeps
+// the next words out of it.
+//
 // Each command word calls onCommand once ("back back" steps back twice), in the order the words first show,
 // as soon as a result shows it: a partial guess acts at once. The browser may spread a phrase that is not final yet over several
 // results and move words between them, so the words of all those results are taken together, and a later
@@ -102,7 +178,7 @@ export async function describeSupport(Recognition, Phrase) {
 // off. onLog(line), if given, receives one line per recognition event and per decision, for diagnosing what
 // a browser delivers.
 export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, Phrase, local = false, onLog = () => {} }) {
-  let on = false, rec = null, timer = null, quiet = null, failures = 0, heard = '';
+  let on = false, rec = null, timer = null, quiet = null, settle = null, failures = 0, heard = '';
   let biased = false, onDevice = false;   // each turns off once the browser refuses it
   let actedAt = {};   // by command words ('back back'): when they last acted
   const awake = screenLock(wakeLock);
@@ -113,6 +189,7 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
     awake.release();
     clearTimeout(timer);
     clearTimeout(quiet);
+    clearTimeout(settle);
     const old = rec;
     rec = null;
     if (old) try { old.abort(); } catch (e) { /* already ended */ }
@@ -128,30 +205,43 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
     let results = 0, handled = 0, lastError = '', spoke = false;
     const refused = new Set();   // the errors by which the browser refused an option in this session
     let acted = [];   // the command words, of the results not final yet, that acted
-    const commandsOf = (result) => Array.from(result, (alt) => commandsIn(alt.transcript)).find((c) => c.length) || [];
+    let waiting = '';   // the partial guess the SETTLE_MS wait is for
+    // What is heard in a result: the alternative that has "step" and a number; else the first, if it starts
+    // with a number; else the first that has a command word. `bare` says a number said first is a step: only
+    // the first alternative is trusted with that.
+    const read = (result) => {
+      const all = Array.from(result, ({ transcript }, i) => ({ text: transcript, bare: i === 0 }));
+      return all.find((a) => tokensIn(a.text, false).some(isStep))
+        || all.find((a) => tokensIn(a.text, a.bare).length)
+        || { text: all[0] ? all[0].text : '', bare: true };
+    };
+    // Of a partial guess, the tokens that can act: a step only once a command word follows it.
+    const settled = (tokens) => tokens.filter((t, i) => !isStep(t) || tokens.slice(i + 1).some((later) => !isStep(later)));
+    const nameOf = (token) => token.replace(':', ' ');
     // Acts on the words of `commands` that have not acted; returns those.
     const take = (commands, final) => {
       const fresh = without(commands, acted);
       const words = commands.join(' ');
+      const said = nameOf(words);
       const now = Date.now();
-      if (!commands.length) {
-        if (final) onLog('  no command word');
-        return fresh;
-      }
+      if (!commands.length) return fresh;
       if (!fresh.length) {
-        if (final) { actedAt[words] = now; onLog(`  ${words}: acted already`); }
+        if (final) { actedAt[words] = now; onLog(`  ${said}: acted already`); }
         return fresh;
       }
       // Only a final result of which nothing acted can be a phrase delivered again.
       const again = final && fresh.length === commands.length
         && Object.keys(actedAt).find((k) => now - actedAt[k] < REPEAT_IGNORE_MS && (words + ' ').startsWith(k + ' '));
-      if (again) { onLog(`  ${words}: dropped, "${again}" acted ${now - actedAt[again]}ms ago`); return fresh; }
-      onLog(`  ${fresh.join(' ')}: acts` + (final ? '' : ' on a partial guess'));
+      if (again) { onLog(`  ${said}: dropped, "${nameOf(again)}" acted ${now - actedAt[again]}ms ago`); return fresh; }
+      onLog(`  ${nameOf(fresh.join(' '))}: acts` + (final ? '' : ' on a partial guess'));
       actedAt[words] = now;
-      heard = fresh.at(-1);
+      heard = nameOf(fresh.at(-1));
       spoke = true;
       report();
-      for (const command of fresh) onCommand(command);
+      for (const token of fresh) {
+        if (isStep(token)) onCommand('step', +token.slice(STEP.length));
+        else onCommand(token);
+      }
       return fresh;
     };
     const startedAt = Date.now();
@@ -184,23 +274,42 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
         onLog(`  #${i}${r.isFinal ? '' : ' interim'}: ` + Array.from(r, (a) => `"${a.transcript}" ${(+a.confidence || 0).toFixed(2)}`).join(' | '));
       }
       // `handled` keeps a final result that is delivered twice from acting twice.
-      const guesses = [];
+      const open = [];   // what is heard in each partial guess
       let final = false;
       for (let i = handled; i < e.results.length && rec === session; i++) {
         const result = e.results[i];
-        if (!result.isFinal) { guesses.push(...commandsOf(result)); continue; }
+        if (!result.isFinal) { open.push(read(result)); continue; }
         if (i < e.resultIndex || Array.from(result).every((alt) => !alt.confidence)) continue;
         handled = i + 1;
         results++;
         final = true;
-        const commands = commandsOf(result);
+        const { text, bare } = read(result);
+        const commands = tokensIn(text, bare);
+        if (!commands.length) onLog('  no command word');
         // Words that acted and are not in this result belong to the guesses after it.
         acted = without([...acted, ...take(commands, true)], commands);
       }
       if (rec !== session) return;
-      acted.push(...take(guesses, false));
+      // The browser can spread one phrase over several partial guesses, so they are read as one.
+      const guessed = open.map((o) => o.text).join(' ').trim();
+      const guesses = tokensIn(guessed, open.length > 0 && open[0].bare);
+      acted.push(...take(settled(guesses), false));
+      if (rec !== session) return;
       // After a final result only the guesses still showing are open.
-      if (final) acted = [...guesses];
+      if (final) acted = settled(guesses);
+      // A step still waiting for its final result ends the session once no new words come.
+      const pending = guesses.length && isStep(guesses.at(-1));
+      if (!pending || guessed !== waiting) {
+        clearTimeout(settle);
+        waiting = pending ? guessed : '';
+        if (pending) {
+          settle = setTimeout(() => {
+            if (rec !== session) return;
+            onLog(`no new words for ${SETTLE_MS}ms, ending the session`);
+            try { session.stop(); } catch (e) { /* already ending */ }
+          }, SETTLE_MS);
+        }
+      }
       // stop(), unlike abort(), still delivers results already spoken; onend then starts the next session.
       if (handled) try { session.stop(); } catch (e) { /* already ending */ }
     };
@@ -221,6 +330,7 @@ export function createVoiceControl({ Recognition, onCommand, onState, wakeLock, 
       onLog(`end after ${Date.now() - startedAt}ms, ${results} results`);
       if (rec !== session) return;
       clearTimeout(quiet);
+      clearTimeout(settle);
       const short = !results && !spoke && !refused.size && lastError !== 'no-speech' && Date.now() - startedAt < SHORT_SESSION_MS;
       failures = short ? failures + 1 : 0;
       if (failures >= MAX_FAILURES) fail('it keeps ending at once');

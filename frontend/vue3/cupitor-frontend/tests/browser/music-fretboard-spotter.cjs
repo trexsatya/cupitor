@@ -228,12 +228,14 @@ async function main() {
 
     // A word added later is trained too.
     await openTeach()
-    await record('First', 'first')
+    assert.equal(await dialog.locator('[data-label="first"]').count(), 0, 'no "first" to teach')
+    await record('Number 5', 'digit5')
     await page.locator('#voiceTeachClose').click()
     await listen()
     assert.equal(await page.evaluate(() => window.__spot.trained), trainedBefore + 2)
-    await say('first')
-    assert.equal(await step(), 1)
+    await say('digit5')
+    await page.waitForFunction(() => /^5 \/ /.test(document.getElementById('fbStepLabel').textContent))
+    assert.equal(await status.textContent(), '🎤 Listening for your words… · heard: step 5')
 
     // Save to file downloads the recordings; with none there is nothing to save.
     await openTeach()
