@@ -497,7 +497,7 @@ import { runStartupStep, createStartupFailureReport, startupFailureMessage } fro
 import { installPrivateRepoReads } from './private-repo-reads.js';
 import { unsentChanges, syncReminderDue, syncReminderText, SNOOZE_MS } from './sync-reminder.js';
 import { syncButtonLabel, countText, diffKeyed, changeSummary, namesText } from './sync-center.js';
-import { openSyncCenterDialog } from './sync-center-dialog.js';
+import { openSyncCenterDialog, isSyncRunning } from './sync-center-dialog.js';
 import { githubWordMapSync } from './word-maps-github.js';
 import { fetchAppConfig } from './account.js';
 import { currentSources as _privateReadSources } from './data-source.js';
@@ -2279,6 +2279,9 @@ async function _commitVocabularyBatch() {
       storageSnapshot,
       assertCurrent: () => context.assertCurrent(),
     })
+    // What is being sent. Edits made while it is sent are changes on top of
+    // this, not on top of the older baseline.
+    const sentText = vocabularyToText(localVocab)
     await _userData.flush()
     context.assertCurrent()
     const { owner, repo, branch } = _dsWriteTarget()
@@ -2288,7 +2291,7 @@ async function _commitVocabularyBatch() {
     context.assertCurrent()
     const concurrent = _userData.getItem(PENDING_VOCAB_KEY) !== pendingSnapshot
     const nextText = concurrent
-      ? vocabularyToText(mergeVocabulary(baselineText, _ownVocabulary(), finalText))
+      ? vocabularyToText(mergeVocabulary(sentText, _ownVocabulary(), finalText))
       : finalText
     _setVocabularyLayers(_dsMergeVocabularyLayers(nextText, window._vocabularyOtherText))
     window._vocabularyBaselineText = finalText
@@ -2299,6 +2302,7 @@ async function _commitVocabularyBatch() {
     await _userData.flush()
     await _rememberVocabularyCatalog(finalCatalog, storage, storageWrites)
     console.log('Vocabulary committed to GitHub')
+    return true
   } catch (e) {
     console.error('Failed to commit vocabulary to GitHub:', e)
     alert('Your vocabulary changes are saved on this device, but could not be synced: ' + e.message)
@@ -6211,8 +6215,8 @@ const _withoutUpdatedAt = collection => Object.fromEntries(
 
 async function _syncPlaylists() {
   _syncNeedsSelf()
-  await syncRecordingsToGithub()
-  if (window._recordingsDirty) throw new Error(SYNC_NOT_DONE)
+  // Captures made while syncing stay pending; only an unsent sync fails.
+  if (!await syncRecordingsToGithub() && window._recordingsDirty) throw new Error(SYNC_NOT_DONE)
 }
 
 // Puts the playlists and folders back to GitHub's latest copy.
@@ -6239,18 +6243,21 @@ async function _syncPracticeLog() {
   _syncNeedsSelf()
   _practiceLogSession.assertCurrent()
   if (!_practiceLogSession.remote) throw new Error(SETUP_REPO_MSG)
-  const live = window._practiceLog
-  const baseline = JSON.stringify(live || _loadPracticeLogLocal())
+  const baseline = JSON.stringify(window._practiceLog || _loadPracticeLogLocal())
   await _userData.flush()
   const synced = JSON.parse(await _commitPracticeLogMerged(baseline))
   _practiceLogSession.assertCurrent()
-  const changed = !!live && JSON.stringify(live) !== baseline
-  const result = changed ? _prunePracticeLogWeeks(_mergePracticeLog(synced, live)) : synced
-  if (live) Object.assign(live, result)
-  _savePracticeLogLocal(live || result)
+  // The log may have been opened and changed while this ran; opening it
+  // replaces window._practiceLog, so it is read again here.
+  const open = window._practiceLog
+  const current = open || _loadPracticeLogLocal()
+  const changed = JSON.stringify(current) !== baseline
+  const result = changed ? _prunePracticeLogWeeks(_mergePracticeLog(synced, current)) : synced
+  if (open) Object.assign(open, result)
+  _savePracticeLogLocal(open || result)
   window._practiceLogPending = changed
   _refreshPracticeLogPendingHint()
-  if (live) {
+  if (open) {
     _refreshPracticeLogView()
   }
   await _userData.flush()
@@ -6304,8 +6311,8 @@ const _SYNC_KINDS = {
     },
     sync: async () => {
       _syncNeedsSelf()
-      await commitVocabularyToGithub()
-      if (window._vocabHasPendingChanges) throw new Error(SYNC_NOT_DONE)
+      // Changes made while it was sent stay pending; only an unsent batch fails.
+      if (!await commitVocabularyToGithub() && window._vocabHasPendingChanges) throw new Error(SYNC_NOT_DONE)
     },
     discard: _discardVocabularyChanges,
     discardWarning: () => 'Your vocabulary and hint changes are lost, and the page reloads to show the saved version from GitHub.',
@@ -6477,7 +6484,12 @@ const _SYNC_KINDS = {
 }
 // The button shows while changes wait on this device, or while GitHub can be
 // checked for newer ones. Signed out with nothing waiting, it has nothing to do.
+// It says so while a sync runs, as the dialog may be closed by then.
 function _refreshSyncCenterBtn() {
+  if (isSyncRunning()) {
+    $('#syncCenterBtn').text('Syncing…').attr('title', 'Open to see the progress').prop('hidden', false)
+    return
+  }
   const count = Object.values(_syncKinds()).filter(kind => { try { return kind.pending() } catch (_) { return false } }).length
   $('#syncCenterBtn').text(syncButtonLabel(count))
     .attr('title', count ? 'Send or discard the changes waiting on this device' : 'Nothing is waiting. Open to check.')
@@ -15006,6 +15018,7 @@ async function syncRecordingsToGithub() {
     } catch (_) {}
     await _userData.flush()
     context.assertCurrent()
+    return true
   } catch (e) {
     if (e && e.message === SYNC_CANCELLED) return
     window._recordingsDirty = true

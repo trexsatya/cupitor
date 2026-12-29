@@ -13,7 +13,12 @@
 //   failure), latestBlocked?: () → text of why that cannot be done now, or '',
 //   latestOpensOwnDialog?: true when getLatest may open a dialog that cannot
 //   be used on top of this one } }
-// onChange(): called after each action, so the page can refresh its button.
+// onChange(): called as a sync starts, after each action and on closing, so the
+// page can refresh its button.
+//
+// The dialog can be closed while it syncs: the sync carries on and opening the
+// dialog again shows it. It stays open while it discards or gets the latest,
+// which replace the data on this device and may reload the page.
 
 import { buildModel, syncKinds, isCancelled } from './sync-center.js'
 
@@ -36,11 +41,18 @@ const safely = (fn, fallback) => {
   try { return fn() } catch (_) { return fallback }
 }
 
+export const isSyncRunning = () => document.getElementById(DIALOG_ID)?.dataset.busy === 'syncing'
+
 export function openSyncCenterDialog({ adapters, onChange = () => {} }) {
-  // One dialog at a time. While it syncs it stays the one: shown again if it
-  // is closed, and left aside while a kind's own dialog is up.
+  // One dialog at a time. It stays the one while it is working, and after a
+  // failure that happened while it was closed, until that has been seen.
   const existing = document.getElementById(DIALOG_ID)
-  if (existing?.dataset.busy) {
+  if (existing?.dataset.busy || existing?.dataset.unseen) {
+    delete existing.dataset.dismissed
+    delete existing.dataset.unseen
+    existing.refresh()
+    // Aside for a step's own window: showing now would cover it. It comes back
+    // when the step ends.
     if (!existing.dataset.hiding && !existing.open) existing.showModal()
     return existing
   }
@@ -50,12 +62,15 @@ export function openSyncCenterDialog({ adapters, onChange = () => {} }) {
   const dialog = element('dialog', '', 'ai-exchange sync-center')
   dialog.id = DIALOG_ID
   dialog.setAttribute('aria-labelledby', 'syncCenterTitle')
-  dialog.addEventListener('cancel', event => { if (dialog.dataset.busy) event.preventDefault() })
+  const closable = () => !dialog.dataset.busy || dialog.dataset.busy === 'syncing'
+  // Closed by the person: nothing may show it again but the page's button.
+  const dismiss = () => { dialog.dataset.dismissed = 'true' }
+  dialog.addEventListener('cancel', event => { if (closable()) dismiss(); else event.preventDefault() })
   // close() reports 'close' later: by then a step that was aside may have
   // shown the dialog again, and it must stay.
   dialog.addEventListener('close', () => {
     if (dialog.dataset.hiding || dialog.open) return
-    dialog.remove()
+    if (!dialog.dataset.busy && !dialog.dataset.unseen) dialog.remove()
     safely(onChange)
   })
 
@@ -65,7 +80,11 @@ export function openSyncCenterDialog({ adapters, onChange = () => {} }) {
   const closeIcon = element('button', '✕', 'ai-exchange-close')
   closeIcon.type = 'button'
   closeIcon.setAttribute('aria-label', 'Close')
-  closeIcon.addEventListener('click', () => { if (!dialog.dataset.busy) dialog.close() })
+  closeIcon.addEventListener('click', () => {
+    if (!closable()) return
+    dismiss()
+    dialog.close()
+  })
   header.append(heading, closeIcon)
 
   const syncAll = button('Sync all', 'sync-center-all')
@@ -123,8 +142,9 @@ export function openSyncCenterDialog({ adapters, onChange = () => {} }) {
     }))
   }
 
-  function setBusy(busy) {
-    if (busy) dialog.dataset.busy = 'true'
+  function setBusy(work) {
+    closeIcon.disabled = !!work && work !== 'syncing'
+    if (work) dialog.dataset.busy = work
     else delete dialog.dataset.busy
   }
 
@@ -136,7 +156,7 @@ export function openSyncCenterDialog({ adapters, onChange = () => {} }) {
     dialog.close()
     try { await fn() } finally {
       delete dialog.dataset.hiding
-      if (dialog.isConnected && !dialog.open) dialog.showModal()
+      if (dialog.isConnected && !dialog.open && !dialog.dataset.dismissed) dialog.showModal()
     }
   }
 
@@ -162,22 +182,27 @@ export function openSyncCenterDialog({ adapters, onChange = () => {} }) {
   const checkKinds = kinds => Promise.all(kinds.map(checkKind))
 
   async function syncAndShow(kinds) {
-    setBusy(true)
+    setBusy('syncing')
+    safely(onChange)
     render()
     let outcome = {}
     try {
       outcome = await syncKinds(kinds, syncOne, (kind, result) => { results[kind] = result; render() })
     } finally {
-      setBusy(false)
-      safely(onChange)
+      setBusy('')
       render()
+      if (dialog.dataset.dismissed && !dialog.open) {
+        if (Object.values(outcome).includes('failed')) dialog.dataset.unseen = 'true'
+        else dialog.remove()
+      }
+      safely(onChange)
     }
     await checkKinds(kinds.filter(kind => outcome[kind] === 'synced'))
   }
 
   async function getLatest(kind) {
     const adapter = adapters[kind]
-    setBusy(true)
+    setBusy('updating')
     results[kind] = { state: 'updating' }
     render()
     try {
@@ -187,7 +212,7 @@ export function openSyncCenterDialog({ adapters, onChange = () => {} }) {
       results[kind] = isCancelled(error) ? { state: 'cancelled' }
         : { state: 'update-failed', message: error?.message || String(error) }
     } finally {
-      setBusy(false)
+      setBusy('')
       safely(onChange)
       render()
     }
@@ -199,7 +224,7 @@ export function openSyncCenterDialog({ adapters, onChange = () => {} }) {
     const label = buildModel([{ kind, pending: true }]).rows[0].label
     const warning = safely(() => adapter.discardWarning(), '')
     if (!window.confirm(`Discard the ${label} changes on this device? ${warning} This can't be undone.`)) return
-    setBusy(true)
+    setBusy('discarding')
     results[kind] = { state: 'discarding' }
     render()
     try {
@@ -208,11 +233,17 @@ export function openSyncCenterDialog({ adapters, onChange = () => {} }) {
     } catch (error) {
       results[kind] = { state: 'discard-failed', message: isCancelled(error) ? 'Cancelled' : error?.message || String(error) }
     } finally {
-      setBusy(false)
+      setBusy('')
       safely(onChange)
       render()
     }
     await checkKind(kind)
+  }
+
+  // Brings a kept dialog up to date: changes may have been made while closed.
+  dialog.refresh = () => {
+    render()
+    if (!dialog.dataset.busy) checkKinds(Object.keys(adapters))
   }
 
   syncAll.addEventListener('click', () => syncAndShow(buildModel(states(), results).waiting))

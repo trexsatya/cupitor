@@ -223,6 +223,157 @@ async function verify(browser, width) {
   await showButton()
   assert.equal(await button.innerText(), 'Sync (1)')
 
+  // Given a sync is running, then the dialog can be closed and the page used.
+  const holdCommits = () => page.evaluate(() => {
+    window.GitHubUtils.commitMultipleFiles = () => new Promise((resolve, reject) => {
+      window.finishCommit = ok => ok ? resolve({ committed: true }) : reject(new Error('offline'))
+    })
+  })
+  const startEditsSync = async () => {
+    await seed('cupitor:pendingSrtEdits', EDITS)
+    await page.evaluate(() => window._updateSrtEditsUi())
+    await holdCommits()
+    await openDialog()
+    await row('subtitleEdits').getByRole('button', { name: 'Sync', exact: true }).click()
+    await status('subtitleEdits').filter({ hasText: 'Syncing' }).waitFor()
+    await page.waitForFunction(() => window.finishCommit)
+  }
+  const modalCount = () => page.evaluate(() => document.querySelectorAll('dialog#syncCenterDialog:modal').length)
+  await startEditsSync()
+  await shot('syncing')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await modalCount(), 0, 'the page is usable')
+  await showButton()
+  assert.equal(await button.innerText(), 'Syncing…')
+  await shot('closed-while-syncing')
+  // When the button is pressed, then the same run is shown; Esc closes it too.
+  await button.click()
+  await status('subtitleEdits').filter({ hasText: 'Syncing' }).waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  // When it fails while closed, then the next opening says why, once.
+  await page.evaluate(() => { window.finishCommit(false); delete window.finishCommit })
+  await page.waitForFunction(() => document.getElementById('syncCenterBtn').textContent.startsWith('Sync ('))
+  assert.equal(await modalCount(), 0, 'it does not come back by itself')
+  await seed('cupitor:capturedSubtitles', [])
+  await openDialog()
+  assert.match(await status('subtitleEdits').innerText(), /^Could not sync:/)
+  assert.equal(await row('captures').count(), 0, 'the rows are current')
+  await closeDialog()
+  await seed('cupitor:capturedSubtitles', CAPTURES)
+  // When it succeeds while closed, then nothing is left behind.
+  await startEditsSync()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await page.evaluate(() => { window.finishCommit(true); delete window.finishCommit })
+  await dialog.waitFor({ state: 'detached' })
+
+  // Given a kind that steps the dialog aside was closed, then it stays closed
+  // when the step ends. Discard and Get latest still hold the dialog open.
+  await page.evaluate(async () => {
+    const { openSyncCenterDialog } = await import('/language/sync-center-dialog.js')
+    const held = () => new Promise(resolve => { window.finishStep = resolve })
+    const adapter = extra => ({ pending: () => true, summary: () => '', sync: held, discard: held, discardWarning: () => '', ...extra })
+    window.openFake = () => openSyncCenterDialog({ adapters: {
+      vocabulary: adapter(), captures: adapter({ opensOwnDialog: true }),
+    } })
+    window.openFake()
+  })
+  await dialog.getByRole('button', { name: 'Sync all', exact: true }).click()
+  await page.waitForFunction(() => window.finishStep)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await page.evaluate(() => { const done = window.finishStep; delete window.finishStep; done() })
+  await page.waitForFunction(() => window.finishStep)
+  assert.equal(await modalCount(), 0)
+  // Opened again during the aside step, it must not cover that step's window;
+  // it comes back when the step ends.
+  await page.evaluate(() => window.openFake())
+  assert.equal(await modalCount(), 0)
+  await page.evaluate(() => { const done = window.finishStep; delete window.finishStep; done() })
+  await status('captures').filter({ hasText: 'Synced' }).waitFor()
+  assert.equal(await modalCount(), 1)
+  await closeDialog()
+  await page.evaluate(() => window.openFake())
+  await row('vocabulary').getByRole('button', { name: 'Discard…', exact: true }).click()
+  await page.waitForFunction(() => window.finishStep)
+  assert.equal(await dialog.getByRole('button', { name: 'Close' }).isDisabled(), true)
+  await page.keyboard.press('Escape')
+  assert.equal(await modalCount(), 1, 'discarding keeps it open')
+  await page.evaluate(() => { window.finishStep(); delete window.finishStep })
+  await status('vocabulary').filter({ hasText: 'Discarded' }).waitFor()
+  await closeDialog()
+
+  // Given the practice log is syncing with the dialog closed, when the log is
+  // opened and changed, then the change is kept.
+  await page.evaluate(() => {
+    window.GitHubUtils.getFile = async () => { throw new Error('GitHub API error 404') }
+    window.GitHubUtils.putFile = () => new Promise(resolve => { window.finishCommit = resolve })
+    window._practiceLogPending = true
+    window._unsentChanges.update('practiceLog', true)
+  })
+  await openDialog()
+  await row('practiceLog').getByRole('button', { name: 'Sync', exact: true }).click()
+  await page.waitForFunction(() => window.finishCommit)
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  const storedLog = () => page.evaluate(() => Object.entries(window.cupitorUserData.exportData().values)
+    .filter(([key]) => /practice.?log/i.test(key)).map(([, value]) => value).join(''))
+  await page.evaluate(async () => {
+    await window.openPracticeLogDialog(true)
+    window._practiceLog.goals ||= {}
+    window._practiceLog.goals.during = { id: 'during', title: 'Added during sync', updatedAt: Date.now(), updates: [] }
+    const key = Object.keys(window.cupitorUserData.exportData().values).find(key => /practice.?log/i.test(key))
+    window.cupitorUserData.setItem(key, JSON.stringify(window._practiceLog))
+  })
+  await page.evaluate(() => { window.finishCommit(); delete window.finishCommit })
+  await dialog.waitFor({ state: 'detached' })
+  assert.match(await storedLog(), /Added during sync/)
+  await page.evaluate(() => $('#practiceLogDialog').dialog('close'))
+
+  // Given vocabulary is syncing, when the entry being sent is edited again,
+  // then the sync succeeds and so does the next one.
+  const editEntry = (from, to) => page.evaluate(async ([from, to]) => {
+    const { spliceVocabularyEntries } = await import('/language/vocabulary-entries.js')
+    const at = window.vocabulary.Color.indexOf(from)
+    if (at < 0) throw new Error('no entry ' + from)
+    spliceVocabularyEntries(window.vocabulary, 'Color', at, 1, [to])
+    window._vocabDirtyCategories = { Color: true }
+    window._vocabHasPendingChanges = true
+    window._unsentChanges.update('vocabulary', true)
+    // Saving another staged line writes the pending edits to storage.
+    document.getElementById('vocabNewCategory').add(new Option('Sound', 'Sound'))
+    document.getElementById('vocabNewCategory').value = 'Sound'
+    document.getElementById('vocabularySegmentTextarea').value = '(x)|' + to.length + Math.random() + '|'
+    window.addToVocab(false)
+  }, [from, to])
+  await page.evaluate(() => {
+    const written = new Map([['vocabulary', window._vocabularyRemoteText]])
+    const name = file => file.endsWith('/vocabulary.txt') ? 'vocabulary' : file
+    window.GitHubUtils.commitMultipleFiles = async ({ prepareFiles }) => {
+      const files = await prepareFiles({ read: async file => written.get(name(file)) ?? null })
+      await new Promise(resolve => { window.finishCommit = resolve })
+      for (const file of files) written.set(name(file.path), file.getContent(written.get(name(file.path)) ?? null))
+      window.sentVocabulary = written.get('vocabulary')
+      return { committed: true }
+    }
+  })
+  const vocabularySync = async during => {
+    await openDialog()
+    await row('vocabulary').getByRole('button', { name: 'Sync', exact: true }).click()
+    await page.waitForFunction(() => window.finishCommit)
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    if (during) await during()
+    await page.evaluate(() => { window.finishCommit(); delete window.finishCommit })
+    await dialog.waitFor({ state: 'detached' })
+  }
+  const asked = confirms.length
+  await editEntry('(stain)|färg|', '(stain)|färgen|')
+  await vocabularySync(() => editEntry('(stain)|färgen|', '(stain)|färgat|'))
+  await vocabularySync()
+  assert.deepEqual(confirms.slice(asked), [], 'no sync complained')
+  const sent = await page.evaluate(() => window.sentVocabulary)
+  assert.match(sent, /färgat/)
+  assert.doesNotMatch(sent, /färgen/)
+
   // Given a change waited 11 days, when the reminder shows, then Review and
   // sync removes it and opens the dialog.
   await page.evaluate(() => document.getElementById('mobileSearchTools')?.close())
