@@ -1123,6 +1123,12 @@ export function init(renderer, dom, hooks = {}) {
   if (dom.prevBtn) dom.prevBtn.addEventListener('click', () => { stopPlay(); step(-1); });
   if (dom.nextBtn) dom.nextBtn.addEventListener('click', () => { stopPlay(); step(+1); });
   if (dom.playStepBtn) dom.playStepBtn.addEventListener('click', playStep);
+  // Enter, or leaving the box, jumps to the number typed; the box is then empty for the next one.
+  if (dom.stepInput) dom.stepInput.addEventListener('change', () => {
+    goToStep(Number(dom.stepInput.value));
+    dom.stepInput.value = '';
+    dom.stepInput.blur();
+  });
   if (dom.playBtn) dom.playBtn.addEventListener('click', play);
   if (dom.speed) dom.speed.addEventListener('input', (e) => { state.speedMs = 1600 - parseInt(e.target.value, 10); });
   if (dom.shapePrev) dom.shapePrev.addEventListener('click', () => cycleShape(-1));

@@ -85,6 +85,17 @@ async function main() {
       assert.equal(await button.getAttribute('aria-pressed'), 'true')
     }
 
+    // A step number typed in the step box jumps there; the box is empty afterwards.
+    const box = page.locator('#fbStepInput')
+    await box.fill('4')
+    await box.press('Enter')
+    assert.equal(await step(), 4)
+    assert.equal(await box.inputValue(), '')
+    if (process.env.BOX_SHOT) { await page.locator('.fb-transport').scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.BOX_SHOT }) }
+    await box.fill('1')
+    await box.press('Enter')
+    assert.equal(await step(), 1)
+
     await turnOn()
     assert.equal(await status.textContent(), '🎤 Listening…')
     await page.waitForFunction(() => window.__locks.length === 1 && !window.__locks[0].released)

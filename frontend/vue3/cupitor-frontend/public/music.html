@@ -416,6 +416,7 @@
         #fretboardPanel .fb-transport .fb-shapes{margin-left:8px}
         #fretboardPanel .fb-transport .menu-wrap{margin-left:auto}
         #fretboardPanel .fb-step-lbl{white-space:nowrap}
+        #fbStepInput{width:3.6em;padding:2px 4px;text-align:center}
         #fbVoiceBtn[hidden], #fbTeachVoice[hidden], #fretboardPanel .fb-voice-status:empty{display:none}
         #fretboardPanel .fb-voice-status{font-size:12px;color:var(--fg-555)}
         /* The Teach voice dialog: a timer-popup whose box scrolls on a short screen. */
@@ -1531,7 +1532,7 @@ Can you hear it?       &gt; ask()"></textarea>
     <div class="fb-row fb-transport">
       <button type="button" id="fbFirst" class="fb-btn" title="Back to the first step" aria-label="Back to the first step">⏮</button>
       <button type="button" id="fbPrev" class="fb-btn" title="Previous step">◀</button>
-      <span class="fb-step-lbl">Step <b id="fbStepLabel">—</b></span>
+      <span class="fb-step-lbl"><input id="fbStepInput" type="text" inputmode="numeric" enterkeyhint="go" maxlength="4" placeholder="Step" aria-label="Go to step" title="Type a step number and press Enter"> <b id="fbStepLabel">—</b></span>
       <button type="button" id="fbNext" class="fb-btn" title="Next step">▶</button>
       <button type="button" id="fbPlayStep" class="fb-btn" title="Sound the current step's notes (the highlighted sheet segment)">🔊 Play step</button>
       <button type="button" id="fbPlay" class="fb-btn">▶ Play</button>
@@ -2160,6 +2161,7 @@ Can you hear it?       &gt; ask()"></textarea>
         shapePrev: document.getElementById('fbShapePrev'),
         shapeNext: document.getElementById('fbShapeNext'),
         stepLabel: document.getElementById('fbStepLabel'),
+        stepInput: document.getElementById('fbStepInput'),
         shapeLabel: document.getElementById('fbShapeLabel'),
         msg: document.getElementById('fbMsg'),
         svg: document.getElementById('fbSvg'),
