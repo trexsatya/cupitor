@@ -613,15 +613,19 @@ async function main() {
     // Source: one radio group, labelled, arrow keys move between the radios.
     assert.equal(await sp.locator('#fretboardPanel [role=radiogroup]').count(), 1);
     assert.deepEqual(await sp.locator('#fretboardPanel [role=radiogroup] [role=radio]').evaluateAll(es => es.map(e => e.id + ':' + e.textContent.trim())),
-      ['fbSrcGuessed:Chords', 'fbSrcWindow:Window', 'fbSrcMatched:Motifs', 'fbSrcPhrases:Phrases', 'fbSrcFingering:Fingering']);
+      ['fbSrcFingering:Fingering', 'fbSrcGuessed:Chords', 'fbSrcWindow:Window', 'fbSrcMatched:Motifs', 'fbSrcPhrases:Phrases']);
     const checked = () => sp.locator('#fretboardPanel [role=radio][aria-checked=true]').evaluateAll(es => es.map(e => e.id));
+    assert.deepEqual(await checked(), ['fbSrcFingering'], 'Fingering is the one selected at first');
+    await sp.locator('#fbSrcGuessed').click();
     assert.deepEqual(await checked(), ['fbSrcGuessed']);
     await sp.locator('#fbSrcGuessed').focus();
     await sp.keyboard.press('ArrowRight');
     assert.deepEqual(await checked(), ['fbSrcWindow']);
     assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSrcWindow');
     await sp.keyboard.press('ArrowLeft'); await sp.keyboard.press('ArrowLeft');
-    assert.deepEqual(await checked(), ['fbSrcFingering'], 'the arrows wrap');
+    assert.deepEqual(await checked(), ['fbSrcFingering'], 'Fingering is the first one');
+    await sp.keyboard.press('ArrowLeft');
+    assert.deepEqual(await checked(), ['fbSrcPhrases'], 'the arrows wrap');
     await sp.locator('#fbSrcGuessed').click();
     assert.deepEqual(await checked(), ['fbSrcGuessed']);
 
@@ -646,9 +650,9 @@ async function main() {
     await sp.locator('.fb-transport [data-for="fbAutoPlayChk"]').click();
     assert.equal(await sp.locator('#fbAutoPlayChk').isChecked(), false, 'and off again');
 
-    // The gear menu: the four settings, Escape closes it and returns focus; a toggle still drives its checkbox.
+    // The gear menu: the five settings, Escape closes it and returns focus; a toggle still drives its checkbox.
     await openFbMenu(sp, 'Settings');
-    assert.deepEqual(await sp.locator('#fbSettingsMenu .btn.toggle .txt').allTextContents(), ['Suppressed', 'Match octave', 'Playable', 'Note names']);
+    assert.deepEqual(await sp.locator('#fbSettingsMenu .btn.toggle .txt').allTextContents(), ['Suppressed', 'Match octave', 'Playable', 'Note names', 'Other frets']);
     await sp.locator('#fbSettingsMenu [data-for=fbNoteName]').click();
     assert.equal(await sp.locator('#fbNoteName').isChecked(), true);
     await sp.keyboard.press('Escape');
@@ -662,7 +666,10 @@ async function main() {
     assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbReset', 'opening the dots menu focuses its first visible item (the Fingering-only rows are hidden)');
     assert.equal(await sp.locator('#fbSpeed').isVisible(), true, 'the Play speed is in the dots menu');
     await sp.keyboard.press('ArrowDown');
-    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSpeed', 'ArrowDown moves on to the speed slider');
+    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbThreeNotesChk', 'ArrowDown moves on to the 3-note shapes switch');
+    assert.equal(await sp.locator('#fbThreeNotesChk').isChecked(), true, 'which is on at first');
+    await sp.keyboard.press('ArrowDown');
+    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSpeed', 'and then to the speed slider');
     await sp.keyboard.press('ArrowDown');
     assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSpeed', 'the slider keeps its own arrow keys');
     await sp.keyboard.press('Escape');

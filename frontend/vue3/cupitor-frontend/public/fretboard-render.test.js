@@ -23,6 +23,44 @@ describe('renderFretboard', () => {
     expect(svg.querySelectorAll('.fb-dot').length).toBe(3);
   });
 
+  test('the dots of the current step have a dark border; the dots of earlier steps have none', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { trail: [
+      { voicing: [{ string: 2, fret: 1 }, { string: 1, fret: 0 }], age: 0 },
+      { voicing: [{ string: 6, fret: 3 }], age: 1 },
+      { voicing: [{ string: 5, fret: 2 }], age: 2 },
+    ] });
+    const dots = [...svg.querySelectorAll('.fb-dot')];
+    const now = dots.filter((d) => d.getAttribute('data-age') === '0');
+    const before = dots.filter((d) => d.getAttribute('data-age') !== '0');
+    expect(now.length).toBe(2);
+    now.forEach((d) => {
+      expect(d.classList.contains('fb-dot-now')).toBe(true);
+      expect(d.getAttribute('stroke')).toBe('#111');
+      expect(d.getAttribute('stroke-width')).toBe('2.5');
+    });
+    expect(before.length).toBe(2);
+    before.forEach((d) => {
+      expect(d.classList.contains('fb-dot-now')).toBe(false);
+      expect(d.getAttribute('stroke')).toBe(null);
+    });
+    // The open column has no neck behind it: there the border takes the theme's ink.
+    const open = now.find((d) => +d.getAttribute('cx') < 44);
+    expect(open.getAttribute('style')).toBe('stroke:var(--fb-ink,#111)');
+    expect(now.find((d) => d !== open).getAttribute('style')).toBe(null);
+  });
+
+  test('a current dot held from the step before keeps its own colour and gets the same dark border', () => {
+    const svg = makeSvg();
+    renderFretboard(svg, { trail: [{ voicing: [{ string: 5, fret: 3 }], age: 0 }], highlight: new Set(['5:3']) });
+    const dot = svg.querySelector('.fb-dot');
+    expect(dot.classList.contains('fb-dot-common')).toBe(true);
+    expect(dot.classList.contains('fb-dot-now')).toBe(true);
+    expect(dot.getAttribute('fill')).toBe('#e8820c');
+    expect(dot.getAttribute('stroke')).toBe('#111');
+    expect(dot.getAttribute('stroke-width')).toBe('2.5');
+  });
+
   test('older dots are more transparent than the current step', () => {
     const svg = makeSvg();
     const trail = [

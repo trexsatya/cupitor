@@ -98,6 +98,20 @@ describe('detectKey treats a missing signature as a guess, not a fact', () => {
     expect(d.key).toBe('G');
     expect(d.signatureFits).toBe(false);
   });
+
+  // Only white notes, and the piece stops on an F chord after a C chord (I–V–I–IV in C). F major would need
+  // a B flat, which never sounds, while B natural does: a missing signature would have left accidentals.
+  const whiteNotesEndingOnF = [...chord([48, 52, 55], 1, 0), ...chord([55, 59, 62], 2, 0), ...chord([48, 52, 55], 3, 0), ...chord([53, 57, 60], 4, 0)];
+
+  test('no sharps or flats written and none sounding: the key is C major or A minor, wherever the piece stops', () => {
+    for (const given of [{ fifths: 0 }, { fifths: null }]) {
+      const d = detectKey(whiteNotesEndingOnF, given);
+      expect(d.key).toBe('C');
+      expect(d.signatureFits).toBe(true);
+      expect(d.reasons.join(' ')).not.toMatch(/looks incomplete/);
+      expect(d.alternatives.map((a) => a.key)).toEqual(['Am']);
+    }
+  });
 });
 
 describe('detectKey never silently rewrites a real signature', () => {

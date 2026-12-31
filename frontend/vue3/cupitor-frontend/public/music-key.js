@@ -267,8 +267,12 @@ export function detectKey(notes, { fifths = null, hasSignature = null } = {}) {
   const bestProfileScore = profileBest ? profileBest.score : 0;
   // A blank or bare-0 signature is weak evidence — "no sharps" and "nobody wrote the signature" look
   // identical in the file — so the 12 keys' worth of alternatives stay on the table. A real (non-zero)
-  // signature is taken at its word: only its two keys are considered.
-  const signatureIsWeak = !sigPresent || sigFifths === 0;
+  // signature is taken at its word: only its two keys are considered. So is a blank or bare-0 one when
+  // no sharp or flat sounds either: a signature left out shows as accidentals in the notes, and a key
+  // with a sharp or a flat would need a note the piece never plays.
+  const WHITE = [0, 2, 4, 5, 7, 9, 11];
+  const accidentalsSound = hist.some((c, pc) => c > 0 && !WHITE.includes(pc));
+  const signatureIsWeak = (!sigPresent || sigFifths === 0) && accidentalsSound;
   reasons.push(sigPresent
     ? `key signature ${signatureText(sigFifths)} → ${nominal[0].label} or ${nominal[1].label}`
     : `no key signature written → ${nominal[0].label} or ${nominal[1].label} (or the signature is missing)`);

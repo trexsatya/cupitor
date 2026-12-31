@@ -57,6 +57,7 @@ function stringY(string) { return PAD_TOP + (string - 1) * STRING_GAP; }
 function fretX(fret, from) { return fret === 0 ? PAD_LEFT - 22 : PAD_LEFT + (fret - from + 0.5) * FRET_W; }
 
 const COMMON_COLOR = '#e8820c';   // note held in common with the previous step
+const NOW_BORDER = '#111';        // border of the current step's dots
 const ARROW_COLOR = '#5b2a86';    // movement direction when several notes share a string
 const EXTRA_COLOR = '#EAB308';    // ADDED/extra note (segment-embellishment variation) — ring outline (matches ADDED_NOTE_COLOR)
 
@@ -153,9 +154,13 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
       // Current-step notes held in common with the previous step are drawn in a distinct color
       // (with a ring) so the held/common note stands out while stepping.
       const isCommon = entry.age === 0 && highlight.has(`${p.string}:${p.fret}`);
+      // The current step's dots have a dark border, so they stand apart from the fading dots of the steps
+      // before, which have none. The open column has no neck behind it: there the border takes the theme's ink.
+      const isNow = entry.age === 0;
       g.appendChild(el('circle', { cx, cy, r: DOT_R, fill: isCommon ? COMMON_COLOR : '#1565c0', opacity,
-        ...(isCommon ? { stroke: '#7a3d00', 'stroke-width': 2 } : {}),
-        'data-age': entry.age, class: isCommon ? 'fb-dot fb-dot-common' : 'fb-dot' }));
+        ...(isNow ? { stroke: NOW_BORDER, 'stroke-width': 2.5 } : {}),
+        ...(isNow && p.fret === 0 ? { style: `stroke:var(--fb-ink,${NOW_BORDER})` } : {}),
+        'data-age': entry.age, class: `fb-dot${isCommon ? ' fb-dot-common' : ''}${isNow ? ' fb-dot-now' : ''}` }));
       // ADDED/extra note of a variation: a distinct red ring around the dot, at full opacity and
       // regardless of age, so the embellishment's added notes stand out from the base shape.
       if (extra.has(`${p.string}:${p.fret}`)) {

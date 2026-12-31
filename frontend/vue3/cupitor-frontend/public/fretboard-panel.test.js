@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { nextFretWindow, buildTrail, cycleIndex, commonPositions, stringArrows, extraKeysForVoicing, fingeringSteps, liftedMarks, init } from './fretboard-panel.js';
+import { nextFretWindow, movedShapeChips, shiftVoicing, shapeSound, shapeParts, shownShape, fingersForShape, buildTrail, cycleIndex, commonPositions, stringArrows, extraKeysForVoicing, fingeringSteps, liftedMarks, init } from './fretboard-panel.js';
 
 describe('stringArrows', () => {
   // A string (5) fret3 = C3, fret7 = E3. Voicing stacks both on string 5.
@@ -210,7 +210,8 @@ function makePanel({ xml = XML } = {}) {
     <div id="frow" hidden><select id="opts"></select><input type="checkbox" id="sheet"><input type="checkbox" id="str" checked>
     <label id="tabl" hidden><input type="checkbox" id="tab"> Follow the score's tab</label>
     <button id="keep"></button><span id="fmsg"></span></div>
-    <div id="lrow" hidden><span id="llabel"></span><div id="llist"></div></div><div id="lchips" hidden></div><span id="msg"></span></details>`;
+    <div id="lrow" hidden><span id="llabel"></span><div id="llist"></div></div><div id="lchips" hidden></div><span id="msg"></span>
+    <div id="others" hidden></div><input type="checkbox" id="othersChk" checked><input type="checkbox" id="threeChk"></details>`;
   const $ = (id) => document.getElementById(id);
   const renderer = {
     getSourceXml: jest.fn(() => xml),
@@ -219,6 +220,7 @@ function makePanel({ xml = XML } = {}) {
     setChordsSuppressed: jest.fn(),
     highlightStepMeasures: jest.fn(), clearStepHighlight: jest.fn(), hideCursor: jest.fn(), showCursorAtBeat: jest.fn(),
     setLockBrackets: jest.fn(), setLiftedNotes: jest.fn(),
+    guessBestKey: jest.fn(() => ({ tonicPc: 0, mode: 'major' })),
   };
   const hooks = { onFingeringChange: jest.fn() };
   const panel = init(renderer, {
@@ -228,6 +230,7 @@ function makePanel({ xml = XML } = {}) {
     fingerRow: $('frow'), fingerOpts: $('opts'), fingerSheet: $('sheet'), fingerString: $('str'), fingerTab: $('tab'), fingerTabLabel: $('tabl'),
     fingerKeep: $('keep'), fingerMsg: $('fmsg'),
     lockRow: $('lrow'), lockLabel: $('llabel'), lockList: $('llist'), lockChips: $('lchips'),
+    otherFrets: $('others'), otherFretsChk: $('othersChk'), threeNotesChk: $('threeChk'),
   }, hooks);
   return { $, renderer, hooks, panel };
 }
@@ -240,6 +243,76 @@ async function chipOnly($) {
   await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
 }
 
+
+describe('Fingering is the source the fretboard starts on', () => {
+  const open = async ($) => { $('p').open = true; await new Promise((r) => setTimeout(r)); await Promise.resolve(); };
+
+  test('it is selected at first; nothing is planned and nothing marks the sheet before the fretboard is used', () => {
+    const { $, panel, renderer } = makePanel();
+    expect(panel.getSource()).toBe('fingering');
+    expect($('srcF').getAttribute('aria-checked')).toBe('true');
+    expect($('srcG').getAttribute('aria-checked')).toBe('false');
+    expect($('frow').hidden).toBe(false);
+    // what the page does when a piece loads, and after a transpose or a key change
+    panel.setKept(null, {}, '', XML, []);
+    panel.replanFingering();
+    panel.capture();
+    panel.setLocks({});
+    expect(panel._state.fingering).toBe(null);
+    expect(panel._state.steps.length).toBe(0);
+    expect($('sheet').checked).toBe(false);
+    expect(panel.marksShown()).toBe(false);
+    expect(panel.decoratorFor(XML, {}, [])).toBe(null);
+    expect(renderer.setSheetDecorator).not.toHaveBeenCalled();
+    expect(renderer.setChordsSuppressed).not.toHaveBeenCalledWith(true);
+  });
+
+  test('opening the fretboard plans the fingering and puts its marks on the sheet, as picking Fingering does', async () => {
+    const { $, panel, renderer } = makePanel();
+    panel.setKept(null, {}, '', XML, []);
+    await open($);
+    expect(panel._state.steps.length).toBeGreaterThan(0);
+    expect(panel._state.stepsAreFingering).toBe(true);
+    expect($('sheet').checked).toBe(true);
+    expect(renderer.setSheetDecorator).toHaveBeenCalledTimes(1);
+    expect(typeof renderer.setSheetDecorator.mock.calls[0][0]).toBe('function');
+    // from then on a piece that loads is planned at once
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();   // the marks are on the sheet
+    renderer.getSourceXml.mockReturnValue(PHRASE_XML);
+    panel.setKept(null, {}, '', PHRASE_XML, []);
+    expect(panel.getFingering().notes.length).toBe(12);   // the other piece's notes
+  });
+
+  test('another source picked first is what opens, and Fingering picked later marks the sheet then', async () => {
+    const { $, panel, renderer } = makePanel();
+    $('srcG').click();
+    expect(panel.getSource()).toBe('guessed');
+    expect($('sheet').checked).toBe(false);
+    await open($);
+    expect(panel._state.fingering).toBe(null);
+    expect(renderer.setSheetDecorator).not.toHaveBeenCalled();
+    $('srcF').click();
+    expect($('sheet').checked).toBe(true);
+    expect(panel._state.stepsAreFingering).toBe(true);
+  });
+
+  test('a source the page points to before the fretboard is used opens instead of Fingering', async () => {
+    const { $, panel } = makePanel();
+    panel.setSource('phrases');
+    await open($);
+    expect(panel.getSource()).toBe('phrases');
+    expect($('sheet').checked).toBe(false);
+    expect(panel._state.fingering).toBe(null);
+  });
+
+  test('steps handed in (a variation) show with Fingering still selected, and mark nothing', () => {
+    const { $, panel, renderer } = makePanel();
+    panel.captureSteps([{ name: 'C', notes: [{ name: 'C' }, { name: 'E' }] }]);
+    expect(panel._state.steps.length).toBe(1);
+    expect($('sheet').checked).toBe(false);
+    expect(renderer.setSheetDecorator).not.toHaveBeenCalled();
+  });
+});
 
 describe('Fingering chip', () => {
   test('a kept fingering is the first option, loads its locks, and a message is shown', async () => {
@@ -325,7 +398,9 @@ describe('Fingering chip', () => {
 
   test('chip switches hide Ways to play and show the fingering row', async () => {
     const { $ } = makePanel();
+    $('srcG').click();
     expect($('frow').hidden).toBe(true);
+    expect($('ways').hidden).toBe(false);
     await chipOnly($);
     expect($('frow').hidden).toBe(false);
     expect($('ways').hidden).toBe(true);
@@ -486,7 +561,8 @@ describe('Source control and shape controls', () => {
     const { $, panel } = makePanel();
     const ids = ['srcG', 'srcW', 'srcM', 'srcP', 'srcF'];
     const checked = () => ids.filter((i) => $(i).getAttribute('aria-checked') === 'true');
-    expect(checked()).toEqual(['srcG']);
+    expect(checked()).toEqual(['srcF']);   // Fingering is the one selected at first
+    expect(ids.filter((i) => $(i).tabIndex === 0)).toEqual(['srcF']);
     panel.setSource('phrases');
     expect(checked()).toEqual(['srcP']);
     expect(ids.filter((i) => $(i).tabIndex === 0)).toEqual(['srcP']);
@@ -508,7 +584,8 @@ describe('Source control and shape controls', () => {
   });
   test('the shape controls show for every source but Fingering', async () => {
     const { $, panel } = makePanel();
-    expect($('shapes').hidden).toBe(false);
+    expect($('shapes').hidden).toBe(true);   // it starts on Fingering
+    panel.setSource('guessed'); expect($('shapes').hidden).toBe(false);
     panel.setSource('window'); expect($('shapes').hidden).toBe(false);
     panel.setSource('matched'); expect($('shapes').hidden).toBe(false);
     panel.setSource('phrases'); expect($('shapes').hidden).toBe(false);
@@ -994,4 +1071,439 @@ test('a number typed in the step box jumps there, and the box empties', async ()
   expect($('stepIn').value).toBe('');
   for (const bad of ['', '0', '999', 'two', '2.5']) type(bad);
   expect(panel._state.stepIdx).toBe(2);
+});
+
+describe('shiftVoicing', () => {
+  test('moves every note the same number of frets, on its own string', () => {
+    const v = [{ string: 5, fret: 3 }, { string: 3, fret: 0 }];
+    expect(shiftVoicing(v, 5)).toEqual([{ string: 5, fret: 8 }, { string: 3, fret: 5 }]);
+    expect(shiftVoicing(v, 0)).toBe(v);
+  });
+});
+
+describe('shapeSound', () => {
+  test('a chord when the notes spell one; else the notes, lowest first', () => {
+    expect(shapeSound([{ string: 5, fret: 3 }, { string: 4, fret: 2 }, { string: 3, fret: 0 }])).toBe('C');
+    expect(shapeSound([{ string: 5, fret: 0 }, { string: 4, fret: 2 }, { string: 2, fret: 1 }])).toBe('Amin');
+    expect(shapeSound([{ string: 4, fret: 2 }, { string: 5, fret: 3 }])).toBe('C E');
+    expect(shapeSound([{ string: 1, fret: 0 }, { string: 6, fret: 0 }])).toBe('E');
+    expect(shapeSound([])).toBe('');
+  });
+  test('flats in a key with flats, sharps otherwise; a tuning moves the notes', () => {
+    const v = [{ string: 5, fret: 1 }];
+    expect(shapeSound(v)).toBe('A#');
+    expect(shapeSound(v, { key: { tonicPc: 0, mode: 'major' } })).toBe('A#');
+    expect(shapeSound(v, { key: { tonicPc: 5, mode: 'major' } })).toBe('Bb');
+    expect(shapeSound([{ string: 6, fret: 0 }], { tuning: [64, 59, 55, 50, 45, 38] })).toBe('D');
+  });
+});
+
+describe('fingersForShape', () => {
+  const fingers = (v, tuning) => Object.fromEntries(fingersForShape(v, tuning));
+  test('a shape up the neck gets a finger for every note', () => {
+    expect(fingers([{ string: 5, fret: 8 }, { string: 4, fret: 7 }, { string: 3, fret: 5 }])).toEqual({ '5:8': 4, '4:7': 3, '3:5': 1 });
+  });
+  test('a barre: one finger across the strings at its fret', () => {
+    expect(fingers([{ string: 6, fret: 3 }, { string: 5, fret: 5 }, { string: 4, fret: 5 }, { string: 3, fret: 4 }, { string: 2, fret: 3 }, { string: 1, fret: 3 }]))
+      .toEqual({ '6:3': 1, '5:5': 3, '4:5': 4, '3:4': 2, '2:3': 1, '1:3': 1 });
+  });
+  test('an open string is 0', () => {
+    expect(fingers([{ string: 3, fret: 0 }, { string: 2, fret: 5 }])).toEqual({ '3:0': 0, '2:5': 1 });
+  });
+  test('a note the hand cannot reach with the others is "?"', () => {
+    const f = fingers([{ string: 6, fret: 1 }, { string: 5, fret: 12 }]);
+    expect(Object.values(f).filter((x) => x === '?').length).toBe(1);
+    expect(Object.values(f).filter((x) => x !== '?').every((x) => x >= 1 && x <= 4)).toBe(true);
+  });
+  test('a place given twice is fingered once; no shape, no fingers; a tuning is used', () => {
+    expect(fingers([{ string: 2, fret: 5 }, { string: 2, fret: 5 }])).toEqual({ '2:5': 1 });
+    expect(fingers([])).toEqual({});
+    expect(fingers(null)).toEqual({});
+    expect(fingers([{ string: 6, fret: 2 }], [64, 59, 55, 50, 45, 38])).toEqual({ '6:2': 1 });
+  });
+});
+
+describe('movedShapeChips', () => {
+  const C = { tonicPc: 0, mode: 'major' };
+  const cShape = [{ string: 5, fret: 3 }, { string: 4, fret: 2 }, { string: 3, fret: 0 }, { string: 2, fret: 1 }, { string: 1, fret: 0 }];   // x32010
+  const labels = (chips) => chips.map((c) => c.label);
+  const current = (chips) => chips.filter((c) => c.current).map((c) => c.label);
+
+  test('a major shape in C major: its own place, and the frets where it is F or G; D, with its F sharp, is left out', () => {
+    const chips = movedShapeChips(cShape, { key: C });
+    expect(chips.map((c) => c.shift)).toEqual([0, 5, 7]);
+    expect(labels(chips)).toEqual(['0 · C', '5 · F', '7 · G']);
+    expect(chips.map((c) => c.title)).toEqual(["The step's own place: C", 'The same shape 5 frets up from its own place: F', 'The same shape 7 frets up from its own place: G']);
+    expect(current(chips)).toEqual(['0 · C']);
+  });
+
+  test('the list is the same wherever the shape is shown; only the mark moves', () => {
+    const plain = ({ current: _, ...chip }) => chip;
+    const atHome = movedShapeChips(cShape, { key: C });
+    for (const shift of [5, 7]) {
+      const moved = movedShapeChips(cShape, { key: C, shift });
+      expect(moved.map(plain)).toEqual(atHome.map(plain));
+      expect(moved.filter((c) => c.current).map((c) => c.shift)).toEqual([shift]);
+    }
+  });
+
+  test('a minor shape lands on the minor chords of the key', () => {
+    const am = [{ string: 5, fret: 0 }, { string: 4, fret: 2 }, { string: 3, fret: 2 }, { string: 2, fret: 1 }, { string: 1, fret: 0 }];   // x02210
+    expect(labels(movedShapeChips(am, { key: C }))).toEqual(['0 · Amin', '5 · Dmin', '7 · Emin']);
+    expect(labels(movedShapeChips(am, { key: { tonicPc: 9, mode: 'minor' } }))).toEqual(['0 · Amin', '5 · Dmin', '7 · Emin']);
+  });
+
+  test('the shape stays on the neck: no fret below the nut or above the last one', () => {
+    const f = [{ string: 6, fret: 1 }, { string: 5, fret: 3 }, { string: 4, fret: 3 }, { string: 3, fret: 2 }, { string: 2, fret: 1 }, { string: 1, fret: 1 }];   // 133211
+    expect(labels(movedShapeChips(f, { key: C }))).toEqual(['1 · F', '3 · G', '8 · C']);
+    expect(labels(movedShapeChips(f, { key: C, maxFret: 9 }))).toEqual(['1 · F', '3 · G']);
+    expect(labels(movedShapeChips(f, { key: C, maxFret: 19 }))).toEqual(['1 · F', '3 · G', '8 · C', '13 · F', '15 · G']);
+    expect(movedShapeChips(f, { key: C })[1].title).toBe('The same shape 2 frets up from its own place: G');
+  });
+
+  test('a key with flats spells its chords with flats', () => {
+    const f = [{ string: 6, fret: 1 }, { string: 5, fret: 3 }, { string: 4, fret: 3 }, { string: 3, fret: 2 }, { string: 2, fret: 1 }, { string: 1, fret: 1 }];
+    expect(labels(movedShapeChips(f, { key: { tonicPc: 5, mode: 'major' } }))).toEqual(['1 · F', '6 · Bb', '8 · C']);
+  });
+
+  test("the shape's own place is listed even when its notes are not in the key; a place below it reads as down", () => {
+    const d = [{ string: 4, fret: 0 }, { string: 3, fret: 2 }, { string: 2, fret: 3 }, { string: 1, fret: 2 }];   // xx0232, D major
+    expect(labels(movedShapeChips(d, { key: C }))).toEqual(['0 · D', '3 · F', '5 · G']);
+    const g = [{ string: 6, fret: 3 }, { string: 5, fret: 5 }, { string: 4, fret: 5 }];   // G D G
+    expect(movedShapeChips(g, { key: C })[1]).toMatchObject({ shift: -3, label: '0 · E B', title: 'The same shape 3 frets down from its own place: E B' });
+  });
+
+  test("the shape's own place comes first, whatever its fret; the others follow, lowest fret first", () => {
+    const g = [{ string: 6, fret: 3 }, { string: 5, fret: 5 }, { string: 4, fret: 5 }];   // G D G
+    const chips = movedShapeChips(g, { key: C });
+    expect(chips.map((c) => c.shift)).toEqual([0, -3, -2, 2, 5, 7]);
+    expect(labels(chips)).toEqual(['3 · G D', '0 · E B', '1 · F C', '5 · A E', '8 · C G', '10 · D A']);
+    expect(labels(movedShapeChips(g, { key: C, shift: 5 }))).toEqual(labels(chips));   // and it stays first while another fret is shown
+  });
+
+  test('fewer notes than a chord: every note must be in the key, and the label names the notes, lowest first', () => {
+    expect(labels(movedShapeChips([{ string: 4, fret: 2 }, { string: 5, fret: 3 }], { key: C }))).toEqual(['2 · C E', '7 · F A', '9 · G B']);
+    expect(labels(movedShapeChips([{ string: 2, fret: 1 }], { key: C })))
+      .toEqual(['1 · C', '0 · B', '3 · D', '5 · E', '6 · F', '8 · G', '10 · A', '12 · B']);
+  });
+
+  test('a tuning moves the notes', () => {
+    expect(labels(movedShapeChips([{ string: 6, fret: 0 }], { key: { tonicPc: 2, mode: 'major' }, tuning: [64, 59, 55, 50, 45, 38], maxFret: 4 })))
+      .toEqual(['0 · D', '2 · E', '4 · F#']);
+  });
+
+  test('a place where the hand cannot hold the shape is left out, though its notes are in the key', () => {
+    // C E G B with two open strings, the fretted notes far up the neck. Five frets up it is Fmaj7, all in
+    // the key, but the open strings become fret 5 while the others sit at 12 and 13: too wide a stretch.
+    const wide = [{ string: 6, fret: 8 }, { string: 5, fret: 7 }, { string: 3, fret: 0 }, { string: 2, fret: 0 }];
+    expect(shapeSound(shiftVoicing(wide, 5), { key: C })).toBe('Fmaj7');
+    expect([...fingersForShape(shiftVoicing(wide, 5)).values()]).toContain('?');
+    expect(movedShapeChips(wide, { key: C, maxFret: 17 })).toEqual([]);
+    // its parts are offered only where they can be held: at its own place, not five frets up
+    const parts = movedShapeChips(wide, { key: C, maxFret: 17, threeNotes: true });
+    expect(parts.map((c) => c.label)).toEqual(['0 · Cmaj7', '0 · C', '0 · Cmaj7 no 5']);
+    // the step's own place stays listed even when the planner cannot finger it
+    const cannot = [{ string: 6, fret: 1 }, { string: 5, fret: 12 }];
+    expect([...fingersForShape(cannot).values()]).toContain('?');
+    expect(movedShapeChips([{ string: 6, fret: 1 }, { string: 5, fret: 3 }], { key: C })[0].label).toBe('1 · F C');
+  });
+
+  test('a shape with nowhere else to go has no list', () => {
+    const g7 = [{ string: 6, fret: 3 }, { string: 5, fret: 2 }, { string: 4, fret: 0 }, { string: 3, fret: 0 }, { string: 2, fret: 0 }, { string: 1, fret: 1 }];
+    expect(movedShapeChips(g7, { key: C })).toEqual([]);
+  });
+
+  test('no key, or no shape: nothing', () => {
+    expect(movedShapeChips(cShape, {})).toEqual([]);
+    expect(movedShapeChips(cShape)).toEqual([]);
+    expect(movedShapeChips([], { key: C })).toEqual([]);
+    expect(movedShapeChips(null, { key: C })).toEqual([]);
+  });
+});
+
+describe('Three-note parts of a four-note chord', () => {
+  const C = { tonicPc: 0, mode: 'major' };
+  const g7 = [{ string: 6, fret: 3 }, { string: 5, fret: 2 }, { string: 4, fret: 0 }, { string: 3, fret: 0 }, { string: 2, fret: 0 }, { string: 1, fret: 1 }];   // 320001: G B D G B F
+  const cmaj7 = [{ string: 5, fret: 3 }, { string: 4, fret: 2 }, { string: 3, fret: 0 }, { string: 2, fret: 0 }];   // x3200x: C E G B
+  const labels = (chips) => chips.map((c) => c.label);
+  const places = (v) => v.map((p) => `${p.string}:${p.fret}`).join(' ');
+
+  test('shapeParts: the whole shape, and with the switch its 1-3-5 and 1-3-7 parts; a doubled note goes with its twin', () => {
+    expect(shapeParts(g7).map((p) => p.part)).toEqual(['all']);
+    const parts = shapeParts(g7, { threeNotes: true });
+    expect(parts.map((p) => p.part)).toEqual(['all', 'triad', 'no5']);
+    expect(parts[0].voicing).toBe(g7);
+    expect(places(parts[1].voicing)).toBe('6:3 5:2 4:0 3:0 2:0');   // without the F
+    expect(places(parts[2].voicing)).toBe('6:3 5:2 3:0 2:0 1:1');   // without the D
+  });
+  test('shapeParts: only a chord of four different notes has parts', () => {
+    const triad = [{ string: 5, fret: 3 }, { string: 4, fret: 2 }, { string: 3, fret: 0 }];
+    const cluster = [{ string: 6, fret: 0 }, { string: 5, fret: 1 }, { string: 4, fret: 1 }, { string: 3, fret: 2 }];   // E A# D# A: no chord
+    for (const v of [triad, cluster, [], null]) expect(shapeParts(v, { threeNotes: true }).map((p) => p.part)).toEqual(['all']);
+  });
+
+  test('G7 in C major: the whole shape fits nowhere else, its triad is G here and C five frets up, and G7 without the fifth stays', () => {
+    expect(movedShapeChips(g7, { key: C })).toEqual([]);
+    const chips = movedShapeChips(g7, { key: C, threeNotes: true });
+    expect(chips.map((c) => [c.part, c.shift])).toEqual([['all', 0], ['triad', 0], ['triad', 5], ['no5', 0]]);
+    expect(labels(chips)).toEqual(['0 · G7', '0 · G', '5 · C', '0 · G7 no 5']);   // the part without the fifth comes last
+    expect(chips.map((c) => c.title)).toEqual(["The step's own place: G7", 'Root, third and fifth of the shape, at its own place: G',
+      'Root, third and fifth of the shape, 5 frets up from its own place: C', 'The shape without its fifth, at its own place: G7 no 5']);
+    expect(chips.map((c) => c.current)).toEqual([true, false, false, false]);
+  });
+  test('Cmaj7 in C major: whole shape, triad and no-fifth part, each where its notes stay in the key', () => {
+    expect(labels(movedShapeChips(cmaj7, { key: C, threeNotes: true })))
+      .toEqual(['0 · Cmaj7', '0 · C', '5 · Fmaj7', '5 · F', '7 · G', '0 · Cmaj7 no 5', '5 · Fmaj7 no 5']);
+  });
+  test('the list stays as it is while a part is shown; the mark is on that part at that fret', () => {
+    const atHome = movedShapeChips(g7, { key: C, threeNotes: true });
+    const chips = movedShapeChips(g7, { key: C, threeNotes: true, shift: 5, part: 'triad' });
+    expect(labels(chips)).toEqual(labels(atHome));
+    expect(chips.filter((c) => c.current).map((c) => [c.part, c.shift])).toEqual([['triad', 5]]);
+    expect(movedShapeChips(g7, { key: C, threeNotes: true, shift: 0, part: 'triad' }).filter((c) => c.current).map((c) => c.label)).toEqual(['0 · G']);
+  });
+
+  test('shownShape: the part, moved, and what it sounds', () => {
+    expect(shownShape(g7, undefined, { key: C })).toEqual({ voicing: g7, sound: 'G7' });
+    const up = shownShape(g7, { shift: 5, part: 'triad' }, { key: C });
+    expect(places(up.voicing)).toBe('6:8 5:7 4:5 3:5 2:5');
+    expect(up.sound).toBe('C');
+    const no5 = shownShape(g7, { shift: 0, part: 'no5' }, { key: C });
+    expect(places(no5.voicing)).toBe('6:3 5:2 3:0 2:0 1:1');
+    expect(no5.sound).toBe('G7 no 5');
+    expect(places(shownShape(g7, { shift: 2, part: 'all' }, { key: C }).voicing)).toBe('6:5 5:4 4:2 3:2 2:2 1:3');
+  });
+
+  describe('in the panel', () => {
+    const KEY = 'cupitor:music:fbThreeNoteShapes';
+    const chips = ($) => [...$('others').querySelectorAll('button[data-shift]')];
+    const dots = ($) => $('svg').querySelectorAll('.fb-dot[data-age="0"]').length;
+    const title = ($) => $('svg').querySelector('.fb-title').textContent;
+    const g7step = [{ name: 'G7', notes: [{ name: 'G' }, { name: 'B' }, { name: 'D' }, { name: 'F' }] }];
+    const flip = ($, on) => { $('threeChk').checked = on; $('threeChk').dispatchEvent(new Event('change')); };
+    afterEach(() => localStorage.removeItem(KEY));
+
+    test('off: only the whole shape; on: the parts too, and a click shows three of the notes', () => {
+      const { $, panel } = makePanel();
+      panel.captureSteps(g7step);
+      const home = panel._state.paths[0].voicings[0];
+      expect(chips($).every((c) => c.dataset.part === 'all')).toBe(true);   // G7 alone fits nowhere else: no chips at all
+      expect(chips($).length).toBe(0);
+      flip($, true);
+      expect(localStorage.getItem(KEY)).toBe('1');
+      expect(chips($).map((c) => c.textContent)).toEqual(movedShapeChips(home, { key: C, threeNotes: true }).map((c) => c.label));
+      const triad = chips($).find((c) => c.dataset.part === 'triad' && c.dataset.shift !== '0');
+      expect(triad).toBeTruthy();
+      const all = dots($);
+      triad.click();
+      expect(panel._state.moved.get(0)).toEqual({ shift: +triad.dataset.shift, part: 'triad' });
+      expect(dots($)).toBeLessThan(all);
+      expect(title($)).toBe('G7 → ' + shownShape(home, panel._state.moved.get(0), { key: C }).sound);
+      expect(chips($).filter((c) => c.getAttribute('aria-pressed') === 'true')).toEqual([chips($).find((c) => c.dataset.part === 'triad' && c.dataset.shift === triad.dataset.shift)]);
+      chips($).find((c) => c.dataset.part === 'all' && c.dataset.shift === '0').click();
+      expect(panel._state.moved.has(0)).toBe(false);
+      expect(dots($)).toBe(all);
+      expect(title($)).toBe('G7');
+    });
+
+    test('a part at its own place is shown as moved too, and switching off brings the whole shape back', () => {
+      const { $, panel } = makePanel();
+      panel.captureSteps(g7step);
+      flip($, true);
+      const all = dots($);
+      chips($).find((c) => c.dataset.part === 'triad' && c.dataset.shift === '0').click();
+      expect(dots($)).toBeLessThan(all);
+      expect(title($)).toBe('G7 → G');
+      flip($, false);
+      expect(localStorage.getItem(KEY)).toBe('0');
+      expect(panel._state.moved.size).toBe(0);
+      expect(dots($)).toBe(all);
+      expect(chips($).every((c) => c.dataset.part === 'all')).toBe(true);
+    });
+
+    test('the choice is kept for the next visit; without one the switch is as the page has it', () => {
+      let { $ } = makePanel();
+      expect($('threeChk').checked).toBe(false);
+      flip($, true);
+      ({ $ } = makePanel());
+      expect($('threeChk').checked).toBe(true);
+    });
+
+    test('Fingering: a part at its own place keeps the plan\'s fingers', async () => {
+      const xml = XML.replace('<note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>',
+        ['E', 'G', 'B'].map((st) => `<note><chord/><pitch><step>${st}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>`).join(''));
+      const { $, panel } = makePanel({ xml });
+      await chipOnly($);
+      flip($, true);
+      panel.goToStep(panel._state.steps.length);
+      const s = panel._state.steps[panel._state.stepIdx];
+      expect(s.voicing.length).toBe(4);   // C E G B
+      const part = chips($).find((c) => c.dataset.part === 'triad' && c.dataset.shift === '0');
+      expect(part).toBeTruthy();
+      part.click();
+      const shown = shownShape(s.voicing, { shift: 0, part: 'triad' }, { tuning: panel._state.fingering.tuning }).voicing;
+      const texts = [...$('svg').querySelectorAll('.fb-dot[data-age="0"]')].length;
+      expect(texts).toBe(3);
+      shown.forEach((p) => expect(s.fingers.has(`${p.string}:${p.fret}`)).toBe(true));
+    });
+  });
+});
+
+describe('Other frets chips', () => {
+  const KEY = 'cupitor:music:fbOtherFrets';
+  const C = { tonicPc: 0, mode: 'major' };
+  const chips = ($) => [...$('others').querySelectorAll('button[data-shift]')];
+  const isHome = (c) => c.dataset.shift === '0' && c.dataset.part === 'all';
+  const away = ($) => chips($).find((c) => !isHome(c));   // the first chip that is not the step's own place
+  const pressed = ($) => chips($).filter((c) => c.getAttribute('aria-pressed') === 'true');
+  const labels = ($) => [...$('svg').querySelectorAll('.fb-dot-label')].map((d) => d.textContent);
+  const home = (panel, i = 0) => (panel._state.overrides.has(i)
+    ? panel._state.stepVoicings[i][panel._state.overrides.get(i)] : panel._state.paths[0].voicings[i]);
+  const chord = [{ name: 'C', notes: [{ name: 'C' }, { name: 'E' }, { name: 'G' }] }, { name: 'F', notes: [{ name: 'F' }, { name: 'A' }, { name: 'C' }] }];
+  afterEach(() => localStorage.removeItem(KEY));
+
+  test('a chip for the shape\'s own place and for every fret it can move to in the key; a click shows the same shape there', () => {
+    const { $, panel } = makePanel();
+    panel.captureSteps(chord);
+    const shape = home(panel);
+    const want = movedShapeChips(shape, { key: C }).map((c) => c.label);
+    expect(want.length).toBeGreaterThan(1);
+    expect($('others').hidden).toBe(false);
+    expect(chips($).map((c) => c.textContent)).toEqual(want);
+    expect($('others').querySelector('span').textContent).toBe('Also at fret (C major)');   // the key the chips keep to
+    expect(pressed($).length).toBe(1);
+    expect(isHome(pressed($)[0])).toBe(true);   // at first the step's own place is the one shown
+    expect(labels($)).toEqual(shape.map((p) => '' + p.fret));
+    const pick = away($), k = +pick.dataset.shift, text = pick.textContent;
+    const before = chips($);
+    pick.focus();
+    pick.click();
+    expect(panel._state.moved.get(0)).toEqual({ shift: k, part: 'all' });
+    // the very same chips: the row is not built again, so it keeps its scroll and the chip its focus
+    expect(chips($).every((c, i) => c === before[i])).toBe(true);
+    expect(document.activeElement).toBe(pick);
+    expect(labels($)).toEqual(shape.map((p) => '' + (p.fret + k)));   // every dot the same number of frets on
+    // the title says what the shape sounds there
+    expect($('svg').querySelector('.fb-title').textContent).toBe('C → ' + shapeSound(shiftVoicing(shape, k), { key: C }));
+    // the chips are where they were; the mark is on the one clicked
+    expect(chips($).map((c) => c.textContent)).toEqual(want);
+    expect(pressed($).map((c) => c.textContent)).toEqual([text]);
+    pressed($)[0].click();   // the one shown: nothing changes
+    expect(panel._state.moved.get(0)).toEqual({ shift: k, part: 'all' });
+    chips($).find(isHome).click();
+    expect(panel._state.moved.has(0)).toBe(false);
+    expect($('svg').querySelector('.fb-title').textContent).toBe('C');
+    expect(labels($)).toEqual(shape.map((p) => '' + p.fret));
+    expect(chips($).map((c) => c.textContent)).toEqual(want);
+    expect(isHome(pressed($)[0])).toBe(true);
+  });
+
+  test('a moved shape stays while stepping; another shape of the step, or Reset, starts at its own place', () => {
+    const { $, panel } = makePanel();
+    panel.captureSteps(chord);
+    away($).click();
+    $('next').click();
+    expect(panel._state.stepIdx).toBe(1);
+    expect(panel._state.moved.has(1)).toBe(false);
+    expect(chips($).map((c) => c.textContent)).toEqual(movedShapeChips(home(panel, 1), { key: C }).map((c) => c.label));
+    $('first').click();
+    expect(panel._state.moved.has(0)).toBe(true);
+    $('shn').click();
+    expect(panel._state.moved.has(0)).toBe(false);
+    expect(labels($)).toEqual(home(panel).map((p) => '' + p.fret));
+    away($).click();
+    expect(panel._state.moved.size).toBe(1);
+    panel.reset();
+    expect(panel._state.moved.size).toBe(0);
+  });
+
+  test('a step with no such fret, or a sheet with no key, shows no chips; the row keeps its line, unseen', () => {
+    const { $, panel, renderer } = makePanel();
+    const unseen = () => {
+      expect(chips($).length).toBe(0);
+      expect($('others').hidden).toBe(false);
+      expect($('others').classList.contains('fb-none')).toBe(true);
+      expect($('others').getAttribute('aria-hidden')).toBe('true');
+      expect([...$('others').querySelectorAll('button')].every((b) => b.disabled && b.tabIndex === -1)).toBe(true);
+    };
+    panel.captureSteps(chord);
+    expect($('others').classList.contains('fb-none')).toBe(false);
+    expect($('others').hasAttribute('aria-hidden')).toBe(false);
+    panel.captureSteps([{ name: 'none', notes: [] }]);
+    unseen();
+    renderer.guessBestKey.mockReturnValue(null);
+    panel.captureSteps(chord);
+    unseen();
+  });
+
+  test('with no steps there is no row', () => {
+    const { $, panel } = makePanel();
+    panel.captureSteps(chord);
+    panel.captureSteps([]);
+    expect($('others').hidden).toBe(true);
+  });
+
+  describe('with Fingering', () => {
+    test('the planned shape moves as it is, and every dot shows the finger that plays it there, never a fret', async () => {
+      const { $, panel } = makePanel();
+      await chipOnly($);
+      const s = panel._state.steps[0], tuning = panel._state.fingering.tuning;
+      const want = movedShapeChips(s.voicing, { key: C, tuning, maxFret: panel._state.fingering.numFrets });
+      expect(want.length).toBeGreaterThan(1);
+      expect(chips($).map((c) => c.textContent)).toEqual(want.map((c) => c.label));
+      const planned = labels($);
+      const pick = away($), k = +pick.dataset.shift;
+      pick.click();
+      const moved = shiftVoicing(s.voicing, k);
+      const there = fingersForShape(moved, tuning);
+      expect(labels($)).toEqual(moved.map((p) => '' + there.get(`${p.string}:${p.fret}`)));
+      expect(labels($).every((t) => /^[0-4?]$/.test(t))).toBe(true);
+      const dots = [...$('svg').querySelectorAll('.fb-dot[data-age="0"]')];
+      expect(dots.length).toBe(s.voicing.length);
+      chips($).find(isHome).click();
+      expect(labels($)).toEqual(planned);
+    });
+
+    test('a new plan starts every step at its own place', async () => {
+      const { $, panel } = makePanel();
+      await chipOnly($);
+      away($).click();
+      expect(panel._state.moved.size).toBe(1);
+      panel.setLocks({});
+      expect(panel._state.moved.size).toBe(0);
+    });
+
+    test('with All fingerings a moved shape is drawn in place of the options', async () => {
+      localStorage.setItem('cupitor:music:fbAllFingerings', '1');
+      try {
+        const { $ } = makePanel();
+        await chipOnly($);
+        expect($('svg').querySelectorAll('[data-pos]').length).toBeGreaterThan(0);
+        away($).click();
+        expect($('svg').querySelectorAll('[data-pos]').length).toBe(0);
+        expect($('svg').querySelectorAll('.fb-dot[data-age="0"]').length).toBeGreaterThan(0);
+        chips($).find(isHome).click();
+        expect($('svg').querySelectorAll('[data-pos]').length).toBeGreaterThan(0);
+      } finally { localStorage.removeItem('cupitor:music:fbAllFingerings'); }
+    });
+  });
+
+  test('the switch is on at first; off hides the row, and the choice is kept for the next visit', () => {
+    let { $, panel } = makePanel();
+    expect($('othersChk').checked).toBe(true);
+    panel.captureSteps(chord);
+    $('othersChk').checked = false;
+    $('othersChk').dispatchEvent(new Event('change'));
+    expect($('others').hidden).toBe(true);
+    expect(localStorage.getItem(KEY)).toBe('0');
+    ({ $, panel } = makePanel());
+    expect($('othersChk').checked).toBe(false);
+    panel.captureSteps(chord);
+    expect($('others').hidden).toBe(true);
+    $('othersChk').checked = true;
+    $('othersChk').dispatchEvent(new Event('change'));
+    expect($('others').hidden).toBe(false);
+    expect(chips($).length).toBeGreaterThan(0);
+    expect(localStorage.getItem(KEY)).toBe('1');
+  });
 });

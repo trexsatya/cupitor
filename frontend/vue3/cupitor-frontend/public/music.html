@@ -411,6 +411,13 @@
         #fretboardPanel .fb-paths select{font:12.5px monospace;padding:4px 8px;border:1px solid var(--bd-1565c0);border-radius:6px;min-width:240px}
         #fretboardPanel .fb-finger-status{font-size:12px;color:var(--fg-555);margin:0 0 4px}
         #fretboardPanel .fb-msg{color:var(--fg-c62828);font-size:12px}
+        /* One line of chips that scrolls sideways, so the strip is the same height whatever their number. */
+        #fretboardPanel .fb-other-frets{flex-wrap:nowrap;overflow-x:auto;gap:6px;white-space:nowrap}
+        #fretboardPanel .fb-other-frets[hidden]{display:none}
+        /* A step with no other place: nothing shows, and the line stays so the neck does not jump between steps. */
+        #fretboardPanel .fb-other-frets.fb-none{visibility:hidden}
+        #fretboardPanel .fb-other-frets .fb-chip{flex:none}
+        #fretboardPanel .fb-other-frets .fb-chip[aria-pressed="true"]{background:#1565c0;color:#fff;border-color:#1565c0}
         #fretboardPanel .fb-speed{display:flex;align-items:center;gap:6px}
         #fretboardPanel .fb-speed #fbSpeed{width:110px}
         #fretboardPanel .fb-transport .fb-shapes{margin-left:8px}
@@ -1485,11 +1492,11 @@ Can you hear it?       &gt; ask()"></textarea>
     <summary>🎸 Fretboard</summary>
     <div class="fb-row fb-top">
       <div class="fb-seg" role="radiogroup" aria-label="Fretboard source">
-        <button type="button" id="fbSrcGuessed" class="fb-chip" role="radio" aria-checked="true" title="Shapes for the guessed chords">Chords</button>
+        <button type="button" id="fbSrcFingering" class="fb-chip" role="radio" aria-checked="true" title="Plan an easy guitar fingering for the whole piece">Fingering</button>
+        <button type="button" id="fbSrcGuessed" class="fb-chip alt" role="radio" aria-checked="false" title="Shapes for the guessed chords">Chords</button>
         <button type="button" id="fbSrcWindow" class="fb-chip alt" role="radio" aria-checked="false" title="Shapes for the notes of the chord window">Window</button>
         <button type="button" id="fbSrcMatched" class="fb-chip alt" role="radio" aria-checked="false" title="Notes from the motifs' matched occurrences (run Find pattern first)">Motifs</button>
         <button type="button" id="fbSrcPhrases" class="fb-chip alt" role="radio" aria-checked="false" title="Notes from all phrases (create phrases in the Phrases panel)">Phrases</button>
-        <button type="button" id="fbSrcFingering" class="fb-chip alt" role="radio" aria-checked="false" title="Plan an easy guitar fingering for the whole piece">Fingering</button>
       </div>
       <span class="fb-spacer"></span>
       <span class="menu-wrap">
@@ -1499,7 +1506,9 @@ Can you hear it?       &gt; ask()"></textarea>
           <button type="button" class="btn toggle" data-for="fbOctave" title="Place notes at their written octave (off = pitch-class shapes)"><span class="ic">🎯</span><span class="txt">Match octave</span></button>
           <button type="button" class="btn toggle" data-for="fbPlayable" title="Only physically playable voicings (fretted span ≤ 3)"><span class="ic">🖐️</span><span class="txt">Playable</span></button>
           <button type="button" class="btn toggle" data-for="fbNoteName" title="Label the dots with note names (off = fret numbers, or finger numbers with Fingering)"><span class="ic">🔤</span><span class="txt">Note names</span></button>
+          <button type="button" class="btn toggle" data-for="fbOtherFretsChk" title="List the other frets where the same shape still sounds notes of the key; a chip shows the shape there"><span class="ic">📍</span><span class="txt">Other frets</span></button>
           <button type="button" id="fbTeachVoice" class="btn" title="Teach the voice commands your own words"><span class="ic">🎓</span><span class="txt">Teach voice…</span></button>
+          <input type="checkbox" id="fbOtherFretsChk" checked hidden>
           <input type="checkbox" id="fbSuppress" hidden>
           <input type="checkbox" id="fbOctave" checked hidden>
           <input type="checkbox" id="fbPlayable" checked hidden>
@@ -1513,6 +1522,8 @@ Can you hear it?       &gt; ask()"></textarea>
       <label>Ways to play <select id="fbPaths"></select></label>
       <label title="Mix the region shapes across chords — each chord can take its shape from a different position">Combinations <select id="fbCombos"></select></label>
     </div>
+    <!-- The other frets the current step's shape can be moved to within the key, one chip each (the "Other frets" switch in the settings menu). -->
+    <div class="fb-row fb-other-frets" id="fbOtherFrets" aria-label="Other frets for this shape" hidden></div>
     <div class="fb-paths" id="fbFingerRow" hidden>
       <label>Fingering <select id="fbFingerOpts" title="In fullscreen, keys 1–4 pick an option."></select></label>
       <label title="Show every fingering option on the neck at once, one colour each"><input type="checkbox" id="fbFingerAll"> All fingerings</label>
@@ -1528,7 +1539,7 @@ Can you hear it?       &gt; ask()"></textarea>
     <div id="fbMsg" class="fb-msg"></div>
     </div>
     <svg id="fbSvg"></svg>
-    <!-- One transport row, with the Auto-play toggle. The ⋯ menu holds what only some sources use (string numbers, following the tab), Reset and the Play speed. -->
+    <!-- One transport row, with the Auto-play toggle. The ⋯ menu holds what only some sources use (string numbers, following the tab), the 3-note shapes switch, Reset and the Play speed. -->
     <div class="fb-row fb-transport">
       <button type="button" id="fbFirst" class="fb-btn" title="Back to the first step" aria-label="Back to the first step">⏮</button>
       <button type="button" id="fbPrev" class="fb-btn" title="Previous step">◀</button>
@@ -1552,6 +1563,7 @@ Can you hear it?       &gt; ask()"></textarea>
           <label id="fbFingerStringLabel" class="fb-fingering-only"><input type="checkbox" id="fbFingerString" checked> String numbers</label>
           <label id="fbFingerTabLabel" class="fb-fingering-only" hidden><input type="checkbox" id="fbFingerTab"> Follow the score's tab</label>
           <button type="button" id="fbReset" class="fb-chip alt">Reset</button>
+          <label title="With Other frets: for a chord of four different notes, also list its three-note shapes (root, third and fifth; root, third and seventh)"><input type="checkbox" id="fbThreeNotesChk" checked> 3-note shapes</label>
           <label class="fb-speed" title="How fast ▶ Play moves from step to step">Speed <input type="range" id="fbSpeed" min="200" max="1400" value="700" aria-label="Playback speed"></label>
         </div>
       </span>
@@ -2147,6 +2159,9 @@ Can you hear it?       &gt; ask()"></textarea>
         octaveChk: document.getElementById('fbOctave'),
         playableChk: document.getElementById('fbPlayable'),
         noteNameChk: document.getElementById('fbNoteName'),
+        otherFrets: document.getElementById('fbOtherFrets'),
+        otherFretsChk: document.getElementById('fbOtherFretsChk'),
+        threeNotesChk: document.getElementById('fbThreeNotesChk'),
         resetBtn: document.getElementById('fbReset'),
         firstBtn: document.getElementById('fbFirst'),
         fullscreenBtn: document.getElementById('fbFullscreen'),
@@ -2183,6 +2198,7 @@ Can you hear it?       &gt; ask()"></textarea>
           return p.playSequence(secs);
         },
       });
+      syncToggles();   // the panel set its "Other frets" switch from the stored choice
     }
     renderer.onFingeringClick(openFingerPicker);
     return renderer;
@@ -5081,7 +5097,7 @@ Can you hear it?       &gt; ask()"></textarea>
   document.getElementById('phrasePanel').addEventListener('toggle', (e) => {
     const open = e.target.open;
     if (open) { document.getElementById('tagPanel').open = false; document.getElementById('rhythmPanel').open = false; }
-    if (open) { renderPhraseUI(); if (fbPanel && fbPanel.getSource() !== 'fingering') fbPanel.setSource('phrases'); }   // point the fretboard at phrases (a fingering stays: its marks are on the sheet)
+    if (open) { renderPhraseUI(); if (fbPanel && !fbPanel.marksShown()) fbPanel.setSource('phrases'); }   // point the fretboard at phrases (a fingering with its marks on the sheet stays)
     updatePatternControls();
   });
   document.getElementById('addPhraseBtn').onclick = () => {

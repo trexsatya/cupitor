@@ -2,16 +2,21 @@
 // Controller for the fretboard visualizer panel. Pure helpers (buildTrail, cycleIndex) are exported
 // for unit testing; init() wires the DOM and is exercised manually in the browser.
 import { voicingsForNotes, findPaths, findCombinations, movementSparkline, noteAt } from './fretboard-core.js';
+import { stackChord, chordDisplayName } from './music-chords.js';
+import { fifthsOfKey, keyLabelOf } from './music-key.js';
 import { renderFretboard, FINGERING_COLORS } from './fretboard-render.js';
 import { equalNotes } from './music-reference-data.js';
 import { fingeringNotesFromXml, tuningFromXml, octaveChangeFromXml, tabStringsFromXml, tabStringsOnNotes, noteCountOfXml } from './fingering-notes.js';
-import { fingeringOptions, fitTuningToNotes, suggestPhraseLocks } from './fingering-plan.js';
+import { fingeringOptions, fitTuningToNotes, suggestPhraseLocks, planFingering } from './fingering-plan.js';
 import { addFingeringMarks, unisonTwins } from './fingering-xml.js';
 
 const TICKS_PER_QUARTER = 48;
 const MAX_DRAWN_FRETS = 19;
+const STANDARD_MIDI = [64, 59, 55, 50, 45, 40];   // open-string MIDI numbers, string 1 first
 const GRACE_TICKS = 12;   // sounding length given to a grace note when stepping
 const ALL_FINGERINGS_KEY = 'cupitor:music:fbAllFingerings';
+const OTHER_FRETS_KEY = 'cupitor:music:fbOtherFrets';
+const THREE_NOTES_KEY = 'cupitor:music:fbThreeNoteShapes';
 const PHONE_QUERY = '(max-width: 699.98px)';   // the page's phone layout
 
 const FRET_WINDOW_SIZE = 5;    // the fewest frets a phone's neck shows
@@ -32,6 +37,139 @@ export function nextFretWindow(prev, neededMin, neededMax, size = FRET_WINDOW_SI
 
 function storedAllFingerings() {
   try { return localStorage.getItem(ALL_FINGERINGS_KEY) === '1'; } catch (_) { return false; }
+}
+
+// A stored on/off choice (the "Other frets" chips, their three-note parts): true, false, or null when none is stored.
+function storedChoice(key) {
+  try {
+    const v = localStorage.getItem(key);
+    return v == null ? null : v === '1';
+  } catch (_) { return null; }
+}
+
+const MAJOR_SCALE = [0, 2, 4, 5, 7, 9, 11];
+const MINOR_SCALE = [0, 2, 3, 5, 7, 8, 10];   // natural minor
+const SHARP_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLAT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+// PURE: `voicing` with every note moved `shift` frets along its string. The shape stays as it is.
+export function shiftVoicing(voicing, shift) {
+  return shift ? voicing.map((p) => ({ string: p.string, fret: p.fret + shift })) : voicing;
+}
+
+// PURE: the finger for each place of a shape held as it is, as the fingering planner would play it: a Map
+// 'string:fret' -> finger (0 for an open string, 1-4), or '?' for a note the hand cannot reach together
+// with the others. `tuning` is the six open-string MIDI numbers, string 1 first.
+export function fingersForShape(voicing, tuning = null) {
+  const open = tuning && tuning.length === 6 ? tuning : STANDARD_MIDI;
+  const places = [...new Map((voicing || []).map((p) => [`${p.string}:${p.fret}`, p])).values()];
+  // one chord of notes that sound together, each held to its string
+  const notes = places.map((p) => ({ midi: open[p.string - 1] + p.fret, onset: 0, end: TICKS_PER_QUARTER, heldUntil: TICKS_PER_QUARTER,
+    measure: 1, measureIndex: 0, beatInMeasure: 0, grace: false, tieContinue: false, printedString: p.string, place: `${p.string}:${p.fret}` }))
+    .sort((a, b) => a.midi - b.midi).map((n, noteIdx) => ({ ...n, noteIdx }));
+  const fretted = places.map((p) => p.fret).filter((f) => f > 0);
+  const plan = notes.length ? planFingering(notes, { tuning: open, anchor: fretted.length ? Math.min(...fretted) : 1 }) : { assign: {} };
+  return new Map(notes.map((n) => {
+    const a = plan.assign[n.noteIdx];
+    return [n.place, a && `${a.string}:${a.fret}` === n.place ? a.finger : '?'];
+  }));
+}
+
+// PURE: what `voicing` sounds: the chord, when its notes spell one, else the notes, lowest first. Notes are
+// spelled with flats in a key that has flats (`key` is { tonicPc, mode } or null), else with sharps.
+// `tuning` is the six open-string MIDI numbers, string 1 first.
+export function shapeSound(voicing, { key = null, tuning = null } = {}) {
+  const open = tuning && tuning.length === 6 ? tuning : STANDARD_MIDI;
+  const names = key && fifthsOfKey(key.tonicPc, key.mode) < 0 ? FLAT_NAMES : SHARP_NAMES;
+  const notes = (voicing || []).map((p) => open[p.string - 1] + p.fret).map((m) => ({ name: names[m % 12], midi: m }));
+  const chord = stackChord(notes);
+  // a chord only when it takes in every note of the shape
+  if (chord && chord.notes.length === notes.length) return chordDisplayName(chord.name);
+  return [...new Set([...notes].sort((a, b) => a.midi - b.midi).map((n) => n.name))].join(' ');
+}
+
+const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+// The pitch class of a note name with any sharps and flats ("F##", "Bb").
+const pcOfName = (name) => ((LETTER_PC[name[0]] + [...name.slice(1)].reduce((n, a) => n + (a === '#' ? 1 : a === 'b' ? -1 : 0), 0)) % 12 + 12) % 12;
+
+// PURE: the shapes to move for a step's shape `voicing`: itself ('all') and, with `threeNotes`, two
+// three-note parts when it is a chord of four different notes (root, third, fifth and a fourth chord note,
+// as in 1-3-5-7): 'triad', without the fourth chord note (1-3-5), and 'no5', without the fifth (1-3-7).
+// A note the shape doubles goes with its twin. Returns [{ part, voicing }]. `tuning` is the six
+// open-string MIDI numbers, string 1 first.
+export function shapeParts(voicing, { tuning = null, threeNotes = false } = {}) {
+  const parts = [{ part: 'all', voicing }];
+  if (!threeNotes || !voicing || !voicing.length) return parts;
+  const open = tuning && tuning.length === 6 ? tuning : STANDARD_MIDI;
+  const pcAt = (p) => (open[p.string - 1] + p.fret) % 12;
+  if (new Set(voicing.map(pcAt)).size !== 4) return parts;
+  const notes = voicing.map((p) => ({ name: SHARP_NAMES[pcAt(p)], midi: open[p.string - 1] + p.fret }));
+  const chord = stackChord(notes);
+  if (!chord || chord.notes.length !== notes.length || chord.chordTones.length !== 4) return parts;
+  const tones = chord.chordTones.map(pcOfName);   // root, third, fifth, fourth chord note
+  const without = (pc) => voicing.filter((p) => pcAt(p) !== pc);
+  parts.push({ part: 'triad', voicing: without(tones[3]) }, { part: 'no5', voicing: without(tones[2]) });
+  return parts;
+}
+
+// What a part of the shape `home` sounds `shift` frets from its own place. A 'no5' part is named after the
+// whole chord there, as it is that chord without its fifth.
+function partSound(home, partVoicing, part, shift, opts) {
+  if (part === 'no5') return `${shapeSound(shiftVoicing(home, shift), opts)} no 5`;
+  return shapeSound(shiftVoicing(partVoicing, shift), opts);
+}
+
+// PURE: what the neck shows for a step's shape `home` that an "Also at" chip moved: `moved` is
+// { shift, part } (see movedShapeChips), or nothing for a shape at home. Returns { voicing, sound }.
+export function shownShape(home, moved, { key = null, tuning = null } = {}) {
+  if (!home || !moved) return { voicing: home, sound: home ? shapeSound(home, { key, tuning }) : '' };
+  const found = shapeParts(home, { tuning, threeNotes: true }).find((p) => p.part === moved.part) || { part: 'all', voicing: home };
+  return { voicing: shiftVoicing(found.voicing, moved.shift), sound: partSound(home, found.voicing, found.part, moved.shift, { key, tuning }) };
+}
+
+// PURE: the other frets a shape can be moved to, as it is, and still sound notes of the key. `voicing` is
+// the shape where the step has it; `shift` is how many frets it is shown away from there (0 = at home) and
+// `part` which part of it is shown ('all', or a three-note part, see shapeParts).
+// Every note moves the same number of frets, an open string too. A place is listed when the whole shape
+// stays on frets 0..maxFret and every note is in `key` ({ tonicPc, mode }: the major scale, or the natural
+// minor), and the hand can hold it there (fingersForShape has a finger for every note). With `threeNotes`,
+// the three-note parts of a four-note chord are listed the same way, also at the shape's own place. The whole shape at its own place is always listed, in the key or not.
+// The list is the same wherever the shape is shown, so a chip never changes its place: the entry for what
+// is shown now has `current` set. A shape with nowhere else to go has no list.
+// Returns [{ shift, part, label, title, current }]: the shape's own place first, then the others, lowest
+// fret first, and the parts without a fifth after all of those. The label is the lowest fret (0 for an
+// open string) and what sounds there (shapeSound; "… no 5" for a part without the fifth), as "5 · F". `tuning` is the six open-string
+// MIDI numbers, string 1 first. Nothing without a shape or a key.
+export function movedShapeChips(voicing, { key = null, tuning = null, maxFret = 12, shift = 0, part = 'all', threeNotes = false } = {}) {
+  if (!voicing || !voicing.length || !key) return [];
+  const open = tuning && tuning.length === 6 ? tuning : STANDARD_MIDI;
+  const scale = new Set((key.mode === 'minor' ? MINOR_SCALE : MAJOR_SCALE).map((d) => (key.tonicPc + d) % 12));
+  const frets = (n) => `${Math.abs(n)} ${Math.abs(n) === 1 ? 'fret' : 'frets'}`;
+  const chips = [];
+  shapeParts(voicing, { tuning: open, threeNotes }).forEach((piece, order) => {
+    const v = piece.voicing;
+    const lo = Math.min(...v.map((p) => p.fret)), hi = Math.max(...v.map((p) => p.fret));
+    for (let k = 0 - lo; hi + k <= maxFret; k++) {
+      const home = k === 0 && piece.part === 'all';
+      if (!home && !v.every((p) => scale.has((open[p.string - 1] + p.fret + k) % 12))) continue;
+      // a place the hand cannot hold is not offered: the planner must have a finger for every note there
+      if (!home && [...fingersForShape(shiftVoicing(v, k), open).values()].includes('?')) continue;
+      const sounds = partSound(voicing, v, piece.part, k, { key, tuning: open });
+      let title;
+      if (home) title = `The step's own place: ${sounds}`;
+      else if (piece.part === 'all') title = `The same shape ${frets(k)} ${k > 0 ? 'up from' : 'down from'} its own place: ${sounds}`;
+      else {
+        const what = piece.part === 'triad' ? 'Root, third and fifth of the shape' : 'The shape without its fifth';
+        title = `${what}, ${k ? `${frets(k)} ${k > 0 ? 'up from' : 'down from'}` : 'at'} its own place: ${sounds}`;
+      }
+      chips.push({ shift: k, part: piece.part, label: `${lo + k} · ${sounds}`, title,
+        current: k === shift && piece.part === part, at: lo + k, order });
+    }
+  });
+  if (chips.length < 2) return [];   // only its own place
+  // the step's own place leads, as the one the others are read against; then by fret; the parts without a fifth last
+  const rank = (c) => (c.part === 'all' && c.shift === 0 ? 0 : c.part === 'no5' ? 2 : 1);
+  return chips.sort((a, b) => (rank(a) - rank(b)) || (a.at - b.at) || (a.order - b.order)).map(({ at, order, ...chip }) => chip);
 }
 
 // The most frets the neck needs for `plan`: 12, or up to its highest note (at most MAX_DRAWN_FRETS).
@@ -201,7 +339,8 @@ export function extraKeysForVoicing(voicing, highlightMidis, tuning) {
 // page so the fretboard reuses the main player/instrument); `events` is [{midi, beat, durBeats}].
 export function init(renderer, dom, hooks = {}) {
   const state = {
-    source: 'guessed',          // 'guessed' | 'window' | 'matched' | 'phrases' | 'fingering'
+    source: 'fingering',        // 'guessed' | 'window' | 'matched' | 'phrases' | 'fingering'
+    started: false,             // the fretboard has been used: opened, a source picked, or steps handed in. Until then Fingering, the source it starts on, plans nothing and marks nothing
     includeSuppressed: false,
     // true → place notes at their written register; false → pitch-class (idiomatic shapes).
     // Initialised from the checkbox so the HTML default is the source of truth.
@@ -210,6 +349,10 @@ export function init(renderer, dom, hooks = {}) {
     autoPlay: !!(dom && dom.autoPlayChk && dom.autoPlayChk.checked),         // sound each step on Prev/Next
     showNoteName: !!(dom && dom.noteNameChk && dom.noteNameChk.checked),     // dots show note names vs fret #
     showAllFingerings: storedAllFingerings(),   // the neck shows every fingering option at once
+    // chips list the other frets the step's shape can be moved to within the key; the stored choice, else the checkbox's own
+    showOtherFrets: storedChoice(OTHER_FRETS_KEY) ?? !!(dom && dom.otherFretsChk && dom.otherFretsChk.checked),
+    // the chips also offer the three-note parts of a four-note chord; the stored choice, else the checkbox's own
+    threeNoteShapes: storedChoice(THREE_NOTES_KEY) ?? !!(dom && dom.threeNotesChk && dom.threeNotesChk.checked),
     steps: [],                  // [{ measure?, name, noteNames }]
     stepVoicings: [],           // voicingsForNotes per step
     paths: [],                  // findPaths output (region-coherent "ways to play")
@@ -219,6 +362,7 @@ export function init(renderer, dom, hooks = {}) {
     activeSource: 'path',       // 'path' (Ways to play) | 'combo' (Combinations) — which select drives the diagram
     stepIdx: 0,
     overrides: new Map(),       // stepIdx → voicingIdx
+    moved: new Map(),           // stepIdx → { shift, part }: the step's shape as an "Also at" chip shows it (frets along the neck, which part)
     highlightMidis: new Set(),  // MIDI numbers of ADDED notes to ring (segment-embellishment variation)
     playing: false,
     timer: null,
@@ -313,7 +457,7 @@ export function init(renderer, dom, hooks = {}) {
     state.selectedComboIdx = 0;
     state.activeSource = 'path';
     state.stepIdx = 0;
-    state.overrides = new Map();
+    state.overrides = new Map(); state.moved = new Map();
     populatePaths();
     populateCombos();
     render();
@@ -323,6 +467,7 @@ export function init(renderer, dom, hooks = {}) {
   // segment-embellishment variation view: the caller passes a variation's steps and the MIDI numbers
   // of its ADDED notes, which get ringed on the fretboard. Mirrors capture()'s voicing/path logic.
   function captureSteps(steps, { highlightMidis, cursorRenderer } = {}) {
+    state.started = true;
     stopPlay();
     state.stepsVersion = (state.stepsVersion || 0) + 1;
     state.directSteps = true;   // not cut from the main sheet's drawn bars, so changing them leaves these alone
@@ -338,7 +483,7 @@ export function init(renderer, dom, hooks = {}) {
     state.selectedComboIdx = 0;
     state.activeSource = 'path';
     state.stepIdx = 0;
-    state.overrides = new Map();
+    state.overrides = new Map(); state.moved = new Map();
     state.highlightMidis = new Set(highlightMidis || []);
     populatePaths();
     populateCombos();
@@ -357,7 +502,7 @@ export function init(renderer, dom, hooks = {}) {
   function reset() {
     stopPlay();
     state.stepIdx = 0;
-    state.overrides = new Map();
+    state.overrides = new Map(); state.moved = new Map();
     render();
   }
 
@@ -427,13 +572,16 @@ export function init(renderer, dom, hooks = {}) {
   function render() {
     if (state.stepsAreFingering && !state.steps.length) return;   // showNoDrawnFingering drew the empty neck
     const path = currentPath();
-    const trail = buildTrail(path, state.stepVoicings, state.stepIdx, state.overrides);
+    // Each step's shape where the step has it; then moved along the neck where an "Also at" chip put it.
+    const homeTrail = buildTrail(path, state.stepVoicings, state.stepIdx, state.overrides);
+    const tuning = state.stepsAreFingering && state.fingering ? state.fingering.tuning : null;   // only a fingering plan can have a non-standard tuning
+    const trail = homeTrail.map((e, i) => (e.voicing && state.moved.has(i) ? { ...e, voicing: shownShape(e.voicing, state.moved.get(i), { tuning }).voicing } : e));
+    const homeVoicing = (homeTrail[homeTrail.length - 1] || {}).voicing;
     // Highlight notes held in common with the previous step (current voicing is the age-0 entry).
     // Respect match-octave: when on, "common" means same pitch AND octave; when off, pitch class.
     const prev = state.steps[state.stepIdx - 1];
     const prevNotes = prev ? (prev.notes || []) : [];
     const curVoicing = (trail[trail.length - 1] || {}).voicing;
-    const tuning = state.stepsAreFingering && state.fingering ? state.fingering.tuning : null;   // only a fingering plan can have a non-standard tuning
     const highlight = commonPositions(curVoicing, prevNotes, state.matchOctave, tuning);
     // Movement arrows for strings that carry several notes (only meaningful in match-octave mode,
     // where two notes can share a string). Sheet order comes from the step's `seq`.
@@ -446,7 +594,12 @@ export function init(renderer, dom, hooks = {}) {
     let fingers = null, numFrets;
     if (state.stepsAreFingering && state.fingering) {
       fingers = new Map();   // finger numbers of every step in the trail, the latest step winning
-      for (let i = 0; i <= state.stepIdx && i < state.steps.length; i++) (state.steps[i].fingers || new Map()).forEach((f, k) => fingers.set(k, f));
+      // A shape moved along the neck is fingered where it is shown (an open string now needs a finger); "?"
+      // marks a note the hand cannot reach there. A part of the shape at its own place keeps the plan's fingers.
+      for (let i = 0; i <= state.stepIdx && i < state.steps.length; i++) {
+        const moved = state.moved.has(i) && state.moved.get(i).shift && trail[i].voicing;
+        (moved ? movedFingers(i, moved) : state.steps[i].fingers || new Map()).forEach((f, k) => fingers.set(k, f));
+      }
       numFrets = state.fingering.numFrets;
     }
     let label = curStep && curStep.name && curStep.name !== 'window' ? curStep.name : '';
@@ -455,7 +608,11 @@ export function init(renderer, dom, hooks = {}) {
       const chord = chordNameOf(curStep);
       if (chord) label = `${chord} — ${label}`;
     }
-    const variants = state.showAllFingerings && state.stepsAreFingering && state.fingering ? fingeringVariants(curStep) : null;
+    // A moved shape no longer sounds the step's notes: the title also says what it sounds where it is.
+    const key = state.showOtherFrets || state.moved.has(state.stepIdx) ? sheetKey() : null;
+    if (state.moved.has(state.stepIdx) && homeVoicing) label = `${label ? label + ' → ' : ''}${shownShape(homeVoicing, state.moved.get(state.stepIdx), { key, tuning }).sound}`;
+    // Every option at once, unless the step's shape is shown moved (an "Also at" chip).
+    const variants = state.showAllFingerings && state.stepsAreFingering && state.fingering && !state.moved.has(state.stepIdx) ? fingeringVariants(curStep) : null;
     if (variants) numFrets = Math.max(...state.fingering.options.map(fretsOfPlan));   // one neck for all, whichever is selected
     renderFretboard(dom.svg, { trail, highlight, arrows, extra, labelMode: state.showNoteName ? 'note' : 'fret',
       label, fingers, numFrets, tuning, variants, fretWindow: fretWindowFor(trail, variants, numFrets) });
@@ -477,9 +634,87 @@ export function init(renderer, dom, hooks = {}) {
     const vs = state.stepVoicings[state.stepIdx] || [];
     const cur = state.overrides.has(state.stepIdx) ? state.overrides.get(state.stepIdx) : 0;
     if (dom.shapeLabel) dom.shapeLabel.textContent = vs.length ? `${cur + 1} / ${vs.length}` : '0 / 0';
+    renderOtherFrets(homeVoicing, { key, tuning, maxFret: state.stepsAreFingering && state.fingering ? state.fingering.numFrets : 12 });
     // Strict octave can leave a chord with no reachable shape — say so, and point at the toggle.
     if (dom.msg) setMsg(vs.length ? '' :
       `No playable shape for ${step ? step.name : 'this chord'} at its written octave — uncheck "match octave" for more shapes.`);
+  }
+
+  // The fingers of fingering step `i` where its shape is shown moved (`voicing`), worked out once per place.
+  function movedFingers(i, voicing) {
+    const s = state.steps[i], at = state.moved.get(i), where = at.part + ':' + at.shift;
+    if (!s.movedFingers || s.movedFingers.where !== where) s.movedFingers = { where, fingers: fingersForShape(voicing, state.fingering.tuning) };
+    return s.movedFingers.fingers;
+  }
+
+  // The key of the sheet the steps come from ({ tonicPc, mode }), or null when it has none to give.
+  function sheetKey() {
+    const sheet = state.stepRenderer && state.stepRenderer.guessBestKey ? state.stepRenderer : renderer;
+    return (sheet.guessBestKey && sheet.guessBestKey()) || null;
+  }
+
+  // The chips of the current step (movedShapeChips, without the mark for what is shown). They are worked
+  // out once for a step, as each place is put to the fingering planner; a redraw of the same step reuses them.
+  function stepChips(home, { key, tuning, maxFret }) {
+    const made = JSON.stringify([state.stepsVersion, state.stepIdx, home, key && [key.tonicPc, key.mode], tuning, maxFret, state.threeNoteShapes]);
+    if (!state.stepChips || state.stepChips.made !== made) {
+      state.stepChips = { made, list: movedShapeChips(home, { key, tuning, maxFret, threeNotes: state.threeNoteShapes }) };
+    }
+    return state.stepChips.list;
+  }
+
+  // The "Also at fret" row: one chip for the step's shape at its own place and for each other fret it can be
+  // moved to, as it is, and still sound notes of the sheet's key (movedShapeChips), and with the "3-note
+  // shapes" switch for the three-note parts of a four-note chord too. A click shows the shape there, on the
+  // neck only. The chips stay where they are: the one for what the neck shows is pressed. While the same
+  // chips are shown the row is not built again, so it keeps its sideways scroll and the chip its focus.
+  // No row while the switch is off or there are no steps. A step with nowhere else to go shows nothing, but
+  // the row keeps its line (class fb-none), so the neck and the step buttons stay where they are from step
+  // to step.
+  function renderOtherFrets(home, { key, tuning, maxFret }) {
+    const row = dom.otherFrets;
+    if (!row) return;
+    const on = state.showOtherFrets && state.steps.length > 0;
+    const shown = state.moved.get(state.stepIdx) || { shift: 0, part: 'all' };
+    const chips = on ? stepChips(home, { key, tuning, maxFret }).map((c) => ({ ...c, current: c.shift === shown.shift && c.part === shown.part })) : [];
+    // the key the chips keep to is named, so a chip that looks wrong can be traced to the piece's key
+    const lead = key ? `Also at fret (${keyLabelOf(key.tonicPc, key.mode)})` : 'Also at fret';
+    const built = JSON.stringify([state.stepsVersion, state.stepIdx, lead, chips.map((c) => [c.shift, c.part, c.label])]);
+    row.hidden = !on;
+    row.classList.toggle('fb-none', on && !chips.length);
+    if (on && !chips.length) row.setAttribute('aria-hidden', 'true'); else row.removeAttribute('aria-hidden');
+    if (on && chips.length && state.chipsBuilt === built) {
+      chips.forEach((c, i) => row.querySelectorAll('button')[i].setAttribute('aria-pressed', String(c.current)));
+      return;
+    }
+    state.chipsBuilt = on && chips.length ? built : null;
+    row.textContent = '';
+    if (!on) return;
+    const leadEl = document.createElement('span');
+    leadEl.textContent = lead;
+    row.appendChild(leadEl);
+    if (!chips.length) {   // a chip nobody sees or reaches, as tall as a real one
+      const blank = document.createElement('button');
+      blank.type = 'button'; blank.className = 'fb-chip alt'; blank.disabled = true; blank.tabIndex = -1;
+      blank.textContent = '–';
+      row.appendChild(blank);
+      return;
+    }
+    chips.forEach((c) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'fb-chip alt';
+      chip.dataset.shift = '' + c.shift;
+      chip.dataset.part = c.part;
+      chip.textContent = c.label;
+      chip.title = c.title;
+      chip.setAttribute('aria-pressed', String(c.current));
+      chip.addEventListener('click', () => {
+        if (c.shift || c.part !== 'all') state.moved.set(state.stepIdx, { shift: c.shift, part: c.part }); else state.moved.delete(state.stepIdx);
+        render();
+      });
+      row.appendChild(chip);
+    });
   }
 
   // The chord the sheet names where this step sounds: the last chord of the step's bar that starts at or
@@ -534,6 +769,7 @@ export function init(renderer, dom, hooks = {}) {
     if (!vs.length) return;
     const cur = state.overrides.has(state.stepIdx) ? state.overrides.get(state.stepIdx) : 0;
     state.overrides.set(state.stepIdx, cycleIndex(cur, vs.length, dir));
+    state.moved.delete(state.stepIdx);   // another shape starts at its own place
     render();
   }
 
@@ -550,7 +786,7 @@ export function init(renderer, dom, hooks = {}) {
   }
 
   // The source chips form one radio group: the chip of the current source is checked and the only one in the tab order.
-  const SOURCE_CHIPS = [['guessed', 'srcGuessed'], ['window', 'srcWindow'], ['matched', 'srcMatched'], ['phrases', 'srcPhrases'], ['fingering', 'srcFingering']];
+  const SOURCE_CHIPS = [['fingering', 'srcFingering'], ['guessed', 'srcGuessed'], ['window', 'srcWindow'], ['matched', 'srcMatched'], ['phrases', 'srcPhrases']];
   function reflectSource() {
     SOURCE_CHIPS.forEach(([name, key]) => {
       const chip = dom[key];
@@ -628,6 +864,7 @@ export function init(renderer, dom, hooks = {}) {
     renderFretboard(dom.svg, { tuning: state.fingering ? state.fingering.tuning : null });   // an empty neck (render() needs a step)
     if (dom.stepLabel) dom.stepLabel.textContent = '—';
     if (dom.shapeLabel) dom.shapeLabel.textContent = '0 / 0';
+    renderOtherFrets(null, {});
     setMsg('No fingered notes in the shown bars.');
   }
 
@@ -676,7 +913,7 @@ export function init(renderer, dom, hooks = {}) {
     state.selectedComboIdx = 0;
     state.activeSource = 'path';
     state.stepIdx = Math.max(0, Math.min(stepIdx, steps.length - 1));
-    state.overrides = new Map();
+    state.overrides = new Map(); state.moved = new Map();
   }
 
   // Plan from the sheet's saved source with the current locks. Returns the steps (empty when there is
@@ -840,6 +1077,9 @@ export function init(renderer, dom, hooks = {}) {
   // fresh load drops them. Ignored while a decorator reload that this panel started is in flight.
   function replanFingering() {
     if (state.source !== 'fingering') return;
+    // The fretboard starts on Fingering. Until it is used, and with no marks asked for on the sheet, a
+    // piece that loads plans nothing: the plan is made when the fretboard opens.
+    if (!state.started && !(dom.fingerSheet && dom.fingerSheet.checked)) return;
     if (state.applying) { state.replanPending = true; return; }   // run once, with the latest locks, after the reload
     state.replanning = true;
     try { capture(); } finally { state.replanning = false; }
@@ -866,7 +1106,7 @@ export function init(renderer, dom, hooks = {}) {
     state.locks = locks || {};
     state.fingering = null;   // a different piece or saved plan: start from the first option again
     const xml = renderer.getSourceXml && renderer.getSourceXml();
-    if (state.source !== 'fingering') state.defaultsHasTab = undefined;   // the switches are set when the chip is first used
+    if (state.source !== 'fingering' || !state.started) state.defaultsHasTab = undefined;   // the switches are set when Fingering is first used
     else if (xml && xml !== state.defaultsXml) setTabDefaults(xml);       // another piece: the switches start over
     replanFingering();
     if (dom.fingerMsg && !state.fingering) dom.fingerMsg.textContent = state.keptMsg;
@@ -1012,9 +1252,17 @@ export function init(renderer, dom, hooks = {}) {
   // Wiring. Selecting a source captures immediately (there's no separate Capture button); clicking
   // the already-selected chip re-captures, so it doubles as a manual refresh.
   // Fingering marks the sheet itself (capture → replanFingering); the other sources only clear them.
+  // The first use of the fretboard. Fingering puts its marks on the sheet at once; the user can untick.
+  function start() {
+    if (state.started) return;
+    state.started = true;
+    if (state.source === 'fingering' && dom.fingerSheet) dom.fingerSheet.checked = true;
+  }
+
   function selectSource(name) {
     if (name === 'fingering' && state.source !== 'fingering') { state.fingering = null; if (dom.fingerSheet) dom.fingerSheet.checked = true; }   // the marks are on the sheet at once; the user can untick
-    state.source = name; reflectSource(); capture();
+    state.source = name; start();
+    reflectSource(); capture();
     if (name !== 'fingering') applyDecorator();
   }
   if (dom.srcGuessed) dom.srcGuessed.addEventListener('click', () => selectSource('guessed'));
@@ -1052,6 +1300,24 @@ export function init(renderer, dom, hooks = {}) {
     dom.fingerAll.addEventListener('change', (e) => {
       state.showAllFingerings = e.target.checked;
       try { localStorage.setItem(ALL_FINGERINGS_KEY, e.target.checked ? '1' : '0'); } catch (_) { /* not stored: it lasts for this visit */ }
+      if (state.steps.length) render();
+    });
+  }
+  if (dom.otherFretsChk) {
+    dom.otherFretsChk.checked = state.showOtherFrets;
+    dom.otherFretsChk.addEventListener('change', (e) => {
+      state.showOtherFrets = e.target.checked;
+      try { localStorage.setItem(OTHER_FRETS_KEY, e.target.checked ? '1' : '0'); } catch (_) { /* not stored: it lasts for this visit */ }
+      if (state.steps.length) render();
+    });
+  }
+  if (dom.threeNotesChk) {
+    dom.threeNotesChk.checked = state.threeNoteShapes;
+    dom.threeNotesChk.addEventListener('change', (e) => {
+      state.threeNoteShapes = e.target.checked;
+      try { localStorage.setItem(THREE_NOTES_KEY, e.target.checked ? '1' : '0'); } catch (_) { /* not stored: it lasts for this visit */ }
+      // off: a step that shows a three-note part goes back to its whole shape at its own place
+      if (!e.target.checked) state.moved.forEach((at, i) => { if (at.part !== 'all') state.moved.delete(i); });
       if (state.steps.length) render();
     });
   }
@@ -1113,10 +1379,10 @@ export function init(renderer, dom, hooks = {}) {
     chooseFingerOption(option);
   });
   if (dom.pathSelect) dom.pathSelect.addEventListener('change', (e) => {
-    state.activeSource = 'path'; state.selectedPathIdx = parseInt(e.target.value, 10) || 0; state.overrides = new Map(); render();
+    state.activeSource = 'path'; state.selectedPathIdx = parseInt(e.target.value, 10) || 0; state.overrides = new Map(); state.moved = new Map(); render();
   });
   if (dom.comboSelect) dom.comboSelect.addEventListener('change', (e) => {
-    state.activeSource = 'combo'; state.selectedComboIdx = parseInt(e.target.value, 10) || 0; state.overrides = new Map(); render();
+    state.activeSource = 'combo'; state.selectedComboIdx = parseInt(e.target.value, 10) || 0; state.overrides = new Map(); state.moved = new Map(); render();
   });
   // Back to the first step. The shapes chosen per step stay; Reset clears those too.
   if (dom.firstBtn) dom.firstBtn.addEventListener('click', () => { stopPlay(); step(-state.steps.length); });
@@ -1144,7 +1410,7 @@ export function init(renderer, dom, hooks = {}) {
       syncDrawnBars();
       if (state.stepsVersion === before && state.steps.length) render();
     }
-    else capture();                          // first open (nothing captured yet) → capture current source
+    else { start(); capture(); }             // first open (nothing captured yet) → capture current source
   });
 
   reflectSource();
