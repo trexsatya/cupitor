@@ -50,6 +50,7 @@ const COMMANDS = [
   "music|source|node tests/browser/music-phone-pinbar.cjs",
   "music|source|node tests/browser/music-phone-fretboard.cjs",
   "music|source|node tests/browser/music-fretboard-voice.cjs",
+  "music|source|node tests/browser/music-fretboard-other-frets.cjs",
   "music|source|node tests/browser/music-fretboard-spotter.cjs",
   "music|source|node tests/browser/music-step-scroll.cjs",
   "music|source|node tests/browser/music-close-fullscreen.cjs",
