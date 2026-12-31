@@ -70,7 +70,7 @@ async function ready(page) {
   // After a reload the sheet may open by itself.
   if (!(await page.locator('#toolDrawer').isVisible())) await page.locator('#toolsBtn').click()
   await page.locator('#fbTabBtn').click()
-  await page.locator('#fbSrcFingering').click()
+  await page.locator('#fbSource').selectOption('fingering')
   await page.waitForFunction(() => /^1 \/ /.test(document.getElementById('fbStepLabel').textContent))
 }
 
@@ -101,8 +101,8 @@ async function main() {
     const pressed = () => button.getAttribute('aria-pressed')
     const count = label => dialog.locator(`[data-label="${label}"] .voice-teach-count`).textContent()
     const openTeach = async () => {
-      // In the tool drawer the settings are always shown; elsewhere they are behind the ⚙ button.
-      if (!(await page.locator('#fbTeachVoice').isVisible())) await openFbMenu(page, 'Settings')
+      // Teach voice is an item of the dots menu.
+      if (!(await page.locator('#fbTeachVoice').isVisible())) await openFbMenu(page, 'More')
       await page.locator('#fbTeachVoice').click()
       await dialog.waitFor({ state: 'visible' })
     }

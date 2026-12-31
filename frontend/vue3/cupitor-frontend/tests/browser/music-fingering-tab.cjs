@@ -7,7 +7,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { openMenu, openFbMenu, serveMusicApp } = require('./music-page.cjs')
+const { openMenu, openFbMenu, serveMusicApp, setFbOption } = require('./music-page.cjs')
 
 const xml = fs.readFileSync(path.join(__dirname, 'fixtures/guitar-notation-tab.musicxml'), 'utf8')
 const STD = [64, 59, 55, 50, 45, 40]
@@ -23,11 +23,12 @@ async function main() {
       page.on('pageerror', e => errors.push(e.message))
       page.setDefaultTimeout(20000)
       await page.addInitScript(t => localStorage.setItem('cupitor:music:theme', t), theme)
+      await page.addInitScript(() => localStorage.setItem('cupitor:music:libEditMode', '1'))   // Keep this fingering shows in edit mode
       await page.route('**/*', serveMusicApp(source))
       await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
       await page.locator('#osmdPreview svg').first().waitFor()
       await page.locator('#fretboardPanel > summary').click()
-      await page.locator('#fbSrcFingering').click()
+      await page.locator('#fbSource').selectOption('fingering')
       await page.locator('#fbFingerRow').waitFor({ state: 'visible' })
       await page.locator('#fbFingerOpts option').first().waitFor({ state: 'attached' })
       return { page, errors }
@@ -93,7 +94,7 @@ async function main() {
 
     // Marks off: the chord names come back.
     const markCount = await page.evaluate(() => document.querySelectorAll('#osmdPreview .cf-fingering').length)
-    await page.locator('#fbFingerSheet').uncheck()
+    await setFbOption(page, 'fbFingerSheet', false)
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length < n, markCount)   // the score's own printed fingers stay
     await settle(page)
     assert((await chordTexts(page)) > 0, 'chord names are back when the marks are off')

@@ -90,7 +90,30 @@ export function createMusicStore({ indexedDB } = {}) {
 
     async getEntries(system) {
       const rows = await getAllBySystem('entries', system);
-      return rows.map(r => ({ entry: r.entry, synced: r.synced }));
+      return rows.map(r => ({ entry: r.entry, synced: r.synced, ...(r.awaiting ? { awaiting: r.awaiting } : {}) }));
+    },
+
+    // What the published site served for a pushed piece just before the push ({ entryWas, detailWas }
+    // fingerprints), or null. Held until the site is seen to serve something else.
+    async getAwaiting(system, id) {
+      const db = await open();
+      const row = await reqDone(db.transaction('entries', 'readonly').objectStore('entries').get(keyOf(system, id)));
+      return (row && row.synced && row.awaiting) || null;
+    },
+
+    // The site no longer serves the old `part` ('entryWas' | 'detailWas') of these pieces: forget it.
+    async settleAwaiting(system, ids, part) {
+      const idSet = new Set(ids);
+      const rows = (await getAllBySystem('entries', system)).filter(r => idSet.has(r.id) && r.awaiting && part in r.awaiting);
+      if (!rows.length) return;
+      const db = await open();
+      const tx = db.transaction('entries', 'readwrite');
+      for (const row of rows) {
+        delete row.awaiting[part];
+        if (!Object.keys(row.awaiting).length) delete row.awaiting;
+        tx.objectStore('entries').put(row);
+      }
+      await txDone(tx);
     },
 
     async getDetail(system, id) {
@@ -118,7 +141,8 @@ export function createMusicStore({ indexedDB } = {}) {
       await txDone(tx);
     },
 
-    async markSynced(system, ids) {
+    // `awaiting` maps a pushed id to what the site served before the push (see getAwaiting).
+    async markSynced(system, ids, awaiting = {}) {
       const idSet = new Set(ids);
       const rows = await getAllBySystem('entries', system);  // readonly tx completes first
       const toUpdate = rows.filter(r => idSet.has(r.id));
@@ -126,7 +150,11 @@ export function createMusicStore({ indexedDB } = {}) {
       const db = await open();
       const tx = db.transaction('entries', 'readwrite');
       const store = tx.objectStore('entries');
-      for (const row of toUpdate) { row.synced = true; store.put(row); }  // no await between puts
+      for (const row of toUpdate) {   // no await between puts
+        row.synced = true;
+        if (awaiting[row.id]) row.awaiting = awaiting[row.id]; else delete row.awaiting;
+        store.put(row);
+      }
       await txDone(tx);
     },
 

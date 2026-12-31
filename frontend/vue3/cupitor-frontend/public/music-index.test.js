@@ -1,6 +1,6 @@
 // public/music-index.test.js
 import { encodeNoteText, primaryVoice } from './music-encoding.js';
-import { fnv1a, buildIndexEntry, splitTiers, getSystemFromUrl, getMusicResourceUrl, mergeIndex, rebuildAndPush, computeChanges, mergeLocalRemote, retryPush, filterByTags, removePieceFromLibrary, pushPending } from './music-index.js';
+import { fnv1a, buildIndexEntry, splitTiers, getSystemFromUrl, getMusicResourceUrl, mergeIndex, rebuildAndPush, computeChanges, mergeLocalRemote, fingerprint, freshestDetail, retryPush, filterByTags, removePieceFromLibrary, pushPending } from './music-index.js';
 
 const txt = 'G4# D5# D5 C5#\nB4 C5# B4 A4# G4#';
 
@@ -414,5 +414,55 @@ describe('pushPending', () => {
     expect(res.pushed).toBe(false);
     expect(res.pushError).toBe('offline');
     expect(store.calls.synced).toEqual([]);
+  });
+});
+
+describe('a pushed piece while the published site lags behind', () => {
+  const old = { id: 'a', title: 'A' }, mine = { id: 'a', title: 'A', keyOverride: 'F#m' }, theirs = { id: 'a', title: 'A', keyOverride: 'Dm' };
+
+  test('list: the pushed entry stands while the site serves the entry from before the push', () => {
+    const local = [{ entry: mine, synced: true, awaiting: { entryWas: fingerprint(old) } }];
+    const lib = mergeLocalRemote([old], local);
+    expect(lib.index).toEqual([mine]);
+    expect([...lib.lagging]).toEqual(['a']);
+    expect([...lib.unpushedIds]).toEqual([]);
+    expect(lib.caughtUp).toEqual([]);
+  });
+  test('list: once the site serves anything else, the published entry wins', () => {
+    const local = [{ entry: mine, synced: true, awaiting: { entryWas: fingerprint(old) } }];
+    expect(mergeLocalRemote([mine], local)).toMatchObject({ index: [mine], caughtUp: ['a'] });
+    expect(mergeLocalRemote([theirs], local)).toMatchObject({ index: [theirs], caughtUp: ['a'] });
+  });
+  test('list: a new piece stands while the site has no entry for it', () => {
+    const local = [{ entry: mine, synced: true, awaiting: { entryWas: fingerprint(undefined) } }];
+    expect(mergeLocalRemote([], local).index).toEqual([mine]);
+  });
+  test('sheet: this device\'s detail stands only while the site serves the detail from before the push', () => {
+    const was = { meta: { id: 'a' } }, local = { meta: { id: 'a', keyOverride: 'F#m' } }, other = { meta: { id: 'a', keyOverride: 'Dm' } };
+    const awaiting = { detailWas: fingerprint(was) };
+    expect(freshestDetail({ local, remote: was, awaiting })).toEqual({ detail: local, lagging: true });
+    expect(freshestDetail({ local, remote: structuredClone(local), awaiting })).toEqual({ detail: local, lagging: false });
+    expect(freshestDetail({ local, remote: other, awaiting })).toEqual({ detail: other, lagging: false });
+    expect(freshestDetail({ local, remote: was, awaiting: null })).toEqual({ detail: was, lagging: false });
+    expect(freshestDetail({ local: null, remote: was, awaiting })).toEqual({ detail: was, lagging: false });
+  });
+  test('push: remembers what the site served for each pushed piece just before the commit', async () => {
+    const synced = [];
+    const store = { async getUnpushed() { return [{ entry: mine, detail: { meta: { id: 'a', keyOverride: 'F#m' } } }, { entry: { id: 'new' }, detail: { meta: { id: 'new' } } }, { entry: { id: 'tagged' }, detail: null }]; },
+      async markSynced(system, ids, awaiting) { synced.push({ ids, awaiting }); } };
+    const site = { 'index.json': [old, { id: 'tagged' }], 'details/a.json': { meta: { id: 'a' } }, 'details/new.json': null };
+    const read = async url => { const key = url.replace(/^.*\/western\//, ''); if (!(key in site)) throw new Error('unreachable'); return site[key]; };
+    const res = await pushPending({ system: 'western', currentIndex: [mine], committer: async () => {}, store, read });
+    expect(res.pushed).toBe(true);
+    expect(synced).toEqual([{ ids: ['a', 'new', 'tagged'], awaiting: {
+      a: { entryWas: fingerprint(old), detailWas: fingerprint({ meta: { id: 'a' } }) },
+      new: { entryWas: fingerprint(undefined), detailWas: fingerprint(null) },
+      tagged: { entryWas: fingerprint({ id: 'tagged' }) } } }]);
+  });
+  test('push: a file that cannot be read is not remembered, so the published copy is trusted for it', async () => {
+    const synced = [];
+    const store = { async getUnpushed() { return [{ entry: mine, detail: { meta: { id: 'a' } } }]; }, async markSynced(system, ids, awaiting) { synced.push(awaiting); } };
+    await pushPending({ system: 'western', currentIndex: [mine], committer: async () => {}, store, read: async () => { throw new Error('offline'); } });
+    expect(synced).toEqual([{}]);
   });
 });

@@ -24,7 +24,7 @@ const IDS = [
   "fbCombos", "fbFingerKeep", "fbFingerMsg", "fbFingerOpts", "fbFingerRow", "fbFingerSheet", "fbFingerString", "fbFingerTab",
   "fbFingerTabLabel", "fbFullscreen", "fbLockChips", "fbLockLabel", "fbLockList", "fbLockRow", "fbMsg", "fbNext", "fbNoteName",
   "fbOctave", "fbPaths", "fbPlay", "fbPlayStep", "fbPlayable", "fbPrev", "fbReset", "fbShapeLabel", "fbShapeNext", "fbShapePrev",
-  "fbSpeed", "fbSrcFingering", "fbSrcGuessed", "fbSrcMatched", "fbSrcPhrases", "fbSrcWindow", "fbStepLabel", "fbSuppress",
+  "fbSource", "fbSpeed", "fbStepLabel", "fbSuppress",
   "fbSvg", "findPatternBtn", "followChk", "fretboardPanel", "globalMatchChk", "guessBtn", "guessEndSec", "guessSec",
   "hearAllChk", "instrSel", "keyFilterBar", "loopChk", "loopGapSec", "managerSection", "maxGap", "maxResults", "mediaRow",
   "melodyMode", "melodyTokens", "metroChk", "metroPlayChk", "metroVol", "musicPreview", "nameFilter", "nameFilterCount",
@@ -362,7 +362,7 @@ async function main() {
     await page.goto('http://127.0.0.1:3000/music.html?piece=etude');
     await page.locator('#osmdPreview svg').first().waitFor();
     await page.locator('#fretboardPanel > summary').click();
-    await page.locator('#fbSrcFingering').click();
+    await page.locator('#fbSource').selectOption('fingering');
     await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length > 0);
     const marks = () => page.evaluate(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent).join(','));
     const markCount = () => page.locator('#osmdPreview .cf-fingering').count();
@@ -447,13 +447,13 @@ async function main() {
     assert(geo.dl > dsheet0[0] + 100, 'the drawer covers only the right side');
 
     // Phrases: the toggle effects run as they did when the panel's own summary opened it.
-    const phrasesChip = () => dp.evaluate(() => !document.getElementById('fbSrcPhrases').classList.contains('alt'));
+    const phrasesChip = () => dp.evaluate(() => document.getElementById('fbSource').value === 'phrases');
     assert.equal(await phrasesChip(), false);
     await dp.locator('#phrasePanelBtn').click();
     assert.equal(await dp.locator('#phrasePanel').evaluate(e => e.open), true);
     assert.equal(await dp.locator('#phrasePanelBtn').getAttribute('aria-selected'), 'true');
     assert.equal(await dp.locator('#phraseInput').isVisible(), true, 'the Phrases controls show in the drawer');
-    await dp.waitForFunction(() => !document.getElementById('fbSrcPhrases').classList.contains('alt'));
+    await dp.waitForFunction(() => document.getElementById('fbSource').value === 'phrases');
     assert.equal(await dp.locator('#patternControls').isVisible(), true, 'phrase pattern controls show');
     // Motifs: opening one closes the others and shows the motif controls.
     await dp.locator('#tagPanelBtn').click();
@@ -610,34 +610,34 @@ async function main() {
     await stripVar(closedBox.h);   // and shrinks with it
     await sp.locator('#fretboardPanel > summary').click();
 
-    // Source: one radio group, labelled, arrow keys move between the radios.
-    assert.equal(await sp.locator('#fretboardPanel [role=radiogroup]').count(), 1);
-    assert.deepEqual(await sp.locator('#fretboardPanel [role=radiogroup] [role=radio]').evaluateAll(es => es.map(e => e.id + ':' + e.textContent.trim())),
-      ['fbSrcFingering:Fingering', 'fbSrcGuessed:Chords', 'fbSrcWindow:Window', 'fbSrcMatched:Motifs', 'fbSrcPhrases:Phrases']);
-    const checked = () => sp.locator('#fretboardPanel [role=radio][aria-checked=true]').evaluateAll(es => es.map(e => e.id));
-    assert.deepEqual(await checked(), ['fbSrcFingering'], 'Fingering is the one selected at first');
-    await sp.locator('#fbSrcGuessed').click();
-    assert.deepEqual(await checked(), ['fbSrcGuessed']);
-    await sp.locator('#fbSrcGuessed').focus();
-    await sp.keyboard.press('ArrowRight');
-    assert.deepEqual(await checked(), ['fbSrcWindow']);
-    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSrcWindow');
-    await sp.keyboard.press('ArrowLeft'); await sp.keyboard.press('ArrowLeft');
-    assert.deepEqual(await checked(), ['fbSrcFingering'], 'Fingering is the first one');
-    await sp.keyboard.press('ArrowLeft');
-    assert.deepEqual(await checked(), ['fbSrcPhrases'], 'the arrows wrap');
-    await sp.locator('#fbSrcGuessed').click();
-    assert.deepEqual(await checked(), ['fbSrcGuessed']);
+    // Source: one labelled list, beside the Fullscreen button on the same row.
+    assert.equal(await sp.locator('#fretboardPanel [role=radio]').count(), 0);
+    assert.equal(await sp.locator('#fbSource').getAttribute('aria-label'), 'Fretboard source');
+    assert.deepEqual(await sp.locator('#fbSource option').evaluateAll(es => es.map(e => e.value + ':' + e.textContent.trim())),
+      ['fingering:Fingering', 'guessed:Chords', 'window:Window', 'matched:Motifs', 'phrases:Phrases']);
+    assert.equal(await sp.locator('#fbSource').inputValue(), 'fingering', 'Fingering is the one selected at first');
+    const topRow = await sp.evaluate(() => ['fbSource', 'fbFullscreen'].map(id => Math.round(document.getElementById(id).getBoundingClientRect().top + document.getElementById(id).getBoundingClientRect().height / 2)));
+    assert(Math.abs(topRow[0] - topRow[1]) <= 4, 'the source list and Fullscreen share a row: ' + topRow);
+    await sp.locator('#fbSource').selectOption('guessed');
+    assert.equal(await sp.evaluate(() => document.getElementById('fretboardPanel').dataset.source), 'guessed');
 
     // The shape controls show for every source but Fingering.
     const shapes = () => sp.locator('#fbShapePrev').isVisible();
     assert.equal(await shapes(), true, 'shapes show for Chords');
-    for (const id of ['fbSrcWindow', 'fbSrcMatched', 'fbSrcPhrases']) { await sp.locator('#' + id).click(); assert.equal(await shapes(), true, 'shapes show for ' + id); }
-    await sp.locator('#fbSrcFingering').click(); assert.equal(await shapes(), false, 'shapes are hidden for Fingering');
+    for (const name of ['window', 'matched', 'phrases']) { await sp.locator('#fbSource').selectOption(name); assert.equal(await shapes(), true, 'shapes show for ' + name); }
+    await sp.locator('#fbSource').selectOption('fingering'); assert.equal(await shapes(), false, 'shapes are hidden for Fingering');
     assert.equal(await sp.locator('#fbFingerOpts').isVisible(), true);
-    for (const id of ['fbFingerSheet', 'fbFingerKeep']) assert.equal(await sp.locator('#' + id).isVisible(), true, id + ' is in the Fingering row');
-    assert.equal(await sp.locator('#fbFingerString').isVisible(), false, 'string numbers are behind the menu');
-    await sp.locator('#fbSrcGuessed').click();
+    for (const id of ['fbFingerSheet', 'fbFingerAll', 'fbFingerString']) assert.equal(await sp.locator('#' + id).isVisible(), false, id + ' is behind the menu');
+    // "Keep this fingering" changes the library: it shows only while the Library is in edit mode.
+    assert.equal(await sp.locator('#fbFingerKeep').isVisible(), false, 'no Keep in read mode');
+    await sp.evaluate(() => document.getElementById('libEditBtn').click());
+    assert.equal(await sp.locator('#fbFingerKeep').isVisible(), true, 'Keep shows in edit mode');
+    await sp.evaluate(() => document.getElementById('libEditBtn').click());
+    assert.equal(await sp.locator('#fbFingerKeep').isVisible(), false);
+    await openFbMenu(sp, 'More');
+    for (const id of ['fbFingerAll', 'fbFingerSheet', 'fbFingerString']) assert.equal(await sp.locator('#' + id).isVisible(), true, id + ' is in the menu with Fingering');
+    await sp.keyboard.press('Escape');
+    await sp.locator('#fbSource').selectOption('guessed');
     assert.equal(await sp.locator('#fbFingerOpts').isVisible(), false);
 
     // Transport: one row.
@@ -650,29 +650,27 @@ async function main() {
     await sp.locator('.fb-transport [data-for="fbAutoPlayChk"]').click();
     assert.equal(await sp.locator('#fbAutoPlayChk').isChecked(), false, 'and off again');
 
-    // The gear menu: the five settings, Escape closes it and returns focus; a toggle still drives its checkbox.
-    await openFbMenu(sp, 'Settings');
-    assert.deepEqual(await sp.locator('#fbSettingsMenu .btn.toggle .txt').allTextContents(), ['Suppressed', 'Match octave', 'Playable', 'Note names', 'Other frets']);
-    await sp.locator('#fbSettingsMenu [data-for=fbNoteName]').click();
-    assert.equal(await sp.locator('#fbNoteName').isChecked(), true);
-    await sp.keyboard.press('Escape');
-    assert.equal(await sp.locator('#fbSettingsMenu').isVisible(), false);
-    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSettingsMenuBtn');
-    // The dots menu opens upward from the docked strip, inside the window.
+    // One menu, behind the dots: the five settings, the chip options, the speed, Teach voice and Reset. There is no gear.
+    assert.equal(await sp.locator('#fbSettingsMenuBtn').count(), 0);
     await openFbMenu(sp, 'More');
     const mbox = await sp.evaluate(() => { const r = document.getElementById('fbMoreMenu').getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; });
-    assert(mbox[0] >= 0 && mbox[1] <= mbox[2], 'the menu fits the window: ' + mbox);
-    assert.equal(await sp.locator('#fbReset').isVisible(), true, 'Reset is in the dots menu');
-    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbReset', 'opening the dots menu focuses its first visible item (the Fingering-only rows are hidden)');
-    assert.equal(await sp.locator('#fbSpeed').isVisible(), true, 'the Play speed is in the dots menu');
-    await sp.keyboard.press('ArrowDown');
-    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbThreeNotesChk', 'ArrowDown moves on to the 3-note shapes switch');
-    assert.equal(await sp.locator('#fbThreeNotesChk').isChecked(), true, 'which is on at first');
-    await sp.keyboard.press('ArrowDown');
-    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSpeed', 'and then to the speed slider');
-    await sp.keyboard.press('ArrowDown');
-    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbSpeed', 'the slider keeps its own arrow keys');
+    assert(mbox[0] >= 0 && mbox[1] <= mbox[2], 'the menu opens upward from the docked strip and fits the window: ' + mbox);
+    assert.deepEqual((await sp.locator('#fbMoreMenu > label:visible, #fbMoreMenu > button:visible').allTextContents()).map(t => t.trim()),
+      ['Suppressed', 'Match octave', 'Playable', 'Note names', 'Other frets', '3-note shapes', 'Root fret on chips', 'Speed', 'Teach voice…', 'Reset'], 'every item is a line of text');
+    // Opening it focuses its first visible item (the Fingering-only rows are hidden); ArrowDown walks the rest.
+    const focused = () => sp.evaluate(() => document.activeElement.id || document.activeElement.dataset.for);
+    const walked = [await focused()];
+    for (let i = 0; i < 9; i++) { await sp.keyboard.press('ArrowDown'); walked.push(await focused()); }
+    assert.deepEqual(walked, ['fbSuppress', 'fbOctave', 'fbPlayable', 'fbNoteName', 'fbOtherFretsChk', 'fbThreeNotesChk', 'fbRootFretChk', 'fbSpeed', 'fbSpeed', 'fbSpeed'], 'the slider keeps its own arrow keys');
+    for (const id of ['fbThreeNotesChk', 'fbRootFretChk']) assert.equal(await sp.locator('#' + id).isChecked(), true, id + ' is on at first');
+    for (const id of ['fbTeachVoice', 'fbReset']) assert.equal(await sp.locator('#' + id).isVisible(), true, id + ' is in the menu');
+    // A tick box in the menu can be ticked; Escape closes the menu and returns focus to its button.
+    await sp.locator('#fbNoteName').check();
+    assert.equal(await sp.locator('#fbNoteName').isChecked(), true);
+    await openFbMenu(sp, 'More');
     await sp.keyboard.press('Escape');
+    assert.equal(await sp.locator('#fbMoreMenu').isVisible(), false);
+    assert.equal(await sp.evaluate(() => document.activeElement.id), 'fbMoreMenuBtn');
 
     // The drawer stops above the strip, and the strip follows the variation sheet (Variations tab open).
     await sp.locator('#toolsBtn').click();
@@ -718,7 +716,7 @@ async function main() {
       await gp.goto('http://127.0.0.1:3000/music.html?piece=etude');
       await gp.locator('#osmdPreview svg').first().waitFor();
       await gp.locator('#fretboardPanel > summary').click();
-      await gp.locator('#fbSrcFingering').click();
+      await gp.locator('#fbSource').selectOption('fingering');
       await gp.locator('#fbFingerOpts option').first().waitFor({ state: 'attached' });
       await gp.evaluate(() => { const row = document.getElementById('fbLockRow'); row.hidden = false; document.getElementById('fbLockList').innerHTML = Array.from({ length: 5 }, (_, i) => `<button type="button" class="fb-lock-opt fb-chip alt" aria-pressed="false">String ${i + 1} · around fret 8 · effort 9 · all notes fit</button>`).join(''); });   // a lock row as a real selection makes it
       await gp.locator('#toolsBtn').click();
@@ -734,7 +732,7 @@ async function main() {
         assert(dia.h >= 80 - 1 && dia.top >= dia.rowsBottom - 1 && dia.bottom <= dia.stripBottom + 1, `${w}x${h} scroll ${y}: the whole diagram is visible in the strip ${JSON.stringify(dia)}`);
         assert(g.sh <= g.vh * 0.4 + 2, `${w}x${h}: the strip is bounded ${JSON.stringify(g)}`);
         assert.equal(await hits(gp, '#fbPlay'), true, `${w}x${h} scroll ${y}: Play is reachable`);
-        assert.equal(await hits(gp, '#fbSettingsMenuBtn'), true, `${w}x${h} scroll ${y}: the gear is reachable`);
+        assert.equal(await hits(gp, '#fbMoreMenuBtn'), true, `${w}x${h} scroll ${y}: the menu button is reachable`);
       }
       if (h < 700) {
         // Lock rows taller than their box: scrolling the box keeps its place, so the last option can be reached.
@@ -926,7 +924,7 @@ async function main() {
     const inSheet = await ph.evaluate(() => { const p = document.getElementById('fretboardPanel'), d = document.getElementById('toolDrawer').getBoundingClientRect(), r = p.getBoundingClientRect(); return { same: p === window.__fb, parent: !!p.closest('#toolDrawer'), open: p.open, shown: r.width > 0 && r.height > 0, within: r.left >= d.left - 1 && r.right <= d.right + 1, svg: document.querySelectorAll('#fbSvg *').length > 0 }; });
     assert.deepEqual(inSheet, { same: true, parent: true, open: true, shown: true, within: true, svg: true }, 'the Fretboard tab shows the same panel, open, inside the sheet');
     assert((await sheet()).height <= 0.7 * 844 + 1, 'the Fretboard tab keeps the sheet within 70%');
-    await ph.locator('#fbSrcFingering').click();
+    await ph.locator('#fbSource').selectOption('fingering');
     await ph.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length > 0);
     const phMarks = () => ph.evaluate(() => [...document.querySelectorAll('#osmdPreview .cf-fingering')].map(e => e.textContent).join(','));
     const phMarksBefore = await phMarks();
@@ -936,10 +934,10 @@ async function main() {
     assert.equal(await phMarks(), phMarksBefore, 'the fingering marks stay on the sheet');
     await ph.locator('#fbTabBtn').click();
     assert.equal(await ph.evaluate(() => !!document.getElementById('fretboardPanel').closest('#toolDrawer')), true, 'the Fretboard tab brings it back');
-    await ph.locator('#fbSrcGuessed').click();
+    await ph.locator('#fbSource').selectOption('guessed');
     assert.equal(await ph.evaluate(() => document.getElementById('fretboardPanel').dataset.source), 'guessed', 'the source chips work in the sheet');
     assert.equal(await phMarks(), '', 'leaving Fingering clears the marks, as in the strip');
-    await ph.locator('#fbSrcFingering').click();
+    await ph.locator('#fbSource').selectOption('fingering');
     await ph.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length > 0);
     // Back to a wide window: the panel is the docked strip again and the Fretboard tab is gone.
     await ph.setViewportSize({ width: 1400, height: 900 });
@@ -961,7 +959,7 @@ async function main() {
       ['chordsTab .btn.toggle[data-for="chordWindowChk"]', 'toolsBtn', 'chordsTabBtn'],
       ['findPatternBtn', 'toolsBtn', 'tagPanelBtn'], ['addPhraseBtn', 'toolsBtn', 'phrasePanelBtn'], ['rhythmScanBtn', 'toolsBtn', 'rhythmPanelBtn'],
       ['scriptRunBtn', 'toolsBtn', 'scriptPanelBtn'], ['varGenerate', 'toolsBtn', 'variationsTabBtn'],
-      ['fbSrcGuessed', 'toolsBtn', 'fbTabBtn'], ['fbSettingsMenu [data-for="fbSuppress"]', 'toolsBtn', 'fbTabBtn'], ['fbSettingsMenu [data-for="fbNoteName"]', 'toolsBtn', 'fbTabBtn'], ['fbPlay', 'toolsBtn', 'fbTabBtn'], ['fbNext', 'toolsBtn', 'fbTabBtn'],
+      ['fbSource', 'toolsBtn', 'fbTabBtn'], ['fbMoreMenuBtn', 'toolsBtn', 'fbTabBtn'], ['fbPlay', 'toolsBtn', 'fbTabBtn'], ['fbNext', 'toolsBtn', 'fbTabBtn'],
     ];
     for (const [target, ...clicks] of reach) {
       assert(clicks.length <= 2, target + ' needs at most 2 clicks');
@@ -980,7 +978,7 @@ async function main() {
     // The Fretboard menus open fully visible inside the sheet: every item is visible, enabled and hit at its centre.
     await ph.locator('#toolsBtn').click();
     await ph.locator('#fbTabBtn').click();
-    await ph.locator('#fbSrcFingering').click();
+    await ph.locator('#fbSource').selectOption('fingering');
     const itemsReachable = async (menuBtn, menu, items) => {
       if (menuBtn) await ph.locator('#' + menuBtn).click();
       for (const q of items) {
@@ -993,10 +991,11 @@ async function main() {
       }
       if (menuBtn) await ph.locator('#' + menuBtn).click();
     };
-    assert.equal(await ph.locator('#fbSettingsMenuBtn').isVisible(), false, 'the sheet shows the settings inline, with no gear button');
-    await itemsReachable(null, 'the settings, shown inline', ['#fbSettingsMenu [data-for="fbSuppress"]', '#fbSettingsMenu [data-for="fbOctave"]', '#fbSettingsMenu [data-for="fbPlayable"]', '#fbSettingsMenu [data-for="fbNoteName"]']);
+    assert.equal(await ph.locator('#fbSuppress').isVisible(), false, 'in the sheet the settings are behind the menu button too');
+    const phTop = await ph.evaluate(() => ['fbSource', 'fbFullscreen'].map(id => { const r = document.getElementById(id).getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
+    assert(Math.abs(phTop[0] - phTop[1]) <= 4, 'on a phone the source list and Fullscreen share a row: ' + phTop);
     await itemsReachable(null, 'the step row', ['.fb-transport [data-for="fbAutoPlayChk"]']);
-    await itemsReachable('fbMoreMenuBtn', 'the more menu', ['#fbFingerStringLabel', '#fbReset', '#fbSpeed']);
+    await itemsReachable('fbMoreMenuBtn', 'the menu', ['#fbSuppress', '#fbOctave', '#fbPlayable', '#fbNoteName', '#fbFingerStringLabel', '#fbReset', '#fbSpeed']);
     await ph.close();
 
     }

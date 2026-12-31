@@ -22,7 +22,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { openMenu, openFbMenu, openDrawerTab, serveMusicApp } = require('./music-page.cjs')
+const { openMenu, openFbMenu, openDrawerTab, serveMusicApp, setFbOption } = require('./music-page.cjs')
 
 const note = (step, oct) => `<note><pitch><step>${step}</step><octave>${oct}</octave></pitch><duration>1</duration><type>quarter</type></note>`
 const rest = '<note><rest/><duration>1</duration><type>quarter</type></note>'
@@ -51,6 +51,7 @@ async function main() {
     const open = async (xml, { fingering = null, ctx = null } = {}) => {
       const context = ctx || await browser.newContext({ viewport: { width: 1400, height: 1100 } })
       const page = await context.newPage()
+      await page.addInitScript(() => localStorage.setItem('cupitor:music:libEditMode', '1'))   // Keep this fingering shows in edit mode
       const errors = []
       page.on('pageerror', e => errors.push(e.message))
       page.setDefaultTimeout(20000)
@@ -65,7 +66,7 @@ async function main() {
     const settle = page => page.waitForFunction(() => !document.querySelector('#osmdPreview.loading'))
     const openPanel = async page => {
       await page.locator('#fretboardPanel > summary').click()
-      await page.locator('#fbSrcFingering').click()
+      await page.locator('#fbSource').selectOption('fingering')
       await page.locator('#fbFingerRow').waitFor({ state: 'visible' })
       await page.locator('#fbFingerOpts option').first().waitFor({ state: 'attached' })
     }
@@ -108,10 +109,6 @@ async function main() {
       await page.locator('#fbFullscreen').focus()
       await page.keyboard.press('ArrowLeft')
       assert.match(await label(), /^2 \/ 8 /)
-      // The settings menu opens below its button, inside the window. (:fullscreen cannot match here, so the rule is read from the style sheet.)
-      const menuRule = await page.evaluate(() => [...document.styleSheets].flatMap(sh => { try { return [...sh.cssRules] } catch (_) { return [] } })
-        .filter(r => r.selectorText === '#fretboardPanel:fullscreen #fbSettingsMenu').map(r => [r.style.top, r.style.bottom]))
-      assert.deepEqual(menuRule, [['100%', 'auto']])
       if (process.env.FULLSCREEN_SCREENSHOT_FILE) await page.screenshot({ path: process.env.FULLSCREEN_SCREENSHOT_FILE })
       // The first-step button goes back to step 1.
       await page.locator('#fbFirst').click()
@@ -163,7 +160,7 @@ async function main() {
       const bold = () => page.locator('#fbSvg .fb-legend-item.selected').allTextContents()
       assert.equal(await page.locator('#fbFingerAll').isChecked(), false, 'off until ticked')
       assert.deepEqual(await legend(), [])
-      await page.locator('#fbFingerAll').check()
+      await setFbOption(page, 'fbFingerAll', true)
       assert((await fills('#fbSvg .fb-dot')).length >= 2, 'dots in two or more colours')
       assert.deepEqual(await legend(), options.map((o, i) => `${i + 1} ${o}`))
       assert.deepEqual(await bold(), [`1 ${options[0]}`])
@@ -182,9 +179,9 @@ async function main() {
       assert((await fills('#fbSvg .fb-dot')).length >= 2, 'the next step also shows every option')
       await page.locator('#fbFirst').click()
       if (process.env.ALL_FINGERINGS_SCREENSHOT_FILE) {
-        await page.locator('#fbSettingsMenuBtn').click()
-        await page.locator('[data-for="fbNoteName"]').click()
-        await page.locator('#fbSettingsMenuBtn').click()
+        await page.locator('#fbMoreMenuBtn').click()
+        await page.locator('#fbNoteName').click()
+        await page.locator('#fbMoreMenuBtn').click()
         await page.locator('#fbNext').click()   // a step with fretted notes
         // A headless browser does not grant fullscreen: the panel is laid over the whole window as it looks there.
         const style = await page.addStyleTag({ content: '#fretboardPanel.fb-wrap{position:fixed;inset:0;z-index:9999;overflow:auto;padding:24px;margin:0}#fbSvg{width:100%!important;height:auto!important;max-width:none!important;max-height:none!important}.fb-scroll{max-height:none!important}' })
@@ -195,10 +192,10 @@ async function main() {
         await style.evaluate(e => e.remove())
         await page.locator('#fbFirst').click()
       }
-      await page.locator('#fbFingerAll').uncheck()
+      await setFbOption(page, 'fbFingerAll', false)
       assert.deepEqual(await fills('#fbSvg .fb-dot'), ['#1565c0'], 'unticked: one colour')
       assert.deepEqual(await legend(), [])
-      await page.locator('#fbFingerAll').check()
+      await setFbOption(page, 'fbFingerAll', true)
       await page.close()
       ;({ page, errors } = await open(dyads, { ctx: context }))
       await openPanel(page)
@@ -214,16 +211,16 @@ async function main() {
     assert.deepEqual(await dots(page), ['3'], 'C3 is played with the ring finger')
     // Note names: the dot shows the name and the finger moves to a badge.
     const badges = () => page.evaluate(() => [...document.querySelectorAll('#fbSvg .fb-dot-finger')].map(e => e.textContent))
-    await openFbMenu(page, 'Settings')
-    await page.locator('[data-for="fbNoteName"]').click()
+    await openFbMenu(page, 'More')
+    await page.locator('#fbNoteName').click()
     assert.deepEqual(await dots(page), ['C'], 'note names on: the dot shows the note')
     assert.deepEqual(await badges(), ['3'], 'note names on: the badge shows the finger')
     if (process.env.NOTE_NAMES_SCREENSHOT_FILE) await page.screenshot({ path: process.env.NOTE_NAMES_SCREENSHOT_FILE })
-    await page.locator('[data-for="fbNoteName"]').click()
+    await page.locator('#fbNoteName').click()
     assert.deepEqual(await dots(page), ['3'], 'note names off: the finger is back in the dot')
     assert.deepEqual(await badges(), [])
-    await page.locator('#fbSettingsMenuBtn').click()
-    await page.locator('#fbSettingsMenu').waitFor({ state: 'hidden' })
+    await page.locator('#fbMoreMenuBtn').click()
+    await page.locator('#fbMoreMenu').waitFor({ state: 'hidden' })
     // The chip turns "Fingering on sheet" on: the marks are on the sheet without ticking anything.
     assert.equal(await page.locator('#fbFingerSheet').isChecked(), true, 'the switch is on with the chip')
 
@@ -344,7 +341,7 @@ async function main() {
     })())
     await openPanel(page)
     assert.match(await page.locator('#fbFingerOpts option').first().textContent(), /^Kept/)
-    await page.locator('#fbFingerSheet').check()
+    await setFbOption(page, 'fbFingerSheet', true)
     await page.waitForFunction(n => document.querySelectorAll('#osmdPreview .cf-fingering').length >= n, NOTES)
     assert.deepEqual(await marks(page), before, 'the kept marks come back unchanged, with the locked finger')
     assert.equal(await page.locator('#fbFingerKeep').isDisabled(), false)
@@ -365,7 +362,7 @@ async function main() {
       ;({ context, page, errors } = await open(scale, { fingering: kept }))
       await openPanel(page)
       assert.match(await page.locator('#fbFingerOpts option:checked').textContent(), /^Kept/)
-      await page.locator('#fbFingerSheet').check()
+      await setFbOption(page, 'fbFingerSheet', true)
       const lifted = () => page.evaluate(() => [...document.querySelectorAll('#osmdPreview .cf-lifted')].map(g => [g.querySelector('text').textContent, g.querySelector('title').textContent, g.querySelectorAll('.cf-lift-sign').length]))
       await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-lifted').length === 1)
       assert.deepEqual(await lifted(), [['3', 'Lifted early: stops at bar 1, beat 2', 1]])
@@ -386,7 +383,7 @@ async function main() {
     // marks and adds a chip, the chip removes it again; Keep saves it, a reload brings it back, a transpose drops it.
     ;({ context, page, errors } = await open(phrases))
     await openPanel(page)
-    await page.locator('#fbFingerSheet').check()
+    await setFbOption(page, 'fbFingerSheet', true)
     await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length >= 12)
     assert.equal(await page.locator('#fbLockRow').isVisible(), false, 'no suggestions without a selection')
     await openDrawerTab(page, 'chords')
@@ -465,7 +462,7 @@ async function main() {
     // A pickup bar (printed number 0): the step band shades the bar the note is in.
     ;({ context, page, errors } = await open(pickup))
     await openPanel(page)
-    await page.locator('#fbFingerSheet').check()
+    await setFbOption(page, 'fbFingerSheet', true)
     await page.waitForFunction(() => document.querySelectorAll('#osmdPreview .cf-fingering').length >= 8)
     await page.locator('#fbNext').click()   // step 2 = C3, the first note of printed bar 1 (drawn second)
     assert.match(await page.locator('#fbStepLabel').textContent(), /m1\b/)

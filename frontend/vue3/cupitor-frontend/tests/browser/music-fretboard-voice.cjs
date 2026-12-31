@@ -60,7 +60,7 @@ async function open(browser, init, query = '') {
   await page.locator('#osmdPreview svg .vf-notehead').first().waitFor()
   await page.locator('#toolsBtn').click()
   await page.locator('#fbTabBtn').click()
-  await page.locator('#fbSrcFingering').click()
+  await page.locator('#fbSource').selectOption('fingering')
   await page.waitForFunction(() => /^1 \/ /.test(document.getElementById('fbStepLabel').textContent))
   return { page, errors }
 }

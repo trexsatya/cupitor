@@ -40,6 +40,7 @@ const COMMANDS = [
   "music|source|node tests/browser/music-suppression.cjs",
   "music|source|node tests/browser/music-chord-what-if.cjs",
   "music|source|node tests/browser/music-piece-key.cjs",
+  "music|source|node tests/browser/music-published-lag.cjs",
   "music|source|node tests/browser/music-note-names.cjs",
   "music|source|node tests/browser/music-play-delays.cjs",
   "music|source|node tests/browser/music-dependent-controls.cjs",

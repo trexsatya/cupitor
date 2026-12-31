@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { nextFretWindow, movedShapeChips, shiftVoicing, shapeSound, shapeParts, shownShape, fingersForShape, buildTrail, cycleIndex, commonPositions, stringArrows, extraKeysForVoicing, fingeringSteps, liftedMarks, init } from './fretboard-panel.js';
+import { nextFretWindow, movedShapeChips, shiftVoicing, shapeSound, shapeParts, shownShape, fingersForShape, buildTrail, cycleIndex, commonPositions, stringArrows, extraKeysForVoicing, fingeringSteps, liftedMarks, init, chipFret } from './fretboard-panel.js';
 
 describe('stringArrows', () => {
   // A string (5) fret3 = C3, fret7 = E3. Voicing stacks both on string 5.
@@ -203,7 +203,7 @@ const PHRASE_XML = `<?xml version="1.0"?><score-partwise version="3.1"><part-lis
 
 function makePanel({ xml = XML } = {}) {
   document.body.innerHTML = `<details id="p"><svg id="svg"></svg>
-    <div id="seg" role="radiogroup"><button id="srcG" role="radio"></button><button id="srcW" role="radio"></button><button id="srcM" role="radio"></button><button id="srcP" role="radio"></button><button id="srcF" role="radio"></button></div>
+    <select id="src"><option value="fingering">F</option><option value="guessed">G</option><option value="window">W</option><option value="matched">M</option><option value="phrases">P</option></select>
     <span id="shapes"><button id="shp"></button><b id="shl"></b><button id="shn"></button></span>
     <label id="ways">Ways <select id="paths"></select></label><label id="combos">C <select id="combos2"></select></label>
     <button id="first"></button><button id="next"></button><input id="stepIn">
@@ -224,7 +224,7 @@ function makePanel({ xml = XML } = {}) {
   };
   const hooks = { onFingeringChange: jest.fn() };
   const panel = init(renderer, {
-    panel: $('p'), svg: $('svg'), firstBtn: $('first'), nextBtn: $('next'), stepInput: $('stepIn'), srcGuessed: $('srcG'), srcWindow: $('srcW'), srcMatched: $('srcM'), srcPhrases: $('srcP'), srcFingering: $('srcF'),
+    panel: $('p'), svg: $('svg'), firstBtn: $('first'), nextBtn: $('next'), stepInput: $('stepIn'), source: $('src'),
     shapePrev: $('shp'), shapeNext: $('shn'), shapeLabel: $('shl'),
     pathSelect: $('paths'), comboSelect: $('combos2'), msg: $('msg'),
     fingerRow: $('frow'), fingerOpts: $('opts'), fingerSheet: $('sheet'), fingerString: $('str'), fingerTab: $('tab'), fingerTabLabel: $('tabl'),
@@ -236,8 +236,13 @@ function makePanel({ xml = XML } = {}) {
 }
 
 // The chip puts the marks on the sheet at once; most tests want the plain panel, so they untick and let the reload settle.
+// Picks a source in the source list, as a user does.
+function choose($, name) {
+  $('src').value = name;
+  $('src').dispatchEvent(new Event('change'));
+}
 async function chipOnly($) {
-  $('srcF').click();
+  choose($, 'fingering');
   $('sheet').checked = false;
   $('sheet').dispatchEvent(new Event('change'));
   await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
@@ -250,8 +255,7 @@ describe('Fingering is the source the fretboard starts on', () => {
   test('it is selected at first; nothing is planned and nothing marks the sheet before the fretboard is used', () => {
     const { $, panel, renderer } = makePanel();
     expect(panel.getSource()).toBe('fingering');
-    expect($('srcF').getAttribute('aria-checked')).toBe('true');
-    expect($('srcG').getAttribute('aria-checked')).toBe('false');
+    expect($('src').value).toBe('fingering');
     expect($('frow').hidden).toBe(false);
     // what the page does when a piece loads, and after a transpose or a key change
     panel.setKept(null, {}, '', XML, []);
@@ -285,13 +289,13 @@ describe('Fingering is the source the fretboard starts on', () => {
 
   test('another source picked first is what opens, and Fingering picked later marks the sheet then', async () => {
     const { $, panel, renderer } = makePanel();
-    $('srcG').click();
+    choose($, 'guessed');
     expect(panel.getSource()).toBe('guessed');
     expect($('sheet').checked).toBe(false);
     await open($);
     expect(panel._state.fingering).toBe(null);
     expect(renderer.setSheetDecorator).not.toHaveBeenCalled();
-    $('srcF').click();
+    choose($, 'fingering');
     expect($('sheet').checked).toBe(true);
     expect(panel._state.stepsAreFingering).toBe(true);
   });
@@ -355,7 +359,7 @@ describe('Fingering chip', () => {
 
   test('the sheet is told which notes the shown plan lifts early, and none once the marks are off', async () => {
     const { $, panel, renderer } = makePanel();
-    $('srcF').click();
+    choose($, 'fingering');
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
     expect(renderer.setLiftedNotes).toHaveBeenLastCalledWith([]);   // this plan holds every note
     const f = panel._state.fingering;
@@ -371,7 +375,7 @@ describe('Fingering chip', () => {
 
   test('a kept fingering keeps the notes it lifts early', async () => {
     const { $, panel, renderer } = makePanel();
-    $('srcF').click();
+    choose($, 'fingering');
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
     const f = panel._state.fingering;
     const releases = [{ noteIdx: 0, at: f.notes[1].onset }];
@@ -398,7 +402,7 @@ describe('Fingering chip', () => {
 
   test('chip switches hide Ways to play and show the fingering row', async () => {
     const { $ } = makePanel();
-    $('srcG').click();
+    choose($, 'guessed');
     expect($('frow').hidden).toBe(true);
     expect($('ways').hidden).toBe(false);
     await chipOnly($);
@@ -407,7 +411,7 @@ describe('Fingering chip', () => {
     expect($('combos').hidden).toBe(true);
     expect($('opts').options.length).toBeGreaterThan(0);
     expect($('opts').options[0].textContent).toMatch(/ · effort \d+$/);
-    $('srcG').click();
+    choose($, 'guessed');
     expect($('frow').hidden).toBe(true);
     expect($('ways').hidden).toBe(false);
   });
@@ -426,7 +430,7 @@ describe('Fingering chip', () => {
   test('the chip puts the marks on the sheet at once; unticking takes them off and they stay off', async () => {
     const { $, renderer } = makePanel();
     expect($('sheet').checked).toBe(false);
-    $('srcF').click();
+    choose($, 'fingering');
     expect($('sheet').checked).toBe(true);
     expect(renderer.setSheetDecorator).toHaveBeenCalledTimes(1);
     const fn = renderer.setSheetDecorator.mock.calls[0][0];
@@ -436,7 +440,7 @@ describe('Fingering chip', () => {
     $('sheet').checked = false; $('sheet').dispatchEvent(new Event('change'));
     expect(renderer.setSheetDecorator).toHaveBeenLastCalledWith(null);
     await Promise.resolve(); await Promise.resolve();
-    $('srcF').click();   // the chip again, while it is selected: a refresh, the switch stays as the user left it
+    choose($, 'fingering');   // the chip again, while it is selected: a refresh, the switch stays as the user left it
     expect($('sheet').checked).toBe(false);
   });
 
@@ -557,30 +561,15 @@ describe('Phrase locks', () => {
 });
 
 describe('Source control and shape controls', () => {
-  test('the source chips are radios: aria-checked follows the source, one is in the tab order', async () => {
+  test('the source list shows the source, and picking in it changes the source', async () => {
     const { $, panel } = makePanel();
-    const ids = ['srcG', 'srcW', 'srcM', 'srcP', 'srcF'];
-    const checked = () => ids.filter((i) => $(i).getAttribute('aria-checked') === 'true');
-    expect(checked()).toEqual(['srcF']);   // Fingering is the one selected at first
-    expect(ids.filter((i) => $(i).tabIndex === 0)).toEqual(['srcF']);
+    expect($('src').value).toBe('fingering');   // Fingering is the one selected at first
     panel.setSource('phrases');
-    expect(checked()).toEqual(['srcP']);
-    expect(ids.filter((i) => $(i).tabIndex === 0)).toEqual(['srcP']);
-    panel.setSource('fingering');
-    expect(checked()).toEqual(['srcF']);
-  });
-  test('arrow keys move to the next or previous source, wrapping, and select it', async () => {
-    const { $, panel } = makePanel();
-    const key = (el, k) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
-    $('srcG').focus();
-    key($('srcG'), 'ArrowRight');
+    expect($('src').value).toBe('phrases');
+    choose($, 'window');
     expect(panel.getSource()).toBe('window');
-    expect(document.activeElement).toBe($('srcW'));
-    key($('srcW'), 'ArrowLeft'); key($('srcG'), 'ArrowLeft');
-    expect(panel.getSource()).toBe('fingering');
-    expect(document.activeElement).toBe($('srcF'));
-    key($('srcF'), 'ArrowRight');
-    expect(panel.getSource()).toBe('guessed');
+    panel.setSource('fingering');
+    expect($('src').value).toBe('fingering');
   });
   test('the shape controls show for every source but Fingering', async () => {
     const { $, panel } = makePanel();
@@ -675,7 +664,7 @@ describe('Fingering marks in one load', () => {
     expect(panel.marksShown()).toBe(false);
     sheetOn($);
     expect(panel.marksShown()).toBe(true);
-    $('srcG').click();
+    choose($, 'guessed');
     expect(panel.getSource()).toBe('guessed');
     expect(panel.marksShown()).toBe(false);
   });
@@ -700,12 +689,12 @@ const TAB_XML = `<?xml version="1.0"?><score-partwise version="3.1"><part-list><
 describe('the score has a TAB staff', () => {
   test('String numbers start unchecked and the follow switch shows, checked; without a tab it is the other way round', () => {
     const t = makePanel({ xml: TAB_XML });
-    t.$('srcF').click();
+    choose(t.$, 'fingering');
     expect(t.$('str').checked).toBe(false);
     expect(t.$('tab').checked).toBe(true);
     expect(t.$('tabl').hidden).toBe(false);
     const p = makePanel();
-    p.$('srcF').click();
+    choose(p.$, 'fingering');
     expect(p.$('str').checked).toBe(true);
     expect(p.$('tabl').hidden).toBe(true);
   });
@@ -722,7 +711,7 @@ describe('the score has a TAB staff', () => {
   });
   test('chord names are hidden on the sheet while the marks are on, and come back when they go off', () => {
     const t = makePanel({ xml: TAB_XML });
-    t.$('srcF').click();
+    choose(t.$, 'fingering');
     t.$('sheet').checked = true;
     t.$('sheet').dispatchEvent(new Event('change'));
     expect(t.renderer.setChordsSuppressed).toHaveBeenLastCalledWith(true);
@@ -824,22 +813,12 @@ describe('Arrow keys step in fullscreen', () => {
     expect(panel._state.stepIdx).toBe(0);
   });
 
-  test('on a source chip Left and Right step; Up and Down still move between the chips', async () => {
+  test('the source list keeps its arrow keys: they do not step', async () => {
     const { $, panel } = makePanel();
     await chipOnly($);
     fullscreen($('p'));
-    press('ArrowRight', $('srcF'));
-    expect(panel._state.source).toBe('fingering');
-    expect(panel._state.stepIdx).toBe(1);
-    press('ArrowUp', $('srcF'));
-    expect(panel._state.source).toBe('phrases');
-  });
-
-  test('out of fullscreen Left on a source chip moves to the chip before it', async () => {
-    const { $, panel } = makePanel();
-    await chipOnly($);
-    press('ArrowLeft', $('srcF'));
-    expect(panel._state.source).toBe('phrases');
+    press('ArrowRight', $('src'));
+    expect(panel._state.stepIdx).toBe(0);
   });
 
   test('a tick box does not swallow the keys', async () => {
@@ -848,6 +827,52 @@ describe('Arrow keys step in fullscreen', () => {
     fullscreen($('p'));
     press('ArrowRight', $('str'));
     expect(panel._state.stepIdx).toBe(1);
+  });
+});
+
+describe('Swiping across the neck steps', () => {
+  const touch = (el, type, x, y, extra = {}) => {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(e, { pointerType: 'touch', pointerId: 1, isPrimary: true, clientX: x, clientY: y }, extra);
+    el.dispatchEvent(e);
+    return e;
+  };
+  const swipe = (el, dx, dy = 0, extra = {}) => { touch(el, 'pointerdown', 200, 100, extra); touch(el, 'pointerup', 200 + dx, 100 + dy, extra); };
+
+  test('left goes to the next step, right to the one before; the ends hold', async () => {
+    const { $, panel } = makePanel();
+    await chipOnly($);
+    swipe($('svg'), -80);
+    expect(panel._state.stepIdx).toBe(1);
+    swipe($('svg'), -60, 20);
+    expect(panel._state.stepIdx).toBe(2);
+    swipe($('svg'), 80);
+    swipe($('svg'), 80);
+    swipe($('svg'), 80);
+    expect(panel._state.stepIdx).toBe(0);
+  });
+
+  test('a tap, a short drag, an up-down drag, a mouse drag and a cancelled touch do not step', async () => {
+    const { $, panel } = makePanel();
+    await chipOnly($);
+    swipe($('svg'), 0);
+    swipe($('svg'), -30);
+    swipe($('svg'), -60, 50);
+    swipe($('svg'), -80, 0, { pointerType: 'mouse' });
+    touch($('svg'), 'pointerdown', 200, 100); touch($('svg'), 'pointercancel', 100, 100); touch($('svg'), 'pointerup', 100, 100);
+    expect(panel._state.stepIdx).toBe(0);
+  });
+
+  test('a swipe does not also click what is under the finger; the next tap does', async () => {
+    const { $ } = makePanel();
+    await chipOnly($);
+    let clicks = 0;
+    $('svg').addEventListener('click', () => { clicks += 1; });
+    swipe($('svg'), -80);
+    $('svg').dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+    expect(clicks).toBe(0);
+    $('svg').dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+    expect(clicks).toBe(1);
   });
 });
 
@@ -1132,9 +1157,9 @@ describe('movedShapeChips', () => {
   test('a major shape in C major: its own place, and the frets where it is F or G; D, with its F sharp, is left out', () => {
     const chips = movedShapeChips(cShape, { key: C });
     expect(chips.map((c) => c.shift)).toEqual([0, 5, 7]);
-    expect(labels(chips)).toEqual(['0 · C', '5 · F', '7 · G']);
+    expect(labels(chips)).toEqual(['3 · C', '8 · F', '10 · G']);   // the fret of the root, on the A string
     expect(chips.map((c) => c.title)).toEqual(["The step's own place: C", 'The same shape 5 frets up from its own place: F', 'The same shape 7 frets up from its own place: G']);
-    expect(current(chips)).toEqual(['0 · C']);
+    expect(current(chips)).toEqual(['3 · C']);
   });
 
   test('the list is the same wherever the shape is shown; only the mark moves', () => {
@@ -1166,18 +1191,36 @@ describe('movedShapeChips', () => {
     expect(labels(movedShapeChips(f, { key: { tonicPc: 5, mode: 'major' } }))).toEqual(['1 · F', '6 · Bb', '8 · C']);
   });
 
+  test('the fret a chip names: the root of the chord there, or with that off the first pressed fret', () => {
+    expect(labels(movedShapeChips(cShape, { key: C, fromRoot: false }))).toEqual(['1 · C', '5 · F', '7 · G']);   // moved up, its open strings are pressed too
+    // an open root counts as fret 0; pressed frets only: the open strings are skipped
+    const e = [{ string: 6, fret: 0 }, { string: 5, fret: 2 }, { string: 4, fret: 2 }, { string: 3, fret: 1 }];   // 022100, E major
+    expect(chipFret(e, e)).toBe(0);
+    expect(chipFret(e, e, { fromRoot: false })).toBe(1);
+    // the root twice: the lower one
+    const gBar = [{ string: 6, fret: 3 }, { string: 5, fret: 5 }, { string: 4, fret: 5 }, { string: 3, fret: 4 }, { string: 1, fret: 3 }];
+    expect(chipFret(gBar, gBar)).toBe(3);
+    // a part is numbered by the root of the whole chord; no chord at all: the first pressed fret
+    const cmaj7 = [{ string: 5, fret: 3 }, { string: 4, fret: 2 }, { string: 3, fret: 0 }, { string: 2, fret: 0 }];   // x3200x
+    expect(chipFret(cmaj7, cmaj7.filter((p) => p.string !== 3))).toBe(3);
+    const notes = [{ string: 6, fret: 0 }, { string: 5, fret: 2 }, { string: 4, fret: 2 }];   // E B E
+    expect(chipFret(notes, notes)).toBe(2);
+    const openOnly = [{ string: 6, fret: 0 }, { string: 5, fret: 0 }];
+    expect(chipFret(openOnly, openOnly)).toBe(0);
+  });
+
   test("the shape's own place is listed even when its notes are not in the key; a place below it reads as down", () => {
     const d = [{ string: 4, fret: 0 }, { string: 3, fret: 2 }, { string: 2, fret: 3 }, { string: 1, fret: 2 }];   // xx0232, D major
     expect(labels(movedShapeChips(d, { key: C }))).toEqual(['0 · D', '3 · F', '5 · G']);
     const g = [{ string: 6, fret: 3 }, { string: 5, fret: 5 }, { string: 4, fret: 5 }];   // G D G
-    expect(movedShapeChips(g, { key: C })[1]).toMatchObject({ shift: -3, label: '0 · E B', title: 'The same shape 3 frets down from its own place: E B' });
+    expect(movedShapeChips(g, { key: C })[1]).toMatchObject({ shift: -3, label: '2 · E B', title: 'The same shape 3 frets down from its own place: E B' });
   });
 
   test("the shape's own place comes first, whatever its fret; the others follow, lowest fret first", () => {
     const g = [{ string: 6, fret: 3 }, { string: 5, fret: 5 }, { string: 4, fret: 5 }];   // G D G
     const chips = movedShapeChips(g, { key: C });
     expect(chips.map((c) => c.shift)).toEqual([0, -3, -2, 2, 5, 7]);
-    expect(labels(chips)).toEqual(['3 · G D', '0 · E B', '1 · F C', '5 · A E', '8 · C G', '10 · D A']);
+    expect(labels(chips)).toEqual(['3 · G D', '2 · E B', '1 · F C', '5 · A E', '8 · C G', '10 · D A']);
     expect(labels(movedShapeChips(g, { key: C, shift: 5 }))).toEqual(labels(chips));   // and it stays first while another fret is shown
   });
 
@@ -1201,7 +1244,7 @@ describe('movedShapeChips', () => {
     expect(movedShapeChips(wide, { key: C, maxFret: 17 })).toEqual([]);
     // its parts are offered only where they can be held: at its own place, not five frets up
     const parts = movedShapeChips(wide, { key: C, maxFret: 17, threeNotes: true });
-    expect(parts.map((c) => c.label)).toEqual(['0 · Cmaj7', '0 · C', '0 · Cmaj7 no 5']);
+    expect(parts.map((c) => c.label)).toEqual(['8 · Cmaj7', '8 · C', '8 · Cmaj7 no 5']);
     // the step's own place stays listed even when the planner cannot finger it
     const cannot = [{ string: 6, fret: 1 }, { string: 5, fret: 12 }];
     expect([...fingersForShape(cannot).values()]).toContain('?');
@@ -1246,21 +1289,21 @@ describe('Three-note parts of a four-note chord', () => {
     expect(movedShapeChips(g7, { key: C })).toEqual([]);
     const chips = movedShapeChips(g7, { key: C, threeNotes: true });
     expect(chips.map((c) => [c.part, c.shift])).toEqual([['all', 0], ['triad', 0], ['triad', 5], ['no5', 0]]);
-    expect(labels(chips)).toEqual(['0 · G7', '0 · G', '5 · C', '0 · G7 no 5']);   // the part without the fifth comes last
+    expect(labels(chips)).toEqual(['3 · G7', '3 · G', '8 · C', '3 · G7 no 5']);   // the part without the fifth comes last
     expect(chips.map((c) => c.title)).toEqual(["The step's own place: G7", 'Root, third and fifth of the shape, at its own place: G',
       'Root, third and fifth of the shape, 5 frets up from its own place: C', 'The shape without its fifth, at its own place: G7 no 5']);
     expect(chips.map((c) => c.current)).toEqual([true, false, false, false]);
   });
   test('Cmaj7 in C major: whole shape, triad and no-fifth part, each where its notes stay in the key', () => {
     expect(labels(movedShapeChips(cmaj7, { key: C, threeNotes: true })))
-      .toEqual(['0 · Cmaj7', '0 · C', '5 · Fmaj7', '5 · F', '7 · G', '0 · Cmaj7 no 5', '5 · Fmaj7 no 5']);
+      .toEqual(['3 · Cmaj7', '3 · C', '8 · Fmaj7', '8 · F', '10 · G', '3 · Cmaj7 no 5', '8 · Fmaj7 no 5']);
   });
   test('the list stays as it is while a part is shown; the mark is on that part at that fret', () => {
     const atHome = movedShapeChips(g7, { key: C, threeNotes: true });
     const chips = movedShapeChips(g7, { key: C, threeNotes: true, shift: 5, part: 'triad' });
     expect(labels(chips)).toEqual(labels(atHome));
     expect(chips.filter((c) => c.current).map((c) => [c.part, c.shift])).toEqual([['triad', 5]]);
-    expect(movedShapeChips(g7, { key: C, threeNotes: true, shift: 0, part: 'triad' }).filter((c) => c.current).map((c) => c.label)).toEqual(['0 · G']);
+    expect(movedShapeChips(g7, { key: C, threeNotes: true, shift: 0, part: 'triad' }).filter((c) => c.current).map((c) => c.label)).toEqual(['3 · G']);
   });
 
   test('shownShape: the part, moved, and what it sounds', () => {

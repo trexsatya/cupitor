@@ -133,20 +133,61 @@ export function mergeIndex(existing, entries) {
 // Pure: overlay local store records onto the remote index for display.
 // Local unpushed (synced:false) records override remote (they are newer) and are
 // flagged in `unpushedIds`. Local synced records fill gaps the remote fetch missed.
+// A pushed record whose published entry is still the one from before the push (`awaiting.entryWas`)
+// also overrides remote: the site has not caught up yet. Those ids are listed in `lagging`; pushed
+// ids whose published entry has moved on are listed in `caughtUp`.
 export function mergeLocalRemote(remoteIndex = [], localRecords = []) {
   const byId = new Map((remoteIndex || []).map(e => [e.id, e]));
-  const unpushedIds = new Set();
+  const unpushedIds = new Set(), lagging = new Set(), caughtUp = [];
   for (const rec of (localRecords || [])) {
     const e = rec && rec.entry;
     if (!e) continue;
     if (rec.synced === false) {
       byId.set(e.id, e);
       unpushedIds.add(e.id);
+    } else if (rec.awaiting && 'entryWas' in rec.awaiting) {
+      if (fingerprint(byId.get(e.id)) === rec.awaiting.entryWas) { byId.set(e.id, e); lagging.add(e.id); }
+      else caughtUp.push(e.id);
     } else if (!byId.has(e.id)) {
       byId.set(e.id, e);
     }
   }
-  return { index: Array.from(byId.values()), unpushedIds };
+  return { index: Array.from(byId.values()), unpushedIds, lagging, caughtUp };
+}
+
+// A short, stable mark of a published entry or detail (null when there is none).
+export function fingerprint(value) {
+  const text = JSON.stringify(value == null ? null : value);
+  return `${text.length}:${fnv1a(text)}`;
+}
+
+// Which copy of a pushed piece's detail to show: this device's (`local`) while the site still serves
+// the detail from before the push, the published one (`remote`) in every other case.
+export function freshestDetail({ local = null, remote = null, awaiting = null } = {}) {
+  const lagging = !!(local && awaiting && 'detailWas' in awaiting && fingerprint(remote) === awaiting.detailWas);
+  return { detail: lagging ? local : remote, lagging };
+}
+
+// What the site serves right now for the pieces about to be pushed: id -> { entryWas, detailWas }.
+// A part that cannot be read is left out, so the published copy is trusted for it after the push.
+async function publishedBefore(system, unpushed, read) {
+  const awaiting = {};
+  const put = (id, part, value) => { (awaiting[id] = awaiting[id] || {})[part] = fingerprint(value); };
+  const index = await read(`${getMusicResourceUrl(system)}/index.json`).catch(() => undefined);
+  await Promise.all(unpushed.map(async ({ entry, detail }) => {
+    if (Array.isArray(index)) put(entry.id, 'entryWas', index.find(e => e && e.id === entry.id));
+    if (detail == null) return;
+    const was = await read(`${getMusicResourceUrl(system)}/details/${entry.id}.json`).catch(() => undefined);
+    if (was !== undefined) put(entry.id, 'detailWas', was);
+  }));
+  return awaiting;
+}
+// Reads one published JSON file; null when the site has no such file.
+async function readPublished(url) {
+  const res = await fetch(url);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
 function encodePiece(piece) {
@@ -274,8 +315,9 @@ export async function retryPush({ system, currentIndex = [], committer, store })
 // ONE batch commit — the full current index, one detail file per unpushed piece THAT HAS a local
 // detail (tag-only / link-only edits carry no detail, so only index.json reflects them), and
 // vocab.json when pushVocab. Marks all pending pieces synced on success. Never rethrows.
-export async function pushPending({ system, currentIndex = [], vocab = [], pushVocab = false, tags = [], pushTags = false, committer, store }) {
+export async function pushPending({ system, currentIndex = [], vocab = [], pushVocab = false, tags = [], pushTags = false, committer, store, read = readPublished }) {
   const unpushed = await store.getUnpushed(system);
+  const awaiting = await publishedBefore(system, unpushed, read);
   const files = [
     { path: `db/music/${system}/index.json`, getContent: () => JSON.stringify(currentIndex, null, 2) },
     ...unpushed.filter(u => u.detail != null).map(({ entry, detail }) => ({
@@ -288,7 +330,7 @@ export async function pushPending({ system, currentIndex = [], vocab = [], pushV
   const ids = unpushed.map(u => u.entry.id);
   try {
     await committer(files);
-    await store.markSynced(system, ids);
+    await store.markSynced(system, ids, awaiting);
     return { pushed: true, changed: ids };
   } catch (e) {
     return { pushed: false, pushError: e.message, changed: [] };
@@ -299,5 +341,7 @@ export async function pushPending({ system, currentIndex = [], vocab = [], pushV
 export async function loadLibrary(system, store) {
   const remote = await loadIndex(system).catch(() => []);
   const local = await store.getEntries(system).catch(() => []);
-  return mergeLocalRemote(remote, local);
+  const lib = mergeLocalRemote(remote, local);
+  if (lib.caughtUp.length && store.settleAwaiting) await store.settleAwaiting(system, lib.caughtUp, 'entryWas').catch(() => {});
+  return lib;
 }

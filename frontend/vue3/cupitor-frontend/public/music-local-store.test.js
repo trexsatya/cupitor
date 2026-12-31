@@ -89,6 +89,26 @@ describe('createMusicStore', () => {
     expect(rows[0].synced).toBe(false);
   });
 
+  test('markSynced keeps what the site served before the push; a later edit or a settle drops it', async () => {
+    const store = freshStore();
+    await store.putPieces('western', [{ entry: entryA, detail: detailA }]);
+    expect(await store.getAwaiting('western', 'a')).toBe(null);
+    await store.markSynced('western', ['a'], { a: { entryWas: 'e', detailWas: 'd' } });
+    expect(await store.getAwaiting('western', 'a')).toEqual({ entryWas: 'e', detailWas: 'd' });
+    expect((await store.getEntries('western'))[0].awaiting).toEqual({ entryWas: 'e', detailWas: 'd' });
+    await store.settleAwaiting('western', ['a'], 'detailWas');
+    expect(await store.getAwaiting('western', 'a')).toEqual({ entryWas: 'e' });
+    await store.settleAwaiting('western', ['a'], 'entryWas');
+    expect(await store.getAwaiting('western', 'a')).toBe(null);
+    expect((await store.getEntries('western'))[0]).toEqual({ entry: entryA, synced: true });
+
+    await store.markSynced('western', ['a'], { a: { detailWas: 'd' } });
+    await store.putPieces('western', [{ entry: entryA, detail: detailA }]);
+    expect(await store.getAwaiting('western', 'a')).toBe(null);
+    await store.markSynced('western', ['a']);
+    expect(await store.getAwaiting('western', 'a')).toBe(null);
+  });
+
   test('markSynced flips only the named ids', async () => {
     const store = freshStore();
     await store.putPieces('western', [

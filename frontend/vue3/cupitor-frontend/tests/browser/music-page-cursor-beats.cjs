@@ -53,7 +53,7 @@ async function main() {
       await page.click('#playBtn')
       await page.waitForTimeout(1500)
       await page.locator('#fretboardPanel > summary').click()
-      await page.locator('#fbSrcFingering').click()
+      await page.locator('#fbSource').selectOption('fingering')
       await page.waitForTimeout(1000)
       const bar2 = await page.evaluate(() => [...document.querySelectorAll('#osmdPreview .vf-notehead')].map(n => n.getBoundingClientRect().left).sort((a, b) => a - b)[1])
       let onBar2 = false

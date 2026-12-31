@@ -49,7 +49,7 @@ async function stepThrough(browser, name, { width, height, mobile = false, fulls
     }
     if (mobile) { await page.locator('#toolsBtn').click(); await page.locator('#fbTabBtn').click() }
     else await page.locator('#fretboardPanel > summary').click()
-    await page.locator('#fbSrcFingering').click()
+    await page.locator('#fbSource').selectOption('fingering')
     await page.waitForFunction(() => /^1 \/ /.test(document.getElementById('fbStepLabel').textContent))
     const [, steps] = (await page.locator('#fbStepLabel').textContent()).match(/\d+/g).map(Number)
     const hidden = []

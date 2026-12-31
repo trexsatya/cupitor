@@ -245,10 +245,6 @@
           #toolDrawer .menu-panel[hidden] { display: none; }
           #toolDrawer .fb-menu[hidden] { display: none; }
           #toolDrawer .fb-transport .menu-wrap { display: block; margin-left: 0; }
-          /* The settings are always shown in the sheet, so they take one tap, not a menu button and a tap. */
-          #toolDrawer #fbSettingsMenuBtn { display: none; }
-          #toolDrawer #fbSettingsMenu, #toolDrawer #fbSettingsMenu[hidden] { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center;
-            gap: .4rem; margin: 0; padding: 0; border: 0; }
         }
         #results .resultRow { padding: 6px 8px; border: 1px solid var(--bd-ddd); border-radius: 6px; margin: 4px 0; cursor: pointer; }
         #results .resultRow:hover { background: var(--bg-f3f3f3); }
@@ -392,12 +388,8 @@
         #fretboardPanel:not([data-source="fingering"]) .fb-fingering-only{display:none}
         #fretboardPanel .fb-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;margin:3px 0}
         #fretboardPanel .fb-spacer{flex:1 1 auto}
+        body:not(.lib-editing) #fbFingerKeep{display:none}
         #fretboardPanel .fb-chip{border:1px solid var(--bd-1565c0);color:var(--fg-1565c0);border-radius:999px;padding:2px 10px;cursor:pointer;background:var(--bg-eef4ff)}
-        #fretboardPanel .fb-seg{display:inline-flex;flex-wrap:wrap}
-        #fretboardPanel .fb-seg .fb-chip{border-radius:0;margin-left:-1px;padding:3px 12px}
-        #fretboardPanel .fb-seg .fb-chip:first-child{border-radius:999px 0 0 999px;margin-left:0}
-        #fretboardPanel .fb-seg .fb-chip:last-child{border-radius:0 999px 999px 0}
-        #fretboardPanel .fb-seg .fb-chip[aria-checked="true"]{background:#1565c0;color:#fff;border-color:#1565c0;position:relative}
         #fretboardPanel .fb-menu{display:flex;flex-direction:column;gap:6px;align-items:flex-start;white-space:nowrap}
         #fretboardPanel .fb-menu[hidden]{display:none}
         .menu-panel.menu-up{top:auto;bottom:100%;left:auto;right:0;margin:0 0 .25rem}
@@ -448,7 +440,7 @@
         @media (prefers-reduced-motion: reduce){
           #fretboardPanel .fb-arrow-line,#fretboardPanel .fb-arrowhead{animation:none}
         }
-        #fbSvg{width:auto;height:auto;max-width:100%;max-height:var(--fb-svg-max,none);overflow-x:auto;display:block}
+        #fbSvg{width:auto;height:auto;max-width:100%;max-height:var(--fb-svg-max,none);overflow-x:auto;display:block;touch-action:pan-y pinch-zoom}
         /* A phone's window of frets (fretboard-panel.js) is drawn to the strip's width, in a box shaped like five frets
            so its height is the same at every step; a wider window fits inside it. The height cap keeps a landscape
            phone's neck and step buttons inside the bottom sheet. */
@@ -595,8 +587,18 @@
            the step buttons stay on the screen. */
         #fretboardPanel:fullscreen #fbSvg{width:100%;height:auto;max-width:none;max-height:var(--fb-svg-max,none)}
         #fretboardPanel:fullscreen #fbSvg.fb-windowed{aspect-ratio:var(--fb-ratio)}
-        /* The settings button is in the top row: in fullscreen there is nothing above it, so its menu opens below. */
-        #fretboardPanel:fullscreen #fbSettingsMenu{top:100%;bottom:auto;margin:.25rem 0 0}
+        /* In fullscreen the neck has room around it, and the step rows sit at the bottom of the screen: the page
+           sets --fb-push to the height that is left over. */
+        #fretboardPanel:fullscreen #fbSvg{margin:16px 0}
+        #fretboardPanel:fullscreen .fb-transport{padding-top:var(--fb-push,0px)}
+        /* The step rows are at the bottom there, so the menu opens upward over the neck, in the phone sheet's panel
+           too; a menu taller than the screen scrolls. */
+        #fretboardPanel:fullscreen .fb-transport .menu-wrap{display:inline-block;margin-left:auto}
+        #fretboardPanel:fullscreen #fbMoreMenu{position:absolute;top:auto;bottom:100%;left:auto;right:0;margin:0 0 .25rem;max-width:92vw;
+          max-height:calc(100vh - 150px);overflow:auto;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+        /* The "Also at fret" chips sit under the neck there (the page moves the row), so the neck stays where it is
+           from step to step; they wrap onto the lines they need, and scroll past a third of the screen. */
+        #fretboardPanel:fullscreen .fb-other-frets{flex-wrap:wrap;overflow-x:visible;max-height:33vh;overflow-y:auto}
         /* Colour legend: names every colour currently painted on the sheet. Hidden when empty. */
         .color-legend{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin:.3rem 0;font-size:12px;color:var(--fg-555)}
         .color-legend:empty{display:none}
@@ -1486,35 +1488,19 @@ Can you hear it?       &gt; ask()"></textarea>
        Rebuilt from the live state, and empty — so hidden — when nothing is colour-coded. -->
   <div id="colorLegend" class="color-legend" aria-live="polite"></div>
   <div id="osmdPreview"></div>
-  <!-- The Fretboard strip: docked under the sheet, one summary line when collapsed. The source is one radio group,
-       the settings sit in the gear menu, the fingering row and the lock box show only for Fingering. -->
+  <!-- The Fretboard strip: docked under the sheet, one summary line when collapsed. The source is a list,
+       the settings sit in the dots menu, the fingering row and the lock box show only for Fingering. -->
   <details id="fretboardPanel" class="fb-wrap fb-strip">
     <summary>🎸 Fretboard</summary>
     <div class="fb-row fb-top">
-      <div class="fb-seg" role="radiogroup" aria-label="Fretboard source">
-        <button type="button" id="fbSrcFingering" class="fb-chip" role="radio" aria-checked="true" title="Plan an easy guitar fingering for the whole piece">Fingering</button>
-        <button type="button" id="fbSrcGuessed" class="fb-chip alt" role="radio" aria-checked="false" title="Shapes for the guessed chords">Chords</button>
-        <button type="button" id="fbSrcWindow" class="fb-chip alt" role="radio" aria-checked="false" title="Shapes for the notes of the chord window">Window</button>
-        <button type="button" id="fbSrcMatched" class="fb-chip alt" role="radio" aria-checked="false" title="Notes from the motifs' matched occurrences (run Find pattern first)">Motifs</button>
-        <button type="button" id="fbSrcPhrases" class="fb-chip alt" role="radio" aria-checked="false" title="Notes from all phrases (create phrases in the Phrases panel)">Phrases</button>
-      </div>
+      <select id="fbSource" aria-label="Fretboard source" title="Where the fretboard takes its notes from">
+        <option value="fingering" title="Plan an easy guitar fingering for the whole piece">Fingering</option>
+        <option value="guessed" title="Shapes for the guessed chords">Chords</option>
+        <option value="window" title="Shapes for the notes of the chord window">Window</option>
+        <option value="matched" title="Notes from the motifs' matched occurrences (run Find pattern first)">Motifs</option>
+        <option value="phrases" title="Notes from all phrases (create phrases in the Phrases panel)">Phrases</option>
+      </select>
       <span class="fb-spacer"></span>
-      <span class="menu-wrap">
-        <button type="button" id="fbSettingsMenuBtn" class="btn" title="Fretboard settings" aria-label="Fretboard settings">⚙</button>
-        <div id="fbSettingsMenu" class="menu-panel menu-up fb-menu" aria-label="Fretboard settings">
-          <button type="button" class="btn toggle" data-for="fbSuppress" title="Include suppressed notes in the capture"><span class="ic">🔇</span><span class="txt">Suppressed</span></button>
-          <button type="button" class="btn toggle" data-for="fbOctave" title="Place notes at their written octave (off = pitch-class shapes)"><span class="ic">🎯</span><span class="txt">Match octave</span></button>
-          <button type="button" class="btn toggle" data-for="fbPlayable" title="Only physically playable voicings (fretted span ≤ 3)"><span class="ic">🖐️</span><span class="txt">Playable</span></button>
-          <button type="button" class="btn toggle" data-for="fbNoteName" title="Label the dots with note names (off = fret numbers, or finger numbers with Fingering)"><span class="ic">🔤</span><span class="txt">Note names</span></button>
-          <button type="button" class="btn toggle" data-for="fbOtherFretsChk" title="List the other frets where the same shape still sounds notes of the key; a chip shows the shape there"><span class="ic">📍</span><span class="txt">Other frets</span></button>
-          <button type="button" id="fbTeachVoice" class="btn" title="Teach the voice commands your own words"><span class="ic">🎓</span><span class="txt">Teach voice…</span></button>
-          <input type="checkbox" id="fbOtherFretsChk" checked hidden>
-          <input type="checkbox" id="fbSuppress" hidden>
-          <input type="checkbox" id="fbOctave" checked hidden>
-          <input type="checkbox" id="fbPlayable" checked hidden>
-          <input type="checkbox" id="fbNoteName" hidden>
-        </div>
-      </span>
       <button type="button" id="fbFullscreen" class="fb-chip alt">⛶ Fullscreen</button>
     </div>
     <div class="fb-scroll">
@@ -1522,12 +1508,10 @@ Can you hear it?       &gt; ask()"></textarea>
       <label>Ways to play <select id="fbPaths"></select></label>
       <label title="Mix the region shapes across chords — each chord can take its shape from a different position">Combinations <select id="fbCombos"></select></label>
     </div>
-    <!-- The other frets the current step's shape can be moved to within the key, one chip each (the "Other frets" switch in the settings menu). -->
+    <!-- The other frets the current step's shape can be moved to within the key, one chip each (the "Other frets" switch in the dots menu). -->
     <div class="fb-row fb-other-frets" id="fbOtherFrets" aria-label="Other frets for this shape" hidden></div>
     <div class="fb-paths" id="fbFingerRow" hidden>
       <label>Fingering <select id="fbFingerOpts" title="In fullscreen, keys 1–4 pick an option."></select></label>
-      <label title="Show every fingering option on the neck at once, one colour each"><input type="checkbox" id="fbFingerAll"> All fingerings</label>
-      <label><input type="checkbox" id="fbFingerSheet"> On sheet</label>
       <button type="button" id="fbFingerKeep" class="fb-btn">Keep this fingering</button>
     </div>
     <div class="fb-finger-status fb-fingering-only"><span id="fbFingerMsg"></span></div>
@@ -1560,11 +1544,20 @@ Can you hear it?       &gt; ask()"></textarea>
       <span class="menu-wrap">
         <button type="button" id="fbMoreMenuBtn" class="btn" title="More fretboard options" aria-label="More fretboard options">⋯</button>
         <div id="fbMoreMenu" class="menu-panel menu-up fb-menu" aria-label="More fretboard options">
+          <label title="Include suppressed notes in the capture"><input type="checkbox" id="fbSuppress"> Suppressed</label>
+          <label title="Place notes at their written octave (off = pitch-class shapes)"><input type="checkbox" id="fbOctave" checked> Match octave</label>
+          <label title="Only physically playable voicings (fretted span ≤ 3)"><input type="checkbox" id="fbPlayable" checked> Playable</label>
+          <label title="Label the dots with note names (off = fret numbers, or finger numbers with Fingering)"><input type="checkbox" id="fbNoteName"> Note names</label>
+          <label title="List the other frets where the same shape still sounds notes of the key; a chip shows the shape there"><input type="checkbox" id="fbOtherFretsChk" checked> Other frets</label>
+          <label class="fb-fingering-only" title="Show every fingering option on the neck at once, one colour each"><input type="checkbox" id="fbFingerAll"> All fingerings</label>
+          <label class="fb-fingering-only" title="Write the fingering on the sheet"><input type="checkbox" id="fbFingerSheet"> On sheet</label>
           <label id="fbFingerStringLabel" class="fb-fingering-only"><input type="checkbox" id="fbFingerString" checked> String numbers</label>
           <label id="fbFingerTabLabel" class="fb-fingering-only" hidden><input type="checkbox" id="fbFingerTab"> Follow the score's tab</label>
-          <button type="button" id="fbReset" class="fb-chip alt">Reset</button>
           <label title="With Other frets: for a chord of four different notes, also list its three-note shapes (root, third and fifth; root, third and seventh)"><input type="checkbox" id="fbThreeNotesChk" checked> 3-note shapes</label>
+          <label title="With Other frets: a chip names the fret of the chord's root. Off: the first pressed fret"><input type="checkbox" id="fbRootFretChk" checked> Root fret on chips</label>
           <label class="fb-speed" title="How fast ▶ Play moves from step to step">Speed <input type="range" id="fbSpeed" min="200" max="1400" value="700" aria-label="Playback speed"></label>
+          <button type="button" id="fbTeachVoice" class="fb-chip alt" title="Teach the voice commands your own words">Teach voice…</button>
+          <button type="button" id="fbReset" class="fb-chip alt">Reset</button>
         </div>
       </span>
     </div>
@@ -1593,7 +1586,7 @@ Can you hear it?       &gt; ask()"></textarea>
 </div>
 
 <script type="module">
-  import { getSystemFromUrl, getMusicResourceUrl, loadLibrary, loadIndex, computeChanges, idsNeedingNoteTimeline, pushPending, filterByTags, removePieceFromLibrary } from './music-index.js';
+  import { getSystemFromUrl, getMusicResourceUrl, loadLibrary, loadIndex, freshestDetail, computeChanges, idsNeedingNoteTimeline, pushPending, filterByTags, removePieceFromLibrary } from './music-index.js';
   import { splitMusicXmlPieces, defaultTitlePrefix, pieceTitle, numberUnnumberedBars } from './music-split.js';
   import { runQuery } from './music-query.js';
   import { createMenu } from './music-menu.js';
@@ -1866,6 +1859,7 @@ Can you hear it?       &gt; ask()"></textarea>
   function setEditMode(on) {
     document.getElementById('managerSection').classList.toggle('lib-read', !on);
     document.getElementById('libEditBtn').setAttribute('aria-pressed', String(on));
+    document.body.classList.toggle('lib-editing', on);   // "Keep this fingering" changes the library too
   }
   // Closes the tag box, folder picker and note-text box without saving. The note-text box keeps its text.
   function cancelLibraryEditors() {
@@ -2137,11 +2131,7 @@ Can you hear it?       &gt; ask()"></textarea>
       renderer.setUserZoom(sheetZoom);
       fbPanel = initFretboard(renderer, {
         panel: document.getElementById('fretboardPanel'),
-        srcGuessed: document.getElementById('fbSrcGuessed'),
-        srcWindow: document.getElementById('fbSrcWindow'),
-        srcMatched: document.getElementById('fbSrcMatched'),
-        srcPhrases: document.getElementById('fbSrcPhrases'),
-        srcFingering: document.getElementById('fbSrcFingering'),
+        source: document.getElementById('fbSource'),
         fingerRow: document.getElementById('fbFingerRow'),
         fingerOpts: document.getElementById('fbFingerOpts'),
         fingerAll: document.getElementById('fbFingerAll'),
@@ -2162,6 +2152,7 @@ Can you hear it?       &gt; ask()"></textarea>
         otherFrets: document.getElementById('fbOtherFrets'),
         otherFretsChk: document.getElementById('fbOtherFretsChk'),
         threeNotesChk: document.getElementById('fbThreeNotesChk'),
+        rootFretChk: document.getElementById('fbRootFretChk'),
         resetBtn: document.getElementById('fbReset'),
         firstBtn: document.getElementById('fbFirst'),
         fullscreenBtn: document.getElementById('fbFullscreen'),
@@ -2198,7 +2189,6 @@ Can you hear it?       &gt; ask()"></textarea>
           return p.playSequence(secs);
         },
       });
-      syncToggles();   // the panel set its "Other frets" switch from the stored choice
     }
     renderer.onFingeringClick(openFingerPicker);
     return renderer;
@@ -3784,7 +3774,18 @@ Can you hear it?       &gt; ask()"></textarea>
       const remote = () => fetch(`${getMusicResourceUrl(system)}/details/${id}.json`).then(x => x.json());
       // Local first for an edited piece — but an edit can touch only the index ENTRY (tags, a note),
       // leaving no local detail. Fall back to the published one rather than declaring the piece broken.
-      detail = unpushedIds.has(id) ? (await store.getDetail(system, id)) || (await remote()) : await remote();
+      if (unpushedIds.has(id)) detail = (await store.getDetail(system, id)) || (await remote());
+      else {
+        // A piece pushed from this device: its own copy stands until the site serves something newer than the old file.
+        const awaiting = await store.getAwaiting(system, id).catch(() => null);
+        const published = await remote();
+        if (!awaiting || !('detailWas' in awaiting)) detail = published;
+        else {
+          const pick = freshestDetail({ local: await store.getDetail(system, id).catch(() => null), remote: published, awaiting });
+          detail = pick.detail;
+          if (!pick.lagging) store.settleAwaiting(system, [id], 'detailWas').catch(() => {});
+        }
+      }
       if (!detail) throw new Error('detail not found');
     } catch (e) { document.getElementById('previewMsg').textContent = 'Failed to load detail.'; return; }
     let res;
@@ -8164,23 +8165,27 @@ Can you hear it?       &gt; ask()"></textarea>
     }
     refresh();
   })();
-  // Fretboard strip: the settings and "more" menus, and the strip's bounded height. The strip is a sticky box, so the sheet's width never depends on it.
+  // Fretboard strip: its menu, and the strip's bounded height. The strip is a sticky box, so the sheet's width never depends on it.
   (function fretboardStrip() {
     const byId = (id) => document.getElementById(id);
-    createMenu({ button: byId('fbSettingsMenuBtn'), panel: byId('fbSettingsMenu') });
     createMenu({ button: byId('fbMoreMenuBtn'), panel: byId('fbMoreMenu') });
     const strip = byId('fretboardPanel'), host = byId('musicPreview');
     const scroller = strip.querySelector('.fb-scroll'), drawer = byId('toolDrawer'), dock = byId('toolDock');
     // The strip takes at most 40% of the window; while the tool drawer is open it also leaves the drawer 240px below its
-    // top, so the drawer never crosses the strip. In fullscreen it takes the whole screen. The diagram scales (its
+    // top, so the drawer never crosses the strip. In fullscreen it takes the whole screen, with the step rows at its
+    // bottom. The diagram scales (its
     // viewBox) to the height the rows around it leave, at least 80px (120px in fullscreen); the rows scroll only if they
     // alone overflow. Nothing is unset to measure: the rows' natural height is their scrollHeight and the diagram's is
     // its shape scaled to its width.
     const svg = byId('fbSvg'), transport = strip.querySelector('.fb-transport');
+    // In fullscreen the "Also at fret" chips go under the neck; out of it they are back among the rows above it.
+    const chips = byId('fbOtherFrets'), chipsHome = document.createComment('the Other frets row');
+    chips.before(chipsHome);
+    document.addEventListener('fullscreenchange', () => { if (document.fullscreenElement === strip) svg.after(chips); else chipsHome.after(chips); });
     const bound = () => {
       const full = document.fullscreenElement === strip;
       if (!full && (!strip.open || strip.closest('#toolDrawer'))) {
-        scroller.style.removeProperty('--fb-scroll-max'); svg.style.removeProperty('--fb-svg-max');
+        scroller.style.removeProperty('--fb-scroll-max'); svg.style.removeProperty('--fb-svg-max'); strip.style.removeProperty('--fb-push');
         return;
       }
       const vh = window.innerHeight;
@@ -8193,7 +8198,7 @@ Can you hear it?       &gt; ask()"></textarea>
         // diagram fills the width in the shape of its viewBox, or of the window of frets (--fb-ratio).
         const box = getComputedStyle(strip), row = getComputedStyle(transport);
         const content = transport.getBoundingClientRect().bottom + parseFloat(row.marginBottom) + parseFloat(box.paddingBottom)
-          - strip.getBoundingClientRect().top + strip.scrollTop;
+          - strip.getBoundingClientRect().top + strip.scrollTop - (parseFloat(strip.style.getPropertyValue('--fb-push')) || 0);
         const [w, h] = svg.classList.contains('fb-windowed') ? svg.style.getPropertyValue('--fb-ratio').split('/').map(Number)
           : [vb && vb.width, vb && vb.height];
         max = strip.clientHeight;
@@ -8209,7 +8214,11 @@ Can you hear it?       &gt; ask()"></textarea>
       }
       const diagram = Math.min(natural, Math.max(least, max - chrome - rows));
       svg.style.setProperty('--fb-svg-max', Math.floor(diagram) + 'px');
-      scroller.style.setProperty('--fb-scroll-max', Math.max(24, Math.floor(max - chrome - diagram)) + 'px');
+      const rowsMax = Math.max(24, Math.floor(max - chrome - diagram));
+      scroller.style.setProperty('--fb-scroll-max', rowsMax + 'px');
+      // Fullscreen: what is left of the screen goes above the step rows, so they sit at the bottom.
+      if (full) strip.style.setProperty('--fb-push', Math.max(0, Math.floor(max - chrome - diagram - Math.min(rows, rowsMax))) + 'px');
+      else strip.style.removeProperty('--fb-push');
     };
     let framed = 0;
     const measure = () => { if (!framed) framed = requestAnimationFrame(() => { framed = 0; bound(); }); };
@@ -8457,11 +8466,8 @@ Can you hear it?       &gt; ask()"></textarea>
       releaseModal();
       opener.focus();
     }
-    // The settings menu closes on a click; in the tool drawer its items are always shown and it has no button.
-    byId('fbTeachVoice').addEventListener('click', () => {
-      const settings = byId('fbSettingsMenuBtn');
-      openTeach(settings.getClientRects().length ? settings : byId('fbTeachVoice'));
-    });
+    // The menu closes on the click, so focus comes back to its button when the dialog closes.
+    byId('fbTeachVoice').addEventListener('click', () => openTeach(byId('fbMoreMenuBtn')));
     byId('voiceTeachClose').addEventListener('click', closeTeach);
     forget.addEventListener('click', async () => {
       if (!window.confirm('Forget all your voice recordings on this device?')) return;

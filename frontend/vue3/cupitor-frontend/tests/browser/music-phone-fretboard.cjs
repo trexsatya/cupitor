@@ -10,7 +10,7 @@ const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { serveMusicApp } = require('./music-page.cjs')
+const { serveMusicApp, setFbOption } = require('./music-page.cjs')
 
 const attrs = '<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>'
 const stack = (names, dur, type) => names.map(([s, o], i) => `<note>${i ? '<chord/>' : ''}<pitch><step>${s}</step><octave>${o}</octave></pitch><duration>${dur}</duration><type>${type}</type></note>`).join('')
@@ -55,7 +55,7 @@ async function open(browser, width = 390, height = 844, mobile = true) {
     await page.locator('#toolsBtn').click()
     await page.locator('#fbTabBtn').click()
   } else await page.locator('#fretboardPanel > summary').click()
-  await page.locator('#fbSrcFingering').click()
+  await page.locator('#fbSource').selectOption('fingering')
   await page.waitForFunction(() => /^1 \/ /.test(document.getElementById('fbStepLabel').textContent))
   await page.locator('#fbSvg .fb-dot').first().waitFor()
   return { page, errors }
@@ -77,7 +77,7 @@ async function walk(page, each) {
 // What each step should show, read off the whole neck of a wide window.
 async function wholeNeck(browser, allFingerings) {
   const { page } = await open(browser, 1400, 900, false)
-  if (allFingerings) await page.locator('#fbFingerAll').check()
+  if (allFingerings) await setFbOption(page, 'fbFingerAll', true)
   const steps = []
   await walk(page, now => { assert.equal(now.labels[0], 1); assert(now.labels.length >= 12); steps.push(now.positions) })
   await page.context().close()
@@ -109,24 +109,45 @@ async function fullscreen(browser, width, height) {
     await page.locator('#fbFullscreen').click()
     const granted = await page.waitForFunction(() => document.fullscreenElement?.id === 'fretboardPanel', null, { timeout: 3000 }).then(() => true, () => false)
     if (!granted) return console.log(`SKIPPED: fullscreen not granted (${at})`)
+    const neckTops = []
     for (let step = 0; step < 4; step++) {
       await page.waitForTimeout(500)
       const now = await page.evaluate(() => {
         const rect = id => document.getElementById(id).getBoundingClientRect()
         return {
           buttons: ['fbPrev', 'fbNext', 'fbPlay'].map(id => { const r = rect(id); return [r.left, r.top, r.right, r.bottom].map(Math.round) }),
-          neck: rect('fbSvg').height, screen: [innerWidth, innerHeight], scrolled: document.getElementById('fretboardPanel').scrollTop,
+          neck: rect('fbSvg').height, neckTop: Math.round(rect('fbSvg').top), screen: [innerWidth, innerHeight], scrolled: document.getElementById('fretboardPanel').scrollTop,
+          // the room above and below the neck, and from the last step row to the bottom of the screen
+          above: Math.round(rect('fbSvg').top - document.querySelector('#fretboardPanel .fb-scroll').getBoundingClientRect().bottom),
+          below: Math.round((rect('fbOtherFrets').height ? rect('fbOtherFrets').top : rect('fbPrev').top) - rect('fbSvg').bottom),
+          toBottom: Math.round(innerHeight - document.querySelector('#fretboardPanel .fb-transport').getBoundingClientRect().bottom),
         }
       })
       if (step === 0 && shot) await page.screenshot({ path: shot.replace(/\.png$/, `-${width}x${height}.png`) })
       const seen = `${at} ${JSON.stringify(now)}`
       assert.equal(now.scrolled, 0, seen)
+      neckTops.push(now.neckTop)
       assert(now.buttons.every(([left, top, right, bottom]) => left >= 0 && top >= 0 && right <= now.screen[0] && bottom <= now.screen[1] + 1), 'the step row is on screen: ' + seen)
       if (width > height) assert(now.neck >= 120, 'the neck keeps at least 120 px: ' + seen)
+      assert(now.above >= 12 && now.below >= 12, 'the neck has room above and below: ' + seen)
+      assert(now.toBottom >= 0 && now.toBottom <= 40, 'the step rows sit at the bottom of the screen: ' + seen)
       await page.locator('#fbNext').click()
     }
+    // The dots menu opens upward from the bottom rows and stays on the screen.
+    await page.locator('#fbMoreMenuBtn').click()
+    await page.locator('#fbMoreMenu').waitFor({ state: 'visible' })
+    const menu = await page.evaluate(() => { const m = document.getElementById('fbMoreMenu').getBoundingClientRect(), b = document.getElementById('fbMoreMenuBtn').getBoundingClientRect(); return { top: Math.round(m.top), bottom: Math.round(m.bottom), left: Math.round(m.left), right: Math.round(m.right), button: Math.round(b.top), screen: [innerWidth, innerHeight] } })
+    if (shot) await page.screenshot({ path: shot.replace(/\.png$/, `-${width}x${height}-menu.png`) })
+    assert(menu.bottom <= menu.button + 1 && menu.top >= 0 && menu.left >= 0 && menu.right <= menu.screen[0], `${at}: the menu opens upward, on the screen: ${JSON.stringify(menu)}`)
+    await page.keyboard.press('Escape')
+    // The "Also at fret" chips wrap there: none is cut off at the side.
+    const chipsFit = await page.evaluate(() => { const row = document.getElementById('fbOtherFrets'); return row.hidden || row.scrollWidth <= row.clientWidth + 1 })
+    assert.equal(chipsFit, true, `${at}: the chips wrap instead of scrolling sideways`)
+    assert.equal(await page.evaluate(() => document.getElementById('fbSvg').nextElementSibling.id), 'fbOtherFrets', `${at}: the chips are under the neck`)
+    assert(Math.max(...neckTops) - Math.min(...neckTops) <= 1, `${at}: the neck stays where it is from step to step: ${neckTops}`)
     await page.evaluate(() => document.exitFullscreen())
     await page.waitForFunction(() => !document.fullscreenElement && !document.getElementById('fbSvg').style.getPropertyValue('--fb-svg-max'))
+    assert.equal(await page.evaluate(() => !!document.getElementById('fbOtherFrets').closest('.fb-scroll')), true, `${at}: out of fullscreen the chips are back above the neck`)
     assert.deepEqual(errors, [])
     console.log(`${at}: the step row and the neck show`)
   } finally { await page.context().close() }
@@ -176,7 +197,7 @@ async function main() {
     assert(stayed > 0, 'some step kept the window')
     assert(moved > 0, 'some step moved or widened the window')
 
-    await page.locator('#fbFingerAll').check()
+    await setFbOption(page, 'fbFingerAll', true)
     const allTops = [], allHeights = []
     await walk(page, now => {
       allTops.push(now.nextTop)
@@ -187,9 +208,34 @@ async function main() {
     assert.equal(allTops.length, all.length)
     assert(Math.max(...allTops) - Math.min(...allTops) <= 2, 'the step buttons stay put with All fingerings: ' + allTops.join(' '))
     assert(Math.max(...allHeights) - Math.min(...allHeights) <= 2, 'the neck keeps its height with All fingerings: ' + allHeights.join(' '))
-    await page.locator('#fbFingerAll').uncheck()
+    await setFbOption(page, 'fbFingerAll', false)
 
     // Back on the first step, then a wide window: the whole neck.
+    await page.locator('#fbFirst').click()
+
+    // A finger swiped across the neck steps: left for the next step, right for the one before. An up-down
+    // drag and a tap leave the step where it is.
+    const cdp = await page.context().newCDPSession(page)
+    const neck = await page.locator('#fbSvg').boundingBox()
+    const drag = async (dx, dy) => {
+      const x = neck.x + neck.width / 2, y = neck.y + neck.height / 2
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      for (let i = 1; i <= 5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 5, y: y + dy * i / 5 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    const stepNow = async () => Number((await page.locator('#fbStepLabel').textContent()).match(/^(\d+) \//)[1])
+    assert.equal(await stepNow(), 1)
+    await drag(-120, 0)
+    await page.waitForFunction(() => /^2 \//.test(document.getElementById('fbStepLabel').textContent))
+    await drag(-120, 10)
+    await page.waitForFunction(() => /^3 \//.test(document.getElementById('fbStepLabel').textContent))
+    if (shot) await page.screenshot({ path: shot.replace(/\.png$/, '-swiped.png') })
+    await drag(120, 0)
+    await page.waitForFunction(() => /^2 \//.test(document.getElementById('fbStepLabel').textContent))
+    await drag(0, 0)
+    await drag(-20, 0)
+    await page.waitForTimeout(200)
+    assert.equal(await stepNow(), 2, 'a tap and a short drag do not step')
     await page.locator('#fbFirst').click()
     await page.setViewportSize({ width: 1400, height: 900 })
     await page.waitForFunction(() => document.querySelectorAll('#fbSvg .fb-fret-num').length >= 12)

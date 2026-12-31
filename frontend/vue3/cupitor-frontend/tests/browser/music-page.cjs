@@ -219,7 +219,14 @@ async function openMenu(page, name) {
   await page.locator('#' + name + 'Menu').waitFor({ state: 'visible' })
 }
 
-// Opens a Fretboard strip menu ('Settings' = the gear, 'More' = the dots) unless it is already open.
+// Ticks or unticks a tick box of the Fretboard strip's dots menu (All fingerings, On sheet, ...) and closes the menu.
+async function setFbOption(page, id, on) {
+  await openFbMenu(page, 'More')
+  await page.locator('#' + id).setChecked(on)
+  await page.keyboard.press('Escape')
+  await page.locator('#fbMoreMenu').waitFor({ state: 'hidden' })
+}
+// Opens the Fretboard strip's dots menu ('More') unless it is already open.
 async function openFbMenu(page, name) {
   const button = page.locator('#fb' + name + 'MenuBtn')
   if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click()
@@ -235,4 +242,4 @@ async function openDrawerTab(page, name) {
   await page.locator('#toolDrawer [role=tabpanel]:visible').first().waitFor()
 }
 
-module.exports = { enterLibraryEdit, openMenu, openFbMenu, openDrawerTab, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, clickInScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
+module.exports = { enterLibraryEdit, openMenu, openFbMenu, setFbOption, openDrawerTab, openChordEdit, openChordMenu, assertSyncFits, openSyncBar, openScoreMenu, clickInScoreMenu, stubYoutube, serveMusicApp, fakeScoreRepo, makeWav, openMusicPage, openMusicClipPractice, scoreXml, chordSrt, serveMusic }
