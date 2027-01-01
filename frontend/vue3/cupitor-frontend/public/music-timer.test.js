@@ -34,12 +34,12 @@ describe('practice timer helpers', () => {
   });
   test('a saved timer is read back; a missing or broken one reads as no timer', () => {
     const st = memory();
-    expect(readTimer(st)).toEqual({ minutes: 20, endAt: null, hidden: false });
+    expect(readTimer(st)).toEqual({ minutes: 30, endAt: null, hidden: false, auto: false });
     writeTimer(st, { minutes: 5, endAt: 123, hidden: true });
-    expect(readTimer(st)).toEqual({ minutes: 5, endAt: 123, hidden: true });
+    expect(readTimer(st)).toEqual({ minutes: 5, endAt: 123, hidden: true, auto: false });
     st.setItem(TIMER_KEY, '{oops');
-    expect(readTimer(st)).toEqual({ minutes: 20, endAt: null, hidden: false });
-    expect(readTimer(null)).toEqual({ minutes: 20, endAt: null, hidden: false });
+    expect(readTimer(st)).toEqual({ minutes: 30, endAt: null, hidden: false, auto: false });
+    expect(readTimer(null)).toEqual({ minutes: 30, endAt: null, hidden: false, auto: false });
     expect(() => writeTimer({ setItem() { throw new Error('full'); } }, { minutes: 5, endAt: null })).not.toThrow();
   });
 });
@@ -50,12 +50,12 @@ describe('practice timer', () => {
     expect($('timerPanel').hidden).toBe(true);
     $('tbTimer').click();
     expect($('timerPanel').hidden).toBe(false);
-    expect($('timerMinutes').value).toBe('20');
+    expect($('timerMinutes').value).toBe('30');
     expect($('timerStop').closest('.timer-row').hidden).toBe(true);
     $('timerMinutes').value = '5'; $('timerStart').click();
     expect($('timerPanel').hidden).toBe(true);
     expect(s.shown()).toBe('5:00');
-    expect(s.saved()).toEqual({ minutes: 5, endAt: s.t + 300000, hidden: false });
+    expect(s.saved()).toEqual({ minutes: 5, endAt: s.t + 300000, hidden: false, auto: false });
     s.pass(61000);
     expect(s.shown()).toBe('3:59');
     expect($('tbTimer').getAttribute('aria-label')).toBe('Practice timer, 3:59 left');
@@ -318,5 +318,64 @@ describe('practice timer', () => {
     expect($('timerDone')).not.toBeNull();
     expect($('timerResume')).toBeNull();
     expect(s.saved().endAt).toBeNull();
+  });
+});
+
+describe('practice timer: start when a piece opens, and continue when the time is up', () => {
+  test('the switch is off at first: opening a piece starts nothing', () => {
+    const s = setup();
+    expect(s.timer.pieceOpened()).toBe(false);
+    expect(s.timer.isRunning()).toBe(false);
+  });
+  test('with the switch on, opening a piece starts 30 minutes; the switch is saved', () => {
+    const s = setup();
+    $('tbTimer').click(); $('timerAuto').click();
+    expect(s.saved().auto).toBe(true);
+    expect(s.timer.pieceOpened()).toBe(true);
+    expect(s.shown()).toBe('30:00');
+    expect(s.saved()).toMatchObject({ minutes: 30, endAt: s.t + 30 * 60000, auto: true });
+  });
+  test('the minutes used last are the ones started', () => {
+    const s = setup({ saved: { minutes: 45, endAt: null, hidden: false, auto: true } });
+    s.timer.pieceOpened();
+    expect(s.shown()).toBe('45:00');
+    $('tbTimer').click();
+    expect($('timerAuto').checked).toBe(true);
+  });
+  test('a timer that already runs goes on when another piece opens', () => {
+    const s = setup({ saved: { minutes: 30, endAt: null, hidden: false, auto: true } });
+    s.timer.pieceOpened(); s.pass(60000);
+    expect(s.timer.pieceOpened()).toBe(false);
+    expect(s.shown()).toBe('29:00');
+  });
+  test('when the time is up, Continue starts again with the minutes shown, which can be changed', () => {
+    const s = setup(); start(1); s.pass(60000);
+    expect($('timerDoneMinutes').value).toBe('1');
+    expect(document.activeElement).toBe($('timerDoneOk'));
+    $('timerDoneMinutes').value = '10'; $('timerDoneContinue').click();
+    expect($('timerDone')).toBeNull();
+    expect(s.shown()).toBe('10:00');
+    expect(s.saved()).toMatchObject({ minutes: 10, endAt: s.t + 10 * 60000 });
+  });
+  test('Continue with no usable number keeps the popup open and says why', () => {
+    const s = setup(); start(1); s.pass(60000);
+    $('timerDoneMinutes').value = '0'; $('timerDoneContinue').click();
+    expect($('timerDone')).not.toBeNull();
+    expect($('timerDoneNote').textContent).toMatch(/from 1 to/);
+    expect(s.timer.isRunning()).toBe(false);
+  });
+  test('Enter in the minutes box of the popup continues', () => {
+    const s = setup(); start(2); s.pass(120000);
+    $('timerDoneMinutes').value = '3';
+    $('timerDoneMinutes').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(s.shown()).toBe('3:00');
+  });
+  test('a piece opened while the time-is-up popup asks does not start a timer under it', () => {
+    const s = setup({ saved: { minutes: 1, endAt: null, hidden: false, auto: true } });
+    s.timer.pieceOpened(); s.pass(60000);
+    expect($('timerDone')).not.toBeNull();
+    expect(s.timer.pieceOpened()).toBe(false);
+    $('timerDoneOk').click();
+    expect(s.timer.isRunning()).toBe(false);
   });
 });

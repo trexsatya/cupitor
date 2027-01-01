@@ -168,6 +168,42 @@ export function freshestDetail({ local = null, remote = null, awaiting = null } 
   return { detail: lagging ? local : remote, lagging };
 }
 
+// The detail of a piece as it stands now. This device's copy counts only when it is its own latest: not
+// pushed yet, or pushed while the site still serves the file from before the push. A copy merely left
+// here from earlier work is never returned; the published detail is. Throws when the site cannot be read.
+export async function latestDetail({ system, id, store, read = readPublished }) {
+  const held = store.getHeld ? await store.getHeld(system, id).catch(() => null) : null;
+  if (held && held.unpushed && held.detail) return held.detail;
+  const published = await read(`${getMusicResourceUrl(system)}/details/${id}.json`);
+  const awaiting = held && held.awaiting;
+  if (!awaiting || !('detailWas' in awaiting)) return published;
+  const pick = freshestDetail({ local: held.detail, remote: published, awaiting });
+  if (!pick.lagging) await store.settleAwaiting(system, [id], 'detailWas').catch(() => {});
+  return pick.detail;
+}
+
+// This device's copy when nothing on the site needs asking: an unpushed one. Else null.
+export async function unpushedDetail({ system, id, store }) {
+  const held = store.getHeld ? await store.getHeld(system, id).catch(() => null) : null;
+  return (held && held.unpushed && held.detail) || null;
+}
+
+// latestDetail for every piece this device holds a copy of, a few at a time: { rows: [{ id, detail }],
+// unread } where `unread` counts the pieces whose current detail could not be read.
+export async function latestHeldDetails({ system, store, read = readPublished, skip = null }) {
+  const ids = (await store.getHeldIds(system)).filter(id => id !== skip);
+  const rows = []; let unread = 0, next = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      const detail = await latestDetail({ system, id, store, read }).catch(() => null);
+      if (detail) rows.push({ id, detail }); else unread++;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, ids.length) }, worker));
+  return { rows, unread };
+}
+
 // What the site serves right now for the pieces about to be pushed: id -> { entryWas, detailWas }.
 // A part that cannot be read is left out, so the published copy is trusted for it after the push.
 async function publishedBefore(system, unpushed, read) {

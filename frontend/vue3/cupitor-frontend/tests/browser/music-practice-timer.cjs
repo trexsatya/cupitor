@@ -35,7 +35,7 @@ async function verify(browser, mobile) {
     // Set the time and start.
     await press('#tbTimer')
     await page.locator('#timerPanel').waitFor({ state: 'visible' }); await inWindow('#timerPanel')
-    assert.equal(await page.locator('#timerMinutes').inputValue(), '20')
+    assert.equal(await page.locator('#timerMinutes').inputValue(), '30')
     await shot('timer-set')
     await page.locator('#timerMinutes').fill('5'); await press('#timerStart')
     assert.equal(await page.locator('#timerPanel').isVisible(), false)
@@ -70,7 +70,7 @@ async function verify(browser, mobile) {
     assert.equal(await page.locator('#tbTimer .tb-timer-left').isVisible(), false, 'the time stays hidden')
     await page.locator('#timerDone').waitFor({ state: 'visible' })
     assert.equal(await page.locator('#timerDoneText').textContent(), 'Your 5 minutes of practice are done.')
-    await inWindow('.timer-popup-box')
+    await inWindow('#timerDone .timer-popup-box')
     await shot('timer-done')
     await press('#timerDoneOk')
     assert.equal(await page.locator('#timerDone').count(), 0)
@@ -120,8 +120,39 @@ async function verify(browser, mobile) {
       await press('#timerResumeStop')
       assert.equal((await saved()).endAt, null)
     }
+
+    // "Start when a piece opens": off, a piece opens with no timer. On, it starts 30 minutes.
+    await page.evaluate(k => localStorage.removeItem(k), KEY)
+    await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
+    await page.locator('#osmdPreview svg').first().waitFor()
+    assert.equal((await saved()), null, 'no timer starts while the switch is off')
+    const timerBtn = mobile ? '#pieceTimerBtn' : '#tbTimer'
+    await press('#previewCloseBtn')
+    await press('#tbTimer'); await page.locator('#timerAuto').check(); await inWindow('#timerPanel')
+    await shot('timer-auto-switch')
+    await page.keyboard.press('Escape')
+    assert.equal((await saved()).auto, true)
+    await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
+    await page.locator('#osmdPreview svg').first().waitFor()
+    await page.waitForFunction(sel => /^(30:00|29:5\d)$/.test(document.querySelector(sel + ' .tb-timer-left').textContent), timerBtn)
+    assert.equal((await saved()).minutes, 30)
+    await shot('timer-auto-started')
+
+    // Time up: the popup offers to continue, and the minutes can be changed.
+    await page.evaluate(k => localStorage.setItem(k, JSON.stringify({ minutes: 30, endAt: Date.now() + 2500, hidden: false, auto: true })), KEY)
+    await page.goto('http://127.0.0.1:3000/music.html?piece=moon-eighths')
+    await page.locator('#timerResume').waitFor({ state: 'visible' }); await press('#timerResumeContinue')
+    await page.locator('#timerDone').waitFor({ state: 'visible' })
+    assert.equal(await page.locator('#timerDoneMinutes').inputValue(), '30')
+    await inWindow('#timerDone .timer-popup-box')
+    await page.locator('#timerDoneMinutes').fill('10')
+    await shot('timer-continue-question')
+    await press('#timerDoneContinue')
+    assert.equal(await page.locator('#timerDone').count(), 0)
+    await page.waitForFunction(sel => /^(10:00|9:5\d)$/.test(document.querySelector(sel + ' .tb-timer-left').textContent), timerBtn)
+    assert.equal((await saved()).minutes, 10)
     assert.deepEqual(errors, [])
-    console.log(`${who}: practice timer passed (set and start, hide, reload question, stop, popup at 0, popup over an open piece, ${mobile ? 'button in the piece header, ' : ''}question on closing a piece)`)
+    console.log(`${who}: practice timer passed (start when a piece opens, continue when the time is up, set and start, hide, reload question, stop, popup at 0, popup over an open piece, ${mobile ? 'button in the piece header, ' : ''}question on closing a piece)`)
   } finally { await ctx.close() }
 }
 

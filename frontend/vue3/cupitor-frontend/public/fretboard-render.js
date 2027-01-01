@@ -33,9 +33,9 @@ function el(tag, attrs) {
 // glyph layout of an SVG <text> collapses after a web font loads, so the labels vanish. HTML text
 // doesn't have that bug. `anchor`/`vAlign` place the box; `y` is the text baseline (or centre when
 // vAlign === 'middle', for a number centred in a dot). Mirrors svgHtmlLabel in music-render.js.
-function htmlLabel({ x, y, fontSize, anchor = 'start', vAlign = 'baseline', css = '', text }) {
+function htmlLabel({ x, y, fontSize, anchor = 'start', vAlign = 'baseline', css = '', text, w = 60 }) {
   const fo = document.createElementNS(SVG_NS, 'foreignObject');
-  const w = 60, h = Math.ceil(fontSize * 1.7);
+  const h = Math.ceil(fontSize * 1.7);
   fo.setAttribute('x', anchor === 'middle' ? x - w / 2 : x);
   fo.setAttribute('y', vAlign === 'middle' ? y - h / 2 : y - fontSize);
   fo.setAttribute('width', w);
@@ -57,6 +57,7 @@ function stringY(string) { return PAD_TOP + (string - 1) * STRING_GAP; }
 function fretX(fret, from) { return fret === 0 ? PAD_LEFT - 22 : PAD_LEFT + (fret - from + 0.5) * FRET_W; }
 
 const COMMON_COLOR = '#e8820c';   // note held in common with the previous step
+const TITLE_FONT = 15;            // size of the title above the neck; a long title is set smaller
 const NOW_BORDER = '#111';        // border of the current step's dots
 const ARROW_COLOR = '#5b2a86';    // movement direction when several notes share a string
 const EXTRA_COLOR = '#EAB308';    // ADDED/extra note (segment-embellishment variation) — ring outline (matches ADDED_NOTE_COLOR)
@@ -98,9 +99,11 @@ export function renderFretboard(svgEl, { trail = [], highlight = new Set(), arro
     svgEl.style.setProperty('--fb-ratio', `${boxWidth} / ${neckH + (variants ? boxRows * LEGEND_ROW + 4 : 0)}`);
   } else svgEl.style.removeProperty('--fb-ratio');
 
-  // Chord/step name for the current step, centered above the neck.
+  // Chord/step name for the current step, centered above the neck. Its box is as wide as the drawing, and a
+  // name too long for that is set smaller (a monospace letter is 0.6 of its size wide), so it is never cut off.
   if (label) {
-    const title = htmlLabel({ x: width / 2, y: 18, fontSize: 15, anchor: 'middle',
+    const fontSize = Math.min(TITLE_FONT, Math.floor(10 * (width - 8) / (0.6 * label.length)) / 10);
+    const title = htmlLabel({ x: width / 2, y: 18, fontSize, anchor: 'middle', w: width,
       css: 'color:var(--fb-title,#1565c0);font-weight:700;', text: label });
     title.setAttribute('class', 'fb-title');
     svgEl.appendChild(title);

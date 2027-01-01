@@ -4,7 +4,7 @@
 // unit-tested; the push is integration glue over the offline-first store + committer.
 import { primaryVoice } from './music-encoding.js';
 import { NOTE_TYPE_BEATS } from './music-player.js';
-import { mergeIndex } from './music-index.js';
+import { mergeIndex, latestDetail } from './music-index.js';
 
 const DEFAULT_BEATS = 1; // quarter, used when duration is null/unknown
 
@@ -34,10 +34,10 @@ export function applyYouTubeLink(entry, detail, url) {
 // Integration: link a YouTube URL to piece `id` and persist it. Patches the Tier-1
 // entry + Tier-2 detail, writes them to the local store first (synced:false), then
 // pushes index.json + the detail. Never rethrows a push failure (mirrors rebuildAndPush).
-export async function linkYouTubeAndPush({ system, id, url, currentIndex = [], store, committer }) {
+export async function linkYouTubeAndPush({ system, id, url, currentIndex = [], store, committer, detail: given = null }) {
   const prevEntry = currentIndex.find(e => e.id === id);
   if (!prevEntry) return { pushed: false, index: currentIndex, error: 'piece not found' };
-  const detail = await store.getDetail(system, id);
+  const detail = given || await latestDetail({ system, id, store }).catch(() => null);
   if (!detail) return { pushed: false, index: currentIndex, error: 'detail not found' };
 
   const { entry, detail: patched } = applyYouTubeLink(prevEntry, detail, url);
@@ -62,10 +62,10 @@ export async function linkYouTubeAndPush({ system, id, url, currentIndex = [], s
 
 // Local-first variant of the above: patch both tiers and persist to the store (synced:false)
 // WITHOUT pushing. The GitHub commit happens later via the manual pushPending batch. Same guards.
-export async function linkYouTubeLocal({ system, id, url, currentIndex = [], store }) {
+export async function linkYouTubeLocal({ system, id, url, currentIndex = [], store, detail: given = null }) {
   const prevEntry = currentIndex.find(e => e.id === id);
   if (!prevEntry) return { index: currentIndex, error: 'piece not found' };
-  const detail = await store.getDetail(system, id);
+  const detail = given || await latestDetail({ system, id, store }).catch(() => null);
   if (!detail) return { index: currentIndex, error: 'detail not found' };
   const { entry, detail: patched } = applyYouTubeLink(prevEntry, detail, url);
   const index = mergeIndex(currentIndex, [entry]);

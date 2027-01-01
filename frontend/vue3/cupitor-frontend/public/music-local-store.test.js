@@ -109,6 +109,26 @@ describe('createMusicStore', () => {
     expect(await store.getAwaiting('western', 'a')).toBe(null);
   });
 
+  test('an entry-only edit of a published piece drops the copy kept from before: it may be older than the published one', async () => {
+    const store = freshStore();
+    await store.putPieces('western', [{ entry: entryA, detail: detailA }]);
+    await store.markSynced('western', ['a']);                       // published; another device may publish a newer one later
+    await store.putPieces('western', [{ entry: { ...entryA, tags: ['x'] }, detail: null }]);   // tags or a folder
+    expect(await store.getDetail('western', 'a')).toBe(null);
+    expect(await store.getUnpushed('western')).toEqual([{ entry: { ...entryA, tags: ['x'] }, detail: null }]);
+  });
+
+  test('an entry-only edit keeps a detail that is this device\'s own pending or just-pushed edit', async () => {
+    const store = freshStore();
+    await store.putPieces('western', [{ entry: entryA, detail: detailA }]);                     // not pushed yet
+    await store.putPieces('western', [{ entry: { ...entryA, tags: ['x'] }, detail: null }]);
+    expect(await store.getDetail('western', 'a')).toEqual(detailA);
+    await store.markSynced('western', ['a'], { a: { detailWas: 'old' } });                      // pushed; the site still lags
+    await store.putPieces('western', [{ entry: { ...entryA, tags: ['y'] }, detail: null }]);
+    expect(await store.getDetail('western', 'a')).toEqual(detailA);
+    expect((await store.getUnpushed('western'))[0].detail).toEqual(detailA);
+  });
+
   test('markSynced flips only the named ids', async () => {
     const store = freshStore();
     await store.putPieces('western', [
@@ -138,5 +158,29 @@ describe('createMusicStore', () => {
     await store.putVocab('western', vocab);
     expect(await store.getVocab('western')).toEqual(vocab);
     expect(await store.getVocab('sargam')).toEqual([]);   // isolated per system
+  });
+});
+
+describe('getHeld: the copy held here and what is known about it', () => {
+  const entry = { id: 'a', title: 'A' }, detail = { meta: { id: 'a' }, source: 'x' };
+  const fresh = async () => freshStore();
+
+  test('nothing held: null', async () => {
+    expect(await (await fresh()).getHeld('western', 'a')).toBeNull();
+  });
+  test('an unpushed copy, then a pushed one, then one the site lags behind', async () => {
+    const store = await fresh();
+    await store.putPieces('western', [{ entry, detail }]);
+    expect(await store.getHeld('western', 'a')).toEqual({ detail, unpushed: true, awaiting: null });
+    await store.markSynced('western', ['a']);
+    expect(await store.getHeld('western', 'a')).toEqual({ detail, unpushed: false, awaiting: null });
+    await store.markSynced('western', ['a'], { a: { detailWas: '1:x' } });
+    expect(await store.getHeld('western', 'a')).toEqual({ detail, unpushed: false, awaiting: { detailWas: '1:x' } });
+  });
+  test('getHeldIds lists the pieces of one system that hold a detail', async () => {
+    const store = await fresh();
+    await store.putPieces('western', [{ entry, detail }, { entry: { id: 'b' }, detail: null }]);
+    await store.putPieces('sargam', [{ entry: { id: 'c' }, detail }]);
+    expect(await store.getHeldIds('western')).toEqual(['a']);
   });
 });

@@ -1,6 +1,6 @@
 // public/music-index.test.js
 import { encodeNoteText, primaryVoice } from './music-encoding.js';
-import { fnv1a, buildIndexEntry, splitTiers, getSystemFromUrl, getMusicResourceUrl, mergeIndex, rebuildAndPush, computeChanges, mergeLocalRemote, fingerprint, freshestDetail, retryPush, filterByTags, removePieceFromLibrary, pushPending } from './music-index.js';
+import { fnv1a, buildIndexEntry, splitTiers, getSystemFromUrl, getMusicResourceUrl, mergeIndex, rebuildAndPush, computeChanges, mergeLocalRemote, fingerprint, freshestDetail, retryPush, filterByTags, removePieceFromLibrary, pushPending, latestDetail, latestHeldDetails } from './music-index.js';
 
 const txt = 'G4# D5# D5 C5#\nB4 C5# B4 A4# G4#';
 
@@ -464,5 +464,52 @@ describe('a pushed piece while the published site lags behind', () => {
     const store = { async getUnpushed() { return [{ entry: mine, detail: { meta: { id: 'a' } } }]; }, async markSynced(system, ids, awaiting) { synced.push(awaiting); } };
     await pushPending({ system: 'western', currentIndex: [mine], committer: async () => {}, store, read: async () => { throw new Error('offline'); } });
     expect(synced).toEqual([{}]);
+  });
+});
+
+describe('latestDetail: which copy of a piece stands now', () => {
+  const mine = { meta: { id: 'a' }, v: 'mine' }, site = { meta: { id: 'a' }, v: 'site' }, before = { meta: { id: 'a' }, v: 'before' };
+  const storeWith = (held) => {
+    const settled = [];
+    return { settled, async getHeld() { return held; }, async getHeldIds() { return ['a']; }, async settleAwaiting(system, ids, part) { settled.push([ids, part]); } };
+  };
+  const reads = (value) => { const urls = []; const read = async (url) => { urls.push(url); if (value instanceof Error) throw value; return value; }; read.urls = urls; return read; };
+
+  test('an unpushed copy stands, and the site is not asked', async () => {
+    const read = reads(site);
+    expect(await latestDetail({ system: 'western', id: 'a', store: storeWith({ detail: mine, unpushed: true, awaiting: null }), read })).toBe(mine);
+    expect(read.urls).toEqual([]);
+  });
+  test('a copy left from earlier published work gives way to the published piece', async () => {
+    const read = reads(site);
+    expect(await latestDetail({ system: 'western', id: 'a', store: storeWith({ detail: mine, unpushed: false, awaiting: null }), read })).toBe(site);
+    expect(read.urls[0]).toMatch(/details\/a\.json$/);
+  });
+  test('nothing held: the published piece', async () => {
+    expect(await latestDetail({ system: 'western', id: 'a', store: storeWith(null), read: reads(site) })).toBe(site);
+  });
+  test('an entry-only edit holds no detail: the published piece', async () => {
+    expect(await latestDetail({ system: 'western', id: 'a', store: storeWith({ detail: null, unpushed: true, awaiting: null }), read: reads(site) })).toBe(site);
+  });
+  test('pushed while the site lags: this device\'s copy; once the site moves on: the published one, and the mark is settled', async () => {
+    const awaiting = { detailWas: fingerprint(before) };
+    const lagging = storeWith({ detail: mine, unpushed: false, awaiting });
+    expect(await latestDetail({ system: 'western', id: 'a', store: lagging, read: reads(before) })).toBe(mine);
+    expect(lagging.settled).toEqual([]);
+    const moved = storeWith({ detail: mine, unpushed: false, awaiting });
+    expect(await latestDetail({ system: 'western', id: 'a', store: moved, read: reads(site) })).toBe(site);
+    expect(moved.settled).toEqual([[['a'], 'detailWas']]);
+  });
+  test('a site that cannot be read is an error, never a quiet fall back to a copy left here', async () => {
+    await expect(latestDetail({ system: 'western', id: 'a', store: storeWith({ detail: mine, unpushed: false, awaiting: null }), read: reads(new Error('offline')) })).rejects.toThrow('offline');
+  });
+  test('latestHeldDetails reads every held piece as it stands now, skips one on request and counts the unreadable', async () => {
+    const held = { a: { detail: mine, unpushed: true, awaiting: null }, b: { detail: mine, unpushed: false, awaiting: null },
+      c: { detail: mine, unpushed: false, awaiting: null }, open: { detail: mine, unpushed: true, awaiting: null } };
+    const store = { async getHeldIds() { return Object.keys(held); }, async getHeld(system, id) { return held[id]; } };
+    const read = async (url) => { if (/\/c\.json$/.test(url)) throw new Error('offline'); return site; };
+    const res = await latestHeldDetails({ system: 'western', store, read, skip: 'open' });
+    expect(res.unread).toBe(1);
+    expect(res.rows.sort((x, y) => x.id.localeCompare(y.id))).toEqual([{ id: 'a', detail: mine }, { id: 'b', detail: site }]);
   });
 });

@@ -55,7 +55,7 @@ describe('linkYouTubeAndPush', () => {
     const calls = { put: [], synced: [] };
     return {
       calls,
-      async getDetail() { return detail; },
+      async getHeld() { return detail && { detail, unpushed: true, awaiting: null }; },
       async putPieces(system, items) { calls.put.push({ system, items }); },
       async markSynced(system, ids) { calls.synced.push({ system, ids }); },
     };
@@ -97,7 +97,7 @@ import { linkYouTubeLocal } from './music-media.js';
 describe('linkYouTubeLocal (no push)', () => {
   function fakeStore(detail) {
     const calls = { put: [] };
-    return { calls, async getDetail() { return detail; }, async putPieces(system, items) { calls.put.push({ system, items }); } };
+    return { calls, async getHeld() { return detail && { detail, unpushed: true, awaiting: null }; }, async putPieces(system, items) { calls.put.push({ system, items }); } };
   }
   const detail = { meta: { id: 'p', youtube: null }, voices: [], format: 'musicxml', source: '<x/>' };
   const currentIndex = [{ id: 'p', title: 'P', youtube: null }];
@@ -117,5 +117,19 @@ describe('linkYouTubeLocal (no push)', () => {
     const res = await linkYouTubeLocal({ system: 'western', id: 'p', url, currentIndex, store });
     expect(res.error).toBe('detail not found');
     expect(store.calls.put.length).toBe(0);
+  });
+});
+
+describe('linking a video to a piece whose held copy is an old one', () => {
+  const url = 'https://youtu.be/dQw4w9WgXcQ';
+  const old = { meta: { id: 'p', keyOverride: 'F#m' }, voices: [], format: 'musicxml', source: '<x/>' };
+  const open = { meta: { id: 'p', keyOverride: 'Dm' }, voices: [], format: 'musicxml', source: '<x/>' };
+
+  test('the link goes on the piece as opened, not on the held copy', async () => {
+    const put = [];
+    const store = { async getHeld() { return { detail: old, unpushed: false, awaiting: null }; }, async putPieces(system, items) { put.push(...items); } };
+    const res = await linkYouTubeLocal({ system: 'western', id: 'p', url, currentIndex: [{ id: 'p' }], store, detail: open });
+    expect(res.error).toBeUndefined();
+    expect(put[0].detail.meta).toEqual({ id: 'p', keyOverride: 'Dm', youtube: url });
   });
 });

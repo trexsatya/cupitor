@@ -87,7 +87,10 @@
   border-radius:10px; background:var(--bg-fff); box-shadow:0 8px 24px rgba(0,0,0,.25); }
 .timer-panel[hidden], .timer-row[hidden] { display:none; }
 .timer-row { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
-.timer-panel #timerMinutes { width:4.5em; }
+.timer-panel #timerMinutes, #timerDoneMinutes { width:4.5em; }
+.timer-panel .timer-auto { margin-top:.5rem; gap:.35rem; font-size:.9em; cursor:pointer; }
+.timer-popup .timer-more { margin:0 0 .6em; }
+.timer-popup .timer-note:not(:empty) { margin:0 0 .6em; font-size:.85em; color:var(--fg-c62828); }
 .timer-panel .timer-left { font-variant-numeric:tabular-nums; font-weight:600; min-width:5.5em; }
 .timer-panel .timer-note:not(:empty) { margin-top:.4rem; font-size:.85em; color:var(--fg-c62828); }
 .timer-popup { position:fixed; inset:0; z-index:12000; display:flex; align-items:center; justify-content:center; padding:1em; background:rgba(0,0,0,.45); }

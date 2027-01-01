@@ -79,11 +79,17 @@ export function createMusicStore({ indexedDB } = {}) {
       const details = tx.objectStore('details');
       for (const { entry, detail } of items) {
         const _key = keyOf(system, entry.id);
-        entries.put({ _key, system, id: entry.id, entry, synced: false });
-        // Only write a detail we actually have. Editing just the ENTRY of a piece whose detail was
-        // never cached locally (tags, a practice note) used to store `detail: null`, and since the
-        // piece was now "unpushed" the next open read that null and refused to open the piece at all.
         if (detail != null) details.put({ _key, system, id: entry.id, detail });
+        else {
+          // An edit of the ENTRY alone (tags, a folder, a practice note). The detail held here stays only when
+          // it is this device's own latest: not pushed yet, or pushed while the site still lags. A copy kept
+          // from an edit published earlier may be older than what another device published since, and the
+          // piece is "unpushed" now, so it would be opened in place of the published one and pushed over it.
+          const prev = await reqDone(entries.get(_key));
+          const own = !!prev && (prev.synced === false || !!(prev.awaiting && 'detailWas' in prev.awaiting));
+          if (!own) details.delete(_key);
+        }
+        entries.put({ _key, system, id: entry.id, entry, synced: false });
       }
       await txDone(tx);
     },
@@ -116,6 +122,22 @@ export function createMusicStore({ indexedDB } = {}) {
       await txDone(tx);
     },
 
+    // The copy of a piece held here, with what is known about it: { detail, unpushed, awaiting } or null.
+    // Held does not mean current: only an unpushed copy, or a pushed one the site still lags behind
+    // (awaiting.detailWas), is this device's own latest. latestDetail() in music-index.js decides.
+    async getHeld(system, id) {
+      const db = await open();
+      const tx = db.transaction(['entries', 'details'], 'readonly');
+      const [entryRow, detailRow] = await Promise.all([
+        reqDone(tx.objectStore('entries').get(keyOf(system, id))),
+        reqDone(tx.objectStore('details').get(keyOf(system, id))),
+      ]);
+      if (!entryRow && !detailRow) return null;
+      return { detail: detailRow ? detailRow.detail : null, unpushed: !!entryRow && entryRow.synced === false,
+        awaiting: (entryRow && entryRow.synced && entryRow.awaiting) || null };
+    },
+
+    // The held copy as it is, current or not. For reading back what was just written.
     async getDetail(system, id) {
       const db = await open();
       const tx = db.transaction('details', 'readonly');
@@ -123,12 +145,11 @@ export function createMusicStore({ indexedDB } = {}) {
       return row ? row.detail : null;
     },
 
-    // Every cached detail for a system, as [{ id, detail }]. For edits that have to sweep the whole
-    // library (renaming a motif everywhere): a piece that carries motifs was written here when they
-    // were made, so the cache is where "everywhere" can be applied without refetching 188 details.
-    async getAllDetails(system) {
+    // The ids of every piece with a detail held here. A piece that carries motifs was written here when
+    // they were made, so this is where a sweep of the library starts without reading every published piece.
+    async getHeldIds(system) {
       const rows = await getAllBySystem('details', system);
-      return rows.map(r => ({ id: r.id, detail: r.detail })).filter(r => r.detail);
+      return rows.filter(r => r.detail).map(r => r.id);
     },
 
     // Remove a piece entirely from the local cache (entry + detail). Deleting a missing

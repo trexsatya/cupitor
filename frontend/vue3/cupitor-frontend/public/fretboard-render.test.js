@@ -376,3 +376,30 @@ describe('the box of a windowed neck', () => {
     expect(svg.style.getPropertyValue('--fb-ratio')).toBe('');
   });
 });
+
+describe('The title above the neck', () => {
+  const titleOf = (opts) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    renderFretboard(svg, { trail: [{ voicing: [{ string: 5, fret: 3 }], age: 0 }], ...opts });
+    const fo = svg.querySelector('.fb-title');
+    const width = Number(svg.getAttribute('width'));
+    return { x: Number(fo.getAttribute('x')), w: Number(fo.getAttribute('width')), width, font: parseFloat(/font:([\d.]+)px/.exec(fo.firstChild.getAttribute('style'))[1]), style: fo.firstChild.getAttribute('style') };
+  };
+
+  test('its box spans the drawing and centres the text, so a long name does not run off one side', () => {
+    const t = titleOf({ label: 'C' });
+    expect([t.x, t.w]).toEqual([0, t.width]);
+    expect(t.style).toContain('text-align:center');
+    expect(t.font).toBe(15);
+  });
+
+  test('a name too long for a narrow window of frets is set smaller, to fit the drawing', () => {
+    const label = 'Amin+9 — m3 · beat 1';
+    const wide = titleOf({ label });
+    expect(wide.font).toBe(15);
+    const narrow = titleOf({ label, fretWindow: { from: 1, to: 3 } });
+    expect(narrow.font).toBeLessThan(15);
+    expect(narrow.font * 0.6 * label.length).toBeLessThanOrEqual(narrow.width - 8);
+    expect(narrow.font).toBeGreaterThan(8);
+  });
+});

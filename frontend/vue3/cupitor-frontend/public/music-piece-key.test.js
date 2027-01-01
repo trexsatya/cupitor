@@ -102,3 +102,13 @@ test('the renderer applies the manual mode to actual chord guesses and retains i
     if (oldBox) SVGElement.prototype.getBBox = oldBox; else delete SVGElement.prototype.getBBox;
   }
 });
+
+test('a copy left on the device from earlier published work is not written back with the new key', async () => {
+  const f = fixture();
+  await f.store.putPieces(f.system, [{ entry: f.entry, detail: { ...f.detail, phrases: [{ name: 'Old phrase' }] } }]);
+  await f.store.markSynced(f.system, [f.id]);
+  const opened = { ...f.detail, phrases: [{ name: 'Published since' }] };
+  const saved = await savePieceKeyOverride({ ...f, detail: opened, keyOverride: 'Dm' });
+  expect(saved.detail.phrases).toEqual([{ name: 'Published since' }]);
+  expect((await f.store.getUnpushed(f.system))[0].detail.phrases).toEqual([{ name: 'Published since' }]);
+});

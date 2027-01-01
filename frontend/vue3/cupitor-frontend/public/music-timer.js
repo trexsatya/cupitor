@@ -2,14 +2,16 @@
 // second button for where the top bar is out of sight (a phone with a piece open, fullscreen).
 //
 // The button opens a small panel: minutes and Start, or, while the timer runs, the time left with
-// Hide time and Stop. The button itself shows the time left unless it is hidden. At 0 a popup says
-// the time is up. The timer is saved in the browser: after a reload a popup asks whether to
-// continue it or stop it (closing a piece asks the same), and a timer that ran out meanwhile shows
-// the time-is-up popup.
+// Hide time and Stop. The button itself shows the time left unless it is hidden. The panel also has
+// the switch "Start when a piece opens": with it on, opening a piece starts the timer with the
+// minutes used last (30 at first), unless one already runs. At 0 a popup says the time is up and
+// offers to continue for a number of minutes that can be changed. The timer is saved in the browser:
+// after a reload a popup asks whether to continue it or stop it (closing a piece asks the same), and
+// a timer that ran out meanwhile shows the time-is-up popup.
 
 export const TIMER_KEY = 'cupitor:music:practiceTimer';
 export const TIMER_MAX_MINUTES = 600;
-const DEFAULT_MINUTES = 20;
+const DEFAULT_MINUTES = 30;
 
 // Whole minutes from 1 to TIMER_MAX_MINUTES, or null for anything else.
 export function clampMinutes(value) {
@@ -27,9 +29,10 @@ export function formatLeft(ms) {
 
 const minutesText = (n) => `${n} minute${n === 1 ? '' : 's'}`;
 
-// The saved timer: { minutes, endAt, hidden }. endAt is the clock time it ends, or null when none runs.
+// The saved timer: { minutes, endAt, hidden, auto }. endAt is the clock time it ends, or null when none
+// runs. auto: start the timer when a piece opens.
 export function readTimer(storage) {
-  const out = { minutes: DEFAULT_MINUTES, endAt: null, hidden: false };
+  const out = { minutes: DEFAULT_MINUTES, endAt: null, hidden: false, auto: false };
   try {
     const raw = storage && storage.getItem(TIMER_KEY);
     const saved = raw ? JSON.parse(raw) : null;
@@ -37,12 +40,13 @@ export function readTimer(storage) {
       out.minutes = clampMinutes(saved.minutes) || DEFAULT_MINUTES;
       out.endAt = Number.isFinite(saved.endAt) && saved.endAt > 0 ? saved.endAt : null;
       out.hidden = saved.hidden === true;
+      out.auto = saved.auto === true;
     }
   } catch (_) {}
   return out;
 }
 export function writeTimer(storage, state) {
-  try { if (storage) storage.setItem(TIMER_KEY, JSON.stringify({ minutes: state.minutes, endAt: state.endAt, hidden: !!state.hidden })); } catch (_) {}
+  try { if (storage) storage.setItem(TIMER_KEY, JSON.stringify({ minutes: state.minutes, endAt: state.endAt, hidden: !!state.hidden, auto: !!state.auto })); } catch (_) {}
 }
 
 function el(doc, tag, attrs = {}, ...children) {
@@ -72,7 +76,9 @@ export function initPracticeTimer({ button: firstButton, moreButtons = [], stora
   const stopBtn = el(doc, 'button', { id: 'timerStop', type: 'button', class: 'btn', text: 'Stop' });
   const runRow = el(doc, 'div', { class: 'timer-row' }, panelLeft, hideBtn, stopBtn);
   const note = el(doc, 'div', { id: 'timerNote', class: 'timer-note', role: 'status' });
-  const panel = el(doc, 'div', { id: 'timerPanel', class: 'timer-panel', role: 'dialog', 'aria-label': 'Practice timer' }, setRow, runRow, note);
+  const autoChk = el(doc, 'input', { id: 'timerAuto', type: 'checkbox' });
+  const autoRow = el(doc, 'label', { class: 'timer-row timer-auto' }, autoChk, 'Start when a piece opens');
+  const panel = el(doc, 'div', { id: 'timerPanel', class: 'timer-panel', role: 'dialog', 'aria-label': 'Practice timer' }, setRow, runRow, autoRow, note);
   panel.hidden = true;
   doc.body.appendChild(panel);
   buttons.forEach((b) => { b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-controls', 'timerPanel'); b.setAttribute('aria-expanded', 'false'); });
@@ -87,6 +93,7 @@ export function initPracticeTimer({ button: firstButton, moreButtons = [], stora
     runRow.hidden = !on;
     panelLeft.textContent = on ? `${text} left` : '';
     hideBtn.textContent = state.hidden ? 'Show time' : 'Hide time';
+    autoChk.checked = !!state.auto;
     const label = !on ? 'Practice timer' : state.hidden ? 'Practice timer, running, time hidden' : `Practice timer, ${text} left`;
     buttons.forEach((b) => {
       const leftLabel = b.querySelector('.tb-timer-left');
@@ -146,17 +153,18 @@ export function initPracticeTimer({ button: firstButton, moreButtons = [], stora
     if (popup.overlay.parentElement !== host) { const had = doc.activeElement; host.appendChild(popup.overlay); if (had && popup.overlay.contains(had)) had.focus(); }
   }));
 
-  // A popup over the page: a message and its buttons. Escape presses the button marked `escape`.
+  // A popup over the page: a message, any `extra` rows and its buttons. Escape presses the button marked
+  // `escape`. A button's `check`, when it has one, must pass before the popup closes and the action runs.
   let popup = null;
-  function showPopup({ id, title, text, buttons }) {
+  function showPopup({ id, title, text, buttons, extra = [] }) {
     closePopup();
     const row = el(doc, 'div', { class: 'timer-popup-buttons' });
-    const box = el(doc, 'div', { class: 'timer-popup-box' }, el(doc, 'h2', { id: `${id}Title`, text: title }), el(doc, 'p', { id: `${id}Text`, text }), row);
+    const box = el(doc, 'div', { class: 'timer-popup-box' }, el(doc, 'h2', { id: `${id}Title`, text: title }), el(doc, 'p', { id: `${id}Text`, text }), ...extra, row);
     const overlay = el(doc, 'div', { id, class: 'timer-popup', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': `${id}Title`, 'aria-describedby': `${id}Text` }, box);
     let first = null, onEscape = () => {};
     buttons.forEach((b) => {
       const btn = el(doc, 'button', { id: b.id, type: 'button', class: b.primary ? 'btn timer-primary' : 'btn', text: b.label });
-      btn.addEventListener('click', () => { closePopup(); b.action(); });
+      btn.addEventListener('click', () => { if (b.check && !b.check()) return; closePopup(); b.action(); });
       if (b.primary) first = btn;
       if (b.escape) onEscape = () => btn.click();
       row.append(btn);
@@ -195,19 +203,46 @@ export function initPracticeTimer({ button: firstButton, moreButtons = [], stora
     closePanel({ focus: panel.contains(doc.activeElement) });
     show();
     onFinish();
+    // Continue: the same minutes are offered again and can be changed before pressing it.
+    const more = el(doc, 'input', { id: 'timerDoneMinutes', type: 'number', min: '1', max: String(TIMER_MAX_MINUTES), step: '1', inputmode: 'numeric' });
+    more.value = String(done);
+    const moreNote = el(doc, 'div', { id: 'timerDoneNote', class: 'timer-note', role: 'status' });
+    const again = () => begin(clampMinutes(more.value));
+    more.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doc.getElementById('timerDoneContinue').click(); } });
     showPopup({ id: 'timerDone', title: 'Practice time is up',
       text: `Your ${minutesText(done)} of practice ${done === 1 ? 'is' : 'are'} done.`,
-      buttons: [{ id: 'timerDoneOk', label: 'OK', primary: true, escape: true, action: () => {} }] });
+      extra: [el(doc, 'div', { class: 'timer-row timer-more' }, el(doc, 'label', {}, 'Continue for ', more, ' minutes')), moreNote],
+      buttons: [
+        { id: 'timerDoneContinue', label: 'Continue', action: again,
+          check: () => { if (clampMinutes(more.value) != null) return true; moreNote.textContent = LIMITS; more.focus(); return false; } },
+        { id: 'timerDoneOk', label: 'OK', primary: true, escape: true, action: () => {} },
+      ] });
   }
-  function start(value) {
-    const n = clampMinutes(value);
-    if (n == null) { note.textContent = `Type a number of minutes from 1 to ${TIMER_MAX_MINUTES}.`; minutes.focus(); return false; }
+  const LIMITS = `Type a number of minutes from 1 to ${TIMER_MAX_MINUTES}.`;
+  function begin(n) {
     state.minutes = n;
     state.endAt = now() + n * 60000;
     save();
-    closePanel({ focus: true });
     run();
+  }
+  function start(value) {
+    const n = clampMinutes(value);
+    if (n == null) { note.textContent = LIMITS; minutes.focus(); return false; }
+    begin(n);
+    closePanel({ focus: true });
     return true;
+  }
+  // A piece was opened: with the switch on, the timer starts with the minutes used last. A timer that
+  // already runs goes on, and nothing starts under an open popup (the time-is-up one asks what is next).
+  function pieceOpened() {
+    if (!state.auto || running() || popup) return false;
+    begin(state.minutes);
+    return true;
+  }
+  function setAuto(auto) {
+    state.auto = !!auto;
+    save();
+    show();
   }
   function stop() {
     stopTicking();
@@ -231,6 +266,7 @@ export function initPracticeTimer({ button: firstButton, moreButtons = [], stora
   minutes.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); start(minutes.value); } });
   stopBtn.addEventListener('click', () => { stop(); closePanel({ focus: true }); });
   hideBtn.addEventListener('click', () => setHidden(!state.hidden));
+  autoChk.addEventListener('change', () => setAuto(autoChk.checked));
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePanel({ focus: true }); } });
   doc.addEventListener('pointerdown', (e) => { if (!panel.hidden && !panel.contains(e.target) && !buttons.some((b) => b.contains(e.target))) closePanel(); });
   if (win && win.addEventListener) {
@@ -270,5 +306,5 @@ export function initPracticeTimer({ button: firstButton, moreButtons = [], stora
     else { run(); askIfRunning(); }
   } else show();
 
-  return { start, stop, setHidden, askIfRunning, isRunning: running, left, state: () => ({ ...state }) };
+  return { start, stop, setHidden, setAuto, pieceOpened, askIfRunning, isRunning: running, left, state: () => ({ ...state }) };
 }

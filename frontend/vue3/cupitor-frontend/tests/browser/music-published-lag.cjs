@@ -70,8 +70,67 @@ async function verify(browser) {
     published.detail = { ...published.detail, meta: { ...published.detail.meta, keyOverride: 'Dm' } };
     await open();
     assert.deepEqual(await shown(), { list: 'D minor · manual', sheet: 'D minor · manual' }, 'a later publish from elsewhere');
+
+    // This device still holds its older copy of the piece (F# minor). Editing only the tags must not bring that
+    // copy back: the sheet keeps the published key, and the push sends the list alone, not the piece file.
+    await page.evaluate(() => {
+      window.GitHubUtils.commitMultipleFiles = async o => {
+        const files = {};
+        for (const f of o.files) files[f.path.replace(/^.*\/western\//, '')] = JSON.parse(await f.getContent(null));
+        window.__pushed = files;
+      };
+    });
+    if (await page.locator('#tbLibrary').getAttribute('aria-pressed') !== 'true') await page.locator('#tbLibrary').click();
+    if (await page.locator('#libEditBtn').getAttribute('aria-pressed') !== 'true') await page.locator('#libEditBtn').evaluate(el => el.click());
+    const libRow = page.locator('#pieceList .lib-row').first();
+    await libRow.locator('.pieceTagsBtn').evaluate(el => el.click());
+    await libRow.locator('.pieceTags').fill('practice');
+    await libRow.locator('.pieceTags').press('Enter');
+    await page.locator('#pieceList .lib-unpushed').first().waitFor({ state: 'attached' });
+    await reopenFromList();
+    await shot('stale-copy-after-tag-edit.png');
+    assert.deepEqual(await shown(), { list: 'D minor · manual', sheet: 'D minor · manual' }, 'after a tag edit the sheet still shows the published key');
+    await page.evaluate(() => { window.__pushed = null; });
+    await page.locator('#retryBtn').evaluate(el => el.click());
+    await page.waitForFunction(() => window.__pushed && !document.querySelector('#pieceList .lib-unpushed'));
+    const second = await page.evaluate(() => window.__pushed);
+    assert.deepEqual(Object.keys(second), ['index.json'], 'the tag edit publishes the list alone, not an old copy of the piece');
+    assert.deepEqual(second['index.json'][0].tags, ['practice']);
+    assert.equal(second['index.json'][0].keyOverride, 'Dm');
+
+    // An edit of the piece itself, made on top of an old held copy. This device publishes E minor, the site catches
+    // up, then another device publishes G minor. Linking a video here must go on the G minor piece.
+    const push = async () => {
+      await page.evaluate(() => { window.__pushed = null; });
+      await page.locator('#retryBtn').evaluate(el => el.click());
+      await page.waitForFunction(() => window.__pushed && !document.querySelector('#pieceList .lib-unpushed'));
+      return page.evaluate(() => window.__pushed);
+    };
+    await page.locator('#pieceKeyPanel').evaluate(el => { el.open = true; });
+    await page.locator('#pieceKeyOverride').selectOption('Em'); await page.locator('#pieceKeySaveBtn').click();
+    await page.waitForFunction(() => /saved locally/.test(document.getElementById('pieceKeySaveStatus').textContent));
+    const third = await push();
+    assert.equal(third['details/key-study.json'].meta.keyOverride, 'Em');
+    published.index = [{ ...third['index.json'][0], keyOverride: 'Gm', guessedKey: 'G minor' }];
+    published.detail = { ...third['details/key-study.json'], meta: { ...third['details/key-study.json'].meta, keyOverride: 'Gm' } };
+    await open();
+    assert.deepEqual(await shown(), { list: 'G minor · manual', sheet: 'G minor · manual' }, 'another device published G minor');
+    await page.evaluate(() => {
+      window.GitHubUtils.commitMultipleFiles = async o => {
+        const files = {};
+        for (const f of o.files) files[f.path.replace(/^.*\/western\//, '')] = JSON.parse(await f.getContent(null));
+        window.__pushed = files;
+      };
+    });
+    await page.locator('#ytUrl').evaluate(el => { el.value = 'https://youtu.be/dQw4w9WgXcQ'; });
+    await page.locator('#ytSaveBtn').evaluate(el => el.click());
+    await page.locator('#pieceList .lib-unpushed').first().waitFor({ state: 'attached' });
+    const fourth = await push();
+    console.log('video link pushed the piece with key:', fourth['details/key-study.json'].meta.keyOverride);
+    assert.equal(fourth['details/key-study.json'].meta.youtube, 'https://youtu.be/dQw4w9WgXcQ');
+    assert.equal(fourth['details/key-study.json'].meta.keyOverride, 'Gm', 'the video link is added to the published piece, not to an old held copy');
     assert.deepEqual(errors, []);
-    console.log('Published lag: the pushed key shows in the list and on the sheet while the site lags, and a later publish wins');
+    console.log('Published lag: the pushed key shows in the list and on the sheet while the site lags, a later publish wins, and neither a tag edit nor a video link republishes an old copy');
   } finally { await context.close(); }
 }
 

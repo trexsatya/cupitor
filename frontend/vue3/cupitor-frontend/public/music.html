@@ -1586,7 +1586,7 @@ Can you hear it?       &gt; ask()"></textarea>
 </div>
 
 <script type="module">
-  import { getSystemFromUrl, getMusicResourceUrl, loadLibrary, loadIndex, freshestDetail, computeChanges, idsNeedingNoteTimeline, pushPending, filterByTags, removePieceFromLibrary } from './music-index.js';
+  import { getSystemFromUrl, getMusicResourceUrl, loadLibrary, loadIndex, latestDetail, latestHeldDetails, computeChanges, idsNeedingNoteTimeline, pushPending, filterByTags, removePieceFromLibrary } from './music-index.js';
   import { splitMusicXmlPieces, defaultTitlePrefix, pieceTitle, numberUnnumberedBars } from './music-split.js';
   import { runQuery } from './music-query.js';
   import { createMenu } from './music-menu.js';
@@ -1924,7 +1924,7 @@ Can you hear it?       &gt; ask()"></textarea>
     for (const { item, folder } of moves) {
       if (normalizeFolder(item.folder) === folder) continue;
       if (folder) item.folder = folder; else delete item.folder;
-      if (!pending.includes(item)) records.push({ entry: item, detail: await store.getDetail(system, item.id).catch(failed) });
+      if (!pending.includes(item)) records.push({ entry: item, detail: null });   // the entry alone: the store keeps a detail only if it is this device's own latest
     }
     if (records.length) {
       await store.putPieces(system, records).catch(failed);
@@ -2016,7 +2016,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const reselected = index
       .filter(e => selectedIds.has(e.id) || backfillIds.has(e.id))
       .map(e => ({ id: e.id, title: e.title, format: e.format, source: null, key: e.key }));
-    // For already-indexed pieces we need their source; prefer the local store, else fetch the detail file.
+    // For already-indexed pieces we need their source, from the piece as it stands now.
     // A piece whose source cannot be read is skipped and named at the end; the rest still go through.
     const unreadable = [];
     const readable = [];
@@ -2024,8 +2024,7 @@ Can you hear it?       &gt; ask()"></textarea>
     for (const r of reselected) {
       setStatus(`Fetching ${++fetched}/${reselected.length}…`);
       try {
-        let detail = await store.getDetail(system, r.id).catch(() => null);
-        if (!detail) detail = await fetch(`${getMusicResourceUrl(system)}/details/${r.id}.json`).then(x => { if (!x.ok) throw new Error(`HTTP ${x.status}`); return x.json(); });
+        const detail = await latestDetail({ system, id: r.id, store });
         r.source = detail.source; r.format = detail.format;
         if (typeof r.source !== 'string') throw new Error('no source');
         readable.push(r);
@@ -3409,7 +3408,7 @@ Can you hear it?       &gt; ask()"></textarea>
     const url = document.getElementById('ytUrl').value.trim();
     if (!currentPreviewId || !url) { setMediaMsg('Preview a piece and enter a URL.', 'info'); return; }
     setMediaMsg('Saving link…');
-    const res = await linkYouTubeLocal({ system, id: currentPreviewId, url, currentIndex: index, store });
+    const res = await linkYouTubeLocal({ system, id: currentPreviewId, url, currentIndex: index, store, detail: currentDetail });
     if (res.error) { setMediaMsg(res.error, 'err'); return; }
     index = res.index;
     if (currentDetail && currentDetail.meta) currentDetail.meta.youtube = url;
@@ -3771,21 +3770,8 @@ Can you hear it?       &gt; ask()"></textarea>
     updateAddVocabLabel();
     let detail;
     try {
-      const remote = () => fetch(`${getMusicResourceUrl(system)}/details/${id}.json`).then(x => x.json());
-      // Local first for an edited piece — but an edit can touch only the index ENTRY (tags, a note),
-      // leaving no local detail. Fall back to the published one rather than declaring the piece broken.
-      if (unpushedIds.has(id)) detail = (await store.getDetail(system, id)) || (await remote());
-      else {
-        // A piece pushed from this device: its own copy stands until the site serves something newer than the old file.
-        const awaiting = await store.getAwaiting(system, id).catch(() => null);
-        const published = await remote();
-        if (!awaiting || !('detailWas' in awaiting)) detail = published;
-        else {
-          const pick = freshestDetail({ local: await store.getDetail(system, id).catch(() => null), remote: published, awaiting });
-          detail = pick.detail;
-          if (!pick.lagging) store.settleAwaiting(system, [id], 'detailWas').catch(() => {});
-        }
-      }
+      // This device's copy while it is its own latest (unpushed, or pushed while the site lags); else the published one.
+      detail = await latestDetail({ system, id, store });
       if (!detail) throw new Error('detail not found');
     } catch (e) { document.getElementById('previewMsg').textContent = 'Failed to load detail.'; return; }
     let res;
@@ -3797,6 +3783,7 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!res.ok) { document.getElementById('previewMsg').textContent = 'Cannot render (note-text piece).'; return; }
     currentDetail = detail;
     currentPreviewId = id;
+    practiceTimer.pieceOpened();   // "Start when a piece opens", when that switch of the timer is on
     pieceSavedDetail = structuredClone(detail);
     pieceAutomaticKey = renderer.guessAutomaticKey(); pieceViewSemitones = 0;
     renderPieceKeyEditor({ collapse: true });
@@ -4038,10 +4025,8 @@ Can you hear it?       &gt; ask()"></textarea>
     const next = box.value.trim();
     if ((entry.note || '') === next) return;   // blur with nothing typed must not mark the piece dirty
     entry.note = next;
-    // Prefer the detail already in memory: this IS the open piece, so writing it keeps the local copy
-    // complete and gives the push a real payload instead of an entry with nothing behind it.
-    const detail = currentDetail || await store.getDetail(system, currentPreviewId);
-    try { await store.putPieces(system, [{ entry, detail }]); } catch (_) {}
+    // The detail in memory: this IS the open piece, so writing it keeps the local copy complete.
+    try { await store.putPieces(system, [{ entry, detail: currentDetail || null }]); } catch (_) {}
     unpushedIds.add(currentPreviewId);
     renderPieceNote(); render(); updatePushBtn();
     setMediaMsg(next ? 'Note saved — click "Push changes" to publish.' : 'Note cleared.', 'ok');
@@ -4049,8 +4034,8 @@ Can you hear it?       &gt; ask()"></textarea>
   async function setPieceTags(id, value) {
     const entry = index.find(e => e.id === id); if (!entry) return;
     entry.tags = parseTags(value);
-    const detail = await store.getDetail(system, id);   // may be null for a remote piece; pushPending skips null details
-    try { await store.putPieces(system, [{ entry, detail }]); } catch (_) {}
+    // The entry alone: the store keeps a detail only if it is this device's own latest, and the push skips a piece without one.
+    try { await store.putPieces(system, [{ entry, detail: null }]); } catch (_) {}
     unpushedIds.add(id);
     render(); updatePushBtn();
     setStatus(`Tagged "${id}" — click "Push changes" to publish.`);
@@ -4102,16 +4087,13 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!taken.has(base)) return base;
     let i = 2; while (taken.has(`${base}_${i}`)) i++; return `${base}_${i}`;
   }
-  // Manual split of an already-indexed piece: fetch its source (local store, else the remote detail
-  // file), split, and confirm — same dialog as auto-detect on import.
+  // Manual split of an already-indexed piece: read its source from the piece as it stands now,
+  // split, and confirm — same dialog as auto-detect on import.
   async function splitPiece(id) {
     const entry = index.find(e => e.id === id);
     const fallback = entry ? (entry.title || id) : id;
     setStatus('Loading source to split…');
-    let detail = await store.getDetail(system, id).catch(() => null);
-    if (!detail || !detail.source) {
-      try { detail = await fetch(`${getMusicResourceUrl(system)}/details/${id}.json`).then(x => x.json()); } catch (_) {}
-    }
+    const detail = await latestDetail({ system, id, store }).catch(() => null);
     if (!detail || !detail.source) { setStatus('No source available to split this piece.'); return; }
     if ((detail.format || 'musicxml') !== 'musicxml') { setStatus('Only MusicXML pieces can be split.'); return; }
     const defPrefix = defaultTitlePrefix(fallback);
@@ -4440,16 +4422,21 @@ Can you hear it?       &gt; ask()"></textarea>
         : `Nothing to rename — “${from}” has no notes in this piece.`), here || scope === 'global' ? 'ok' : 'err');
   }
 
-  // Is `name` still used by anything on this device? If not, take it out of the shared list: a per-piece
-  // rename otherwise leaves a name nobody uses cluttering the picker — and, because the name still counts
-  // as taken, blocks renaming back to it. Self-healing if wrong: a piece this device has never opened that
-  // still uses the name puts it back on open, since mergeRegistry only ever grows the list.
+  // Is `name` still used by any piece this device holds a copy of, as that piece stands now? If not, take it
+  // out of the shared list: a per-piece rename otherwise leaves a name nobody uses cluttering the picker — and,
+  // because the name still counts as taken, blocks renaming back to it. A piece that cannot be read counts as
+  // using it. Self-healing if wrong: a piece this device has never opened that still uses the name puts it
+  // back on open, since mergeRegistry only ever grows the list.
   async function dropUnusedTag(name) {
     const usedHere = (renderer ? renderer.getPatterns() : []).some((a) => a.name === name && (a.notes || []).length);
     if (usedHere) return false;
     let rows = [];
-    try { rows = await store.getAllDetails(system); } catch (_) { return false; }
-    const usedElsewhere = rows.some(({ id, detail }) => id !== currentPreviewId && detail
+    try {
+      const held = await latestHeldDetails({ system, store, skip: currentPreviewId });
+      if (held.unread) return false;
+      rows = held.rows;
+    } catch (_) { return false; }
+    const usedElsewhere = rows.some(({ detail }) => detail
       && ((detail.patterns || []).some((a) => a.name === name && (a.notes || []).length)
         || (detail.phrases || []).some((p) => (p.tags || []).includes(name))));
     if (usedElsewhere) return false;
@@ -4470,17 +4457,19 @@ Can you hear it?       &gt; ask()"></textarea>
     return lines;
   }
 
-  // Follow the rename into every OTHER piece held in the local cache: its motif assignments, its phrase
-  // memberships and its script. A piece that carries motifs was written to the cache when they were made,
-  // so this reaches the whole library in practice without refetching every published detail. Each rewrite
-  // marks the piece unpushed, so the batch goes out with the next Push changes. Returns the count.
+  // Follow the rename into every OTHER piece this device holds a copy of: its motif assignments, its phrase
+  // memberships and its script. A piece that carries motifs was written here when they were made, so this
+  // reaches the whole library in practice without reading every published detail. The rename is applied to
+  // each piece as it stands now (latestDetail), never to a copy merely left here. Each rewrite marks the
+  // piece unpushed, so the batch goes out with the next Push changes. Returns the count.
   async function renameTagInStoredPieces(from, to) {
     let rows = [];
-    try { rows = await store.getAllDetails(system); } catch (_) { return { pieces: 0, conflicts: 0 }; }
+    try { ({ rows } = await latestHeldDetails({ system, store, skip: currentPreviewId })); }   // the open piece goes through the renderer
+    catch (_) { return { pieces: 0, conflicts: 0 }; }
     const touched = [];
     let conflicts = 0;
     for (const { id, detail } of rows) {
-      if (!detail || id === currentPreviewId) continue;   // the open piece goes through the renderer
+      if (!detail) continue;
       // Ask whether the piece USES the name, rather than diffing the rewritten arrays: the reducers
       // return a fresh array either way, so a reference check would call every piece changed.
       const inPatterns = (detail.patterns || []).some((a) => a.name === from);
@@ -4497,9 +4486,10 @@ Can you hear it?       &gt; ask()"></textarea>
       if (script.lines) detail.script = script.text;
       touched.push({ entry, detail, id });
     }
-    // Library pieces this device holds no detail for. Only those can still be carrying the old name, so
-    // the "not everywhere, really" caveat is worth saying when there are some and pure noise when not.
+    // Library pieces this device holds no copy of, or could not read just now. Only those can still be carrying
+    // the old name, so the "not everywhere, really" caveat is worth saying when there are some and pure noise when not.
     const cached = new Set(rows.map((r) => r.id));
+    if (currentPreviewId) cached.add(currentPreviewId);
     const unseen = index.filter((e) => !cached.has(e.id)).length;
     if (!touched.length) return { pieces: 0, conflicts, unseen };
     try { await store.putPieces(system, touched.map(({ entry, detail }) => ({ entry, detail }))); }
