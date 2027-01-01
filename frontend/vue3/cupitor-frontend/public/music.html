@@ -1640,6 +1640,8 @@ Can you hear it?       &gt; ask()"></textarea>
   let vocab = [];
   let dirtyVocab = false;        // vocab.json changed locally, awaiting the manual push
   let remoteVocab = [];          // the PUBLISHED vocab.json — the baseline a per-item revert restores from
+  let remoteIndex = null;        // the PUBLISHED index.json as last read or pushed: the base a push merges against
+  let remoteTags = null;         // the PUBLISHED tags.json, likewise
   let dirtyIndex = false;        // index.json changed with no unpushed piece (e.g. a delete) — needs push
   const tagFilter = new Set();   // active tag filter; applies to the library list AND search
   let keyFilter = '';            // active guessed-key filter ('' = all); applies to the library list
@@ -1692,6 +1694,7 @@ Can you hear it?       &gt; ask()"></textarea>
   async function loadTagRegistry() {
     let remote = [];
     try { const res = await fetch(`${getMusicResourceUrl(system)}/tags.json`); if (res.ok) remote = await res.json(); } catch (_) { remote = []; }
+    remoteTags = remote;
     let local = [];
     try { local = (await store.getTags(system)) || []; } catch (_) { local = []; }
     return mergeRegistry(remote, local);   // remote ∪ local-only tags, colors preserved
@@ -2057,15 +2060,28 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!hasPending()) { setStatus('Nothing to push.'); return; }
     setStatus('Pushing…');
     try {
-      const res = await pushPending({ system, currentIndex: index, vocab, pushVocab: dirtyVocab,
-        tags: tagRegistry, pushTags: dirtyTags, committer: makeCommitter('push changes'), store });
+      const sentVocab = dirtyVocab, sentTags = dirtyTags;
+      const res = await pushPending({ system, currentIndex: index, baseIndex: remoteIndex, vocab, baseVocab: remoteVocab, pushVocab: sentVocab,
+        tags: tagRegistry, baseTags: remoteTags, pushTags: sentTags, committer: makeCommitter('push changes'), store });
       if (res.pushed) {
         unpushedIds.clear(); dirtyVocab = false; dirtyIndex = false; dirtyTags = false;
-        // What was local is now published, so it becomes the baseline a later revert restores.
-        remoteVocab = JSON.parse(JSON.stringify(vocab || []));
+        // The lists as published hold what other devices published meanwhile: they are what this page shows
+        // now, and the base of the next push. The vocabulary one is also what a later revert restores.
+        index = res.index; remoteIndex = JSON.parse(JSON.stringify(res.index));
+        if (sentVocab) {
+          vocab = res.vocab; remoteVocab = JSON.parse(JSON.stringify(res.vocab));
+          try { await store.putVocab(system, vocab); } catch (_) {}
+        }
+        if (sentTags) {
+          tagRegistry = res.tags; remoteTags = JSON.parse(JSON.stringify(res.tags));
+          store.putTags(system, tagRegistry).catch(() => {});
+          if (renderer) renderer.setTagRegistry(tagRegistry);
+        }
       }
       render(); renderVocab(); updatePushBtn();
-      setStatus(res.pushed ? 'Pushed all changes to GitHub.' : 'Push failed: ' + (res.pushError || 'unknown'));
+      const both = res.pushed && res.conflicts.length;
+      setStatus(!res.pushed ? 'Push failed: ' + (res.pushError || 'unknown')
+        : 'Pushed all changes to GitHub.' + (both ? ` ${both} piece${both === 1 ? ' was' : 's were'} also changed elsewhere: your changes were kept where they differ.` : ''));
     } catch (e) { setStatus('Push failed: ' + e.message); }
   };
 
@@ -4071,7 +4087,7 @@ Can you hear it?       &gt; ask()"></textarea>
     try { await store.deletePiece(system, id); } catch (_) {}
     try {
       const lib = await loadLibrary(system, store);
-      index = lib.index; unpushedIds = lib.unpushedIds;
+      index = lib.index; unpushedIds = lib.unpushedIds; remoteIndex = lib.remote;
     } catch (_) { unpushedIds.delete(id); index = index.filter((e) => e.id !== id || onServer); }
     render(); updatePushBtn();
     // If the piece is open, reopen it so what's on screen is the version that now exists.
@@ -8032,7 +8048,7 @@ Can you hear it?       &gt; ask()"></textarea>
   document.getElementById('practiceSection').addEventListener('toggle', (e) => { if (e.target.open) refreshPracticeInputs(); });
 
   (async () => {
-    try { const lib = await loadLibrary(system, store); index = lib.index; unpushedIds = lib.unpushedIds; }
+    try { const lib = await loadLibrary(system, store); index = lib.index; unpushedIds = lib.unpushedIds; remoteIndex = lib.remote; }
     catch (_) { index = []; unpushedIds = new Set(); }
     // The published vocab.json is fetched alongside the merged list: it is the baseline that tells the
     // UI which items are local, and the version a per-item revert restores.

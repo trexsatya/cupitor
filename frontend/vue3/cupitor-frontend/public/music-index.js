@@ -347,27 +347,115 @@ export async function retryPush({ system, currentIndex = [], committer, store })
   }
 }
 
+// JSON with object keys sorted, so the same data written in another key order compares equal.
+function stable(v) {
+  if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+const same = (a, b) => stable(a == null ? null : a) === stable(b == null ? null : b);
+
+// Three-way merge of two lists of records, matched by `key`. `base` is the published list this device
+// last agreed with, `mine` is this device's list, `theirs` is the published list now. Per record: left
+// alone here, the published one stands (a deletion elsewhere included); left alone there, this device's
+// stands (a deletion here included); changed on both sides, this device's stands and its key is listed in
+// `conflicts`, except that a record deleted on one side and edited on the other is kept as edited.
+// The published order is kept; records added here go last.
+export function mergeByKey(base, mine, theirs, key = 'id') {
+  const map = (list) => new Map((list || []).filter(e => e && e[key] != null).map(e => [e[key], e]));
+  const b = map(base), m = map(mine), t = map(theirs);
+  const merged = [], conflicts = [];
+  const pick = (k) => {
+    const be = b.get(k), me = m.get(k), te = t.get(k);
+    if (same(me, te) || same(me, be)) return te;
+    if (same(te, be)) return me;
+    conflicts.push(k);
+    return me || te;
+  };
+  for (const k of t.keys()) { const out = pick(k); if (out) merged.push(out); }
+  for (const k of m.keys()) if (!t.has(k)) { const out = pick(k); if (out) merged.push(out); }
+  return { merged, conflicts };
+}
+
+// One library entry changed here, merged field by field with the published one: a field left alone here
+// takes the published value; a field changed on both sides keeps this device's value.
+function mergeEntryFields(base, mine, theirs) {
+  if (!theirs || !base) return mine;
+  const out = {};
+  for (const k of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
+    const value = same(mine[k], base[k]) ? theirs[k] : mine[k];
+    if (value !== undefined) out[k] = value;
+  }
+  return out;
+}
+
+// The library list to publish. This device contributes only what it changed: the entries of its unpushed
+// pieces (`changedIds`) and the pieces it deleted (in `base`, not in `mine`). Everything else is the
+// published list as it is now (`theirs`), so pieces added, edited or deleted elsewhere are kept that way.
+// A piece deleted here but edited elsewhere since stays. Without a `base` nothing counts as deleted here.
+export function mergeIndexForPush({ base = null, mine = [], theirs = [], changedIds = [] }) {
+  const byId = (list) => new Map((list || []).filter(e => e && e.id != null).map(e => [e.id, e]));
+  const b = byId(base), m = byId(mine), t = byId(theirs), changed = new Set(changedIds);
+  const conflicts = [];
+  const out = [];
+  for (const [id, te] of t) {
+    if (changed.has(id) && m.has(id)) {
+      const be = b.get(id);
+      if (be && !same(te, be) && !same(m.get(id), te)) conflicts.push(id);
+      out.push(mergeEntryFields(be, m.get(id), te));
+    } else if (b.has(id) && !m.has(id) && same(te, b.get(id))) continue;   // deleted here, untouched there
+    else out.push(te);
+  }
+  for (const id of changed) if (!t.has(id) && m.has(id)) out.push(m.get(id));   // new here, or edited here after a deletion elsewhere
+  return { index: out, conflicts };
+}
+
+// The published list inside a file about to be rewritten; a file that is not a JSON list stops the push.
+function publishedList(current, name) {
+  let value;
+  try { value = JSON.parse(current); } catch (_) { value = null; }
+  if (!Array.isArray(value)) throw new Error(`the published ${name} could not be read`);
+  return value;
+}
+
 // The single manual-push entry point for the local-first model: commits everything pending in
-// ONE batch commit — the full current index, one detail file per unpushed piece THAT HAS a local
-// detail (tag-only / link-only edits carry no detail, so only index.json reflects them), and
-// vocab.json when pushVocab. Marks all pending pieces synced on success. Never rethrows.
-export async function pushPending({ system, currentIndex = [], vocab = [], pushVocab = false, tags = [], pushTags = false, committer, store, read = readPublished }) {
+// ONE batch commit — the library list, one detail file per unpushed piece THAT HAS a local
+// detail (tag-only / link-only edits carry no detail, so only index.json reflects them), vocab.json
+// when pushVocab and tags.json when pushTags. The three lists are merged with what is published at the
+// moment of the commit (mergeIndexForPush, mergeByKey), against the published copies this device last
+// agreed with (`baseIndex`, `baseVocab`, `baseTags`), so a change published from elsewhere meanwhile is
+// kept. A list with no published file yet is written as this device has it. Marks all pending pieces
+// synced on success and returns the lists as published. Never rethrows.
+export async function pushPending({ system, currentIndex = [], baseIndex = null, vocab = [], baseVocab = null, pushVocab = false,
+  tags = [], baseTags = null, pushTags = false, committer, store, read = readPublished }) {
   const unpushed = await store.getUnpushed(system);
   const awaiting = await publishedBefore(system, unpushed, read);
+  const ids = unpushed.map(u => u.entry.id);
+  const out = { index: currentIndex, vocab, tags, conflicts: [] };   // as committed: a retried commit merges again
   const files = [
-    { path: `db/music/${system}/index.json`, getContent: () => JSON.stringify(currentIndex, null, 2) },
+    { path: `db/music/${system}/index.json`, getContent: (current) => {
+      const merged = current == null ? { index: currentIndex, conflicts: [] }
+        : mergeIndexForPush({ base: baseIndex, mine: currentIndex, theirs: publishedList(current, 'library list'), changedIds: ids });
+      out.index = merged.index; out.conflicts = merged.conflicts;
+      return JSON.stringify(merged.index, null, 2);
+    } },
     ...unpushed.filter(u => u.detail != null).map(({ entry, detail }) => ({
       path: `db/music/${system}/details/${entry.id}.json`,
       getContent: () => JSON.stringify(detail)
     }))
   ];
-  if (pushVocab) files.push({ path: `db/music/${system}/vocab.json`, getContent: () => JSON.stringify(vocab || [], null, 2) });
-  if (pushTags) files.push({ path: `db/music/${system}/tags.json`, getContent: () => JSON.stringify(tags || [], null, 2) });
-  const ids = unpushed.map(u => u.entry.id);
+  if (pushVocab) files.push({ path: `db/music/${system}/vocab.json`, getContent: (current) => {
+    out.vocab = current == null ? (vocab || []) : mergeByKey(baseVocab, vocab, publishedList(current, 'vocabulary')).merged;
+    return JSON.stringify(out.vocab, null, 2);
+  } });
+  if (pushTags) files.push({ path: `db/music/${system}/tags.json`, getContent: (current) => {
+    out.tags = current == null ? (tags || []) : mergeByKey(baseTags, tags, publishedList(current, 'motif list'), 'name').merged;
+    return JSON.stringify(out.tags, null, 2);
+  } });
   try {
     await committer(files);
     await store.markSynced(system, ids, awaiting);
-    return { pushed: true, changed: ids };
+    return { pushed: true, changed: ids, ...out };
   } catch (e) {
     return { pushed: false, pushError: e.message, changed: [] };
   }
@@ -379,5 +467,5 @@ export async function loadLibrary(system, store) {
   const local = await store.getEntries(system).catch(() => []);
   const lib = mergeLocalRemote(remote, local);
   if (lib.caughtUp.length && store.settleAwaiting) await store.settleAwaiting(system, lib.caughtUp, 'entryWas').catch(() => {});
-  return lib;
+  return { ...lib, remote };   // `remote`: the published list as read, the base of the merge at the next push
 }

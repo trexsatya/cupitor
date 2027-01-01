@@ -1,6 +1,6 @@
 // public/music-index.test.js
 import { encodeNoteText, primaryVoice } from './music-encoding.js';
-import { fnv1a, buildIndexEntry, splitTiers, getSystemFromUrl, getMusicResourceUrl, mergeIndex, rebuildAndPush, computeChanges, mergeLocalRemote, fingerprint, freshestDetail, retryPush, filterByTags, removePieceFromLibrary, pushPending, latestDetail, latestHeldDetails } from './music-index.js';
+import { fnv1a, buildIndexEntry, splitTiers, getSystemFromUrl, getMusicResourceUrl, mergeIndex, rebuildAndPush, computeChanges, mergeLocalRemote, fingerprint, freshestDetail, retryPush, filterByTags, removePieceFromLibrary, pushPending, latestDetail, latestHeldDetails, mergeByKey, mergeIndexForPush } from './music-index.js';
 
 const txt = 'G4# D5# D5 C5#\nB4 C5# B4 A4# G4#';
 
@@ -511,5 +511,101 @@ describe('latestDetail: which copy of a piece stands now', () => {
     const res = await latestHeldDetails({ system: 'western', store, read, skip: 'open' });
     expect(res.unread).toBe(1);
     expect(res.rows.sort((x, y) => x.id.localeCompare(y.id))).toEqual([{ id: 'a', detail: mine }, { id: 'b', detail: site }]);
+  });
+});
+
+describe('mergeIndexForPush: the library list to publish', () => {
+  const a = { id: 'a', title: 'A', tags: [] }, b = { id: 'b', title: 'B', tags: [] }, c = { id: 'c', title: 'C' };
+
+  test('a piece added elsewhere stays, next to the piece edited here', () => {
+    const mine = [{ ...a, tags: ['x'] }, b];
+    const res = mergeIndexForPush({ base: [a, b], mine, theirs: [a, b, c], changedIds: ['a'] });
+    expect(res.index).toEqual([{ ...a, tags: ['x'] }, b, c]);
+    expect(res.conflicts).toEqual([]);
+  });
+  test('an edit published elsewhere to a piece not touched here stays', () => {
+    const res = mergeIndexForPush({ base: [a, b], mine: [{ ...a, tags: ['x'] }, b], theirs: [a, { ...b, title: 'B2' }], changedIds: ['a'] });
+    expect(res.index[1]).toEqual({ ...b, title: 'B2' });
+  });
+  test('a piece deleted elsewhere stays deleted, even though this device still lists it', () => {
+    const res = mergeIndexForPush({ base: [a, b], mine: [{ ...a, tags: ['x'] }, b], theirs: [a], changedIds: ['a'] });
+    expect(res.index.map(e => e.id)).toEqual(['a']);
+  });
+  test('a piece deleted here goes; one deleted here but edited elsewhere since stays', () => {
+    expect(mergeIndexForPush({ base: [a, b], mine: [a], theirs: [a, b, c] }).index.map(e => e.id)).toEqual(['a', 'c']);
+    expect(mergeIndexForPush({ base: [a, b], mine: [a], theirs: [a, { ...b, title: 'B2' }] }).index.map(e => e.title)).toEqual(['A', 'B2']);
+  });
+  test('the same piece changed on both sides: fields merge, this device wins where both changed one, and it is reported', () => {
+    const mine = [{ ...a, tags: ['x'], title: 'Mine' }];
+    const theirs = [{ ...a, keyOverride: 'Dm', title: 'Theirs' }];
+    const res = mergeIndexForPush({ base: [a], mine, theirs, changedIds: ['a'] });
+    expect(res.index).toEqual([{ id: 'a', title: 'Mine', tags: ['x'], keyOverride: 'Dm' }]);
+    expect(res.conflicts).toEqual(['a']);
+  });
+  test('a field removed here is removed; a new piece made here is added last', () => {
+    const res = mergeIndexForPush({ base: [{ ...a, folder: 'F' }], mine: [a, c], theirs: [{ ...a, folder: 'F' }, b], changedIds: ['a', 'c'] });
+    expect(res.index).toEqual([a, b, c]);
+  });
+  test('a piece edited here after it was deleted elsewhere is published again', () => {
+    const res = mergeIndexForPush({ base: [a, b], mine: [{ ...a, tags: ['x'] }, b], theirs: [b], changedIds: ['a'] });
+    expect(res.index.map(e => e.id)).toEqual(['b', 'a']);
+  });
+  test('without a base nothing is deleted, and an edited entry is published as this device has it', () => {
+    const res = mergeIndexForPush({ mine: [{ ...a, tags: ['x'] }], theirs: [a, b], changedIds: ['a'] });
+    expect(res.index).toEqual([{ ...a, tags: ['x'] }, b]);
+  });
+});
+
+describe('mergeByKey: vocabulary and motif lists', () => {
+  const one = { id: 1, t: 'one' }, two = { id: 2, t: 'two' }, three = { id: 3, t: 'three' };
+  test('additions on both sides are kept; a deletion on either side holds', () => {
+    expect(mergeByKey([one, two], [one, two, three], [one]).merged).toEqual([one, three]);
+    expect(mergeByKey([one, two], [two], [one, two, three]).merged).toEqual([two, three]);
+  });
+  test('an edit on one side wins over the untouched other side; on both sides this device wins and it is reported', () => {
+    expect(mergeByKey([one], [one], [{ id: 1, t: 'theirs' }]).merged).toEqual([{ id: 1, t: 'theirs' }]);
+    const res = mergeByKey([one], [{ id: 1, t: 'mine' }], [{ id: 1, t: 'theirs' }]);
+    expect(res.merged).toEqual([{ id: 1, t: 'mine' }]); expect(res.conflicts).toEqual([1]);
+  });
+  test('deleted on one side and edited on the other: the edit is kept', () => {
+    expect(mergeByKey([one], [], [{ id: 1, t: 'theirs' }]).merged).toEqual([{ id: 1, t: 'theirs' }]);
+    expect(mergeByKey([one], [{ id: 1, t: 'mine' }], []).merged).toEqual([{ id: 1, t: 'mine' }]);
+  });
+  test('the same data in another key order is not a change; motifs match by name', () => {
+    expect(mergeByKey([one], [{ t: 'one', id: 1 }], [{ id: 1, t: 'theirs' }]).merged).toEqual([{ id: 1, t: 'theirs' }]);
+    expect(mergeByKey([{ name: 'm', color: 'red' }], [{ name: 'm', color: 'red' }, { name: 'n', color: 'blue' }], [{ name: 'm', color: 'red' }, { name: 'o', color: 'tan' }], 'name').merged.map(x => x.name)).toEqual(['m', 'o', 'n']);
+  });
+});
+
+describe('pushPending merges with what is published at the commit', () => {
+  const a = { id: 'a', title: 'A' }, b = { id: 'b', title: 'B' }, c = { id: 'c', title: 'C' };
+  const storeOf = (unpushed) => ({ async getUnpushed() { return unpushed; }, async markSynced() {} });
+  const published = (site) => async (files) => { for (const f of files) site[f.path.replace(/^.*\//, '')] = await f.getContent(site[f.path.replace(/^.*\//, '')] ?? null); };
+
+  test('the list, vocabulary and motifs published from elsewhere since this page loaded are kept', async () => {
+    const site = { 'index.json': JSON.stringify([a, b, c]), 'vocab.json': JSON.stringify([{ id: 'v1' }, { id: 'v3' }]), 'tags.json': JSON.stringify([{ name: 'm' }, { name: 'o' }]) };
+    const mine = { ...a, tags: ['x'] };
+    const res = await pushPending({ system: 'western', store: storeOf([{ entry: mine, detail: null }]), committer: published(site), read: async () => null,
+      currentIndex: [mine, b], baseIndex: [a, b],
+      vocab: [{ id: 'v1' }, { id: 'v2' }], baseVocab: [{ id: 'v1' }], pushVocab: true,
+      tags: [{ name: 'm' }, { name: 'n' }], baseTags: [{ name: 'm' }], pushTags: true });
+    expect(res.pushed).toBe(true);
+    expect(JSON.parse(site['index.json'])).toEqual([mine, b, c]);
+    expect(res.index).toEqual([mine, b, c]);
+    expect(res.vocab.map(v => v.id)).toEqual(['v1', 'v3', 'v2']);
+    expect(JSON.parse(site['tags.json']).map(t => t.name)).toEqual(['m', 'o', 'n']);
+  });
+  test('no published list yet: this device\'s list is written as it is', async () => {
+    const site = {};
+    const res = await pushPending({ system: 'western', store: storeOf([{ entry: a, detail: null }]), committer: published(site), read: async () => null, currentIndex: [a, b] });
+    expect(JSON.parse(site['index.json'])).toEqual([a, b]);
+    expect(res.index).toEqual([a, b]);
+  });
+  test('a published list that is not a list stops the push instead of being overwritten', async () => {
+    const site = { 'index.json': '{"oops":1}' };
+    const res = await pushPending({ system: 'western', store: storeOf([{ entry: a, detail: null }]), committer: published(site), read: async () => null, currentIndex: [a] });
+    expect(res.pushed).toBe(false);
+    expect(res.pushError).toMatch(/library list could not be read/);
+    expect(site['index.json']).toBe('{"oops":1}');
   });
 });

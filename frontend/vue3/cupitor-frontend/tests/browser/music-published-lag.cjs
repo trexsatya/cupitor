@@ -129,8 +129,32 @@ async function verify(browser) {
     console.log('video link pushed the piece with key:', fourth['details/key-study.json'].meta.keyOverride);
     assert.equal(fourth['details/key-study.json'].meta.youtube, 'https://youtu.be/dQw4w9WgXcQ');
     assert.equal(fourth['details/key-study.json'].meta.keyOverride, 'Gm', 'the video link is added to the published piece, not to an old held copy');
+
+    // Another device adds a piece after this page loaded. A push from here must keep it: the list is merged
+    // with what is published at the moment of the commit, and the page then shows the added piece.
+    await open();
+    const atCommit = [...published.index, { id: 'added-elsewhere', title: 'Added elsewhere', key: 'G', tags: [] }];
+    await page.evaluate(now => {
+      window.GitHubUtils.commitMultipleFiles = async o => {
+        const files = {};
+        for (const f of o.files) files[f.path.replace(/^.*\/western\//, '')] = JSON.parse(await f.getContent(/index\.json$/.test(f.path) ? JSON.stringify(now) : null));
+        window.__pushed = files;
+      };
+    }, atCommit);
+    if (await page.locator('#tbLibrary').getAttribute('aria-pressed') !== 'true') await page.locator('#tbLibrary').click();
+    if (await page.locator('#libEditBtn').getAttribute('aria-pressed') !== 'true') await page.locator('#libEditBtn').evaluate(el => el.click());
+    await libRow.locator('.pieceTagsBtn').evaluate(el => el.click());
+    await libRow.locator('.pieceTags').fill('practice, slow');
+    await libRow.locator('.pieceTags').press('Enter');
+    await page.locator('#pieceList .lib-unpushed').first().waitFor({ state: 'attached' });
+    const fifth = await push();
+    console.log('pieces in the pushed list:', fifth['index.json'].map(e => e.id).join(', '));
+    assert.deepEqual(fifth['index.json'].map(e => e.id), ['key-study', 'added-elsewhere'], 'a piece added elsewhere survives a push from this page');
+    assert.deepEqual(fifth['index.json'][0].tags, ['practice', 'slow']);
+    await page.locator('#pieceList .lib-open[data-id="added-elsewhere"]').waitFor({ state: 'attached' });
+    await shot('merged-list-after-push.png');
     assert.deepEqual(errors, []);
-    console.log('Published lag: the pushed key shows in the list and on the sheet while the site lags, a later publish wins, and neither a tag edit nor a video link republishes an old copy');
+    console.log('Published lag: the pushed key shows in the list and on the sheet while the site lags, a later publish wins, and neither a tag edit nor a video link republishes an old copy, and a push keeps a piece added elsewhere');
   } finally { await context.close(); }
 }
 
