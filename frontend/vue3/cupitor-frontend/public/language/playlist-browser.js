@@ -8,7 +8,7 @@ export function playlistBrowserState(scope) {
   return states.get(scope)
 }
 export function mountPlaylistBrowser(host, opts) {
-  const {playlists,catalog,currentName,count,onSelect,onNew,onCreate,onEdit,onDelete,onAskAi,onAskMedia,onRefine,scope,showSharing=false} = opts
+  const {playlists,catalog,currentName,count,onSelect,onNew,onRandom,onCreate,onEdit,onDelete,onAskAi,onAskMedia,onRefine,scope,showSharing=false} = opts
   const state=playlistBrowserState(scope), paths=folderPaths(playlists,catalog)
   if (state.folder && !paths.includes(state.folder)) state.folder=null
   host.className='playlist-browser';host.replaceChildren()
@@ -18,6 +18,13 @@ export function mountPlaylistBrowser(host, opts) {
   const actions=node('div','pl-browser-new')
   const newPlaylist=node('button','lang-tool-btn pl-primary','+ New playlist');newPlaylist.type='button';newPlaylist.id='playlistCreate';newPlaylist.onclick=onNew
   actions.append(newPlaylist)
+  if(onRandom){
+    const random=node('button','lang-tool-btn','🎲');random.type='button';random.id='playlistRandom'
+    // The word is hidden on a phone, where the row is too narrow for it.
+    random.append(node('span','pl-random-label',' Random'));random.setAttribute('aria-label','Random playlist')
+    random.title='Build a random playlist from vocabulary, a list of words or your playlists';random.onclick=onRandom
+    actions.append(random)
+  }
   // One AI button; what it can do is listed in its menu.
   const aiItems=[
     onAskAi&&{id:'playlistAskAi',label:'Create or edit a playlist',description:'Write a playlist with any AI chat',onSelect:onAskAi},

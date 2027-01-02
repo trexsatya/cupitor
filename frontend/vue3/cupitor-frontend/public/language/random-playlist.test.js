@@ -5,6 +5,8 @@ import {
   buildAutoItemsForWord,
   sampleAndGroup,
   wordsForCategories,
+  parseWordList,
+  automaticSourceWords,
   contiguousClipWindow,
   wordsAroundInLine,
 } from "./random-playlist";
@@ -365,5 +367,33 @@ describe("sampleAndGroup", () => {
 
   test("empty pool → empty object", () => {
     expect(sampleAndGroup([], { count: 50, shuffle: noShuffle })).toEqual({});
+  });
+});
+
+describe("parseWordList", () => {
+  it("splits on new lines, commas and semicolons, trims, and drops repeats", () => {
+    expect(parseWordList(" växa, i regel \n avta;växa\n\n")).toEqual(["växa", "i regel", "avta"]);
+  });
+  it("keeps alternations and phrases whole", () => {
+    expect(parseWordList("går|gick\nanspråk på")).toEqual(["går|gick", "anspråk på"]);
+  });
+  it("is empty for blank or missing text", () => {
+    expect(parseWordList("  \n ")).toEqual([]);
+    expect(parseWordList(null)).toEqual([]);
+  });
+});
+
+describe("automaticSourceWords", () => {
+  const vocab = { Greetings: ["hej", "god morgon"], Verbs: ["springa"], expansions: ["x"] };
+  const hidden = new Set(["expansions"]);
+  it("with no listed words works as the categories alone (empty = all)", () => {
+    expect(automaticSourceWords(vocab, [], [], hidden).sort()).toEqual(["god morgon", "hej", "springa"]);
+    expect(automaticSourceWords(vocab, ["Verbs"], [], hidden)).toEqual(["springa"]);
+  });
+  it("with listed words and no category uses only the listed words", () => {
+    expect(automaticSourceWords(vocab, [], ["avta", "växa"], hidden)).toEqual(["avta", "växa"]);
+  });
+  it("with listed words and picked categories uses both, without repeats", () => {
+    expect(automaticSourceWords(vocab, ["Greetings"], ["hej", "avta"], hidden)).toEqual(["hej", "avta", "god morgon"]);
   });
 });

@@ -435,6 +435,8 @@ import {
   nextRandomPlaylistName as _nextRandomPlaylistName,
   collectManualItems as _collectManualItems,
   wordsForCategories as _wordsForCategories,
+  parseWordList as _parseWordList,
+  automaticSourceWords as _automaticSourceWords,
   matchingPositions as _matchingPositions,
   buildAutoItemsForWord as _buildAutoItemsForWord,
   sampleAndGroup as _sampleAndGroup,
@@ -15217,7 +15219,7 @@ function _autoScanFiles() { return _fisherYates(_subtitleDocumentIds()) }
 // separately so every synonym gets its own example. Each entry is still run
 // through expandWords, which is idempotent on already-expanded forms, so
 // entries may be raw vocab text OR pre-expanded phrases.
-async function buildAutomaticItems({ vocabCategories = [], words = null, matchesPerWord = 1, contextLines = 2, count = Infinity, ordered = false, onProgress = null } = {}) {
+async function buildAutomaticItems({ vocabCategories = [], words = null, matchesPerWord = 1, contextLines = 2, count = Infinity, ordered = false, onProgress = null, onMiss = null } = {}) {
   // Mirror doSearch's deferral so we don't scan an empty corpus on a cold load.
   if (!window.vocabulary || !window._subtitlesLoaded) {
     try { await Promise.all([window._vocabularyReadyPromise, window._subtitlesReadyPromise]) } catch (_) {}
@@ -15255,6 +15257,8 @@ async function buildAutomaticItems({ vocabCategories = [], words = null, matches
         gapThreshold:_clipGapThresholdSec(),maxDuration:_clipMaxDurationSec()},
     })
     tuples.push(...generated)
+    // A word with no sentence in any subtitle file.
+    if (!generated.length && onMiss) { try { onMiss(word) } catch (_) {} }
     // Yield to the UI on a ~50ms budget so the dialog stays responsive and the
     // progress text repaints, without a forced event-loop hop per file/word.
     if (Date.now() - lastYield > 50) {
@@ -15268,7 +15272,8 @@ window.buildAutomaticItems = buildAutomaticItems
 
 // The "Build Random Playlist" dialog: compose the random-practice playlist from
 // two independent sources (Automatic subtitle scan + existing captured items),
-// each scoped by a searchable select2 (empty = all), then write it to a new
+// each scoped by a searchable select2 (empty = all). Automatic also takes a typed
+// list of words. Then write it to a new
 // auto-named playlist or replace the reserved "Random From All".
 function _openRandomBuilderDialog() {
   const realNames = listRecordings().filter(n => !_isVirtual(n))
@@ -15313,12 +15318,16 @@ function _openRandomBuilderDialog() {
           <select id="rbVocabCats" multiple style="width:100%">${catOpts}</select>
           <div class="rb-hint">Leave empty = all categories</div>
         </div>
+        <div class="rb-row"><label for="rbWords">Words</label>
+          <textarea id="rbWords" rows="3" style="width:100%" placeholder="växa, i regel"></textarea>
+          <div class="rb-hint">One per line, or comma separated. With words and no category, only these words are used.</div>
+        </div>
         <div class="rb-row"><label>Matches per word</label><input type="number" id="rbMatchesPerWord" value="1" min="1" max="10" style="width:70px"></div>
         <div class="rb-row"><label>Sentences around word</label><input type="number" id="rbContextLines" value="2" min="0" max="10" style="width:70px"></div>
       </div>
     </div>
     <div class="rb-block">
-      <label class="rb-src"><input type="checkbox" id="rbManual" checked> <b>Manually recorded / captured</b></label>
+      <label class="rb-src"><input type="checkbox" id="rbManual"> <b>Manually recorded / captured</b></label>
       <div class="rb-sub" id="rbManualSub">
         <div class="rb-row"><label>Playlists</label>
           <select id="rbPlaylists" multiple style="width:100%">${plOpts}</select>
@@ -15337,8 +15346,9 @@ function _openRandomBuilderDialog() {
   `)
 
   const enableSub = () => {
-    $d.find('#rbAutoSub').css('opacity', $d.find('#rbAuto').is(':checked') ? '' : 0.45)
-    $d.find('#rbManualSub').css('opacity', $d.find('#rbManual').is(':checked') ? '' : 0.45)
+    // A source's controls show only while the source is ticked.
+    $d.find('#rbAutoSub').toggle($d.find('#rbAuto').is(':checked'))
+    $d.find('#rbManualSub').toggle($d.find('#rbManual').is(':checked'))
   }
   $d.on('change', '#rbAuto,#rbManual', enableSub)
 
@@ -15360,6 +15370,8 @@ function _openRandomBuilderDialog() {
     const contextLines = Math.max(0, parseInt($d.find('#rbContextLines').val(), 10) || 0)
     const vocabCategories = $d.find('#rbVocabCats').val() || []
     const playlists = $d.find('#rbPlaylists').val() || []
+    const listedWords = _parseWordList($d.find('#rbWords').val())
+    const missed = []
 
     const pool = []
     if (useManual) pool.push(..._collectManualItems(window._recordings, playlists))
@@ -15369,7 +15381,9 @@ function _openRandomBuilderDialog() {
       $d.find('#rbStatus').show().text('Scanning subtitles…')
       try {
         const autoTuples = await buildAutomaticItems({
-          vocabCategories, matchesPerWord, contextLines, count,
+          words: _automaticSourceWords(window.vocabulary, vocabCategories, listedWords, VOCAB_HIDDEN_CATEGORIES),
+          matchesPerWord, contextLines, count,
+          onMiss: word => { if (listedWords.includes(word)) missed.push(word) },
           onProgress: (done, total, found) => $d.find('#rbStatus').text(`Scanning subtitles… ${found}/${count} found (word ${done}/${total})`)
         })
         pool.push(...autoTuples)
@@ -15397,6 +15411,7 @@ function _openRandomBuilderDialog() {
     selectRecording(targetName)
     try { $d.dialog('close') } catch (_) {}
     openRecordingReviewDialog()
+    if (missed.length) _cpBuildToast(`No sentence found for: ${missed.join(', ')}`)
   }
 
   $d.dialog({
@@ -20179,6 +20194,7 @@ function _mountPlaylistLibrary($dialog) {
     scope:_playlistFolderKey(),count:_recordingItemCountByName,showSharing:_isOwnerHere(_loadAccount()),
     onSelect:name=>{_collapsePlaylistBrowser();if(selectRecording(name))openRecordingReviewDialog()},
     onNew:()=>{const name=prompt('Name for the new playlist:');if(name&&createRecording(name)){_collapsePlaylistBrowser();openRecordingReviewDialog()}},
+    onRandom:_openRandomBuilderDialog,
     onCreate:parent=>_openPlaylistFolderEditor(null,parent),onEdit:from=>_openPlaylistFolderEditor(from),
     onAskAi:_can('ai') ? ()=>openAskAi('playlist') : undefined,
     onAskMedia:_can('ai') ? ()=>openAskAi('media-playlist') : undefined,
@@ -26284,8 +26300,8 @@ function practiceNav(dir) {
   }
   const n = window._practiceCards.length
   window._practiceIdx = (window._practiceIdx + dir + n) % n
-  // A new card starts without extra context or a revealed answer. The chosen
-  // speed belongs to the session and is kept.
+  // A new card starts without extra context or a revealed answer, at the
+  // saved Playback speed setting.
   window._practiceCtxBefore = 0
   window._practiceCtxAfter = 0
   window._practicePlaybackRate = _preferredPracticeSpeed()
@@ -26317,20 +26333,15 @@ function _savePracticeSpeeds() {
   }
   window._appSettings.practiceSpeedOptions = options
   if (!options.includes(window._practicePlaybackRate)) window._practicePlaybackRate = options[0]
-  window._appSettings.practicePlaybackRate = window._practicePlaybackRate
-  window._appSettings.playbackSpeed = window._practicePlaybackRate
-  $('#playbackSpeed').val(window._practicePlaybackRate)
   saveAppSettings()
   $p.find('.practice-speeds-input').val(options.join(', '))
   $p.find('.practice-speeds-status').text('Saved')
   _applyPracticeSpeed()
 }
 function cyclePracticePlaybackRate() {
+  // The speed chosen here lasts for this card only. The next card starts at
+  // the saved Playback speed setting.
   window._practicePlaybackRate = nextPracticeSpeed(window._practicePlaybackRate, _practiceSpeeds())
-  window._appSettings.practicePlaybackRate = window._practicePlaybackRate
-  window._appSettings.playbackSpeed = window._practicePlaybackRate
-  $('#playbackSpeed').val(window._practicePlaybackRate)
-  saveAppSettings()
   _applyPracticeSpeed()
 }
 function _applyPracticeSpeed() {

@@ -72,6 +72,27 @@ export function wordsForCategories(vocabulary, categories, hidden = new Set()) {
   return out;
 }
 
+// The words typed into the builder's Words box: one per line, or separated by
+// commas or semicolons. A "går|gick" alternation or a phrase stays one entry.
+export function parseWordList(text) {
+  const seen = new Set();
+  String(text == null ? "" : text).split(/[\n,;]+/).forEach((w) => {
+    const word = w.trim();
+    if (word) seen.add(word);
+  });
+  return [...seen];
+}
+
+// The words the Automatic source scans. Listed words come first. Categories
+// add to them only when picked; with no listed words an empty category list
+// means "all categories", as in wordsForCategories.
+export function automaticSourceWords(vocabulary, categories, listed, hidden = new Set()) {
+  const own = listed || [];
+  if (!own.length) return wordsForCategories(vocabulary, categories, hidden);
+  const fromCats = categories && categories.length ? wordsForCategories(vocabulary, categories, hidden) : [];
+  return [...new Set([...own, ...fromCats])];
+}
+
 // Array positions of subtitle lines whose text matches `re`.
 // `re` must be a non-global RegExp (a /g/ flag makes .test() stateful).
 export function matchingPositions(lines, re) {

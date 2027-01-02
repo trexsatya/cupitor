@@ -26,3 +26,15 @@ test('one AI button sits beside New playlist and lists what AI can do in its men
   expect(mount({}).querySelector('#playlistAiMenu')).toBe(null)
   expect(mount({ onRefine }).querySelectorAll('[role=menuitem]')).toHaveLength(1)
 })
+
+test('a Random button sits beside New playlist and opens the random playlist builder', () => {
+  const onRandom = jest.fn()
+  const host = mount({ onRandom, onAskAi() {} })
+  const random = host.querySelector('#playlistRandom')
+  expect(random.previousElementSibling.id).toBe('playlistCreate')
+  expect(random.textContent).toBe('🎲 Random')
+  expect(random.getAttribute('aria-label')).toBe('Random playlist')
+  random.click()
+  expect(onRandom).toHaveBeenCalledTimes(1)
+  expect(mount({}).querySelector('#playlistRandom')).toBeNull()
+})

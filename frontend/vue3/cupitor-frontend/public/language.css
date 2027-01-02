@@ -7079,8 +7079,9 @@ body.youtube-media-mode #recPlayingRestorePill { z-index: 2147483647; }
 .pl-details-heading small { color: #607267; font-size: 11px; }
 @media(max-width:699px) {
   .pl-browser-toolbar { display: block; }
-  .pl-browser-new { justify-content: flex-start; margin-top: 12px; }
-  .pl-browser-new button { max-width: none; }
+  .pl-browser-new { justify-content: flex-start; margin-top: 12px; gap: 4px; }
+  .pl-browser-new button { max-width: none; padding-left: 6px; padding-right: 6px; }
+  .pl-random-label { display: none; }
 }
 #playlistBrowserPanel { margin-bottom: 18px; }
 #playlistBrowserPanel > summary { cursor: pointer; color: #245c40; font-size: 13px; padding: 4px 0 12px; }
