@@ -1,6 +1,6 @@
 // public/music-index.test.js
 import { encodeNoteText, primaryVoice } from './music-encoding.js';
-import { fnv1a, buildIndexEntry, splitTiers, getSystemFromUrl, getMusicResourceUrl, mergeIndex, rebuildAndPush, computeChanges, mergeLocalRemote, fingerprint, freshestDetail, retryPush, filterByTags, removePieceFromLibrary, pushPending, latestDetail, latestHeldDetails, mergeByKey, mergeIndexForPush } from './music-index.js';
+import { loadLibrary, fnv1a, buildIndexEntry, splitTiers, getSystemFromUrl, getMusicResourceUrl, mergeIndex, rebuildAndPush, computeChanges, mergeLocalRemote, fingerprint, freshestDetail, retryPush, filterByTags, removePieceFromLibrary, pushPending, latestDetail, latestHeldDetails, mergeByKey, mergeIndexForPush } from './music-index.js';
 
 const txt = 'G4# D5# D5 C5#\nB4 C5# B4 A4# G4#';
 
@@ -209,11 +209,49 @@ describe('mergeLocalRemote (pure)', () => {
     expect(unpushedIds.size).toBe(1);
   });
 
-  test('local synced absent from remote is included as pushed', () => {
+  test('a pushed piece the published list no longer has was deleted elsewhere: it is left out', () => {
     const local = [{ entry: { id: 'c', title: 'C-local' }, synced: true }];
-    const { index, unpushedIds } = mergeLocalRemote(remote, local);
-    expect(index.map(e => e.id).sort()).toEqual(['a', 'b', 'c']);
+    const { index, unpushedIds, gone } = mergeLocalRemote(remote, local);
+    expect(index.map(e => e.id).sort()).toEqual(['a', 'b']);
+    expect(gone).toEqual(['c']);
     expect(unpushedIds.size).toBe(0);
+  });
+  test('the published list could not be read: every local piece is shown, none counts as deleted elsewhere', () => {
+    const local = [{ entry: { id: 'c', title: 'C-local' }, synced: true }];
+    const lib = mergeLocalRemote(null, local);
+    expect(lib.index.map(e => e.id)).toEqual(['c']);
+    expect(lib.gone).toEqual([]);
+    expect(lib.published).toBe(null);
+  });
+  test('a piece edited here and deleted elsewhere stays, as not pushed', () => {
+    const lib = mergeLocalRemote(remote, [{ entry: { id: 'c' }, synced: false }]);
+    expect(lib.index.map(e => e.id).sort()).toEqual(['a', 'b', 'c']);
+    expect(lib.gone).toEqual([]);
+  });
+  test('a piece deleted here and not pushed yet is left out, and the deletion waits even when the list read lacks the piece', () => {
+    // 'zz' was pushed from here a moment ago and the site does not list it yet: its deletion must not be forgotten.
+    const lib = mergeLocalRemote(remote, [], { deleted: [{ id: 'a' }, { id: 'zz' }] });
+    expect(lib.index.map(e => e.id)).toEqual(['b']);
+    expect(lib.deletedIds).toEqual(['a', 'zz']);
+    expect(lib.settledDeleted).toEqual([]);
+    expect(lib.published.map(e => e.id)).toEqual(['a', 'b']);
+  });
+  test('a pushed deletion keeps the piece out while the site still serves it as it was; after that it is settled', () => {
+    const lagging = mergeLocalRemote(remote, [], { deleted: [{ id: 'a', base: remote[0], pushed: true }] });
+    expect(lagging.index.map(e => e.id)).toEqual(['b']);
+    expect(lagging.deletedIds).toEqual([]);                          // nothing left to push
+    expect(lagging.published.map(e => e.id)).toEqual(['b']);
+    const caughtUp = mergeLocalRemote([remote[1]], [], { deleted: [{ id: 'a', base: remote[0], pushed: true }] });
+    expect(caughtUp.settledDeleted).toEqual(['a']);
+    // Added again elsewhere under the same id: it shows.
+    const again = mergeLocalRemote([{ id: 'a', title: 'New A' }, remote[1]], [], { deleted: [{ id: 'a', base: remote[0], pushed: true }] });
+    expect(again.index.map(e => e.id)).toEqual(['a', 'b']);
+    expect(again.settledDeleted).toEqual(['a']);
+  });
+  test('the published list as it truly stands holds a lagging piece as pushed', () => {
+    const pushed = { id: 'a', title: 'A-pushed' };
+    const lib = mergeLocalRemote(remote, [{ entry: pushed, synced: true, awaiting: { entryWas: fingerprint(remote[0]) } }]);
+    expect(lib.published.find(e => e.id === 'a')).toEqual(pushed);
   });
 
   test('local synced already in remote: remote wins, not flagged', () => {
@@ -532,8 +570,39 @@ describe('mergeIndexForPush: the library list to publish', () => {
     expect(res.index.map(e => e.id)).toEqual(['a']);
   });
   test('a piece deleted here goes; one deleted here but edited elsewhere since stays', () => {
-    expect(mergeIndexForPush({ base: [a, b], mine: [a], theirs: [a, b, c] }).index.map(e => e.id)).toEqual(['a', 'c']);
-    expect(mergeIndexForPush({ base: [a, b], mine: [a], theirs: [a, { ...b, title: 'B2' }] }).index.map(e => e.title)).toEqual(['A', 'B2']);
+    const gone = mergeIndexForPush({ mine: [a], theirs: [a, b, c], deleted: [{ id: 'b', base: b }] });
+    expect(gone.index.map(e => e.id)).toEqual(['a', 'c']);
+    expect(gone.removed).toEqual(['b']);
+    const stays = mergeIndexForPush({ mine: [a], theirs: [a, { ...b, title: 'B2' }], deleted: [{ id: 'b', base: b }] });
+    expect(stays.index.map(e => e.title)).toEqual(['A', 'B2']);
+    expect(stays.kept).toEqual(['b']);
+    expect(stays.removed).toEqual([]);
+  });
+  test('a piece this device merely does not list is not deleted', () => {
+    expect(mergeIndexForPush({ base: [a, b], mine: [a], theirs: [a, b] }).index.map(e => e.id)).toEqual(['a', 'b']);
+  });
+  test('a deletion with no known base is applied', () => {
+    expect(mergeIndexForPush({ mine: [a], theirs: [a, b], deleted: [{ id: 'b' }] }).index.map(e => e.id)).toEqual(['a']);
+  });
+  test('a piece changed here and deleted elsewhere: published again with its piece file, left deleted without one', () => {
+    const mine = { ...b, tags: ['x'] };
+    const withFile = mergeIndexForPush({ mine: [a, mine], theirs: [a], changedIds: ['b'], bases: new Map([['b', b]]) });
+    expect(withFile.index.map(e => e.id)).toEqual(['a', 'b']);
+    const entryOnly = mergeIndexForPush({ mine: [a, mine], theirs: [a], changedIds: ['b'], bases: new Map([['b', b]]), entryOnly: new Set(['b']) });
+    expect(entryOnly.index.map(e => e.id)).toEqual(['a']);
+    expect(entryOnly.dropped).toEqual(['b']);
+    // A piece that is new here (no published base) is published even as an entry alone.
+    const fresh = mergeIndexForPush({ mine: [a, mine], theirs: [a], changedIds: ['b'], bases: new Map([['b', null]]), entryOnly: new Set(['b']) });
+    expect(fresh.index.map(e => e.id)).toEqual(['a', 'b']);
+  });
+  test('an unpushed entry merges against the published entry its change started from, not the list read later', () => {
+    // Started from `a`; another device then set the key; this page was reloaded and read that list.
+    const theirs = { ...a, keyOverride: 'Dm' };
+    const mine = { ...a, tags: ['x'] };
+    const late = mergeIndexForPush({ base: [theirs], mine: [mine], theirs: [theirs], changedIds: ['a'] });
+    expect(late.index[0].keyOverride).toBeUndefined();   // the list read later as base: the other device's key is lost
+    const res = mergeIndexForPush({ base: [theirs], mine: [mine], theirs: [theirs], changedIds: ['a'], bases: new Map([['a', a]]) });
+    expect(res.index[0]).toEqual({ ...a, tags: ['x'], keyOverride: 'Dm' });
   });
   test('the same piece changed on both sides: fields merge, this device wins where both changed one, and it is reported', () => {
     const mine = [{ ...a, tags: ['x'], title: 'Mine' }];
@@ -595,6 +664,67 @@ describe('pushPending merges with what is published at the commit', () => {
     expect(res.vocab.map(v => v.id)).toEqual(['v1', 'v3', 'v2']);
     expect(JSON.parse(site['tags.json']).map(t => t.name)).toEqual(['m', 'o', 'n']);
   });
+  test('a piece deleted here: its entry and its detail file go; the deletion is then forgotten', async () => {
+    const site = { 'index.json': JSON.stringify([a, b]) };
+    const cleared = [];
+    const pushedMarks = [];
+    const store = { ...storeOf([]), async getDeleted() { return [{ id: 'b', base: b }, { id: 'old', base: c, pushed: true }]; },
+      async clearDeleted(system, ids) { cleared.push(...ids); }, async markDeletedPushed(system, ids) { pushedMarks.push(...ids); } };
+    let plan = null;
+    const committer = async (files, prepare) => { plan = await prepare({ read: async () => site['index.json'] }); await published(site)(plan.filter(f => !f.delete)); };
+    const res = await pushPending({ system: 'western', store, committer, read: async () => null, currentIndex: [a] });
+    expect(res.pushed).toBe(true);
+    expect(JSON.parse(site['index.json'])).toEqual([a]);
+    expect(plan.filter(f => f.delete).map(f => f.path)).toEqual(['db/music/western/details/b.json']);
+    expect(pushedMarks).toEqual(['b']);   // kept as pushed, so the piece stays out while the site lags
+    expect(cleared).toEqual([]);
+  });
+  test('a piece deleted here but changed elsewhere since is kept, with its file, and reported', async () => {
+    const b2 = { ...b, title: 'B2' };
+    const site = { 'index.json': JSON.stringify([a, b2]) };
+    const site2 = { ...site, 'vocab.json': JSON.stringify([{ id: 'v1', pieceId: 'a' }, { id: 'v2', pieceId: 'b' }]) };
+    const cleared = [];
+    const store = { ...storeOf([]), async getDeleted() { return [{ id: 'b', base: b }]; }, async clearDeleted(system, ids) { cleared.push(...ids); }, async markDeletedPushed() {} };
+    let plan = null;
+    const committer = async (files, prepare) => {
+      const read = async () => site2['index.json'];
+      plan = await prepare({ read });
+      for (const f of plan.filter(f => !f.delete)) { const name = f.path.replace(/^.*\//, ''); site2[name] = await f.getContent(site2[name] ?? null, { read }); }
+    };
+    // The deletion took the piece's vocabulary with it on this device.
+    const res = await pushPending({ system: 'western', store, committer, read: async () => null, currentIndex: [a],
+      vocab: [{ id: 'v1', pieceId: 'a' }], baseVocab: [{ id: 'v1', pieceId: 'a' }, { id: 'v2', pieceId: 'b' }], pushVocab: true });
+    expect(res.index).toEqual([a, b2]);
+    expect(res.kept).toEqual(['b']);
+    expect(plan.some(f => f.delete)).toBe(false);
+    expect(res.vocab.map(v => v.id)).toEqual(['v1', 'v2']);   // the kept piece keeps its vocabulary
+    expect(JSON.parse(site2['vocab.json']).map(v => v.id)).toEqual(['v1', 'v2']);
+    expect(cleared).toEqual(['b']);
+  });
+  test('a tag edit on a piece deleted elsewhere does not publish an entry with no piece file; the piece leaves this device', async () => {
+    const site = { 'index.json': JSON.stringify([a]) };
+    const dropped = [];
+    const store = { ...storeOf([{ entry: { ...b, tags: ['x'] }, detail: null, base: b }]), async deletePiece(system, id) { dropped.push(id); } };
+    const res = await pushPending({ system: 'western', store, committer: published(site), read: async () => null, currentIndex: [a, { ...b, tags: ['x'] }] });
+    expect(res.index).toEqual([a]);
+    expect(res.dropped).toEqual(['b']);
+    expect(dropped).toEqual(['b']);
+  });
+  test('the pushed pieces are recorded with their entries as published', async () => {
+    const theirs = { ...a, keyOverride: 'Dm' }, mine = { ...a, tags: ['x'] };
+    const site = { 'index.json': JSON.stringify([theirs]) };
+    let recorded = null;
+    const store = { async getUnpushed() { return [{ entry: mine, detail: null, base: a }]; }, async markSynced(system, ids, awaiting, entries) { recorded = entries.get('a'); } };
+    await pushPending({ system: 'western', store, committer: published(site), read: async () => null, currentIndex: [mine] });
+    expect(recorded).toEqual({ ...a, tags: ['x'], keyOverride: 'Dm' });
+  });
+  test('the base stored with an unpushed piece is used in place of the list read at page load', async () => {
+    const theirs = { ...a, keyOverride: 'Dm' }, mine = { ...a, tags: ['x'] };
+    const site = { 'index.json': JSON.stringify([theirs]) };
+    const res = await pushPending({ system: 'western', store: storeOf([{ entry: mine, detail: null, base: a }]), committer: published(site), read: async () => null,
+      currentIndex: [mine], baseIndex: [theirs] });
+    expect(res.index).toEqual([{ ...a, tags: ['x'], keyOverride: 'Dm' }]);
+  });
   test('no published list yet: this device\'s list is written as it is', async () => {
     const site = {};
     const res = await pushPending({ system: 'western', store: storeOf([{ entry: a, detail: null }]), committer: published(site), read: async () => null, currentIndex: [a, b] });
@@ -608,4 +738,28 @@ describe('pushPending merges with what is published at the commit', () => {
     expect(res.pushError).toMatch(/library list could not be read/);
     expect(site['index.json']).toBe('{"oops":1}');
   });
+});
+
+describe('loadLibrary', () => {
+  const a = { id: 'a', title: 'A' };
+  const storeOf = (rows) => { const calls = { deleted: [], remembered: undefined };
+    return { calls, async getEntries() { return rows; }, async deletePiece(system, id) { calls.deleted.push(id); }, rememberPublished(system, list) { calls.remembered = list; } }; };
+  test('a piece deleted elsewhere is removed from this device', async () => {
+    const store = storeOf([{ entry: { id: 'gone' }, synced: true }]);
+    const lib = await loadLibrary('western', store, async () => [a]);
+    expect(lib.index).toEqual([a]);
+    expect(store.calls.deleted).toEqual(['gone']);
+    expect(store.calls.remembered).toEqual([a]);
+    expect(lib.remote).toEqual([a]);
+    expect(lib.remote[0]).not.toBe(lib.index[0]);   // a copy: the page edits its entries in place
+  });
+  test.each([['cannot be read', async () => { throw new Error('offline'); }], ['is missing', async () => null], ['is not a list', async () => ({ oops: 1 })]])(
+    'a published list that %s removes nothing from this device', async (_, read) => {
+      const store = storeOf([{ entry: { id: 'mine' }, synced: true }]);
+      const lib = await loadLibrary('western', store, read);
+      expect(lib.index.map(e => e.id)).toEqual(['mine']);
+      expect(store.calls.deleted).toEqual([]);
+      expect(lib.remote).toBe(null);
+      expect(store.calls.remembered).toBe(null);
+    });
 });

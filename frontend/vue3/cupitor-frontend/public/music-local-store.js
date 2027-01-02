@@ -1,7 +1,9 @@
 // public/music-local-store.js
 // Thin promisified IndexedDB wrapper for the Music Manager's offline-first cache.
 // Two object stores keyed `${system}:${id}`:
-//   entries  { _key, system, id, entry, synced }
+//   entries  { _key, system, id, entry, synced, base?, awaiting? }   or, for a piece deleted here and
+//            (`pushed: true` once its push went out, kept until the site stops listing the piece),
+//            { _key, system, id, deleted: true, synced: false, base?, pushed? }
 //   details  { _key, system, id, detail }
 // `synced` is false when written during a Rebuild; flipped true only after the
 // push carrying this content succeeds. The `system` index isolates western/sargam.
@@ -32,6 +34,19 @@ export function createMusicStore({ indexedDB } = {}) {
   const idb = indexedDB || (typeof globalThis !== 'undefined' ? globalThis.indexedDB : undefined);
   if (!idb) throw new Error('IndexedDB is not available');
   let dbPromise = null;
+  // The published library list as the page last knew it, per system: id -> entry. Not stored; it only
+  // stamps `base` on a row at the moment the piece is first changed or deleted here.
+  const published = new Map();
+
+  // The published entry an unpushed change started from, as a row field: { base } (null: not published
+  // then) or {} when it is not known. A row already unpushed keeps the base it has. With no published
+  // list known (offline), a pushed row's own entry is what was published from here.
+  function baseOf(system, id, prev) {
+    if (prev && prev.synced === false && !prev.pushed) return 'base' in prev ? { base: prev.base } : {};
+    const known = published.get(system);
+    if (known) return { base: known.get(id) || null };
+    return prev && prev.synced && prev.entry ? { base: prev.entry } : {};
+  }
 
   function open() {
     if (dbPromise) return dbPromise;
@@ -74,28 +89,38 @@ export function createMusicStore({ indexedDB } = {}) {
   return {
     async putPieces(system, items) {
       const db = await open();
+      // Read first, write after: a write transaction must not wait on anything between its requests.
+      const prevById = new Map((await getAllBySystem('entries', system)).map(r => [r.id, r]));
       const tx = db.transaction(['entries', 'details'], 'readwrite');
       const entries = tx.objectStore('entries');
       const details = tx.objectStore('details');
       for (const { entry, detail } of items) {
         const _key = keyOf(system, entry.id);
+        const prev = prevById.get(entry.id);
         if (detail != null) details.put({ _key, system, id: entry.id, detail });
         else {
           // An edit of the ENTRY alone (tags, a folder, a practice note). The detail held here stays only when
           // it is this device's own latest: not pushed yet, or pushed while the site still lags. A copy kept
           // from an edit published earlier may be older than what another device published since, and the
           // piece is "unpushed" now, so it would be opened in place of the published one and pushed over it.
-          const prev = await reqDone(entries.get(_key));
-          const own = !!prev && (prev.synced === false || !!(prev.awaiting && 'detailWas' in prev.awaiting));
+          const own = !!prev && !prev.deleted && (prev.synced === false || !!(prev.awaiting && 'detailWas' in prev.awaiting));
           if (!own) details.delete(_key);
         }
-        entries.put({ _key, system, id: entry.id, entry, synced: false });
+        entries.put({ _key, system, id: entry.id, entry, synced: false, ...baseOf(system, entry.id, prev) });
       }
       await txDone(tx);
     },
 
+    // The published library list as last read or pushed (null: not known). See `published` above.
+    rememberPublished(system, index) {
+      if (!Array.isArray(index)) { published.delete(system); return; }
+      // A copy: the page edits its entries in place, and a base must stay what was published.
+      const copy = JSON.parse(JSON.stringify(index));
+      published.set(system, new Map(copy.filter(e => e && e.id != null).map(e => [e.id, e])));
+    },
+
     async getEntries(system) {
-      const rows = await getAllBySystem('entries', system);
+      const rows = (await getAllBySystem('entries', system)).filter(r => !r.deleted);
       return rows.map(r => ({ entry: r.entry, synced: r.synced, ...(r.awaiting ? { awaiting: r.awaiting } : {}) }));
     },
 
@@ -132,6 +157,7 @@ export function createMusicStore({ indexedDB } = {}) {
         reqDone(tx.objectStore('entries').get(keyOf(system, id))),
         reqDone(tx.objectStore('details').get(keyOf(system, id))),
       ]);
+      if (entryRow && entryRow.deleted) return null;
       if (!entryRow && !detailRow) return null;
       return { detail: detailRow ? detailRow.detail : null, unpushed: !!entryRow && entryRow.synced === false,
         awaiting: (entryRow && entryRow.synced && entryRow.awaiting) || null };
@@ -162,17 +188,68 @@ export function createMusicStore({ indexedDB } = {}) {
       await txDone(tx);
     },
 
-    // `awaiting` maps a pushed id to what the site served before the push (see getAwaiting).
-    async markSynced(system, ids, awaiting = {}) {
+    // Delete a piece here, to be published with the next push: its copy goes, and a mark stays that holds
+    // the published entry the deletion was made against. A piece that was never published leaves no mark.
+    async markDeleted(system, id) {
+      const db = await open();
+      const _key = keyOf(system, id);
+      const prev = await reqDone(db.transaction('entries', 'readonly').objectStore('entries').get(_key));
+      let base = baseOf(system, id, prev);
+      // A piece recorded as never published that the published list does have was published after all.
+      const known = published.get(system);
+      if (base.base === null && known && known.has(id)) base = { base: known.get(id) };
+      const tx = db.transaction(['entries', 'details'], 'readwrite');
+      const entries = tx.objectStore('entries');
+      tx.objectStore('details').delete(_key);
+      if (base.base === null) entries.delete(_key);
+      else entries.put({ _key, system, id, deleted: true, synced: false, ...base });
+      await txDone(tx);
+    },
+
+    // The pieces deleted here: [{ id, base?, pushed? }]. `pushed`: the deletion went out with a push and
+    // is kept only so the piece stays out of the list while the site still serves it.
+    async getDeleted(system) {
+      const rows = await getAllBySystem('entries', system);
+      return rows.filter(r => r.deleted).map(r => ({ id: r.id, ...('base' in r ? { base: r.base } : {}), ...(r.pushed ? { pushed: true } : {}) }));
+    },
+
+    // These deletions went out with a push.
+    async markDeletedPushed(system, ids) {
+      const idSet = new Set(ids);
+      const rows = (await getAllBySystem('entries', system)).filter(r => r.deleted && idSet.has(r.id));
+      if (!rows.length) return;
+      const db = await open();
+      const tx = db.transaction('entries', 'readwrite');
+      for (const row of rows) tx.objectStore('entries').put({ ...row, pushed: true });
+      await txDone(tx);
+    },
+
+    // These deletions are published, or no longer apply: drop their marks.
+    async clearDeleted(system, ids) {
+      const idSet = new Set(ids);
+      const rows = (await getAllBySystem('entries', system)).filter(r => r.deleted && idSet.has(r.id));
+      if (!rows.length) return;
+      const db = await open();
+      const tx = db.transaction('entries', 'readwrite');
+      for (const row of rows) tx.objectStore('entries').delete(row._key);
+      await txDone(tx);
+    },
+
+    // `awaiting` maps a pushed id to what the site served before the push (see getAwaiting). `entries`
+    // (id -> entry), when given, holds the entries as published: a push can merge in what another device
+    // changed, and the row then keeps that.
+    async markSynced(system, ids, awaiting = {}, entries = null) {
       const idSet = new Set(ids);
       const rows = await getAllBySystem('entries', system);  // readonly tx completes first
-      const toUpdate = rows.filter(r => idSet.has(r.id));
+      const toUpdate = rows.filter(r => idSet.has(r.id) && !r.deleted);
       if (!toUpdate.length) return;
       const db = await open();
       const tx = db.transaction('entries', 'readwrite');
       const store = tx.objectStore('entries');
       for (const row of toUpdate) {   // no await between puts
         row.synced = true;
+        delete row.base;
+        if (entries && entries.get(row.id)) row.entry = entries.get(row.id);
         if (awaiting[row.id]) row.awaiting = awaiting[row.id]; else delete row.awaiting;
         store.put(row);
       }
@@ -186,8 +263,8 @@ export function createMusicStore({ indexedDB } = {}) {
       ]);
       const detailById = new Map(detailRows.map(r => [r.id, r.detail]));
       return entryRows
-        .filter(r => r.synced === false)
-        .map(r => ({ entry: r.entry, detail: detailById.get(r.id) || null }));
+        .filter(r => r.synced === false && !r.deleted)
+        .map(r => ({ entry: r.entry, detail: detailById.get(r.id) || null, ...('base' in r ? { base: r.base } : {}) }));
     },
 
     // Store the full per-system vocab array so captures survive reload even if the push fails.

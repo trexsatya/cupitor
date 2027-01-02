@@ -93,6 +93,27 @@
 .timer-popup .timer-note:not(:empty) { margin:0 0 .6em; font-size:.85em; color:var(--fg-c62828); }
 .timer-panel .timer-left { font-variant-numeric:tabular-nums; font-weight:600; min-width:5.5em; }
 .timer-panel .timer-note:not(:empty) { margin-top:.4rem; font-size:.85em; color:var(--fg-c62828); }
+/* Tuner: its buttons and the panel under them (the panel shares the timer panel's box). The piece header's
+   button shows where the top bar is out of sight, as the timer's does. */
+.tuner-btn.tuner-on { border-color:#2563eb; }
+#pieceTunerBtn { display:none; }
+#musicPreview:fullscreen #pieceTunerBtn { display:inline-flex; }
+#musicPreview:-webkit-full-screen #pieceTunerBtn { display:inline-flex; }
+@media (max-width: 699.98px) { #pieceTunerBtn { display:inline-flex; } }
+.tuner-panel { width:15rem; text-align:center; }
+.tuner-note { font-size:3rem; font-weight:700; line-height:1.1; font-variant-numeric:tabular-nums; }
+.tuner-note sub { font-size:.45em; font-weight:600; }
+.tuner-meter { position:relative; height:1.6rem; margin:.5rem 0 .15rem; border-radius:6px; background:rgba(127,127,127,.18); }
+.tuner-centre { position:absolute; left:50%; top:0; bottom:0; width:10%; transform:translateX(-50%); background:rgba(46,125,50,.25); }
+.tuner-needle { position:absolute; top:-3px; bottom:-3px; width:4px; margin-left:-2px; border-radius:2px; background:#c62828; transition:left .08s linear; }
+.tuner-needle[hidden] { display:none; }
+.tuner-in-tune .tuner-needle { background:#2e7d32; }
+.tuner-in-tune .tuner-note, .tuner-in-tune .tuner-cents { color:#2e7d32; }
+.tuner-scale { display:flex; justify-content:space-between; font-size:.75em; opacity:.7; }
+.tuner-cents { margin-top:.35rem; font-weight:600; min-height:1.3em; }
+.tuner-hz { font-size:.85em; opacity:.75; min-height:1.2em; font-variant-numeric:tabular-nums; }
+.tuner-panel .tuner-a4 { justify-content:center; margin-top:.5rem; gap:.25rem; font-size:.9em; }
+.tuner-panel #tunerA4 { width:4.5em; }
 .timer-popup { position:fixed; inset:0; z-index:12000; display:flex; align-items:center; justify-content:center; padding:1em; background:rgba(0,0,0,.45); }
 .timer-popup-box { box-sizing:border-box; width:24em; max-width:100%; padding:1.2em; border-radius:10px; background:var(--bg-fff); box-shadow:0 8px 32px rgba(0,0,0,.3); }
 .timer-popup-box h2 { margin:0 0 .5em; font-size:1.15rem; }

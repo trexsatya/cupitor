@@ -104,6 +104,8 @@
         "node tests/browser/music-chord-what-if.cjs",
         "node tests/browser/music-piece-key.cjs",
         "node tests/browser/music-published-lag.cjs",
+        "node tests/browser/music-sync-reload.cjs",
+        "node tests/browser/music-tuner.cjs",
         "node tests/browser/music-note-names.cjs",
         "node tests/browser/music-play-delays.cjs",
         "node tests/browser/music-dependent-controls.cjs",

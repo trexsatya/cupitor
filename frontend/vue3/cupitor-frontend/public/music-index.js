@@ -130,15 +130,23 @@ export function mergeIndex(existing, entries) {
   return Array.from(byId.values());
 }
 
-// Pure: overlay local store records onto the remote index for display.
-// Local unpushed (synced:false) records override remote (they are newer) and are
-// flagged in `unpushedIds`. Local synced records fill gaps the remote fetch missed.
-// A pushed record whose published entry is still the one from before the push (`awaiting.entryWas`)
-// also overrides remote: the site has not caught up yet. Those ids are listed in `lagging`; pushed
-// ids whose published entry has moved on are listed in `caughtUp`.
-export function mergeLocalRemote(remoteIndex = [], localRecords = []) {
+// Pure: overlay local store records onto the published index for display. `remoteIndex` is null when the
+// published list could not be read; then every local record is shown.
+// Local unpushed (synced:false) records override the published ones (they are newer) and are flagged in
+// `unpushedIds`. A pushed record whose published entry is still the one from before the push
+// (`awaiting.entryWas`) also overrides it: the site has not caught up yet. Those ids are listed in
+// `lagging`; pushed ids whose published entry has moved on are listed in `caughtUp`.
+// A pushed record that the published list no longer has was deleted elsewhere: it is left out and listed
+// in `gone`. Pieces deleted here (`deleted`: [{ id, base?, pushed? }]) are left out. One not pushed yet is
+// listed in `deletedIds`, whatever the published list says: the push decides. One already pushed stays
+// out only while the site still serves the piece as it was deleted; after that it is listed in
+// `settledDeleted`, to be forgotten.
+// `published` is the published list as it truly stands (lagging entries as pushed), null when not known.
+export function mergeLocalRemote(remoteIndex = [], localRecords = [], { deleted = [] } = {}) {
+  const known = Array.isArray(remoteIndex);
   const byId = new Map((remoteIndex || []).map(e => [e.id, e]));
-  const unpushedIds = new Set(), lagging = new Set(), caughtUp = [];
+  const unpushedIds = new Set(), lagging = new Set(), caughtUp = [], gone = [];
+  const truly = new Map(byId);
   for (const rec of (localRecords || [])) {
     const e = rec && rec.entry;
     if (!e) continue;
@@ -146,13 +154,22 @@ export function mergeLocalRemote(remoteIndex = [], localRecords = []) {
       byId.set(e.id, e);
       unpushedIds.add(e.id);
     } else if (rec.awaiting && 'entryWas' in rec.awaiting) {
-      if (fingerprint(byId.get(e.id)) === rec.awaiting.entryWas) { byId.set(e.id, e); lagging.add(e.id); }
+      if (fingerprint(byId.get(e.id)) === rec.awaiting.entryWas) { byId.set(e.id, e); truly.set(e.id, e); lagging.add(e.id); }
       else caughtUp.push(e.id);
     } else if (!byId.has(e.id)) {
-      byId.set(e.id, e);
+      if (known && !rec.awaiting) gone.push(e.id); else byId.set(e.id, e);
     }
   }
-  return { index: Array.from(byId.values()), unpushedIds, lagging, caughtUp };
+  const deletedIds = [], settledDeleted = [];
+  for (const d of (deleted || [])) {
+    if (d.pushed) {
+      if (known && !(truly.has(d.id) && 'base' in d && same(truly.get(d.id), d.base))) { settledDeleted.push(d.id); continue; }
+      truly.delete(d.id);
+    } else deletedIds.push(d.id);
+    byId.delete(d.id); unpushedIds.delete(d.id);
+  }
+  return { index: Array.from(byId.values()), unpushedIds, lagging, caughtUp, gone, deletedIds, settledDeleted,
+    published: known ? Array.from(truly.values()) : null };
 }
 
 // A short, stable mark of a published entry or detail (null when there is none).
@@ -390,24 +407,35 @@ function mergeEntryFields(base, mine, theirs) {
 }
 
 // The library list to publish. This device contributes only what it changed: the entries of its unpushed
-// pieces (`changedIds`) and the pieces it deleted (in `base`, not in `mine`). Everything else is the
+// pieces (`changedIds`) and the pieces it deleted (`deleted`: [{ id, base? }]). Everything else is the
 // published list as it is now (`theirs`), so pieces added, edited or deleted elsewhere are kept that way.
-// A piece deleted here but edited elsewhere since stays. Without a `base` nothing counts as deleted here.
-export function mergeIndexForPush({ base = null, mine = [], theirs = [], changedIds = [] }) {
+// An unpushed entry is merged against the published entry its change started from: `bases` (id -> entry,
+// null when it was not published then) where known, else the entry in `base`. A piece deleted here is
+// removed (`removed`) unless it was changed elsewhere since the deletion; then it stays (`kept`). A
+// deletion with no known base is applied. A piece changed here that was published and is gone from the
+// published list was deleted elsewhere: the change is published again with the piece, unless it has no
+// piece file to go with it (`entryOnly`: tags, a folder, a note); then it stays deleted (`dropped`).
+export function mergeIndexForPush({ base = null, mine = [], theirs = [], changedIds = [], bases = new Map(), deleted = [], entryOnly = new Set() }) {
   const byId = (list) => new Map((list || []).filter(e => e && e.id != null).map(e => [e.id, e]));
   const b = byId(base), m = byId(mine), t = byId(theirs), changed = new Set(changedIds);
-  const conflicts = [];
+  const gone = new Map((deleted || []).map(d => [d.id, d]));
+  const conflicts = [], removed = [], kept = [], dropped = [];
   const out = [];
+  const baseOf = (id) => (bases.has(id) ? bases.get(id) : b.get(id));
   for (const [id, te] of t) {
     if (changed.has(id) && m.has(id)) {
-      const be = b.get(id);
+      const be = baseOf(id);
       if (be && !same(te, be) && !same(m.get(id), te)) conflicts.push(id);
       out.push(mergeEntryFields(be, m.get(id), te));
-    } else if (b.has(id) && !m.has(id) && same(te, b.get(id))) continue;   // deleted here, untouched there
-    else out.push(te);
+    } else if (gone.has(id) && (!('base' in gone.get(id)) || same(te, gone.get(id).base))) removed.push(id);
+    else { if (gone.has(id)) kept.push(id); out.push(te); }
   }
-  for (const id of changed) if (!t.has(id) && m.has(id)) out.push(m.get(id));   // new here, or edited here after a deletion elsewhere
-  return { index: out, conflicts };
+  for (const id of changed) {
+    if (t.has(id) || !m.has(id)) continue;
+    if (baseOf(id) && entryOnly.has(id)) dropped.push(id);   // deleted elsewhere, and no piece file here to publish
+    else out.push(m.get(id));                                  // new here, or edited here after a deletion elsewhere
+  }
+  return { index: out, conflicts, removed, kept, dropped };
 }
 
 // The published list inside a file about to be rewritten; a file that is not a JSON list stops the push.
@@ -420,23 +448,33 @@ function publishedList(current, name) {
 
 // The single manual-push entry point for the local-first model: commits everything pending in
 // ONE batch commit — the library list, one detail file per unpushed piece THAT HAS a local
-// detail (tag-only / link-only edits carry no detail, so only index.json reflects them), vocab.json
-// when pushVocab and tags.json when pushTags. The three lists are merged with what is published at the
-// moment of the commit (mergeIndexForPush, mergeByKey), against the published copies this device last
-// agreed with (`baseIndex`, `baseVocab`, `baseTags`), so a change published from elsewhere meanwhile is
-// kept. A list with no published file yet is written as this device has it. Marks all pending pieces
-// synced on success and returns the lists as published. Never rethrows.
+// detail (tag-only / link-only edits carry no detail, so only index.json reflects them), the removal of
+// the detail file of each piece deleted here, vocab.json when pushVocab and tags.json when pushTags. The
+// three lists are merged with what is published at the moment of the commit (mergeIndexForPush,
+// mergeByKey). The library list merges each piece against the published entry stored with its change,
+// else against `baseIndex`; the other two against `baseVocab` and `baseTags`. So a change published from
+// elsewhere meanwhile is kept. A piece deleted here that stays because it changed elsewhere keeps its
+// vocabulary too. A list with no published file yet is written as this device has it.
+// On success marks all pending pieces synced (with their entries as published), marks the deletions as
+// pushed and returns the lists as published. Never rethrows.
+// committer: async (files, prepareFiles) => any. `prepareFiles({ read })`, when given, returns the files
+// to commit, read against the commit's own snapshot (see GitHubUtils.commitMultipleFiles).
 export async function pushPending({ system, currentIndex = [], baseIndex = null, vocab = [], baseVocab = null, pushVocab = false,
   tags = [], baseTags = null, pushTags = false, committer, store, read = readPublished }) {
   const unpushed = await store.getUnpushed(system);
+  const deleted = store.getDeleted ? (await store.getDeleted(system)).filter(d => !d.pushed) : [];
   const awaiting = await publishedBefore(system, unpushed, read);
   const ids = unpushed.map(u => u.entry.id);
-  const out = { index: currentIndex, vocab, tags, conflicts: [] };   // as committed: a retried commit merges again
+  const bases = new Map(unpushed.filter(u => 'base' in u).map(u => [u.entry.id, u.base]));
+  const entryOnly = new Set(unpushed.filter(u => u.detail == null).map(u => u.entry.id));
+  const out = { index: currentIndex, vocab, tags, conflicts: [], kept: [], dropped: [] };   // as committed: a retried commit merges again
+  const indexPath = `db/music/${system}/index.json`;
+  const mergeIndex = (current) => current == null ? { index: currentIndex, conflicts: [], removed: [], kept: [], dropped: [] }
+    : mergeIndexForPush({ base: baseIndex, mine: currentIndex, theirs: publishedList(current, 'library list'), changedIds: ids, bases, deleted, entryOnly });
   const files = [
-    { path: `db/music/${system}/index.json`, getContent: (current) => {
-      const merged = current == null ? { index: currentIndex, conflicts: [] }
-        : mergeIndexForPush({ base: baseIndex, mine: currentIndex, theirs: publishedList(current, 'library list'), changedIds: ids });
-      out.index = merged.index; out.conflicts = merged.conflicts;
+    { path: indexPath, getContent: (current) => {
+      const merged = mergeIndex(current);
+      out.index = merged.index; out.conflicts = merged.conflicts; out.kept = merged.kept; out.dropped = merged.dropped; out.removed = merged.removed;
       return JSON.stringify(merged.index, null, 2);
     } },
     ...unpushed.filter(u => u.detail != null).map(({ entry, detail }) => ({
@@ -444,28 +482,56 @@ export async function pushPending({ system, currentIndex = [], baseIndex = null,
       getContent: () => JSON.stringify(detail)
     }))
   ];
-  if (pushVocab) files.push({ path: `db/music/${system}/vocab.json`, getContent: (current) => {
-    out.vocab = current == null ? (vocab || []) : mergeByKey(baseVocab, vocab, publishedList(current, 'vocabulary')).merged;
+  if (pushVocab) files.push({ path: `db/music/${system}/vocab.json`, getContent: async (current, snapshot) => {
+    if (current == null) out.vocab = vocab || [];
+    else {
+      const theirs = publishedList(current, 'vocabulary');
+      const merged = mergeByKey(baseVocab, vocab, theirs).merged;
+      // The vocabulary of a piece deleted here went with it. Where the piece stays after all, so does that.
+      const kept = deleted.length && snapshot && snapshot.read ? new Set(mergeIndex(await snapshot.read(indexPath)).kept) : new Set();
+      const have = new Set(merged.map(v => v.id));
+      out.vocab = kept.size ? merged.concat(theirs.filter(v => v && kept.has(v.pieceId) && !have.has(v.id))) : merged;
+    }
     return JSON.stringify(out.vocab, null, 2);
   } });
   if (pushTags) files.push({ path: `db/music/${system}/tags.json`, getContent: (current) => {
     out.tags = current == null ? (tags || []) : mergeByKey(baseTags, tags, publishedList(current, 'motif list'), 'name').merged;
     return JSON.stringify(out.tags, null, 2);
   } });
+  // The detail file of a piece goes only when its deletion is applied, which the published list decides.
+  const withRemovals = async ({ read: readAtCommit }) => [...files,
+    ...mergeIndex(await readAtCommit(indexPath)).removed.map(id => ({ path: `db/music/${system}/details/${id}.json`, delete: true }))];
   try {
-    await committer(files);
-    await store.markSynced(system, ids, awaiting);
+    await committer(files, deleted.length ? withRemovals : undefined);
+    await store.markSynced(system, ids, awaiting, new Map(out.index.map(e => [e.id, e])));
+    if (deleted.length) {
+      // A removed piece stays hidden here until the site stops serving it; the other deletions are over.
+      const removed = new Set(out.removed || []);
+      await store.markDeletedPushed(system, [...removed]);
+      await store.clearDeleted(system, deleted.map(d => d.id).filter(id => !removed.has(id)));
+    }
+    for (const id of out.dropped) await store.deletePiece(system, id);   // deleted elsewhere: nothing of it stays here
+    if (store.rememberPublished) store.rememberPublished(system, out.index);
     return { pushed: true, changed: ids, ...out };
   } catch (e) {
     return { pushed: false, pushError: e.message, changed: [] };
   }
 }
 
-// Merge the remote index with the local store for the Manager's initial render.
-export async function loadLibrary(system, store) {
-  const remote = await loadIndex(system).catch(() => []);
+// The library for the Manager's list: the published list overlaid with this device's records. Pieces
+// deleted elsewhere are dropped from this device; pushed deletions the site has caught up with are
+// forgotten. `remote` is the published list as it truly stands (null when it could not be read, a
+// missing file or one that is not a list included): the store is told,
+// so a later change here records what it started from, and it is the base of the merge at the next push.
+export async function loadLibrary(system, store, read = readPublished) {
+  const remote = await read(`${getMusicResourceUrl(system)}/index.json`).then(list => (Array.isArray(list) ? list : null), () => null);
   const local = await store.getEntries(system).catch(() => []);
-  const lib = mergeLocalRemote(remote, local);
+  const deleted = store.getDeleted ? await store.getDeleted(system).catch(() => []) : [];
+  const lib = mergeLocalRemote(remote, local, { deleted });
   if (lib.caughtUp.length && store.settleAwaiting) await store.settleAwaiting(system, lib.caughtUp, 'entryWas').catch(() => {});
-  return { ...lib, remote };   // `remote`: the published list as read, the base of the merge at the next push
+  for (const id of lib.gone) await store.deletePiece(system, id).catch(() => {});
+  if (lib.settledDeleted.length) await store.clearDeleted(system, lib.settledDeleted).catch(() => {});
+  if (store.rememberPublished) store.rememberPublished(system, lib.published);
+  // A copy: the page edits the entries it shows in place, and the merge base must stay what was published.
+  return { ...lib, remote: lib.published && JSON.parse(JSON.stringify(lib.published)) };
 }

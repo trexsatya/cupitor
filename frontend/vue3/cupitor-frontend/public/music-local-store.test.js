@@ -115,7 +115,7 @@ describe('createMusicStore', () => {
     await store.markSynced('western', ['a']);                       // published; another device may publish a newer one later
     await store.putPieces('western', [{ entry: { ...entryA, tags: ['x'] }, detail: null }]);   // tags or a folder
     expect(await store.getDetail('western', 'a')).toBe(null);
-    expect(await store.getUnpushed('western')).toEqual([{ entry: { ...entryA, tags: ['x'] }, detail: null }]);
+    expect(await store.getUnpushed('western')).toEqual([{ entry: { ...entryA, tags: ['x'] }, detail: null, base: entryA }]);
   });
 
   test('an entry-only edit keeps a detail that is this device\'s own pending or just-pushed edit', async () => {
@@ -182,5 +182,95 @@ describe('getHeld: the copy held here and what is known about it', () => {
     await store.putPieces('western', [{ entry, detail }, { entry: { id: 'b' }, detail: null }]);
     await store.putPieces('sargam', [{ entry: { id: 'c' }, detail }]);
     expect(await store.getHeldIds('western')).toEqual(['a']);
+  });
+});
+
+describe('what an unpushed change started from, and deletions made here', () => {
+  const pub = { id: 'a', title: 'A' };
+  let store;
+  beforeEach(() => { store = createMusicStore({ indexedDB: new IDBFactory() }); });
+
+  test('the first change records the published entry; later changes keep it; a push forgets it', async () => {
+    store.rememberPublished('western', [pub]);
+    await store.putPieces('western', [{ entry: { ...pub, tags: ['x'] }, detail: null }]);
+    store.rememberPublished('western', [{ ...pub, keyOverride: 'Dm' }]);   // the list read again after a reload
+    await store.putPieces('western', [{ entry: { ...pub, tags: ['x', 'y'] }, detail: null }]);
+    expect((await store.getUnpushed('western'))[0].base).toEqual(pub);
+    await store.markSynced('western', ['a']);
+    await store.putPieces('western', [{ entry: { ...pub, tags: [] }, detail: null }]);
+    expect((await store.getUnpushed('western'))[0].base).toEqual({ ...pub, keyOverride: 'Dm' });
+  });
+  test('the base is the entry as published, even when the page edits that same object in place', async () => {
+    const shown = { ...pub, tags: [] };
+    store.rememberPublished('western', [shown]);
+    shown.tags = ['x'];
+    await store.putPieces('western', [{ entry: shown, detail: null }]);
+    expect((await store.getUnpushed('western'))[0].base.tags).toEqual([]);
+  });
+  test('a piece that was not published then has a null base; with no published list known there is none', async () => {
+    await store.putPieces('western', [{ entry: { id: 'n' }, detail: null }]);
+    expect('base' in (await store.getUnpushed('western'))[0]).toBe(false);
+    store.rememberPublished('western', [pub]);
+    await store.putPieces('western', [{ entry: { id: 'm' }, detail: null }]);
+    expect((await store.getUnpushed('western')).find(u => u.entry.id === 'm').base).toBe(null);
+  });
+  test('a deletion is held until cleared, with the published entry it was made against', async () => {
+    store.rememberPublished('western', [pub]);
+    await store.putPieces('western', [{ entry: pub, detail: { source: 's' } }]);
+    await store.markSynced('western', ['a']);
+    await store.markDeleted('western', 'a');
+    expect(await store.getDeleted('western')).toEqual([{ id: 'a', base: pub }]);
+    expect(await store.getEntries('western')).toEqual([]);
+    expect(await store.getUnpushed('western')).toEqual([]);
+    expect(await store.getHeld('western', 'a')).toBe(null);
+    expect(await store.getDeleted('sargam')).toEqual([]);
+    await store.clearDeleted('western', ['a']);
+    expect(await store.getDeleted('western')).toEqual([]);
+  });
+  test('deleting an edited piece keeps the base of the edit; deleting a never-published piece leaves no mark', async () => {
+    store.rememberPublished('western', [pub]);
+    await store.putPieces('western', [{ entry: { ...pub, tags: ['x'] }, detail: null }, { entry: { id: 'new' }, detail: null }]);
+    store.rememberPublished('western', [{ ...pub, title: 'Later' }]);
+    await store.markDeleted('western', 'a');
+    await store.markDeleted('western', 'new');
+    expect(await store.getDeleted('western')).toEqual([{ id: 'a', base: pub }]);
+  });
+  test('a pushed deletion is marked so, and adding the piece again then starts from nothing', async () => {
+    store.rememberPublished('western', [pub]);
+    await store.markDeleted('western', 'a');
+    await store.markDeletedPushed('western', ['a']);
+    expect(await store.getDeleted('western')).toEqual([{ id: 'a', base: pub, pushed: true }]);
+    store.rememberPublished('western', []);
+    await store.putPieces('western', [{ entry: { id: 'a', title: 'New' }, detail: null }]);
+    expect(await store.getDeleted('western')).toEqual([]);
+    expect((await store.getUnpushed('western'))[0].base).toBe(null);
+  });
+  test('with no published list known, a pushed piece starts from its own pushed entry', async () => {
+    await store.putPieces('western', [{ entry: pub, detail: null }]);
+    await store.markSynced('western', ['a']);
+    await store.putPieces('western', [{ entry: { ...pub, tags: ['x'] }, detail: null }]);
+    expect((await store.getUnpushed('western'))[0].base).toEqual(pub);
+    await store.markSynced('western', ['a']);
+    await store.markDeleted('western', 'a');
+    expect(await store.getDeleted('western')).toEqual([{ id: 'a', base: { ...pub, tags: ['x'] } }]);
+  });
+  test('a push records the entries as published', async () => {
+    await store.putPieces('western', [{ entry: { ...pub, tags: ['x'] }, detail: null }]);
+    await store.markSynced('western', ['a'], {}, new Map([['a', { ...pub, tags: ['x'], keyOverride: 'Dm' }]]));
+    expect((await store.getEntries('western'))[0].entry.keyOverride).toBe('Dm');
+  });
+  test('a piece recorded as never published that the published list does have leaves a deletion mark', async () => {
+    store.rememberPublished('western', []);
+    await store.putPieces('western', [{ entry: pub, detail: null }]);   // base: null
+    store.rememberPublished('western', [pub]);                          // it was published after all
+    await store.markDeleted('western', 'a');
+    expect(await store.getDeleted('western')).toEqual([{ id: 'a', base: pub }]);
+  });
+  test('a piece added again after its deletion is an edit from the same base', async () => {
+    store.rememberPublished('western', [pub]);
+    await store.markDeleted('western', 'a');
+    await store.putPieces('western', [{ entry: { ...pub, title: 'Again' }, detail: null }]);
+    expect(await store.getDeleted('western')).toEqual([]);
+    expect((await store.getUnpushed('western'))[0].base).toEqual(pub);
   });
 });

@@ -822,6 +822,7 @@
   <button id="tbSearch" type="button" class="btn" aria-pressed="true" aria-label="Search" title="Search"><span class="ic">🔎</span><span class="txt">🔎 Search</span></button>
   <button id="tbPractice" type="button" class="btn" aria-pressed="false" aria-controls="practiceSection" aria-label="Practice log" title="Practice log"><span class="ic">🗓️</span><span class="txt">🗓️ Practice log</span></button>
   <button id="tbTimer" type="button" class="btn timer-btn" aria-expanded="false" aria-label="Practice timer" title="Practice timer"><span aria-hidden="true">⏱</span><span class="tb-timer-left" hidden></span></button>
+  <button id="tbTuner" type="button" class="btn tuner-btn" aria-expanded="false" aria-label="Tuner" title="Tuner"><span aria-hidden="true">♭♯</span></button>
   <button id="themeBtn" type="button" class="btn" aria-pressed="false" aria-label="Dark theme" title="Dark theme">🌙</button>
 </header>
 <div id="appLayout">
@@ -965,6 +966,7 @@
       <textarea id="pieceNote" rows="4" placeholder="What to work on in this piece — fingering, tempo, the bars that keep going wrong…"></textarea>
     </details>
     <button id="pieceTimerBtn" type="button" class="btn timer-btn" aria-expanded="false" aria-label="Practice timer" title="Practice timer"><span aria-hidden="true">⏱</span><span class="tb-timer-left" hidden></span></button>
+    <button id="pieceTunerBtn" type="button" class="btn tuner-btn" aria-expanded="false" aria-label="Tuner" title="Tuner"><span aria-hidden="true">♭♯</span></button>
     <button id="previewCloseBtn" class="btn" title="Close"><span class="ic">✕</span><span class="txt">Close</span></button>
     <span id="previewMsg"></span>
   </div>
@@ -1592,6 +1594,7 @@ Can you hear it?       &gt; ask()"></textarea>
   import { createMenu } from './music-menu.js';
   import { openModal } from './music-modal.js';
   import { initPracticeTimer } from './music-timer.js';
+  import { initTuner } from './music-tuner.js';
   import { createDrawer } from './music-drawer.js';
   import { createMusicRenderer, resolveMatchMeasures, collapsedChordSpans, groupsInsideBars, formatMeasureRanges,
     parseBarRange, renderAlignedSegments, clampSheetZoom, stepSheetZoom, readSheetZoom, writeSheetZoom, wheelZoomSteps,
@@ -1642,7 +1645,13 @@ Can you hear it?       &gt; ask()"></textarea>
   let remoteVocab = [];          // the PUBLISHED vocab.json — the baseline a per-item revert restores from
   let remoteIndex = null;        // the PUBLISHED index.json as last read or pushed: the base a push merges against
   let remoteTags = null;         // the PUBLISHED tags.json, likewise
-  let dirtyIndex = false;        // index.json changed with no unpushed piece (e.g. a delete) — needs push
+  let dirtyIndex = false;        // pieces deleted here await the push (the store holds the deletions)
+  let deletedPieceIds = [];      // their ids
+  // Show the library as loadLibrary() read it.
+  function showLibrary(lib) {
+    index = lib.index; unpushedIds = lib.unpushedIds; remoteIndex = lib.remote;
+    deletedPieceIds = lib.deletedIds; dirtyIndex = deletedPieceIds.length > 0;
+  }
   const tagFilter = new Set();   // active tag filter; applies to the library list AND search
   let keyFilter = '';            // active guessed-key filter ('' = all); applies to the library list
   let practiceEntries = [];      // weekly practice log entries (local-only)
@@ -1743,9 +1752,9 @@ Can you hear it?       &gt; ask()"></textarea>
   });
 
   function makeCommitter(label) {
-    return (files) => window.GitHubUtils.commitMultipleFiles({
+    return (files, prepareFiles) => window.GitHubUtils.commitMultipleFiles({
       owner: 'trexsatya', repo: 'trexsatya.github.io', branch: 'gh-pages',
-      commitMessage: `music(${system}): rebuild ${label}`, files
+      commitMessage: `music(${system}): rebuild ${label}`, files, ...(prepareFiles ? { prepareFiles } : {})
     });
   }
 
@@ -2064,7 +2073,7 @@ Can you hear it?       &gt; ask()"></textarea>
       const res = await pushPending({ system, currentIndex: index, baseIndex: remoteIndex, vocab, baseVocab: remoteVocab, pushVocab: sentVocab,
         tags: tagRegistry, baseTags: remoteTags, pushTags: sentTags, committer: makeCommitter('push changes'), store });
       if (res.pushed) {
-        unpushedIds.clear(); dirtyVocab = false; dirtyIndex = false; dirtyTags = false;
+        unpushedIds.clear(); dirtyVocab = false; dirtyIndex = false; dirtyTags = false; deletedPieceIds = [];
         // The lists as published hold what other devices published meanwhile: they are what this page shows
         // now, and the base of the next push. The vocabulary one is also what a later revert restores.
         index = res.index; remoteIndex = JSON.parse(JSON.stringify(res.index));
@@ -2079,9 +2088,11 @@ Can you hear it?       &gt; ask()"></textarea>
         }
       }
       render(); renderVocab(); updatePushBtn();
-      const both = res.pushed && res.conflicts.length;
+      const both = res.pushed && res.conflicts.length, kept = res.pushed && res.kept.length;
       setStatus(!res.pushed ? 'Push failed: ' + (res.pushError || 'unknown')
-        : 'Pushed all changes to GitHub.' + (both ? ` ${both} piece${both === 1 ? ' was' : 's were'} also changed elsewhere: your changes were kept where they differ.` : ''));
+        : 'Pushed all changes to GitHub.' + (both ? ` ${both} piece${both === 1 ? ' was' : 's were'} also changed elsewhere: your changes were kept where they differ.` : '')
+          + (res.pushed && res.dropped.length ? ` ${res.dropped.length} piece${res.dropped.length === 1 ? '' : 's'} you changed had been deleted elsewhere and stay${res.dropped.length === 1 ? 's' : ''} deleted.` : '')
+          + (kept ? ` ${kept} piece${kept === 1 ? '' : 's'} you deleted had been changed elsewhere and ${kept === 1 ? 'was' : 'were'} kept.` : ''));
     } catch (e) { setStatus('Push failed: ' + e.message); }
   };
 
@@ -2097,6 +2108,10 @@ Can you hear it?       &gt; ask()"></textarea>
   let stopVoice = () => {};
   const practiceTimer = initPracticeTimer({ button: document.getElementById('tbTimer'), moreButtons: [document.getElementById('pieceTimerBtn')], openModal,
     onFinish: () => stopVoice('Voice stopped: practice time is up'),
+    storage: (() => { try { return window.localStorage; } catch (_) { return null; } })() });
+  // Tuner: the ♭♯ button of the top bar listens to the microphone and shows the note played (see music-tuner.js).
+  initTuner({ buttons: [document.getElementById('tbTuner'), document.getElementById('pieceTunerBtn')],
+    media: navigator.mediaDevices, AudioCtx: window.AudioContext || window.webkitAudioContext,
     storage: (() => { try { return window.localStorage; } catch (_) { return null; } })() });
   // Sheet zoom: one level for this device, on top of the size that fits the sheet's width. The −, 100%
   // and + buttons in the playback bar change it, and so does a wheel over the sheet with Ctrl or Cmd held.
@@ -4059,11 +4074,14 @@ Can you hear it?       &gt; ask()"></textarea>
   // Delete a piece AND its vocab entries; local-only, batched into the next manual push.
   async function deletePiece(id) {
     if (!window.confirm(`Delete piece "${id}" and all its vocabulary?\n\nThis removes it from the library.`)) return;
+    // The deletion is stored first: it is what the next push publishes, and what a reload goes by.
+    try { await store.markDeleted(system, id); }
+    catch (e) { setStatus(`Could not delete "${id}": ${e.message}`); return; }
     const out = removePieceFromLibrary(index, vocab, id);
     index = out.index; vocab = out.vocab;
-    try { await store.deletePiece(system, id); await store.putVocab(system, vocab); } catch (_) {}
+    try { await store.putVocab(system, vocab); } catch (_) {}
     unpushedIds.delete(id);
-    dirtyIndex = true; dirtyVocab = true;
+    deletedPieceIds.push(id); dirtyIndex = true; dirtyVocab = true;
     if (currentVocabEntry && currentVocabEntry.pieceId === id) { currentVocabEntry = null; updateAddVocabLabel(); }
     render(); renderVocab(); updatePushBtn();
     setStatus(`Deleted "${id}" locally — click "Push changes" to publish.`);
@@ -4086,8 +4104,7 @@ Can you hear it?       &gt; ask()"></textarea>
     if (!window.confirm(question)) { setStatus(''); return; }
     try { await store.deletePiece(system, id); } catch (_) {}
     try {
-      const lib = await loadLibrary(system, store);
-      index = lib.index; unpushedIds = lib.unpushedIds; remoteIndex = lib.remote;
+      showLibrary(await loadLibrary(system, store));
     } catch (_) { unpushedIds.delete(id); index = index.filter((e) => e.id !== id || onServer); }
     render(); updatePushBtn();
     // If the piece is open, reopen it so what's on screen is the version that now exists.
@@ -8048,12 +8065,18 @@ Can you hear it?       &gt; ask()"></textarea>
   document.getElementById('practiceSection').addEventListener('toggle', (e) => { if (e.target.open) refreshPracticeInputs(); });
 
   (async () => {
-    try { const lib = await loadLibrary(system, store); index = lib.index; unpushedIds = lib.unpushedIds; remoteIndex = lib.remote; }
+    try { showLibrary(await loadLibrary(system, store)); }
     catch (_) { index = []; unpushedIds = new Set(); }
     // The published vocab.json is fetched alongside the merged list: it is the baseline that tells the
     // UI which items are local, and the version a per-item revert restores.
     try { remoteVocab = await loadRemoteVocab(system); } catch (_) { remoteVocab = []; }
     try { vocab = await loadVocab(system, store); } catch (_) { vocab = []; }
+    // The vocabulary of a piece deleted here goes with it; the published copy still has it until the push.
+    if (deletedPieceIds.length) {
+      const all = vocab.length;
+      vocab = vocab.filter(v => !deletedPieceIds.includes(v.pieceId));
+      if (vocab.length !== all) dirtyVocab = true;
+    }
     // A local vocab identical to the published one has nothing pending, whatever an earlier session set.
     if (vocabMatchesRemote(vocab, remoteVocab)) dirtyVocab = false;
     try { tagRegistry = await loadTagRegistry(); } catch (_) { tagRegistry = []; }
