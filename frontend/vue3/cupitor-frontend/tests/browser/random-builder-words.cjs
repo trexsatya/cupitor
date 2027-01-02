@@ -6,7 +6,8 @@
 // - Automatic starts ticked and Manually recorded unticked; a source shows
 //   its controls only while it is ticked;
 // - when words are typed and no category is picked, then the new playlist
-//   holds sentences for those words only, and a word with no sentence is named.
+//   holds sentences for those words only; the words with no sentence are
+//   named, put in the search field joined with | and searched for.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path')
@@ -50,7 +51,7 @@ async function check(browser) {
     await d.locator('#rbAuto').check()
     assert.equal(await d.locator('#rbAutoSub').isVisible(), true, 'ticking it again shows them')
 
-    await d.locator('#rbWords').fill(`${word}\nqqzzxx`)
+    await d.locator('#rbWords').fill(`${word}\nqqzzxx, yyzzxx`)
     await d.locator('#rbNewName').fill('From words')
     await shot('words-only')
     await page.locator('.ui-dialog-buttonpane button', { hasText: 'Build' }).click()
@@ -59,7 +60,9 @@ async function check(browser) {
     assert.deepEqual(keys, [word], 'only the typed words are in the playlist')
     const toast = page.locator('#cpBuildToast')
     await toast.waitFor({ state: 'visible' })
-    assert.equal((await toast.innerText()).trim(), 'No sentence found for: qqzzxx')
+    assert.equal((await toast.innerText()).trim(), 'No sentence found for: qqzzxx, yyzzxx. Searching for them.')
+    assert.equal(await page.locator('#searchText').inputValue(), 'qqzzxx|yyzzxx', 'the words with no sentence are in the search field')
+    assert.equal(await page.evaluate(() => window._requestedSearchText), 'qqzzxx|yyzzxx', 'and they are searched for')
     await shot('built')
     assert.deepEqual(errors, [])
     console.log('Random builder: sources hide their controls, and a word list builds a playlist passed')

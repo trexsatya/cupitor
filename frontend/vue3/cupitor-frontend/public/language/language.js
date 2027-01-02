@@ -15393,8 +15393,23 @@ function _openRandomBuilderDialog() {
       }
     }
 
+    // Typed words with no sentence go to the search field as one search
+    // ("a|b"), so their sentences can be looked for there.
+    const searchMissed = () => {
+      if (!missed.length) return
+      // The scan is shuffled; keep the words in the order they were typed.
+      missed.sort((a, b) => listedWords.indexOf(a) - listedWords.indexOf(b))
+      const query = missed.join('|')
+      $('#searchText').val(query)
+      $('#searchTextClearBtn').show()
+      Promise.resolve(doSearch(query)).catch(error => console.warn('Could not search for the words with no sentence:', error))
+      _cpBuildToast(`No sentence found for: ${missed.join(', ')}. Searching for them.`)
+    }
     if (!pool.length) {
-      alert('No items to sample from. Enable more categories/playlists, or capture some matches first.')
+      searchMissed()
+      alert(missed.length
+        ? 'No sentence found for these words. They are now in the search field.'
+        : 'No items to sample from. Enable more categories/playlists, or capture some matches first.')
       return
     }
 
@@ -15411,7 +15426,7 @@ function _openRandomBuilderDialog() {
     selectRecording(targetName)
     try { $d.dialog('close') } catch (_) {}
     openRecordingReviewDialog()
-    if (missed.length) _cpBuildToast(`No sentence found for: ${missed.join(', ')}`)
+    searchMissed()
   }
 
   $d.dialog({
