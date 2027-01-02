@@ -61,6 +61,10 @@
       // Selection for "send to the app". Holds stable cue ids, not indices:
       // addCue splices into the middle, so indices shift under us.
       picking: false,
+      // Edit mode: a tap on a line opens its text for editing. editingId is
+      // the id of the cue whose editor is open.
+      editing: false,
+      editingId: null,
       selected: new Set(),
       nextCueId: 1,
       sidebar: null,
@@ -210,11 +214,11 @@
 
     function injectCss() {
       const existing = document.getElementById('cup-sub-css');
-      if (existing && existing.dataset.version === '25') return;
+      if (existing && existing.dataset.version === '26') return;
       if (existing) existing.remove();
       const s = document.createElement('style');
       s.id = 'cup-sub-css';
-      s.dataset.version = '25';
+      s.dataset.version = '26';
       // Build per-site CSS. The host module also marks the player wrapper
       // at runtime with .cup-shrink-target so we shrink the *container*
       // (which holds overlay controls) rather than just the <video>
@@ -294,6 +298,19 @@
            look like one. */
         .cup-picking .cup-sub-cue { cursor: pointer; }
         .cup-sub-cue.cup-picked { background: rgba(120,200,120,0.18); opacity: 1; }
+        .cup-sub-cue.cup-sub-editing { opacity: 1; background: rgba(255,255,255,0.12); cursor: default; }
+        textarea.cup-sub-edit {
+          display: block; width: 100%; box-sizing: border-box; min-height: 4.5em; resize: vertical;
+          font: inherit; line-height: inherit; color: #fff; background: #111;
+          border: 1px solid rgba(255,255,255,0.35); border-radius: 4px; padding: 6px 8px;
+        }
+        textarea.cup-sub-edit[aria-invalid="true"] { border-color: #ff7b7b; }
+        .cup-sub-edit-actions { display: flex; gap: 8px; margin-top: 6px; }
+        .cup-sub-edit-actions button {
+          background: none; border: 1px solid rgba(255,255,255,0.3); color: #eee; cursor: pointer;
+          padding: 6px 14px; font-size: 14px; border-radius: 4px;
+        }
+        .cup-sub-edit-actions button.cup-sub-edit-save { background: rgba(120,200,120,0.25); border-color: rgba(120,200,120,0.5); }
         .cup-sub-tr {
           margin-top: 2px; font-size: 13px; color: #b8d4ff;
           font-style: italic; opacity: 0.85;
@@ -373,7 +390,7 @@
         ['save-srt', 'Save SRT', 'Save subtitles as an SRT file'],
         ['open-srt', 'Open SRT', 'Open a local SRT subtitle file'], ['settings', '⚙', 'Strategy & settings'],
         ['prev', '⟨', 'Previous cue'], ['next', '⟩', 'Next cue'], ['copy', '⧉', 'Copy transcript'],
-        ['clear', '🗑', 'Clear transcript'], ['pick', '☑', 'Select lines'],
+        ['clear', '🗑', 'Clear transcript'], ['pick', '☑', 'Select lines'], ['edit', '✎', 'Edit lines'],
         ['all', '⊞', 'Select all / none'], ['send', '⤴', 'Send selected to Cupitor'],
         ['ai', '✨ AI', 'AI'],
       ].map(([act, label, title]) => node('button', {
@@ -382,7 +399,7 @@
         'data-feature': act === 'translate' ? 'translation' : null,
         // A page for a subject with no use for these hides them (body.music-subject).
         'data-hide-for': act === 'copy' || act === 'clear' ? 'music' : null,
-        style: ['download', 'save-srt', 'open-srt', 'all', 'send', 'ai'].includes(act) || (act === 'stay-paused' && !opts.canStayPaused) ? 'display:none' : null,
+        style: ['download', 'save-srt', 'open-srt', 'all', 'send', 'ai', 'edit'].includes(act) || (act === 'stay-paused' && !opts.canStayPaused) ? 'display:none' : null,
       }, [label]));
       sb.append(
         node('div', {class: 'cup-sub-drag', title: 'Drag to resize'}),
@@ -453,9 +470,19 @@
         try { navigator.clipboard && navigator.clipboard.writeText(txt); } catch (_) {}
       };
       sb.querySelector('[data-act="pick"]').onclick = (e) => {
+        if (!state.picking) setEditing(false);
         setPicking(!state.picking);
-        e.currentTarget.classList.toggle('cup-on', state.picking);
       };
+      // Edits stay in the panel until they are saved, so the button is
+      // offered only where the subtitles can be saved.
+      const edit = sb.querySelector('[data-act="edit"]');
+      if (typeof opts.onSaveSubtitles === 'function') {
+        edit.style.display = '';
+        edit.onclick = () => {
+          if (!state.editing) setPicking(false);
+          setEditing(!state.editing);
+        };
+      }
       sb.querySelector('[data-act="all"]').onclick = () => {
         // Every harvested cue, not just the ones that have played. On sites
         // whose whole track is fetched up front this is the full transcript.
@@ -668,6 +695,7 @@
           // look the word up instead of selecting — leaving the checkbox as
           // the only target that worked.
           if (state.picking) { e.stopPropagation(); togglePickRow(el.closest('.cup-sub-cue'), e.shiftKey); return; }
+          if (state.editing) { e.stopPropagation(); openEditor(el.closest('.cup-sub-cue')); return; }
           // A page whose subject has nothing to look up (body.music-subject)
           // lets the click reach the row, which seeks to the line.
           if (document.body.classList.contains('music-subject')) return;
@@ -710,8 +738,10 @@
         const c = state.cues[i];
         if (c.start < cue.start - 30) break;
         if (Math.abs(c.start - cue.start) > WINDOW) continue;
-        const ct = normalizeText(c.text);
-        if (ct === norm) return true;
+        // An edited line is still matched by the text the site sent for it.
+        const edited = c.originalText != null;
+        const ct = normalizeText(edited ? c.originalText : c.text);
+        if (ct === norm || (edited && normalizeText(c.text) === norm)) return true;
         // Same speaker continuing — only treat as same cue if one string
         // is a strict PREFIX of the other and the shorter has at least
         // 8 chars (otherwise short common openers like "ja" / "och" would
@@ -719,7 +749,7 @@
         const shorter = ct.length < norm.length ? ct : norm;
         const longer  = ct.length < norm.length ? norm : ct;
         if (shorter.length >= 8 && longer.startsWith(shorter)) {
-          if (norm.length > ct.length) {
+          if (norm.length > ct.length && !edited) {
             state.cues[i] = Object.assign({}, c, { text: cue.text, translation: '', trPending: false });
             rerenderCue(i);
             if (state.translationEnabled) requestTranslation(i);
@@ -823,18 +853,23 @@
       const sb = state.sidebar;
       if (!sb) return;
       sb.classList.toggle('cup-picking', state.picking);
+      sb.classList.toggle('cup-editing', state.editing);
+      const editBtn = sb.querySelector('[data-act="edit"]');
+      if (editBtn) { editBtn.classList.toggle('cup-on', state.editing); editBtn.setAttribute('aria-pressed', String(state.editing)); }
       // In select mode a tap on a line means "tick this one", so the whole
       // sidebar opts out of word lookups for as long as it lasts. Without
       // this the host's word handler fires first and opens a dictionary
       // dialog on top of the selection the user was making.
       const wasOptedOut = sb.classList.contains('cup-nolookup');
-      sb.classList.toggle('cup-nolookup', state.picking);
+      // The same holds in edit mode, where a tap opens the line for editing.
+      const optOut = state.picking || state.editing;
+      sb.classList.toggle('cup-nolookup', optOut);
       // Cues that arrived while opted out were never word-wrapped, because
       // the host skips the subtree. Leaving select mode has to hand them
       // back, or their translation lines — which carry no markup of our own —
       // would stay untappable for the rest of the session. Class attributes
       // are not observed, so nothing notices on its own.
-      if (wasOptedOut && !state.picking && state.listEl &&
+      if (wasOptedOut && !optOut && state.listEl &&
           typeof window._wordWrapEnqueue === 'function' &&
           typeof window._wordWrapFlush === 'function') {
         try {
@@ -846,6 +881,7 @@
       // — hide the entry point rather than offering a button that does nothing.
       const pickBtn = sb.querySelector('[data-act="pick"]');
       if (pickBtn) pickBtn.style.display = canSend() ? '' : 'none';
+      if (pickBtn) pickBtn.classList.toggle('cup-on', state.picking);
       const allBtn = sb.querySelector('[data-act="all"]');
       const sendBtn = sb.querySelector('[data-act="send"]');
       // Both are meaningless outside select mode, so they stay out of the
@@ -868,6 +904,88 @@
       if (status) {
         status.textContent = state.picking ? state.selected.size + ' selected' : state.cues.length + ' cues';
       }
+    }
+
+    // Edit mode. A tap on a line opens its text in a text box; Save keeps the
+    // new text in the panel (Save SRT writes it out), Cancel keeps the old.
+    function setEditing(on) {
+      if (state.editing === !!on) return;
+      if (!on) closeEditor();
+      state.editing = !!on;
+      syncPickUi();
+    }
+
+    function openEditor(row) {
+      // One editor at a time: the open one is saved or cancelled first.
+      if (!row || state.editingId != null) return;
+      const id = Number(row.dataset.cueId);
+      const cue = state.cues.find(c => c.id === id);
+      const block = row.querySelector('.cup-sub-text');
+      if (!cue || !block) return;
+      state.editingId = id;
+      // Typing against moving playback loses the place; resume afterwards
+      // only if this paused it.
+      state.editResume = !!state.currentVideo && !state.currentVideo.paused;
+      if (state.editResume) ourPause();
+      const area = node('textarea', {class: 'cup-sub-edit', 'aria-label': 'Subtitle text', rows: 3});
+      area.value = cue.text;
+      const save = node('button', {type: 'button', class: 'cup-sub-edit-save'}, ['Save']);
+      const cancel = node('button', {type: 'button'}, ['Cancel']);
+      // The click must not reach the row, which would open the editor again.
+      save.onclick = (e) => { e.stopPropagation(); saveEditor(); };
+      cancel.onclick = (e) => { e.stopPropagation(); closeEditor(); };
+      // The page's own shortcuts (Space plays, arrows seek) must not fire
+      // while typing.
+      for (const type of ['keydown', 'keyup', 'keypress']) {
+        area.addEventListener(type, (e) => {
+          e.stopPropagation();
+          if (type !== 'keydown') return;
+          if (e.key === 'Escape') { e.preventDefault(); closeEditor(); }
+          else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveEditor(); }
+        });
+      }
+      // The box grows to show the whole text, so no line is hidden while typing.
+      const fit = () => { area.style.height = 'auto'; area.style.height = (area.scrollHeight + 2) + 'px'; };
+      area.addEventListener('input', () => { area.removeAttribute('aria-invalid'); fit(); });
+      block.replaceChildren(area, node('div', {class: 'cup-sub-edit-actions cup-nolookup'}, [save, cancel]));
+      row.classList.add('cup-sub-editing');
+      fit();
+      try { area.focus(); } catch (_) {}
+    }
+
+    // Closes the open editor and shows the cue's text as it now stands.
+    function closeEditor() {
+      const id = state.editingId;
+      if (id == null) return;
+      state.editingId = null;
+      const idx = state.cues.findIndex(c => c.id === id);
+      const row = state.listEl && state.listEl.querySelector('.cup-sub-editing');
+      if (row) row.classList.remove('cup-sub-editing');
+      if (idx >= 0) rerenderCue(idx);
+      if (state.editResume) { state.editResume = false; ourPlay(); }
+    }
+
+    function saveEditor() {
+      const id = state.editingId;
+      const area = state.listEl && state.listEl.querySelector('textarea.cup-sub-edit');
+      const idx = state.cues.findIndex(c => c.id === id);
+      if (!area || idx < 0) { closeEditor(); return; }
+      const text = area.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).join('\n');
+      if (!text) { area.setAttribute('aria-invalid', 'true'); area.focus(); return; }
+      const cue = state.cues[idx];
+      if (text !== cue.text) {
+        // The text the site sent, so the same subtitle arriving again is
+        // still recognised as this line.
+        if (cue.originalText == null) cue.originalText = cue.text;
+        cue.text = text;
+        cue.translation = '';
+        cue.trPending = false;
+        for (const [job, pending] of Object.entries(state.pendingTr)) {
+          if (pending.cue === cue) delete state.pendingTr[job];
+        }
+      }
+      closeEditor();
+      if (state.translationEnabled) requestTranslation(idx);
     }
 
     // Flip one line's selection. syncPickUi repaints the checkbox and the
@@ -950,6 +1068,8 @@
         // The checkbox has already handled itself.
         if (e.target === pick) return;
         if (state.picking) { togglePickRow(row, e.shiftKey); return; }
+        // In edit mode a tap opens the line; taps inside an open editor are its own.
+        if (state.editing) { if (!row.classList.contains('cup-sub-editing')) openEditor(row); return; }
         // Don't seek when the tap was a word lookup. The host wraps every
         // word on the page in .clickable-word and that inner span is what a
         // tap actually lands on, so checking for .cup-w alone misses — and
@@ -971,6 +1091,8 @@
       const cue = state.cues[idx];
       const row = state.listEl.children[idx];
       if (!cue || !row) return;
+      // The open editor holds this row's text block; closing it rerenders.
+      if (cue.id === state.editingId) return;
       const wasActive = row.classList.contains('cup-active');
       // Cheaper than re-creating: rewrite the inner blocks.
       const textBlock = row.querySelector('.cup-sub-text');
@@ -1141,6 +1263,8 @@
       updateSaveSrt(); state.activeIdx = -1;
       state.selected = new Set();
       state.pickAnchor = null;
+      state.editingId = null;
+      state.editResume = false;
       state.pendingTr = Object.create(null);
       // A replay in progress may have slowed the video down, or paused it to
       // wait for translations or between passes. The chunk it belonged to is
